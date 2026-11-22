@@ -4078,9 +4078,9 @@ class MainWindow(QMainWindow):
             current_stat = os.stat(source)
             if os.path.realpath(path) != source or current_stat.st_nlink != 1 or \
                     (current_stat.st_dev, current_stat.st_ino, current_stat.st_size,
-                    current_stat.st_mtime_ns, current_stat.st_ctime_ns) != (
-                    original_stat.st_dev, original_stat.st_ino, original_stat.st_size,
-                    original_stat.st_mtime_ns, original_stat.st_ctime_ns):
+                     current_stat.st_mtime_ns, current_stat.st_ctime_ns) != (
+                     original_stat.st_dev, original_stat.st_ino, original_stat.st_size,
+                     original_stat.st_mtime_ns, original_stat.st_ctime_ns):
                 raise OSError("The original file changed during modification")
             self._mark_path_as_app_modified(path)
             os.replace(temporary, source)
