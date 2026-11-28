@@ -3723,8 +3723,8 @@ class MainWindow(QMainWindow):
         Computes the final file path for an overwrite operation.
 
         When the extensions differ, the final path keeps the source extension
-        so the file content always matches its name; the old target file is
-        then trashed separately by the caller.
+        so the file content always matches its name. The old target file is
+        always trashed before the move.
 
         Args:
             source (str): Path of the selected image.
@@ -3756,9 +3756,10 @@ class MainWindow(QMainWindow):
 
     def overwrite_image_file(self, source, target):
         """
-        Renames the source image onto the target, overwriting it.
+        Renames the source image onto the target, replacing it.
 
-        If the direct rename is impossible (cross-device move or any OSError),
+        The target is sent to the trash first so it can be recovered. If the
+        direct rename is impossible (cross-device move or any OSError),
         the source is copied over the target instead. The application state is
         updated consistently with the mode used.
 
@@ -3776,14 +3777,12 @@ class MainWindow(QMainWindow):
         source = os.path.abspath(source)
         target = os.path.abspath(target)
         final = self.resolve_overwrite_target(source, target)
-        ext_mismatch = final != target
 
-        if ext_mismatch:
-            # The old target can no longer keep its name (its extension would
-            # not match), so it goes to the trash for recovery.
-            self.delete_file_by_path(target, permanent=False)
-            if os.path.exists(target):
-                raise OSError(f"Could not trash {target}")
+        # The replaced file always goes to the trash first so it can be
+        # recovered; this also forgets it from the application state.
+        self.delete_file_by_path(target, permanent=False)
+        if os.path.exists(target):
+            raise OSError(f"Could not trash {target}")
 
         self._mark_path_as_app_modified(source)
         self._mark_path_as_app_modified(final)
@@ -3803,8 +3802,6 @@ class MainWindow(QMainWindow):
             self.duplicate_cache.remove_hash_for_path(final)
             self.on_fs_file_modified(final)
 
-        if mode == "renamed" and not ext_mismatch:
-            self._forget_path(final)
         if mode == "renamed":
             self.propagate_rename(source, final)
 

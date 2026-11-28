@@ -200,6 +200,8 @@ def test_i18n_keys_parity():
         "DUPLICATE_OVERWRITE_CONFIRM_TEXT",
         "DUPLICATE_OVERWRITE_CONFIRM_EXT_NOTE",
         "DUPLICATE_OVERWRITE_NO_SELECTION", "DUPLICATE_OVERWRITE_ERROR",
+        "DUPLICATE_KEEP_BOTH_TOOLTIP", "DUPLICATE_UNDO_IGNORE_NOTHING",
+        "DUPLICATE_UNDO_IGNORE_MISSING",
     ]
     for lang, texts in constants._UI_TEXTS.items():
         for key in keys:
@@ -418,3 +420,69 @@ def test_reset_per_subtab(dialog):
     dialog.opacity_slider.setValue(80)
     dialog._on_overlay_reset()
     assert dialog.opacity_slider.value() == 50
+
+
+def test_keep_both_shift_click_undoes_last_single_ignore(dialog, tmp_path):
+    """Shift-clicking Keep Both restores the last ignored pair."""
+    paths = [tmp_path / name for name in ("c.png", "d.png")]
+    _write_png(paths[0], "#00ff00")
+    _write_png(paths[1], "#ffff00")
+    first = dialog.duplicates[0]
+    second = _FakeDuplicate(str(paths[0]), str(paths[1]), 88.0)
+    dialog.duplicates.append(second)
+    dialog._populate_list()
+    dialog.table_widget.selectRow(0)
+    dialog.table_widget.setCurrentCell(0, 0)
+    dialog.cache.mark_as_exception.return_value = True
+
+    dialog.show()
+    QApplication.processEvents()
+    QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton)
+    assert first not in dialog.duplicates
+
+    dialog.cache.reset_mock()
+    QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton, Qt.ShiftModifier)
+
+    assert dialog.duplicates.index(first) == 0
+    assert len(dialog.duplicates) == 2
+    dialog.cache.mark_as_exception.assert_called_once_with(
+        first.path1, first.path2, False)
+    args, kwargs = dialog.cache.mark_as_pending.call_args
+    assert args == (first.path1, first.path2, True)
+    assert kwargs["similarity"] == 92.0
+    assert dialog.current_dup_pair is first
+
+
+def test_keep_both_shift_click_undoes_ctrl_ignore_all(dialog, tmp_path):
+    """Shift-click after Ctrl-click restores every pair ignored at once."""
+    paths = [tmp_path / name for name in ("c.png", "d.png")]
+    _write_png(paths[0], "#00ff00")
+    _write_png(paths[1], "#ffff00")
+    first = dialog.duplicates[0]
+    second = _FakeDuplicate(str(paths[0]), str(paths[1]), 88.0)
+    dialog.duplicates.append(second)
+    dialog._populate_list()
+    dialog.cache.mark_as_exception.return_value = True
+
+    with patch.object(dialog, "close"):
+        dialog.show()
+        QApplication.processEvents()
+        QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton, Qt.ControlModifier)
+        assert not dialog.duplicates
+        QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton, Qt.ShiftModifier)
+
+    assert dialog.duplicates == [first, second]
+    assert not dialog._ignore_history
+
+
+def test_keep_both_shift_click_without_history_informs(dialog):
+    """With nothing to undo, Shift-click only shows a message."""
+    before = list(dialog.duplicates)
+    dialog.show()
+    QApplication.processEvents()
+    with patch("bagheeraview.core.duplicatedialog.QMessageBox.information") as info:
+        QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton, Qt.ShiftModifier)
+
+    info.assert_called_once()
+    assert dialog.duplicates == before
+    dialog.cache.mark_as_exception.assert_not_called()

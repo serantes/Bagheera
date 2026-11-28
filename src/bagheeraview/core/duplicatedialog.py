@@ -92,6 +92,9 @@ class DuplicateManagerDialog(QDialog):
         self.cache = duplicate_cache
         self.main_win = main_win
         self.review_mode = review_mode
+        # Undo history for "Keep Both": each entry is the list of
+        # (original_index, pair) tuples ignored by a single action.
+        self._ignore_history = []
 
         self.active_pane = None  # Track the focused pane
         self.current_dup_pair = None  # Stores the current DuplicateResult object
@@ -238,7 +241,7 @@ class DuplicateManagerDialog(QDialog):
             QIcon.fromTheme("emblem-important"), UITexts.DUPLICATE_KEEP_BOTH)
         self.btn_keep_both.clicked.connect(self._keep_both_button_clicked)
         self._set_button_shortcut_tooltip(self.btn_keep_both,
-                                          UITexts.DUPLICATE_KEEP_BOTH,
+                                          UITexts.DUPLICATE_KEEP_BOTH_TOOLTIP,
                                           "dup_keep_both")
 
         self.btn_skip = QPushButton(UITexts.DUPLICATE_SKIP)
@@ -1971,11 +1974,66 @@ class DuplicateManagerDialog(QDialog):
                 self.table_widget.setCurrentCell(new_row, 0)
 
     def _keep_both_button_clicked(self):
-        """Keeps the current pair, or ignores all pairs when Ctrl is held."""
-        if QApplication.keyboardModifiers() & Qt.ControlModifier:
+        """
+        Keeps the current pair.
+
+        With Ctrl held every listed pair is ignored; with Shift held the last
+        ignore action is undone instead.
+        """
+        modifiers = QApplication.keyboardModifiers()
+        if modifiers & Qt.ShiftModifier:
+            self._undo_last_ignore()
+        elif modifiers & Qt.ControlModifier:
             self._keep_all_both()
         else:
             self._keep_both()
+
+    def _undo_last_ignore(self):
+        """
+        Reverts the last "Keep Both" action (single pair or Ctrl+all).
+
+        The pairs are removed from the exceptions, stored again as pending and
+        reinserted in the list at their original positions.
+        """
+        if not self._ignore_history:
+            QMessageBox.information(self, UITexts.INFO,
+                                    UITexts.DUPLICATE_UNDO_IGNORE_NOTHING)
+            return
+
+        entry = self._ignore_history.pop()
+        restored = []
+        failed = False
+        for index, dup in sorted(entry, key=lambda item: item[0]):
+            if not (os.path.exists(dup.path1) and os.path.exists(dup.path2)):
+                failed = True
+                continue
+            self.cache.mark_as_exception(dup.path1, dup.path2, False)
+            self.cache.mark_as_pending(
+                dup.path1, dup.path2, True,
+                similarity=dup.similarity,
+                timestamp=getattr(dup, "timestamp", None) or None,
+                method=getattr(dup, "method", None),
+                ai_similarity=getattr(dup, "ai_similarity", None))
+            index = min(index, len(self.duplicates))
+            self.duplicates.insert(index, dup)
+            restored.append(dup)
+
+        if failed:
+            QMessageBox.warning(self, UITexts.WARNING,
+                                UITexts.DUPLICATE_UNDO_IGNORE_MISSING)
+        if not restored:
+            return
+
+        self._populate_list()
+        target = restored[0]
+        for row in range(self.table_widget.rowCount()):
+            item = self.table_widget.item(row, 0)
+            idx = item.data(Qt.UserRole) if item else None
+            if idx is not None and 0 <= idx < len(self.duplicates) \
+                    and self.duplicates[idx] is target:
+                self.table_widget.selectRow(row)
+                self.table_widget.setCurrentCell(row, 0)
+                break
 
     def _keep_all_both(self):
         """Marks every pair in the current list as an exception."""
@@ -1999,6 +2057,9 @@ class DuplicateManagerDialog(QDialog):
                                 UITexts.DUPLICATE_IGNORE_ERROR)
 
         if ignored_indices:
+            self._ignore_history.append(
+                [(index, self.duplicates[index])
+                 for index in sorted(ignored_indices)])
             self.duplicates = [
                 dup for index, dup in enumerate(self.duplicates)
                 if index not in ignored_indices
@@ -2092,6 +2153,9 @@ class DuplicateManagerDialog(QDialog):
                 # _keep_both)
                 self.cache.mark_as_pending(
                     current_pair.path1, current_pair.path2, False)
+                if not self.review_mode:
+                    self._ignore_history.append(
+                        [(original_index, current_pair)])
             # Note: if it's "Skip", we do NOT remove it from pending DB, so it stays
             # there for next time.
             if 0 <= original_index < len(self.duplicates):

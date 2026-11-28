@@ -21,7 +21,9 @@ class DummyMainWindow(MainWindow):
         self._mark_path_as_app_modified = MagicMock()
         self.propagate_rename = MagicMock()
         self.on_fs_file_modified = MagicMock()
-        self.delete_file_by_path = MagicMock()
+        # Simulates sending the file to the trash by removing it from disk.
+        self.delete_file_by_path = MagicMock(
+            side_effect=lambda path, permanent=None: os.remove(path))
         self._forget_path = MagicMock()
 
         self.cache = MagicMock()
@@ -62,9 +64,27 @@ def test_same_extension_renames_source_over_target(tmp_path):
     assert not source.exists()
     with open(target, encoding="utf-8") as f:
         assert f.read() == "SOURCE"
-    win._forget_path.assert_called_once_with(str(target))
+    win.delete_file_by_path.assert_called_once_with(str(target), permanent=False)
     win.propagate_rename.assert_called_once_with(str(source), str(target))
     win.on_fs_file_modified.assert_not_called()
+
+
+def test_same_extension_trash_failure_aborts(tmp_path):
+    """If the target cannot be trashed, the source is left untouched."""
+    source = tmp_path / "a.png"
+    target = tmp_path / "b.png"
+    _write_file(source, "SOURCE")
+    _write_file(target, "TARGET")
+
+    win = DummyMainWindow()
+    win.delete_file_by_path = MagicMock()  # trash does nothing
+    with pytest.raises(OSError):
+        win.overwrite_image_file(str(source), str(target))
+
+    assert source.exists()
+    with open(target, encoding="utf-8") as f:
+        assert f.read() == "TARGET"
+    win.propagate_rename.assert_not_called()
 
 
 def test_cross_device_fallback_copies(tmp_path, monkeypatch):
@@ -85,6 +105,7 @@ def test_cross_device_fallback_copies(tmp_path, monkeypatch):
     assert source.exists()  # copy keeps the source
     with open(target, encoding="utf-8") as f:
         assert f.read() == "SOURCE"
+    win.delete_file_by_path.assert_called_once_with(str(target), permanent=False)
     win.propagate_rename.assert_not_called()
     win.on_fs_file_modified.assert_called_once_with(str(target))
 
@@ -97,11 +118,6 @@ def test_extension_mismatch_trashes_target(tmp_path):
     _write_file(target, "TARGET")
 
     win = DummyMainWindow()
-
-    def _fake_delete(path, permanent=False):
-        os.remove(path)
-
-    win.delete_file_by_path = _fake_delete
     mode = win.overwrite_image_file(str(source), str(target))
 
     final = tmp_path / "b.png"

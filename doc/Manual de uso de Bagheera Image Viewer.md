@@ -349,8 +349,10 @@ Controles en el modo superposición:
 
 Barra de acciones inferior:
 * **Enviar izquierda/derecha a la papelera** (`U` / `I`): Envía la imagen del panel correspondiente a la papelera.
-* **Sobrescribir** (`W`): Sustituye un archivo por el otro renombrándolo (pide confirmación previa mostrando ambas rutas).
-* **Conservar ambas** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente.
+* **Sobrescribir** (`W`): Sustituye un archivo por el otro renombrándolo (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
+* **Conservar ambas** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Conservar ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
+  * **Ctrl + clic** en *Conservar ambas*: ignora de una vez todas las parejas de la lista.
+  * **Mayús + clic** en *Conservar ambas*: deshace la última acción de ignorar (una pareja o todo un bloque ignorado con Ctrl + clic). Las parejas se retiran de ignorados, vuelven a quedar pendientes y reaparecen en la lista. Puede repetirse para deshacer acciones anteriores realizadas mientras la ventana sigue abierta.
 
 Las etiquetas de resolución y tamaño muestran en distinto color cuál de los dos archivos ofrece mejor calidad en cada apartado.
 

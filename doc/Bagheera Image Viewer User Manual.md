@@ -514,9 +514,16 @@ Bottom action bar (always visible):
 
 * **Trash Left / Trash Right** (U / I): sends the image of the pane to trash.
 * **Overwrite** (W): renames the selected image to the name of the other one,
-  replacing it (a copy is used when the rename is not possible). A confirmation
-  dialog always shows both full paths first.
-* **Keep Both** (O) and **Skip** (P) resolve the current pair.
+  replacing it (a copy is used when the rename is not possible). The replaced
+  file is always sent to the trash before the move, so it can be recovered. A
+  confirmation dialog always shows both full paths first.
+* **Keep Both** (O) and **Skip** (P) resolve the current pair. Keep Both marks
+  the pair as ignored so it does not show up again in later scans.
+  * **Ctrl + click** on Keep Both ignores every pair in the list at once.
+  * **Shift + click** on Keep Both undoes the last ignore action (a single pair
+    or a whole Ctrl + click batch): the pairs are removed from the ignored list,
+    marked as pending again and put back in the list. It can be repeated to
+    undo earlier ignore actions made while the window is open.
 * In **Review ignored** mode, the Skip button becomes **Remove from ignored**.
 
 The size and resolution labels below each image are colored independently to

@@ -934,6 +934,11 @@ _UI_TEXTS = {
         "CONFIRM_TRASH_TITLE": "Move to Trash",
         "CONFIRM_TRASH_TEXT": "Do you want to move this image to the trash?",
         "DUPLICATE_KEEP_BOTH": "Keep Both (Ignore)",
+        "DUPLICATE_KEEP_BOTH_TOOLTIP": "Keep Both (Ignore). Ctrl+click: ignore every "
+        "listed pair. Shift+click: undo the last ignore",
+        "DUPLICATE_UNDO_IGNORE_NOTHING": "There is no ignore action to undo.",
+        "DUPLICATE_UNDO_IGNORE_MISSING": "Some pairs could not be restored because one "
+        "of their files no longer exists.",
         "DUPLICATE_SKIP": "Skip",
         "DUPLICATE_REMOVE_IGNORED": "Remove from ignored",
         "DUPLICATE_INFO_FORMAT": "{size} - {width}x{height}",
@@ -957,10 +962,10 @@ _UI_TEXTS = {
         "one, replacing it",
         "DUPLICATE_OVERWRITE_CONFIRM_TITLE": "Confirm overwrite",
         "DUPLICATE_OVERWRITE_CONFIRM_TEXT": "The image:\n{source}\nwill be renamed to:\n"
-        "{target}\nand will OVERWRITE the existing file. This cannot be undone.\n\n"
+        "{target}\nreplacing the existing file, which will be moved to the trash first.\n\n"
         "Continue?",
         "DUPLICATE_OVERWRITE_CONFIRM_EXT_NOTE": "Note: the extensions differ. The final file "
-        "will be:\n{final}\nand {target} will be moved to the trash.",
+        "will be:\n{final}",
         "DUPLICATE_OVERWRITE_NO_SELECTION": "Both images must exist to overwrite.",
         "DUPLICATE_OVERWRITE_ERROR": "Could not overwrite the image: {error}",
         "DUPLICATE_OVERLAY_TOP_LEGEND": "Top: {name}",
@@ -1789,6 +1794,11 @@ _UI_TEXTS = {
         "CONFIRM_TRASH_TITLE": "Mover a la papelera",
         "CONFIRM_TRASH_TEXT": "¿Deseas mover esta imagen a la papelera?",
         "DUPLICATE_KEEP_BOTH": "Mantener Ambas (Ignorar)",
+        "DUPLICATE_KEEP_BOTH_TOOLTIP": "Mantener Ambas (Ignorar). Ctrl+clic: ignora todas "
+        "las parejas de la lista. Mayús+clic: deshace el último ignorar",
+        "DUPLICATE_UNDO_IGNORE_NOTHING": "No hay ninguna acción de ignorar que deshacer.",
+        "DUPLICATE_UNDO_IGNORE_MISSING": "Algunas parejas no se pudieron restaurar porque "
+        "uno de sus ficheros ya no existe.",
         "DUPLICATE_SKIP": "Omitir",
         "DUPLICATE_REMOVE_IGNORED": "Eliminar de ignorados",
         "DUPLICATE_INFO_FORMAT": "{size} - {width}x{height}",
@@ -1812,10 +1822,10 @@ _UI_TEXTS = {
         "otra, sustituyéndola",
         "DUPLICATE_OVERWRITE_CONFIRM_TITLE": "Confirmar sobrescritura",
         "DUPLICATE_OVERWRITE_CONFIRM_TEXT": "La imagen:\n{source}\nse renombrará como:\n"
-        "{target}\ny SOBRESCRIBIRÁ el fichero existente. Esta acción no puede deshacerse.\n\n"
+        "{target}\nsustituyendo al fichero existente, que se moverá antes a la papelera.\n\n"
         "¿Continuar?",
         "DUPLICATE_OVERWRITE_CONFIRM_EXT_NOTE": "Nota: las extensiones difieren. El fichero "
-        "final será:\n{final}\ny {target} se moverá a la papelera.",
+        "final será:\n{final}",
         "DUPLICATE_OVERWRITE_NO_SELECTION": "Ambas imágenes deben existir para sobrescribir.",
         "DUPLICATE_OVERWRITE_ERROR": "No se pudo sobrescribir la imagen: {error}",
         "DUPLICATE_OVERLAY_TOP_LEGEND": "Superior: {name}",
@@ -2649,6 +2659,11 @@ _UI_TEXTS = {
         "CONFIRM_TRASH_TITLE": "Mover á papeleira",
         "CONFIRM_TRASH_TEXT": "Desexas mover esta imaxe á papeleira?",
         "DUPLICATE_KEEP_BOTH": "Manter Ambas (Ignorar)",
+        "DUPLICATE_KEEP_BOTH_TOOLTIP": "Manter Ambas (Ignorar). Ctrl+clic: ignora todas "
+        "as parellas da lista. Maiús+clic: desfai o último ignorar",
+        "DUPLICATE_UNDO_IGNORE_NOTHING": "Non hai ningunha acción de ignorar que desfacer.",
+        "DUPLICATE_UNDO_IGNORE_MISSING": "Algunhas parellas non se puideron restaurar porque "
+        "un dos seus ficheiros xa non existe.",
         "DUPLICATE_SKIP": "Omitir",
         "DUPLICATE_REMOVE_IGNORED": "Eliminar de ignorados",
         "DUPLICATE_INFO_FORMAT": "{size} - {width}x{height}",
@@ -2672,10 +2687,10 @@ _UI_TEXTS = {
         "substituíndoa",
         "DUPLICATE_OVERWRITE_CONFIRM_TITLE": "Confirmar sobrescritura",
         "DUPLICATE_OVERWRITE_CONFIRM_TEXT": "A imaxe:\n{source}\nrenomearase como:\n"
-        "{target}\ne SOBRESCRIBIRÁ o ficheiro existente. Esta acción non pode desfacerse.\n\n"
+        "{target}\nsubstituíndo o ficheiro existente, que se moverá antes á papeleira.\n\n"
         "¿Continuar?",
         "DUPLICATE_OVERWRITE_CONFIRM_EXT_NOTE": "Nota: as extensións difiren. O ficheiro final "
-        "será:\n{final}\ne {target} moverase á papeleira.",
+        "será:\n{final}",
         "DUPLICATE_OVERWRITE_NO_SELECTION": "Ambas imaxes deben existir para sobrescribir.",
         "DUPLICATE_OVERWRITE_ERROR": "Non se puido sobrescribir a imaxe: {error}",
         "DUPLICATE_OVERLAY_TOP_LEGEND": "Superior: {name}",
