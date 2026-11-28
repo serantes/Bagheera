@@ -236,7 +236,7 @@ class DuplicateManagerDialog(QDialog):
 
         self.btn_keep_both = QPushButton(
             QIcon.fromTheme("emblem-important"), UITexts.DUPLICATE_KEEP_BOTH)
-        self.btn_keep_both.clicked.connect(self._keep_both)
+        self.btn_keep_both.clicked.connect(self._keep_both_button_clicked)
         self._set_button_shortcut_tooltip(self.btn_keep_both,
                                           UITexts.DUPLICATE_KEEP_BOTH,
                                           "dup_keep_both")
@@ -1970,6 +1970,41 @@ class DuplicateManagerDialog(QDialog):
                 self.table_widget.selectRow(new_row)
                 self.table_widget.setCurrentCell(new_row, 0)
 
+    def _keep_both_button_clicked(self):
+        """Keeps the current pair, or ignores all pairs when Ctrl is held."""
+        if QApplication.keyboardModifiers() & Qt.ControlModifier:
+            self._keep_all_both()
+        else:
+            self._keep_both()
+
+    def _keep_all_both(self):
+        """Marks every pair in the current list as an exception."""
+        ignored_indices = set()
+        failed = False
+        current_row = max(0, self.table_widget.currentRow())
+
+        for index, dup in enumerate(self.duplicates):
+            similarity = dup.similarity
+            if similarity is None:
+                similarity = dup.ai_similarity
+            if not self.cache.mark_as_exception(
+                    dup.path1, dup.path2, True, similarity=similarity):
+                failed = True
+                continue
+            self.cache.mark_as_pending(dup.path1, dup.path2, False)
+            ignored_indices.add(index)
+
+        if failed:
+            QMessageBox.warning(self, UITexts.ERROR,
+                                UITexts.DUPLICATE_IGNORE_ERROR)
+
+        if ignored_indices:
+            self.duplicates = [
+                dup for index, dup in enumerate(self.duplicates)
+                if index not in ignored_indices
+            ]
+            self._reselect_after_change(current_row)
+
     def _keep_both(self):
         """Marks the current pair as an exception to ignore in future scans."""
         if self.current_dup_pair:
@@ -1979,8 +2014,11 @@ class DuplicateManagerDialog(QDialog):
             similarity = dup.similarity
             if similarity is None:
                 similarity = dup.ai_similarity
-            self.cache.mark_as_exception(
-                dup.path1, dup.path2, True, similarity=similarity)
+            if not self.cache.mark_as_exception(
+                    dup.path1, dup.path2, True, similarity=similarity):
+                QMessageBox.warning(self, UITexts.ERROR,
+                                    UITexts.DUPLICATE_IGNORE_ERROR)
+                return
         self._handle_action(skip=False, permanent=False)
 
     def _skip(self):

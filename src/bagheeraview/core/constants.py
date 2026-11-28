@@ -80,6 +80,7 @@ LAYOUTS_DIR = os.path.join(APP_DATA_DIR, "layouts")  # Layouts saving directory
 BOOKMARKS_FILE = "favorites.json"
 BOOKMARKS_PATH = os.path.join(APP_DATA_DIR, BOOKMARKS_FILE)
 DUPLICATE_CACHE_PATH = os.path.join(APP_DATA_DIR, "duplicates")
+FAISS_EMBEDDINGS_DB_PATH = os.path.join(APP_DATA_DIR, "faiss_embeddings.db")
 PERSON_RECOGNITION_PATH = os.path.join(APP_DATA_DIR, "person_recognition")
 DUPLICATE_HASH_DB_NAME = b"hashes"
 DUPLICATE_EXCEPTIONS_DB_NAME = b"exceptions"
@@ -315,6 +316,7 @@ def _load_face_recognition():
                 "face_recognition does not provide face_locations")
             return None
         return fr
+
 
 MEDIAPIPE_FACE_MODEL_PATH = os.path.join(
     APP_DATA_DIR, "blaze_face_short_range.tflite")
@@ -923,6 +925,9 @@ _UI_TEXTS = {
         "DUPLICATE_FINISHED": "Duplicate detection finished.",
         "DUPLICATE_MSG_HASHING": "Hashing {filename}",
         "DUPLICATE_MSG_ANALYZING": "Analyzing {filename}",
+        "DUPLICATE_MSG_LOADING_PENDING": "Loading pending duplicates: {filename}",
+        "DUPLICATE_CACHE_ERROR": "Duplicate detection cache error: {error}",
+        "DUPLICATE_IGNORE_ERROR": "Could not save the ignored pair. Check that both files are accessible.",
         "DUPLICATE_MANAGER_TITLE": "Manage Duplicate Images",
         "DUPLICATE_DELETE_LEFT": "Trash Left",
         "DUPLICATE_DELETE_RIGHT": "Trash Right",
@@ -1775,6 +1780,9 @@ _UI_TEXTS = {
         "DUPLICATE_FINISHED": "Detección de duplicados finalizada.",
         "DUPLICATE_MSG_HASHING": "Procesando {filename}",
         "DUPLICATE_MSG_ANALYZING": "Analizando {filename}",
+        "DUPLICATE_MSG_LOADING_PENDING": "Cargando duplicados pendientes: {filename}",
+        "DUPLICATE_CACHE_ERROR": "Error en la caché de duplicados: {error}",
+        "DUPLICATE_IGNORE_ERROR": "No se pudo guardar la pareja ignorada. Comprueba que ambos archivos sean accesibles.",
         "DUPLICATE_MANAGER_TITLE": "Gestionar Imágenes Duplicadas",
         "DUPLICATE_DELETE_LEFT": "Papelera Izquierda",
         "DUPLICATE_DELETE_RIGHT": "Papelera Derecha",
@@ -2632,6 +2640,9 @@ _UI_TEXTS = {
         "DUPLICATE_FINISHED": "Detección de duplicados finalizada.",
         "DUPLICATE_MSG_HASHING": "Procesando {filename}",
         "DUPLICATE_MSG_ANALYZING": "Analizando {filename}",
+        "DUPLICATE_MSG_LOADING_PENDING": "Cargando duplicados pendentes: {filename}",
+        "DUPLICATE_CACHE_ERROR": "Erro na caché de duplicados: {error}",
+        "DUPLICATE_IGNORE_ERROR": "Non se puido gardar a parella ignorada. Comproba que ambos ficheiros sexan accesibles.",
         "DUPLICATE_MANAGER_TITLE": "Xestionar Imaxes Duplicadas",
         "DUPLICATE_DELETE_LEFT": "Papeleira Esquerda",
         "DUPLICATE_DELETE_RIGHT": "Papeleira Dereita",

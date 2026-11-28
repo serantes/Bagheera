@@ -1,5 +1,7 @@
 import os
+import sqlite3
 import sys
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -14,6 +16,7 @@ from bagheeraview.core.duplicatecache import (
 )
 from bagheeraview.core.constants import (
     DUPLICATE_METHOD_HASH, DUPLICATE_METHOD_AI, DUPLICATE_METHOD_BOTH,
+    UITexts,
 )
 
 
@@ -142,19 +145,1231 @@ def test_pending_legacy_value_parses(tmp_path):
         cache.lmdb_close()
 
 
-def test_legacy_ai_scan_is_rechecked_but_hash_cache_remains_valid(tmp_path):
+def test_legacy_pending_cache_is_preserved_and_rechecked_by_scope(tmp_path):
+    file1, file2, file3 = _make_files(tmp_path, ["f1.png", "f2.png", "f3.png"])
     cache = _make_cache(tmp_path)
     try:
+        for path, hash_value in ((file1, "0" * 16), (file2, "f" * 16),
+                                 (file3, "0" * 16)):
+            cache.add_hash_for_path(path, hash_value, os.path.getmtime(path))
+        cache.mark_as_pending(file1, file2, similarity=90)
+        cache.mark_as_pending(file1, file3, similarity=90)
+        cache.set_pending_scan_metadata(90)
         with cache._lmdb_env.begin(write=True) as txn:
-            txn.put(b"__scan_completed_threshold__", b"90|80",
-                    db=cache._pending_db)
+            txn.delete(b"__duplicate_pending_schema__")
+    finally:
+        cache.lmdb_close()
+
+    cache = _make_cache(tmp_path)
+    try:
+        assert len(cache.get_all_pending_duplicates()) == 2
+        assert not cache.is_pending_scan_completed(90)
+        assert cache.get_hash_info_for_path(file1, os.path.getmtime(file1))[0] == "0" * 16
+        detector = DuplicateDetector([file1, file2], cache, MagicMock(),
+                                     color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.extend)
+        detector.run()
+        assert results == []
+        remaining = cache.get_all_pending_duplicates()
+        assert len(remaining) == 1
+        assert {str(remaining[0].path1), str(remaining[0].path2)} == {file1, file3}
+    finally:
+        cache.lmdb_close()
+
+    cache = _make_cache(tmp_path)
+    try:
+        assert len(cache.get_all_pending_duplicates()) == 1
+    finally:
+        cache.lmdb_close()
+
+
+def test_legacy_pending_survives_cancelled_reanalysis(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_pending(*paths, similarity=90)
+        with cache._lmdb_env.begin(write=True) as txn:
+            txn.delete(b"__duplicate_pending_schema__")
+    finally:
+        cache.lmdb_close()
+    cache = _make_cache(tmp_path)
+    try:
+        detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        original = cache.persistent_bktree_query
+
+        def cancel(*args):
+            detector._is_running = False
+            return original(*args)
+
+        with patch.object(cache, "persistent_bktree_query", side_effect=cancel):
+            detector.run()
+        assert len(cache.get_all_pending_duplicates()) == 1
+    finally:
+        cache.lmdb_close()
+
+
+def test_legacy_ai_score_survives_hash_only_reanalysis(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_pending(*paths, similarity=90, method=DUPLICATE_METHOD_BOTH,
+                              ai_similarity=97)
+        with cache._lmdb_env.begin(write=True) as txn:
+            txn.delete(b"__duplicate_pending_schema__")
+    finally:
+        cache.lmdb_close()
+    cache = _make_cache(tmp_path)
+    try:
+        detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        detector.run()
+        stored = cache.get_all_pending_duplicates()
+        assert len(stored) == 1 and stored[0].ai_similarity == 97
+        valid = cache.get_all_pending_duplicates(set(paths), include_legacy=False)
+        assert len(valid) == 1 and valid[0].ai_similarity is None
+        cache.remove_legacy_pending_for_scope(paths, paths)
+        stored = cache.get_all_pending_duplicates()
+        assert len(stored) == 1 and stored[0].ai_similarity is None
+    finally:
+        cache.lmdb_close()
+
+
+def test_previous_incremental_ai_scores_are_rechecked_without_hash_reanalysis(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        first = DuplicateDetector(paths, cache, MagicMock(), ai_enabled=True,
+                                  color_check=False)
+        first.ai_available = True
+        with patch("bagheeraview.core.faiss_worker.FaissPairSearcher") as searcher:
+            searcher.return_value.run.return_value = [(paths[0], paths[1], 95)]
+            first.run()
+        with cache._lmdb_env.begin(write=True) as txn:
+            txn.put(b"__duplicate_pending_schema__", b"1")
+    finally:
+        cache.lmdb_close()
+
+    cache = _make_cache(tmp_path)
+    try:
+        detector = DuplicateDetector(paths, cache, MagicMock(), ai_enabled=True,
+                                     color_check=False)
+        detector.ai_available = True
+        with patch.object(cache, "persistent_bktree_query") as query, \
+                patch("bagheeraview.core.faiss_worker.FaissPairSearcher") as searcher:
+            searcher.return_value.run.return_value = []
+            searcher.return_value.neighbor_snapshot = {
+                "top_k": 10, "neighbors": {path: [] for path in paths}}
+            detector.run()
+        query.assert_not_called()
+        searcher.assert_called_once()
+        remaining = cache.get_all_pending_duplicates()
+        assert len(remaining) == 1
+        assert remaining[0].similarity == 100
+        assert remaining[0].ai_similarity is None
+        assert not cache.has_unchecked_legacy_ai(paths)
+    finally:
+        cache.lmdb_close()
+
+
+@pytest.mark.parametrize("operation", ["chmod", "rename", "mtime"])
+def test_ignored_pair_survives_metadata_and_rename(tmp_path, operation):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        assert cache.mark_as_exception(*paths, similarity=95)
+        if operation == "chmod":
+            os.chmod(paths[0], os.stat(paths[0]).st_mode ^ 0o100)
+        elif operation == "rename":
+            moved = str(tmp_path / "moved.png")
+            os.rename(paths[0], moved)
+            paths[0] = moved
+            cache.get_all_exceptions_set(paths)
+        else:
+            stat = os.stat(paths[0])
+            os.utime(paths[0], ns=(stat.st_atime_ns, stat.st_mtime_ns - 1_000_000_000))
+        assert cache.is_exception(*paths)
+    finally:
+        cache.lmdb_close()
+
+
+def test_pending_symlink_is_available_in_real_path_scan(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    alias = str(tmp_path / "alias.png")
+    os.symlink(paths[0], alias)
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths, cache, MagicMock(), color_check=False).run()
+        cache.mark_as_pending(alias, paths[1], similarity=100)
+        assert len(cache.get_all_pending_duplicates(set(paths))) == 1
+        detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query") as query:
+            detector.run()
+        query.assert_not_called()
+        assert len(results) == 1
+    finally:
+        cache.lmdb_close()
+
+
+def test_forced_small_scan_keeps_completed_large_scope(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png", "d.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths, cache, MagicMock(), color_check=False).run()
+        DuplicateDetector(paths[:1], cache, MagicMock(), color_check=False,
+                          force_full=True).run()
+        detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        with patch.object(cache, "persistent_bktree_query") as query:
+            detector.run()
+        query.assert_not_called()
+    finally:
+        cache.lmdb_close()
+
+
+def test_pending_loading_text_is_translated():
+    from bagheeraview.core.constants import _UI_TEXTS
+
+    for language in ("en", "es", "gl"):
+        text = _UI_TEXTS[language]["DUPLICATE_MSG_LOADING_PENDING"]
+        assert "image.png" in text.format(filename="image.png")
+        assert not text.startswith("_DUPLICATE_")
+
+
+@pytest.mark.parametrize("force_full", [False, True])
+def test_changed_image_does_not_restore_stale_pending(tmp_path, force_full):
+    paths = [str(tmp_path / name) for name in ("a.png", "b.png")]
+
+    def save_image(path, reverse):
+        image = Image.new("RGB", (9, 8))
+        image.putdata([((8 - x if reverse else x) * 30,) * 3
+                       for _y in range(8) for x in range(9)])
+        image.save(path)
+
+    class Pool:
+        def maxThreadCount(self):
+            return 2
+
+        def start(self, worker):
+            worker.run()
+
+    for path in paths:
+        save_image(path, False)
+    cache = _make_cache(tmp_path)
+    pool = SimpleNamespace(get_pool=Pool)
+
+    def scan(force=False):
+        detector = DuplicateDetector(paths, cache, pool, threshold=90,
+                                     force_full=force, color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.extend)
+        detector.run()
+        return results
+
+    try:
+        assert len(scan()) == 1
+        old_mtime = os.path.getmtime(paths[1])
+        save_image(paths[1], True)
+        os.utime(paths[1], (old_mtime + 2, old_mtime + 2))
+        assert scan(force_full) == []
+        assert cache.get_all_pending_duplicates() == []
+        assert scan() == []
+    finally:
+        cache.lmdb_close()
+
+
+def test_pending_with_replaced_file_identity_is_removed(tmp_path):
+    file1, file2 = _make_files(tmp_path, ["f1.png", "f2.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_pending(file1, file2, similarity=100)
+        replacement = tmp_path / "replacement.png"
+        replacement.write_bytes(b"new")
+        os.replace(replacement, file2)
+        assert cache.get_all_pending_duplicates() == []
+        with cache._lmdb_env.begin() as txn:
+            assert txn.stat(db=cache._pending_db)["entries"] == 0
+    finally:
+        cache.lmdb_close()
+
+
+@pytest.mark.parametrize("include_missing", [False, True])
+def test_scoped_pending_load_preserves_unavailable_pairs(tmp_path, include_missing):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "offline.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_pending(paths[1], paths[2], similarity=100)
+        key = cache._get_pair_lmdb_key(paths[1], paths[2])
+        os.rename(paths[2], tmp_path / "offline-hidden.png")
+        scope = set(paths if include_missing else paths[:2])
+        assert cache.get_all_pending_duplicates(scope) == []
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(key, db=cache._pending_db) is not None
+    finally:
+        cache.lmdb_close()
+
+
+@pytest.mark.parametrize("changed_index", [0, 1])
+def test_ignored_pair_expires_on_file_change_and_preserves_other_pairs(
+        tmp_path, monkeypatch, changed_index):
+    from bagheeraview.core import duplicatecache
+
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    with sqlite3.connect(embedding_db) as conn:
+        conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, mtime REAL, embedding BLOB)")
+        conn.executemany("INSERT INTO embeddings VALUES (?, 0, ?)",
+                         [(path, b"vector") for path in paths])
+
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_exception(paths[0], paths[1], similarity=95)
+        unchanged_pair = (paths[1 - changed_index], paths[2])
+        cache.mark_as_exception(*unchanged_pair, similarity=90)
+        cache.set_pending_scan_metadata(90)
+
+        path = paths[changed_index]
+        stat = os.stat(path)
+        with open(path, "wb") as file:
+            file.write(b"changed")
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        ignored = cache.get_all_exceptions()
+
+        assert len(ignored) == 1
+        assert {ignored[0].path1, ignored[0].path2} == set(unchanged_pair)
+        assert not cache.is_exception(paths[0], paths[1])
+        assert cache.is_exception(*unchanged_pair)
         assert cache.is_pending_scan_completed(90)
-        assert not cache.is_pending_scan_completed(90, 80)
+        assert cache.get_hash_info_for_path(path, os.path.getmtime(path))[0] is None
+        assert cache.get_hash_info_for_path(paths[2], os.path.getmtime(paths[2]))[0]
+        with sqlite3.connect(embedding_db) as conn:
+            remaining = {row[0] for row in conn.execute("SELECT path FROM embeddings")}
+        assert remaining == set(paths) - {path}
+    finally:
+        cache.lmdb_close()
+
+
+def test_modified_ignored_file_is_reanalysed_with_preserved_mtime(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / name) for name in ("a.png", "b.png")]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+
+    class Pool:
+        def maxThreadCount(self):
+            return 2
+
+        def start(self, worker):
+            worker.run()
+
+    cache = _make_cache(tmp_path)
+    pool = SimpleNamespace(get_pool=Pool)
+
+    def scan():
+        detector = DuplicateDetector(paths, cache, pool, threshold=90,
+                                     color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.extend)
+        detector.run()
+        return results
+
+    try:
+        assert len(scan()) == 1
+        cache.mark_as_exception(*paths, similarity=100)
+        cache.mark_as_pending(*paths, is_pending=False)
+        assert scan() == []
+        stat = os.stat(paths[0])
+        Image.new("RGB", (9, 8), "blue").save(paths[0])
+        os.utime(paths[0], ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        assert len(scan()) == 1
+        assert not cache.is_exception(*paths)
+    finally:
+        cache.lmdb_close()
+
+
+def test_legacy_ignored_pair_gets_file_stamps_without_losing_decision(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_exception(*paths, similarity=95)
+        key = cache._get_pair_lmdb_key(*paths)
+        with cache._lmdb_env.begin(write=True) as txn:
+            value = txn.get(key, db=cache._exceptions_db)
+            txn.put(key, b'|'.join(value.split(b'|')[:4]), db=cache._exceptions_db)
+        assert cache.is_exception(*paths)
+        with cache._lmdb_env.begin() as txn:
+            assert len(txn.get(key, db=cache._exceptions_db).split(b'|')) == 8
+        with open(paths[1], "ab") as file:
+            file.write(b"changed")
+        assert not cache.is_exception(*paths)
+    finally:
+        cache.lmdb_close()
+
+
+def test_legacy_ignored_pair_preserved_after_metadata_change(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_exception(*paths, similarity=95)
+        key = cache._get_pair_lmdb_key(*paths)
+        os.chmod(paths[0], os.stat(paths[0]).st_mode ^ 0o100)
+        old_time = min(os.stat(path).st_ctime_ns // 1_000_000_000
+                       for path in paths) - 1
+        with cache._lmdb_env.begin(write=True) as txn:
+            value = f"{paths[0]}|{paths[1]}|95|{old_time}".encode()
+            txn.put(key, value, db=cache._exceptions_db)
+        assert cache.is_exception(*paths)
+        with cache._lmdb_env.begin() as txn:
+            assert len(txn.get(key, db=cache._exceptions_db).split(b'|')) == 8
+    finally:
+        cache.lmdb_close()
+
+
+def test_replaced_legacy_ignored_file_is_removed(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_exception(*paths, similarity=95)
+        key = cache._get_pair_lmdb_key(*paths)
+        with cache._lmdb_env.begin(write=True) as txn:
+            value = txn.get(key, db=cache._exceptions_db)
+            txn.put(key, b'|'.join(value.split(b'|')[:4]), db=cache._exceptions_db)
+        replacement = tmp_path / "replacement.png"
+        replacement.write_bytes(b"replacement")
+        os.replace(replacement, paths[0])
+        assert cache.get_all_exceptions() == []
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(key, db=cache._exceptions_db) is None
+    finally:
+        cache.lmdb_close()
+
+
+def test_legacy_ignored_pair_without_paths_uses_hash_cache(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        key = cache._get_pair_lmdb_key(*paths)
+        with cache._lmdb_env.begin(write=True) as txn:
+            txn.put(key, b"legacy", db=cache._exceptions_db)
+        assert cache.is_exception(*paths)
+        with open(paths[0], "ab") as file:
+            file.write(b"changed")
+        assert not cache.is_exception(*paths)
+    finally:
+        cache.lmdb_close()
+
+
+def test_unavailable_ignored_file_does_not_remove_exception(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_exception(*paths, similarity=95)
+        key = cache._get_pair_lmdb_key(*paths)
+        os.rename(paths[0], tmp_path / "offline.png")
+        cache.get_all_exceptions_set()
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(key, db=cache._exceptions_db) is not None
+    finally:
+        cache.lmdb_close()
+
+
+def test_replaced_ignored_file_removes_original_exception_key(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_exception(*paths, similarity=95)
+        old_key = cache._get_pair_lmdb_key(*paths)
+        replacement = tmp_path / "replacement.png"
+        replacement.write_bytes(b"new")
+        os.replace(replacement, paths[0])
+        assert cache.get_all_exceptions() == []
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(old_key, db=cache._exceptions_db) is None
+    finally:
+        cache.lmdb_close()
+
+
+def test_embedding_invalidation_failure_preserves_ignored_pair(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    with sqlite3.connect(embedding_db) as conn:
+        conn.execute("CREATE TABLE unrelated (id INTEGER)")
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        cache.mark_as_exception(*paths, similarity=95)
+        key = cache._get_pair_lmdb_key(*paths)
+        with open(paths[0], "ab") as file:
+            file.write(b"changed")
+        with pytest.raises(sqlite3.OperationalError):
+            cache.get_all_exceptions_set()
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(key, db=cache._exceptions_db) is not None
+    finally:
+        cache.lmdb_close()
+
+
+def test_embedding_invalidation_failure_finishes_detection_with_error(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH", str(embedding_db))
+    with sqlite3.connect(embedding_db) as conn:
+        conn.execute("CREATE TABLE unrelated (id INTEGER)")
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        assert cache.mark_as_exception(*paths, similarity=95)
+        key = cache._get_pair_lmdb_key(*paths)
+        with open(paths[0], "ab") as file:
+            file.write(b"changed")
+        detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        errors, finished, results = [], [], []
+        detector.detection_failed.connect(errors.append)
+        detector.detection_finished.connect(lambda: finished.append(True))
+        detector.duplicates_found.connect(results.append)
+        detector.run()
+        assert errors and "embeddings" in errors[0]
+        assert finished == [True]
+        assert not results
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(key, db=cache._exceptions_db) is not None
+    finally:
+        cache.lmdb_close()
+
+
+def test_review_ignored_reports_cache_failure():
+    from bagheeraview.core.app import MainWindow
+
+    window = MagicMock()
+    window.duplicate_cache.get_all_exceptions.side_effect = sqlite3.OperationalError(
+        "invalid embeddings")
+    with patch("bagheeraview.core.app.QMessageBox.warning") as warning:
+        MainWindow.review_ignored_duplicates(window)
+    assert "invalid embeddings" in warning.call_args.args[2]
+
+
+def test_failed_detection_reports_error_instead_of_success():
+    from bagheeraview.core.app import MainWindow
+
+    window = MagicMock()
+    window._duplicate_detection_error = "invalid embeddings"
+    with patch("bagheeraview.core.app.QMessageBox.warning") as warning:
+        MainWindow.on_duplicate_detection_finished(window)
+    assert "invalid embeddings" in warning.call_args.args[2]
+    window.status_lbl.setText.assert_called_once_with(UITexts.ERROR)
+    window.progress_bar.setValue.assert_not_called()
+    assert window.duplicate_detector is None
+
+
+def test_failed_ignore_keeps_pair_visible():
+    from bagheeraview.core.duplicatedialog import DuplicateManagerDialog
+
+    dialog = MagicMock()
+    dialog.current_dup_pair = DuplicateResult("a", "b", None, False, 95, 1)
+    dialog.cache.mark_as_exception.return_value = False
+    with patch("bagheeraview.core.duplicatedialog.QMessageBox.warning") as warning:
+        DuplicateManagerDialog._keep_both(dialog)
+    warning.assert_called_once()
+    dialog._handle_action.assert_not_called()
+
+
+def test_moved_and_modified_ignored_file_is_reanalysed(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / name) for name in ("a.png", "b.png")]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+
+    class Pool:
+        def maxThreadCount(self):
+            return 2
+
+        def start(self, worker):
+            worker.run()
+
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_exception(*paths, similarity=100)
+        moved = str(tmp_path / "moved.png")
+        os.rename(paths[0], moved)
+        stat = os.stat(moved)
+        Image.new("RGB", (9, 8), "blue").save(moved)
+        os.utime(moved, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        detector = DuplicateDetector([moved, paths[1]], cache,
+                                     SimpleNamespace(get_pool=Pool),
+                                     threshold=90, color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.extend)
+        detector.run()
+        assert len(results) == 1
+        assert not cache.is_exception(moved, paths[1])
+    finally:
+        cache.lmdb_close()
+
+
+def test_changed_file_discards_previous_scores_but_keeps_other_pairs(tmp_path):
+    paths = [str(tmp_path / f"{index}.png") for index in range(4)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+
+    class Pool:
+        def maxThreadCount(self):
+            return 2
+
+        def start(self, worker):
+            worker.run()
+
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_pending(paths[0], paths[1], similarity=100,
+                              ai_similarity=99)
+        cache.mark_as_pending(paths[2], paths[3], similarity=95)
+        old_mtime = os.path.getmtime(paths[0])
+        os.utime(paths[0], (old_mtime + 2, old_mtime + 2))
+        detector = DuplicateDetector(paths[:2], cache,
+                                     SimpleNamespace(get_pool=Pool),
+                                     threshold=90, color_check=False)
+        detector.run()
+        pending = cache.get_all_pending_duplicates()
+        changed_pair = next(p for p in pending if str(p.path1) in paths[:2]
+                            and str(p.path2) in paths[:2])
+        assert changed_pair.method == DUPLICATE_METHOD_HASH
+        assert changed_pair.ai_similarity is None
+        assert any({str(p.path1), str(p.path2)} == set(paths[2:])
+                   for p in pending)
+    finally:
+        cache.lmdb_close()
+
+
+def test_legacy_scan_metadata_is_rechecked(tmp_path):
+    cache = _make_cache(tmp_path)
+    try:
+        for value in (b"90", b"90|", b"90|80|2"):
+            with cache._lmdb_env.begin(write=True) as txn:
+                txn.put(b"__scan_completed_threshold__", value,
+                        db=cache._pending_db)
+            assert not cache.is_pending_scan_completed(90)
+            assert not cache.is_pending_scan_completed(90, 80)
 
         cache.set_pending_scan_metadata(90, 80)
+        assert cache.is_pending_scan_completed(90)
         assert cache.is_pending_scan_completed(90, 80)
         assert not cache.is_pending_scan_completed(90, 85)
     finally:
+        cache.lmdb_close()
+
+
+def test_completed_scan_loads_pending_without_comparing_or_returning_ignored(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_exception(paths[0], paths[1], similarity=100)
+
+        def detector():
+            return DuplicateDetector(paths, cache, MagicMock(), threshold=90,
+                                     color_check=False, ai_enabled=True)
+
+        first = detector()
+        with patch.object(first, "_run_ai_phase"):
+            first.run()
+
+        second = detector()
+        results, messages = [], []
+        second.duplicates_found.connect(results.extend)
+        second.progress_update.connect(lambda _c, _t, message: messages.append(message))
+        with patch.object(cache, "persistent_bktree_query") as query, \
+                patch.object(second, "_run_ai_phase") as ai_phase:
+            second.run()
+
+        assert len(results) == 2
+        assert all({result.path1, result.path2} != set(paths[:2]) for result in results)
+        query.assert_not_called()
+        ai_phase.assert_not_called()
+        assert any(message.startswith(UITexts.DUPLICATE_MSG_LOADING_PENDING.split(
+            "{filename}")[0]) for message in messages)
+        assert not any(message.startswith(UITexts.DUPLICATE_MSG_ANALYZING.split(
+            "{filename}")[0]) for message in messages)
+    finally:
+        cache.lmdb_close()
+
+
+def test_scope_changes_only_compare_new_or_modified_files(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{index}.png") for index in range(3)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+
+    class Pool:
+        def maxThreadCount(self):
+            return 2
+
+        def start(self, worker):
+            worker.run()
+
+    cache = _make_cache(tmp_path)
+    pool = SimpleNamespace(get_pool=Pool)
+
+    def scan(selected):
+        worker = DuplicateDetector(selected, cache, pool, threshold=90,
+                                   color_check=False)
+        results = []
+        worker.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            worker.run()
+        return results, query.call_count
+
+    try:
+        # The third file already has a cached hash from another search.
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        assert scan(paths[:2])[1] == 2
+        cache.lmdb_close()
+        cache = _make_cache(tmp_path)
+        results, calls = scan(paths)
+        assert calls == 1
+        assert len(results) == 3
+        assert scan(paths[1:])[1] == 0
+        results, calls = scan(paths)
+        assert calls == 0
+        assert len(results) == 3
+
+        with sqlite3.connect(duplicatecache.FAISS_EMBEDDINGS_DB_PATH) as conn:
+            conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, mtime REAL, embedding BLOB)")
+            conn.executemany("INSERT INTO embeddings VALUES (?, 0, ?)",
+                             [(path, b"vector") for path in paths])
+        old_stat = os.stat(paths[1])
+        Image.new("RGB", (9, 8), "blue").save(paths[1])
+        os.utime(paths[1], ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+        # Another search may refresh the shared hash before duplicate detection.
+        cache.add_hash_for_path(paths[1], "0" * 16, os.path.getmtime(paths[1]))
+        results, calls = scan(paths)
+        assert calls == 1
+        assert len(results) == 3
+        with sqlite3.connect(duplicatecache.FAISS_EMBEDDINGS_DB_PATH) as conn:
+            remaining = {row[0] for row in conn.execute("SELECT path FROM embeddings")}
+        assert remaining == {paths[0], paths[2]}
+        assert scan(paths)[1] == 0
+    finally:
+        cache.lmdb_close()
+
+
+def test_full_scan_survives_smaller_search_and_rechecks_modified_file(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{index}.png") for index in range(3)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+
+    class Pool:
+        def maxThreadCount(self):
+            return 2
+
+        def start(self, worker):
+            worker.run()
+
+    cache = _make_cache(tmp_path)
+    pool = SimpleNamespace(get_pool=Pool)
+
+    def scan(selected):
+        worker = DuplicateDetector(selected, cache, pool, threshold=90,
+                                   color_check=False)
+        results = []
+        worker.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            worker.run()
+        return results, query.call_count
+
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        assert scan(paths)[1] == 3
+        Image.new("RGB", (9, 8), "blue").save(paths[0])
+        assert scan(paths[:2])[1] == 1
+        cache.lmdb_close()
+        cache = _make_cache(tmp_path)
+        results, calls = scan(paths)
+        assert calls == 1
+        assert len(results) == 3
+        assert scan(paths)[1] == 0
+    finally:
+        cache.lmdb_close()
+
+
+def test_full_scan_rechecks_file_unavailable_during_smaller_search(tmp_path):
+    from bagheeraview.core import duplicatecache
+
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    original_stat = os.stat
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths, cache, MagicMock(), color_check=False).run()
+
+        def sometimes_unavailable(path, *args, **kwargs):
+            if os.fspath(path) == paths[1]:
+                raise FileNotFoundError(path)
+            return original_stat(path, *args, **kwargs)
+
+        smaller = DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False)
+        with patch.object(duplicatecache.os, "stat", side_effect=sometimes_unavailable):
+            smaller.run()
+        full = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        results = []
+        full.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            full.run()
+        assert query.call_count == 1
+        assert len(results) == 3
+    finally:
+        cache.lmdb_close()
+
+
+def test_smaller_search_with_new_file_preserves_full_scan_and_ignored_pairs(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png", "new.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_exception(paths[1], paths[2], similarity=100)
+        DuplicateDetector(paths[:3], cache, MagicMock(), color_check=False).run()
+        smaller = DuplicateDetector([paths[0], paths[3]], cache, MagicMock(),
+                                    color_check=False)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            smaller.run()
+        assert query.call_count == 1
+
+        full = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        results = []
+        full.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            full.run()
+        assert query.call_count == 1
+        assert len(results) == 5
+        assert all({result.path1, result.path2} != set(paths[1:3])
+                   for result in results)
+    finally:
+        cache.lmdb_close()
+
+
+def test_switching_to_smaller_scope_does_not_repeat_ai_on_return(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        full = DuplicateDetector(paths, cache, MagicMock(), color_check=False,
+                                 ai_enabled=True)
+        with patch.object(full, "_run_ai_phase"):
+            full.run()
+        smaller = DuplicateDetector(paths[:2], cache, MagicMock(),
+                                    color_check=False, ai_enabled=True)
+        with patch.object(smaller, "_run_ai_phase") as ai:
+            smaller.run()
+        ai.assert_not_called()
+        again = DuplicateDetector(paths, cache, MagicMock(), color_check=False,
+                                  ai_enabled=True)
+        with patch.object(cache, "persistent_bktree_query") as query, \
+                patch.object(again, "_run_ai_phase") as ai:
+            again.run()
+        query.assert_not_called()
+        ai.assert_not_called()
+    finally:
+        cache.lmdb_close()
+
+
+def test_existing_completion_marker_is_upgraded_without_reanalysis(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False).run()
+        with cache._lmdb_env.begin(write=True) as txn:
+            txn.delete(b"__scan_completed_paths__", db=cache._pending_db)
+        repeat = DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False)
+        with patch.object(cache, "persistent_bktree_query") as query:
+            repeat.run()
+        query.assert_not_called()
+        assert cache.get_completed_scan_snapshot(90)[0] is not None
+        expanded = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        results = []
+        expanded.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            expanded.run()
+        assert query.call_count == 1
+        assert len(results) == 3
+    finally:
+        cache.lmdb_close()
+
+
+def test_newly_included_file_rechecks_pending_from_an_older_scope(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "outside.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_pending(paths[0], paths[1], similarity=100)
+        cache.mark_as_pending(paths[0], paths[2], similarity=100)
+        DuplicateDetector([paths[1]], cache, MagicMock(), color_check=False).run()
+        # A separate search can update A's cached hash while it is out of scope.
+        cache.add_hash_for_path(paths[0], "f" * 16, os.path.getmtime(paths[0]))
+
+        detector = DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            detector.run()
+        assert query.call_count == 1
+        assert results == []
+        pending = cache.get_all_pending_duplicates()
+        assert len(pending) == 1
+        assert {str(pending[0].path1), str(pending[0].path2)} == {
+            paths[0], paths[2]}
+    finally:
+        cache.lmdb_close()
+
+
+def test_incremental_ai_search_uses_only_new_paths(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        first = DuplicateDetector(paths[:2], cache, MagicMock(),
+                                  color_check=False, ai_enabled=True)
+        first.ai_available = True
+        with patch("bagheeraview.core.faiss_worker.FaissPairSearcher") as searcher:
+            searcher.return_value.run.return_value = []
+            first.run()
+            assert searcher.call_args.kwargs["query_paths"] is None
+
+            second = DuplicateDetector(paths, cache, MagicMock(),
+                                       color_check=False, ai_enabled=True)
+            second.ai_available = True
+            second.run()
+            assert searcher.call_args.kwargs["query_paths"] == [paths[2]]
+    finally:
+        cache.lmdb_close()
+
+
+def test_changed_ignored_file_only_rechecks_that_file(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{index}.png") for index in range(3)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+
+    class Pool:
+        def maxThreadCount(self):
+            return 2
+
+        def start(self, worker):
+            worker.run()
+
+    cache = _make_cache(tmp_path)
+    pool = SimpleNamespace(get_pool=Pool)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths, cache, pool, color_check=False).run()
+        cache.mark_as_exception(paths[0], paths[1], similarity=100)
+        cache.mark_as_pending(paths[0], paths[1], False)
+        Image.new("RGB", (9, 8), "blue").save(paths[0])
+
+        detector = DuplicateDetector(paths, cache, pool, color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            detector.run()
+        assert query.call_count == 1
+        assert len(results) == 3
+        assert not cache.is_exception(paths[0], paths[1])
+    finally:
+        cache.lmdb_close()
+
+
+def test_cancelled_incremental_scan_retries_new_pairs(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False).run()
+        detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        original_query = cache.persistent_bktree_query
+
+        def cancel(*args):
+            detector._is_running = False
+            return original_query(*args)
+
+        with patch.object(cache, "persistent_bktree_query", side_effect=cancel):
+            detector.run()
+        assert not cache.is_pending_scan_completed(90)
+
+        retry = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        results = []
+        retry.duplicates_found.connect(results.extend)
+        retry.run()
+        assert len(results) == 3
+    finally:
+        cache.lmdb_close()
+
+
+def test_failed_incremental_scan_does_not_leave_completed_marker(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False).run()
+        detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        with patch.object(cache, "persistent_bktree_query",
+                          side_effect=RuntimeError("comparison failed")):
+            with pytest.raises(RuntimeError, match="comparison failed"):
+                detector.run()
+        assert not cache.is_pending_scan_completed(90)
+        assert cache.get_completed_scan_snapshot(90)[0] is None
+    finally:
+        cache.lmdb_close()
+
+
+@pytest.mark.parametrize("phase", ["hash_collection", "comparison"])
+def test_cancelled_scan_rechecks_all_files_and_preserves_pending(tmp_path, phase):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png",
+                                   "outside1.png", "outside2.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths[:3]:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.mark_as_pending(paths[3], paths[4], similarity=95)
+        cache.set_pending_scan_metadata(90)
+        detector = DuplicateDetector(paths[:3], cache, MagicMock(),
+                                     threshold=90, force_full=True,
+                                     color_check=False)
+        results = []
+        detector.duplicates_found.connect(results.append)
+        method = ("get_hash_info_for_path" if phase == "hash_collection"
+                  else "persistent_bktree_query")
+        original = getattr(cache, method)
+
+        def cancel(*args, **kwargs):
+            result = original(*args, **kwargs)
+            detector._is_running = False
+            return result
+
+        with patch.object(cache, method, side_effect=cancel):
+            detector.run()
+
+        assert not results
+        assert not cache.is_pending_scan_completed(90)
+        assert any({str(p.path1), str(p.path2)} == set(paths[3:])
+                   for p in cache.get_all_pending_duplicates())
+
+        retry = DuplicateDetector(paths[:3], cache, MagicMock(),
+                                  threshold=90, color_check=False)
+        retried_results = []
+        retry.duplicates_found.connect(retried_results.extend)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            retry.run()
+        assert query.call_count == 3
+        assert len(retried_results) == 3
+        assert cache.is_pending_scan_completed(90)
+    finally:
+        cache.lmdb_close()
+
+
+def test_cancelled_ai_phase_retries_ai_search(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path, value in zip(paths, ("0" * 16, "f" * 16)):
+            cache.add_hash_for_path(path, value, os.path.getmtime(path))
+        cache.set_pending_scan_metadata(90, 90)
+        detector = DuplicateDetector(paths, cache, MagicMock(), threshold=90,
+                                     force_full=True, ai_enabled=True,
+                                     ai_threshold=90)
+        detector.ai_available = True
+        results = []
+        detector.duplicates_found.connect(results.append)
+        with patch.object(detector, "_run_ai_phase",
+                          side_effect=lambda *_, **_kwargs: setattr(
+                              detector, "_is_running", False)):
+            detector.run()
+        assert not results
+        assert not cache.is_pending_scan_completed(90, 90)
+
+        retry = DuplicateDetector(paths, cache, MagicMock(), threshold=90,
+                                  ai_enabled=True, ai_threshold=90)
+        retry.ai_available = True
+        retried_results = []
+        retry.duplicates_found.connect(retried_results.extend)
+        with patch("bagheeraview.core.faiss_worker.FaissPairSearcher") as searcher:
+            searcher.return_value.run.return_value = [(paths[0], paths[1], 95)]
+            retry.run()
+        assert len(retried_results) == 1
+        assert retried_results[0].method == DUPLICATE_METHOD_AI
+        assert cache.is_pending_scan_completed(90, 90)
+    finally:
+        cache.lmdb_close()
+
+
+def test_cancelled_scan_rechecks_scope_after_smaller_scan(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cancelled = DuplicateDetector(paths, cache, MagicMock(),
+                                      threshold=90, color_check=False)
+        original_query = cache.persistent_bktree_query
+
+        def cancel(*args):
+            cancelled._is_running = False
+            return original_query(*args)
+
+        with patch.object(cache, "persistent_bktree_query", side_effect=cancel):
+            cancelled.run()
+
+        smaller_scan = DuplicateDetector(paths[:1], cache, MagicMock(),
+                                         threshold=90, color_check=False)
+        smaller_scan.run()
+
+        retry = DuplicateDetector(paths, cache, MagicMock(), threshold=90,
+                                  color_check=False)
+        results = []
+        retry.duplicates_found.connect(results.extend)
+        retry.run()
+        assert len(results) == 3
+    finally:
+        cache.lmdb_close()
+
+
+def test_stop_invalidates_marker_written_while_waiting(tmp_path):
+    cache = _make_cache(tmp_path)
+    try:
+        detector = DuplicateDetector([], cache, MagicMock())
+        with patch.object(detector, "wait",
+                          side_effect=lambda: cache.set_pending_scan_metadata(90)):
+            detector.stop()
+        assert not cache.is_pending_scan_completed(90)
+    finally:
+        cache.lmdb_close()
+
+
+def test_stopping_running_detector_allows_complete_retry(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    entered = threading.Event()
+    release = threading.Event()
+    timer = None
+    detector = None
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        cache.set_pending_scan_metadata(90)
+        detector = DuplicateDetector(paths, cache, MagicMock(), threshold=90,
+                                     force_full=True, color_check=False)
+        original_query = cache.persistent_bktree_query
+
+        def blocked_query(*args):
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("Detector was not released")
+            return original_query(*args)
+
+        with patch.object(cache, "persistent_bktree_query", side_effect=blocked_query):
+            detector.start()
+            assert entered.wait(5)
+            timer = threading.Timer(0.1, release.set)
+            timer.start()
+            detector.stop()
+
+        assert not cache.is_pending_scan_completed(90)
+        retry = DuplicateDetector(paths, cache, MagicMock(), threshold=90,
+                                  color_check=False)
+        results = []
+        retry.duplicates_found.connect(results.extend)
+        retry.run()
+        assert len(results) == 1
+    finally:
+        release.set()
+        if timer is not None:
+            timer.join()
+        if detector is not None:
+            detector.wait()
         cache.lmdb_close()
 
 
@@ -293,6 +1508,173 @@ def test_faiss_pair_search_reports_multiple_batches(tmp_path, monkeypatch):
     assert progress == [(0, 130), (128, 130), (130, 130)]
 
 
+def test_faiss_incremental_search_compares_only_pairs_with_new_file(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import faiss_worker
+
+    paths = _make_files(tmp_path, ["a.png", "b.png", "new.png"])
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    vectors = np.zeros((3, 1024), dtype=np.float32)
+    vectors[0, :2] = (1, 0)
+    vectors[1, :2] = (0.9, 0.43589)
+    vectors[2, :2] = (0.99, 0.14107)
+    conn = faiss_worker._open_embeddings_db()
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
+        (path, os.path.getmtime(path), vector.tobytes())
+        for path, vector in zip(paths, vectors)])
+    conn.commit()
+    conn.close()
+    original_build = faiss_worker._build_faiss_index
+    searches = []
+
+    class Index:
+        def __init__(self, vectors):
+            self.size = len(vectors)
+            self.index = original_build(vectors)
+
+        def search(self, batch, k):
+            searches.append((len(batch), self.size))
+            return self.index.search(batch, k)
+
+    monkeypatch.setattr(faiss_worker, "_build_faiss_index", Index)
+    baseline = faiss_worker.FaissPairSearcher(paths[:2], 85, top_k=1)
+    baseline.run()
+    searches.clear()
+    searcher = faiss_worker.FaissPairSearcher(
+        paths, 85, top_k=1, query_paths=[paths[2]],
+        neighbor_snapshot=baseline.neighbor_snapshot)
+    pairs = {frozenset((p1, p2)) for p1, p2, _ in searcher.run()}
+    expected = faiss_worker.FaissPairSearcher(paths, 85, top_k=1).run()
+    assert pairs == {frozenset((p1, p2)) for p1, p2, _ in expected}
+    assert searches[:2] == [(1, 3), (2, 1)]
+
+
+@pytest.mark.parametrize("removed", [0, 4])
+def test_faiss_incremental_matches_full_topk_after_scope_change(
+        tmp_path, monkeypatch, removed):
+    from bagheeraview.core import faiss_worker
+
+    paths = _make_files(tmp_path, [f"{i:02}.png" for i in range(23)])
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    rng = np.random.default_rng(128)
+    vectors = np.zeros((len(paths), 1024), dtype=np.float32)
+    vectors[:, :8] = rng.normal(size=(len(paths), 8))
+    conn = faiss_worker._open_embeddings_db()
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
+        (path, os.path.getmtime(path), vector.tobytes())
+        for path, vector in zip(paths, vectors)])
+    conn.commit()
+    conn.close()
+    baseline_paths = paths[:22]
+    baseline = faiss_worker.FaissPairSearcher(baseline_paths, 0)
+    baseline.run()
+    current = baseline_paths[removed:] + paths[22:]
+    incremental = faiss_worker.FaissPairSearcher(
+        current, 0, query_paths=paths[22:],
+        neighbor_snapshot=baseline.neighbor_snapshot)
+    actual = incremental.run()
+    expected = faiss_worker.FaissPairSearcher(current, 0).run()
+    normalize = lambda pairs: {frozenset((p1, p2)): score
+                               for p1, p2, score in pairs}
+    assert normalize(actual) == normalize(expected)
+
+
+def test_faiss_incremental_respects_global_topk_when_adding_and_removing(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import faiss_worker
+
+    paths = _make_files(tmp_path, [f"{i:02}.png" for i in range(13)])
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    angles = [0.0, 0.3] + list(np.linspace(0.1, 0.2, 10)) + [1.0]
+    vectors = np.zeros((len(paths), 1024), dtype=np.float32)
+    vectors[:, 0] = np.cos(angles)
+    vectors[:, 1] = np.sin(angles)
+    conn = faiss_worker._open_embeddings_db()
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
+        (path, os.path.getmtime(path), vector.tobytes())
+        for path, vector in zip(paths, vectors)])
+    conn.commit()
+    conn.close()
+    baseline = faiss_worker.FaissPairSearcher(paths[:12], 1)
+    before = baseline.run()
+    old_pair = frozenset(paths[:2])
+    assert old_pair not in {frozenset((a, b)) for a, b, _ in before}
+
+    for current in (paths, paths[:2] + paths[6:]):
+        incremental = faiss_worker.FaissPairSearcher(
+            current, 1, query_paths=[paths[-1]],
+            neighbor_snapshot=baseline.neighbor_snapshot)
+        actual = {frozenset((a, b)) for a, b, _ in incremental.run()}
+        full = {frozenset((a, b)) for a, b, _ in
+                faiss_worker.FaissPairSearcher(current, 1).run()}
+        assert actual == full
+        if len(current) == 9:
+            assert old_pair in actual
+        else:
+            assert sum(paths[-1] in pair for pair in actual) == 10
+
+
+def test_detector_persists_ai_neighbors_for_incremental_search(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache, faiss_worker
+
+    paths = _make_files(tmp_path, [f"{i:02}.png" for i in range(13)])
+    db_path = str(tmp_path / "vectors.db")
+    monkeypatch.setattr(faiss_worker, "DB_PATH", db_path)
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH", db_path)
+    rng = np.random.default_rng(42)
+    vectors = np.zeros((len(paths), 1024), dtype=np.float32)
+    vectors[:, :8] = rng.normal(size=(len(paths), 8))
+    conn = faiss_worker._open_embeddings_db()
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
+        (path, os.path.getmtime(path), vector.tobytes())
+        for path, vector in zip(paths, vectors)])
+    conn.commit()
+    conn.close()
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        first = DuplicateDetector(paths[:12], cache, MagicMock(), ai_enabled=True,
+                                  color_check=False)
+        first.ai_available = True
+        first.run()
+        assert cache.get_ai_neighbors() is not None
+
+        calls = []
+        original_build = faiss_worker._build_faiss_index
+
+        class Index:
+            def __init__(self, vectors):
+                self.size = len(vectors)
+                self.index = original_build(vectors)
+
+            def search(self, batch, k):
+                calls.append((len(batch), self.size))
+                return self.index.search(batch, k)
+
+        monkeypatch.setattr(faiss_worker, "_build_faiss_index", Index)
+        second = DuplicateDetector(paths, cache, MagicMock(), ai_enabled=True,
+                                   color_check=False)
+        second.ai_available = True
+        second.run()
+        assert calls == [(1, 13), (12, 1)]
+        forced = DuplicateDetector(paths[:1], cache, MagicMock(), ai_enabled=True,
+                                   force_full=True, color_check=False)
+        forced.ai_available = True
+        forced.run()
+        calls.clear()
+        repeat = DuplicateDetector(paths, cache, MagicMock(), ai_enabled=True,
+                                   color_check=False)
+        repeat.ai_available = True
+        with patch.object(cache, "get_ai_neighbors",
+                          wraps=cache.get_ai_neighbors) as neighbors:
+            repeat.run()
+        neighbors.assert_not_called()
+        assert calls == []
+    finally:
+        cache.lmdb_close()
+
+
 @pytest.mark.parametrize("ai_enabled", [False, True])
 @pytest.mark.parametrize("cached_hashes", [False, True])
 def test_detector_progress_reserves_ai_phase(
@@ -308,6 +1690,7 @@ def test_detector_progress_reserves_ai_phase(
     cache.get_hash_info_for_path.side_effect = (
         lambda path, *_args: ("0" * 16 if cached_hashes else None, None, path))
     cache.get_all_pending_duplicates.return_value = []
+    cache.get_completed_scan_snapshot.return_value = (None, None, None)
     cache.is_pending_scan_completed.return_value = False
     cache.persistent_bktree_query.return_value = []
     cache.add_hashes_batch.side_effect = lambda entries, progress_callback: [
@@ -326,6 +1709,7 @@ def test_detector_progress_reserves_ai_phase(
                      search_progress_callback, **_kwargs):
             self.vectors = progress_callback
             self.search = search_progress_callback
+            self.neighbor_snapshot = None
 
         def run(self):
             self.vectors(1, 2, "ignored")
@@ -373,3 +1757,226 @@ def test_pending_passes_thresholds(tmp_path):
         assert detector._pending_passes_thresholds(hash_res) is True
     finally:
         cache.lmdb_close()
+
+
+def test_detector_early_exit_ignores_unavailable_paths(tmp_path):
+    """Paths deleted after the view was loaded must not force a rescan."""
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    missing = str(tmp_path / "gone.png")
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths + [missing], cache, MagicMock(),
+                          color_check=False).run()
+        repeat = DuplicateDetector(paths + [missing], cache, MagicMock(),
+                                   color_check=False)
+        # Only the full analysis path revalidates legacy pending pairs.
+        with patch.object(cache, "remove_legacy_pending_for_scope",
+                          wraps=cache.remove_legacy_pending_for_scope) as full:
+            repeat.run()
+        full.assert_not_called()
+
+        # A path that becomes available later is analyzed as a new file.
+        open(missing, "wb").write(b"dummy")
+        cache.add_hash_for_path(missing, "0" * 16, os.path.getmtime(missing))
+        appeared = DuplicateDetector(paths + [missing], cache, MagicMock(),
+                                     color_check=False)
+        with patch.object(cache, "persistent_bktree_query",
+                          wraps=cache.persistent_bktree_query) as query:
+            appeared.run()
+        assert [call.args[0] for call in query.call_args_list] == ["0" * 16]
+    finally:
+        cache.lmdb_close()
+
+
+def test_ai_neighbors_binary_round_trip(tmp_path):
+    from bagheeraview.core.duplicatecache import (
+        _decode_ai_neighbors, _encode_ai_neighbors)
+
+    snapshot = {"top_k": 2, "neighbors": {
+        "/a": [["/a", 1.0000005960464478], ["/b", 0.5]],
+        "/b": [["/b", 1.0], ["/\udcffraw", 0.25]],
+        "/empty": [],
+    }}
+    assert _decode_ai_neighbors(_encode_ai_neighbors(snapshot)) == snapshot
+    with pytest.raises(ValueError):
+        _decode_ai_neighbors(_encode_ai_neighbors(snapshot)[:-3])
+
+    cache = _make_cache(tmp_path)
+    try:
+        cache.set_pending_scan_metadata(90, ai_neighbors=snapshot)
+        assert cache.get_ai_neighbors() == snapshot
+    finally:
+        cache.lmdb_close()
+
+
+def test_realpath_map_matches_os_realpath(tmp_path):
+    from bagheeraview.core.duplicatecache import _realpath_map
+
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    (real_dir / "a.png").write_bytes(b"x")
+    (tmp_path / "linkdir").symlink_to(real_dir)
+    (real_dir / "link.png").symlink_to(real_dir / "a.png")
+    paths = [str(real_dir / "a.png"), str(tmp_path / "linkdir" / "a.png"),
+             str(real_dir / "link.png"), str(real_dir / "missing.png")]
+    assert _realpath_map(paths) == {p: os.path.realpath(p) for p in paths}
+
+
+def test_faiss_searcher_ignores_repeated_paths(tmp_path):
+    from bagheeraview.core.faiss_worker import FaissPairSearcher
+
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    searcher = FaissPairSearcher(paths + [paths[0]], 80)
+    assert searcher.paths == paths
+
+
+class _InlinePool:
+    def maxThreadCount(self):
+        return 2
+
+    def start(self, worker):
+        worker.run()
+
+
+def _scan_query_count(cache, selected, **kwargs):
+    worker = DuplicateDetector(selected, cache,
+                               SimpleNamespace(get_pool=_InlinePool),
+                               threshold=90, color_check=False, **kwargs)
+    with patch.object(cache, "persistent_bktree_query",
+                      wraps=cache.persistent_bktree_query) as query, \
+            patch("bagheeraview.core.duplicatecache.HashWorker.run",
+                  autospec=True, side_effect=_count_hash) as hashed:
+        worker.run()
+    return query.call_count, hashed.call_count
+
+
+_ORIGINAL_HASH_RUN = None
+
+
+def _count_hash(worker):
+    return _ORIGINAL_HASH_RUN(worker)
+
+
+@pytest.fixture
+def _hash_counter():
+    global _ORIGINAL_HASH_RUN
+    from bagheeraview.core.duplicatecache import HashWorker
+    _ORIGINAL_HASH_RUN = HashWorker.run
+    yield
+
+
+def test_repeated_smaller_scan_does_not_reprocess_changed_file(
+        tmp_path, monkeypatch, _hash_counter):
+    """A file changed after a larger scan is processed once per scope."""
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{index}.png") for index in range(4)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+    cache = _make_cache(tmp_path)
+    try:
+        assert _scan_query_count(cache, paths) == (4, 4)
+        Image.new("RGB", (9, 8), "blue").save(paths[0])
+        os.utime(paths[0], (1, 1))
+        assert _scan_query_count(cache, paths[:2]) == (1, 1)
+        # Repeating the same smaller scan must not hash or query it again.
+        assert _scan_query_count(cache, paths[:2]) == (0, 0)
+        # A new file added in the smaller scope is also processed once. The
+        # scope changed, so the partially checked file is queried again too.
+        extra = str(tmp_path / "extra.png")
+        Image.new("RGB", (9, 8), "green").save(extra)
+        assert _scan_query_count(cache, paths[:2] + [extra]) == (2, 1)
+        assert _scan_query_count(cache, paths[:2] + [extra]) == (0, 0)
+        # The larger scan still rechecks the changed file against all files.
+        assert _scan_query_count(cache, paths) == (1, 0)
+        assert _scan_query_count(cache, paths) == (0, 0)
+    finally:
+        cache.lmdb_close()
+
+
+def test_unreadable_image_is_not_hashed_again_until_it_changes(
+        tmp_path, monkeypatch, _hash_counter):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{index}.png") for index in range(2)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+    broken = str(tmp_path / "broken.png")
+    with open(broken, "wb") as file:
+        file.write(b"not an image")
+    cache = _make_cache(tmp_path)
+    try:
+        assert _scan_query_count(cache, paths + [broken]) == (2, 3)
+        assert _scan_query_count(cache, paths + [broken]) == (0, 0)
+        # A forced full scan retries it.
+        assert _scan_query_count(cache, paths + [broken], force_full=True)[1] == 1
+        # Fixing the file makes it a normal image again.
+        Image.new("RGB", (9, 8), "red").save(broken)
+        os.utime(broken, (5, 5))
+        assert _scan_query_count(cache, paths + [broken]) == (1, 1)
+        assert cache.get_hash_failures() == {}
+    finally:
+        cache.lmdb_close()
+
+
+def test_unreadable_image_embedding_failure_is_remembered(tmp_path, monkeypatch):
+    from bagheeraview.core import faiss_worker
+
+    good = tmp_path / "good.png"
+    Image.new("RGB", (4, 4), "red").save(good)
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(b"not an image")
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    monkeypatch.setattr(faiss_worker, "_download_model_if_needed", lambda: None)
+    embedded = []
+    vector = np.ones(1024, dtype=np.float32)
+
+    class Embedder:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def embed(self, image):
+            embedded.append(image)
+            return SimpleNamespace(embeddings=[SimpleNamespace(embedding=vector)])
+
+    vision = SimpleNamespace(
+        ImageEmbedderOptions=lambda **kwargs: kwargs,
+        ImageEmbedder=SimpleNamespace(create_from_options=lambda _o: Embedder()))
+    python = SimpleNamespace(BaseOptions=lambda **kwargs: kwargs, vision=vision)
+    mp = SimpleNamespace(ImageFormat=SimpleNamespace(SRGB="srgb"),
+                         Image=lambda **kwargs: kwargs["data"],
+                         tasks=SimpleNamespace(python=python))
+    monkeypatch.setitem(sys.modules, "mediapipe", mp)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks", mp.tasks)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks.python", python)
+
+    progress = []
+    conn = faiss_worker._open_embeddings_db()
+    try:
+        faiss_worker._refresh_embeddings(
+            conn, [str(good), str(broken)],
+            progress_callback=lambda cur, total, _msg: progress.append(total))
+        assert len(embedded) == 1
+        rows = dict(conn.execute("SELECT path, embedding FROM embeddings"))
+        assert rows[str(broken)] is None
+        progress.clear()
+        faiss_worker._refresh_embeddings(
+            conn, [str(good), str(broken)],
+            progress_callback=lambda cur, total, _msg: progress.append(total))
+        assert progress == [] and len(embedded) == 1
+        # Once the file changes it is processed again.
+        Image.new("RGB", (4, 4), "blue").save(broken)
+        os.utime(broken, (7, 7))
+        faiss_worker._refresh_embeddings(conn, [str(good), str(broken)])
+        assert len(embedded) == 2
+    finally:
+        conn.close()

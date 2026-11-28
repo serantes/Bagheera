@@ -24,6 +24,8 @@ import glob
 import shutil
 import tempfile
 import time
+import sqlite3
+import lmdb
 import shiboken6
 import uuid
 from datetime import datetime
@@ -2917,7 +2919,13 @@ class MainWindow(QMainWindow):
     def review_ignored_duplicates(self):
         if not self.duplicate_cache:
             return
-        ignored = self.duplicate_cache.get_all_exceptions()
+        try:
+            ignored = self.duplicate_cache.get_all_exceptions()
+        except (sqlite3.Error, lmdb.Error, OSError) as exc:
+            QMessageBox.warning(
+                self, UITexts.ERROR,
+                UITexts.DUPLICATE_CACHE_ERROR.format(error=str(exc)))
+            return
         if not ignored:
             QMessageBox.information(
                 self, UITexts.DUPLICATE_DETECTION_TITLE, UITexts.DUPLICATE_NONE_FOUND)
@@ -8023,6 +8031,9 @@ class MainWindow(QMainWindow):
             self.on_duplicate_detection_progress)
         self.duplicate_detector.duplicates_found.connect(
             self.on_duplicates_found)
+        self._duplicate_detection_error = None
+        self.duplicate_detector.detection_failed.connect(
+            self.on_duplicate_detection_error)
         self.duplicate_detector.detection_finished.connect(
             self.on_duplicate_detection_finished)
 
@@ -8066,14 +8077,22 @@ class MainWindow(QMainWindow):
 
     def on_duplicate_detection_finished(self):
         """Cleans up after duplicate detection is complete."""
-        self.progress_bar.setValue(100)
-        self.progress_bar.setCustomColor(
-            QColor("#2ecc71"))  # Green for success
+        error = self._duplicate_detection_error
+        if not error:
+            self.progress_bar.setValue(100)
+            self.progress_bar.setCustomColor(QColor("#2ecc71"))
         self.hide_progress_timer.start(2000)  # Hide after 2 seconds
         self.btn_cancel_duplicates.hide()
         self.status_counter_lbl.hide()
-        self.status_lbl.setText(UITexts.DUPLICATE_FINISHED)
+        self.status_lbl.setText(UITexts.ERROR if error else UITexts.DUPLICATE_FINISHED)
         self.duplicate_detector = None
+        if error:
+            QMessageBox.warning(
+                self, UITexts.ERROR,
+                UITexts.DUPLICATE_CACHE_ERROR.format(error=error))
+
+    def on_duplicate_detection_error(self, error):
+        self._duplicate_detection_error = error
 
     def cancel_duplicate_detection(self):
         """Stops the duplicate detection thread."""

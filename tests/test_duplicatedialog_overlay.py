@@ -6,7 +6,7 @@ Panes button gating, lazy view updates, overlay controls and the i18n parity
 of the new UI strings.
 """
 import os
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
@@ -226,6 +226,71 @@ def test_bottom_bar_order(dialog):
     assert index[dialog.btn_link_panes] < index[dialog.btn_del_left] < \
         index[dialog.btn_del_right] < index[dialog.btn_overwrite] < \
         index[dialog.btn_keep_both] < index[dialog.btn_skip]
+
+
+def test_keep_both_ctrl_click_ignores_all_pairs(dialog, tmp_path):
+    """Ctrl-clicking Keep Both marks every listed pair as ignored."""
+    paths = [tmp_path / name for name in ("c.png", "d.png")]
+    _write_png(paths[0], "#00ff00")
+    _write_png(paths[1], "#ffff00")
+    second = _FakeDuplicate(str(paths[0]), str(paths[1]), 88.0)
+    first = dialog.duplicates[0]
+    dialog.duplicates.append(second)
+    dialog._populate_list()
+    dialog.cache.mark_as_exception.return_value = True
+
+    dialog.show()
+    QApplication.processEvents()
+    QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton, Qt.ControlModifier)
+
+    dialog.cache.mark_as_exception.assert_has_calls([
+        call(first.path1, first.path2, True, similarity=92.0),
+        call(second.path1, second.path2, True, similarity=88.0),
+    ], any_order=True)
+    assert dialog.cache.mark_as_exception.call_count == 2
+    dialog.cache.mark_as_pending.assert_has_calls([
+        call(first.path1, first.path2, False),
+        call(second.path1, second.path2, False),
+    ], any_order=True)
+    assert not dialog.duplicates
+
+
+def test_keep_both_normal_click_only_ignores_current_pair(dialog):
+    """A normal Keep Both click preserves the single-pair behavior."""
+    current_pair = dialog.current_dup_pair
+    dialog.cache.mark_as_exception.return_value = True
+
+    dialog.show()
+    QApplication.processEvents()
+    QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton)
+
+    dialog.cache.mark_as_exception.assert_called_once_with(
+        current_pair.path1, current_pair.path2,
+        True, similarity=92.0)
+    dialog.cache.mark_as_pending.assert_called_once_with(
+        current_pair.path1, current_pair.path2, False)
+
+
+def test_keep_both_ctrl_click_keeps_pairs_that_failed_to_ignore(dialog, tmp_path):
+    """Failed pairs stay listed while successfully ignored pairs are removed."""
+    paths = [tmp_path / name for name in ("c.png", "d.png")]
+    _write_png(paths[0], "#00ff00")
+    _write_png(paths[1], "#ffff00")
+    first = dialog.duplicates[0]
+    second = _FakeDuplicate(str(paths[0]), str(paths[1]), 88.0)
+    dialog.duplicates.append(second)
+    dialog._populate_list()
+    dialog.cache.mark_as_exception.side_effect = [True, False]
+
+    dialog.show()
+    QApplication.processEvents()
+    with patch("bagheeraview.core.duplicatedialog.QMessageBox.warning") as warning:
+        QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton, Qt.ControlModifier)
+
+    warning.assert_called_once()
+    dialog.cache.mark_as_pending.assert_called_once_with(
+        first.path1, first.path2, False)
+    assert dialog.duplicates == [second]
 
 
 def test_opacity_slider_hidden_until_opacity_tab(dialog):

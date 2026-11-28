@@ -13,6 +13,10 @@ Classes:
 """
 import os
 import logging
+import hashlib
+import json
+import sqlite3
+import stat as stat_module
 import struct
 import time as time_module
 import collections
@@ -36,13 +40,139 @@ from .constants import (
     MAX_DHASH_DISTANCE, UITexts,
     DUPLICATE_METHOD_HASH, DUPLICATE_METHOD_AI, DUPLICATE_METHOD_BOTH,
     DUPLICATE_AI_THRESHOLD_DEFAULT, DUPLICATE_AI_TOPK_DEFAULT,
-    HAVE_FAISS_LIBS
+    HAVE_FAISS_LIBS, FAISS_EMBEDDINGS_DB_PATH
 )
 
 logger = logging.getLogger(__name__)
 
-# Earlier AI scans could omit missing or stale embeddings.
-_AI_SCAN_VERSION = "2"
+# Earlier scans could be marked complete after cancellation.
+_SCAN_VERSION = "3"
+_PENDING_SCHEMA_KEY = b"__duplicate_pending_schema__"
+_PENDING_SCHEMA_VERSION = b"2"
+_LEGACY_PENDING_PREFIX = b"__legacy_pending__"
+_SCAN_PATHS_KEY = b"__scan_completed_paths__"
+_SCAN_STATES_KEY = b"__scan_completed_file_states__"
+_SCAN_AI_NEIGHBORS_KEY = b"__scan_completed_ai_neighbors__"
+# Paths rechecked only within a smaller scan than the retained one:
+# path digest -> scope digest of that smaller scan.
+_SCAN_PARTIAL_KEY = b"__scan_partial_paths__"
+# Files that could not be hashed: path digest -> file-state digest.
+_HASH_FAILURES_KEY = b"__hash_failures__"
+_KEEP_AI_NEIGHBORS = object()
+
+
+def _invalidate_embeddings(paths):
+    if paths and os.path.exists(FAISS_EMBEDDINGS_DB_PATH):
+        with sqlite3.connect(FAISS_EMBEDDINGS_DB_PATH) as conn:
+            conn.executemany("DELETE FROM embeddings WHERE path = ?",
+                             [(path,) for path in paths])
+
+
+def _realpath_map(paths):
+    """
+    Returns ``{path: os.path.realpath(path)}`` for many paths.
+
+    ``os.path.realpath`` lstat()s every component of every path, which is
+    very slow for large collections. Images share few parent directories, so
+    each directory is resolved once and only the final component is checked;
+    symlinked or unusual entries fall back to ``os.path.realpath``.
+    """
+    dir_cache = {}
+    result = {}
+    for path in paths:
+        if path in result:
+            continue
+        parent, name = os.path.split(path)
+        try:
+            is_link = stat_module.S_ISLNK(os.lstat(path).st_mode)
+        except OSError:
+            is_link = True
+        if is_link or not name or name in (".", "..") or not os.path.isabs(path):
+            result[path] = os.path.realpath(path)
+            continue
+        real_parent = dir_cache.get(parent)
+        if real_parent is None:
+            real_parent = dir_cache[parent] = os.path.realpath(parent)
+        result[path] = os.path.join(real_parent, name)
+    return result
+
+
+_AI_NEIGHBORS_MAGIC = b"BGNB1\0"
+
+
+def _encode_ai_neighbors(snapshot):
+    """Serializes an AI neighbor snapshot into a compact binary blob.
+
+    The JSON form repeats every neighbor path and grows to hundreds of MB for
+    large collections; this stores each path once and neighbors as indexes.
+    """
+    rows = snapshot["neighbors"]
+    index = {}
+    for path, found in rows.items():
+        index.setdefault(path, len(index))
+        for item in found:
+            index.setdefault(item[0], len(index))
+    counts = np.fromiter((len(found) for found in rows.values()),
+                         dtype=np.int32, count=len(rows))
+    total = int(counts.sum())
+    targets = np.fromiter((index[item[0]] for found in rows.values()
+                           for item in found), dtype=np.int32, count=total)
+    scores = np.fromiter((item[1] for found in rows.values() for item in found),
+                         dtype=np.float64, count=total)
+    row_ids = np.fromiter((index[path] for path in rows), dtype=np.int32,
+                          count=len(rows))
+    names = "\0".join(index).encode("utf-8", "surrogateescape")
+    header = struct.pack("<qqqq", int(snapshot["top_k"]), len(index), len(rows),
+                         len(names))
+    return b"".join((_AI_NEIGHBORS_MAGIC, header, names, row_ids.tobytes(),
+                     counts.tobytes(), targets.tobytes(), scores.tobytes()))
+
+
+def _decode_ai_neighbors(value):
+    """Inverse of :func:`_encode_ai_neighbors`; raises ValueError if invalid."""
+    view = memoryview(value)
+    offset = len(_AI_NEIGHBORS_MAGIC)
+    try:
+        top_k, n_paths, n_rows, names_len = struct.unpack_from("<qqqq", view, offset)
+    except struct.error as exc:
+        raise ValueError("Truncated AI neighbors header") from exc
+    offset += 32
+    names = bytes(view[offset:offset + names_len]).decode("utf-8", "surrogateescape")
+    offset += names_len
+    paths = names.split("\0") if n_paths else []
+    if len(paths) != n_paths or n_rows < 0:
+        raise ValueError("Invalid AI neighbors path table")
+
+    def take(dtype, count):
+        nonlocal offset
+        size = np.dtype(dtype).itemsize * count
+        if count < 0 or offset + size > len(view):
+            raise ValueError("Truncated AI neighbors data")
+        array = np.frombuffer(view, dtype=dtype, count=count, offset=offset)
+        offset += size
+        return array
+
+    row_ids = take(np.int32, n_rows)
+    counts = take(np.int32, n_rows)
+    if (counts < 0).any():
+        raise ValueError("Invalid AI neighbors counts")
+    total = int(counts.sum())
+    targets = take(np.int32, total)
+    scores = take(np.float64, total).tolist()
+    if offset != len(view) or (n_rows and (
+            row_ids.min() < 0 or row_ids.max() >= n_paths)) or (total and (
+            targets.min() < 0 or targets.max() >= n_paths)):
+        raise ValueError("Invalid AI neighbors indexes")
+    target_paths = [paths[i] for i in targets.tolist()]
+    neighbors = {}
+    pos = 0
+    for row, count in zip(row_ids.tolist(), counts.tolist()):
+        end = pos + count
+        neighbors[paths[row]] = [[target_paths[i], scores[i]]
+                                 for i in range(pos, end)]
+        pos = end
+    return {"top_k": top_k, "neighbors": neighbors}
+
 
 # Result structure for duplicate detection.
 # ``similarity`` always holds the perceptual hash percentage. When a pair is
@@ -340,6 +470,42 @@ class DuplicateCache(QObject):
             self._hash_to_files_db = self._lmdb_env.open_db(
                 DUPLICATE_HASH_TO_FILES_DB_NAME,
                 dupsort=True)
+            with self._lmdb_env.begin(write=True) as txn:
+                pending_version = txn.get(_PENDING_SCHEMA_KEY)
+                if pending_version is None:
+                    cursor = txn.cursor(db=self._pending_db)
+                    keys = [key for key in cursor.iternext(values=False)
+                            if not key.startswith(b"__")]
+                    for key in keys:
+                        txn.put(_LEGACY_PENDING_PREFIX + key, b"1",
+                                db=self._pending_db)
+                    for key in (b"__scan_completed_threshold__",
+                                _SCAN_PATHS_KEY, _SCAN_STATES_KEY,
+                                _SCAN_AI_NEIGHBORS_KEY):
+                        txn.delete(key, db=self._pending_db)
+                    txn.put(_PENDING_SCHEMA_KEY, _PENDING_SCHEMA_VERSION)
+                    logger.info("Preserved %d legacy pending pairs for reanalysis.",
+                                len(keys))
+                elif pending_version == b"1":
+                    cursor = txn.cursor(db=self._pending_db)
+                    keys = [key for key in cursor.iternext(values=False)
+                            if not key.startswith(b"__")]
+                    count = 0
+                    for key in keys:
+                        try:
+                            ai_similarity = _parse_pending_value(
+                                txn.get(key, db=self._pending_db).decode('utf-8'))[5]
+                        except (ValueError, UnicodeDecodeError):
+                            logger.warning("Cannot migrate pending pair %r", key)
+                            continue
+                        if ai_similarity is not None:
+                            txn.put(_LEGACY_PENDING_PREFIX + key, b"ai",
+                                    db=self._pending_db)
+                            count += 1
+                    txn.put(_PENDING_SCHEMA_KEY, _PENDING_SCHEMA_VERSION)
+                    logger.info("Preserved %d AI scores for revalidation.", count)
+                elif pending_version != _PENDING_SCHEMA_VERSION:
+                    raise ValueError("Unsupported duplicate pending schema version")
             logger.info(f"Duplicate LMDB cache opened: {DUPLICATE_CACHE_PATH}")
         except Exception as e:
             logger.error(f"Failed to open duplicate LMDB cache: {e}")
@@ -408,7 +574,52 @@ class DuplicateCache(QObject):
         logger.info("Duplicate pending search cache cleared.")
         return True
 
-    def set_pending_scan_metadata(self, threshold, ai_threshold=None):
+    def clear_pending_scan_metadata(self):
+        """Invalidate the completed-scan marker without removing pending pairs."""
+        if not self._lmdb_env or self._pending_db is None:
+            return False
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                txn.delete(b"__scan_completed_threshold__", db=self._pending_db)
+                txn.delete(_SCAN_PATHS_KEY, db=self._pending_db)
+                txn.delete(_SCAN_STATES_KEY, db=self._pending_db)
+                txn.delete(_SCAN_PARTIAL_KEY, db=self._pending_db)
+        return True
+
+    def remove_pending_for_file_ids(self, file_ids, scope_file_ids=None):
+        """Remove pending pairs involving any changed file identity."""
+        if not file_ids or not self._lmdb_env or self._pending_db is None:
+            return 0
+        identities = {self._get_lmdb_key(dev, inode) for dev, inode in file_ids}
+        scope_identities = (None if scope_file_ids is None else {
+            self._get_lmdb_key(dev, inode) for dev, inode in scope_file_ids})
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                return self._remove_pending_for_identities(
+                    txn, identities, scope_identities)
+
+    def _remove_pending_for_identities(self, txn, identities, scope_identities=None):
+        cursor = txn.cursor(db=self._pending_db)
+        keys_to_delete = []
+        for key in cursor.iternext(values=False):
+            if txn.get(_LEGACY_PENDING_PREFIX + key, db=self._pending_db):
+                continue
+            parts = key.split(b'-')
+            if len(parts) == 4:
+                first, second = b'-'.join(parts[:2]), b'-'.join(parts[2:])
+                if ((first in identities or second in identities)
+                        and (scope_identities is None or (
+                            first in scope_identities and second in scope_identities))):
+                    keys_to_delete.append(key)
+        for key in keys_to_delete:
+            txn.delete(key, db=self._pending_db)
+            txn.delete(_LEGACY_PENDING_PREFIX + key, db=self._pending_db)
+        return len(keys_to_delete)
+
+    def set_pending_scan_metadata(self, threshold, ai_threshold=None,
+                                  scan_scope=None, path_hashes=None,
+                                  file_states=None, previous_marker=None,
+                                  ai_neighbors=None, partial_paths=None):
         """
         Stores scan completion metadata for pending duplicates database.
 
@@ -419,22 +630,117 @@ class DuplicateCache(QObject):
             threshold (int): Perceptual hash similarity threshold used.
             ai_threshold (int, optional): AI similarity threshold used, or
                 None when the AI pipeline is disabled.
+            scan_scope (str, optional): Digest of the paths in the scan.
+            path_hashes (set, optional): SHA-256 digests of the completed paths.
+            file_states (dict, optional): Path digests mapped to file-state digests.
+            previous_marker (bytes, optional): Marker for a retained larger scope.
+            partial_paths (dict, optional): Path digests mapped to the digest
+                of the smaller scope they were last rechecked in.
         """
         if not self._lmdb_env or self._pending_db is None:
             return False
         ai_str = str(ai_threshold) if ai_threshold is not None else ""
-        meta_str = f"{threshold}|{ai_str}"
-        if ai_threshold is not None:
-            meta_str += f"|{_AI_SCAN_VERSION}"
+        meta_str = f"{threshold}|{ai_str}|{_SCAN_VERSION}|{scan_scope or ''}"
+        marker = previous_marker or meta_str.encode('utf-8')
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=True) as txn:
                 txn.put(b"__scan_completed_threshold__",
-                        meta_str.encode('utf-8'), db=self._pending_db)
+                        marker, db=self._pending_db)
+                if path_hashes is None:
+                    txn.delete(_SCAN_PATHS_KEY, db=self._pending_db)
+                else:
+                    txn.put(_SCAN_PATHS_KEY, b''.join(sorted(path_hashes)),
+                            db=self._pending_db)
+                if file_states is None:
+                    txn.delete(_SCAN_STATES_KEY, db=self._pending_db)
+                else:
+                    txn.put(_SCAN_STATES_KEY, b''.join(
+                        key + file_states[key] for key in sorted(file_states)),
+                        db=self._pending_db)
+                if partial_paths:
+                    txn.put(_SCAN_PARTIAL_KEY, b''.join(
+                        key + partial_paths[key] for key in sorted(partial_paths)),
+                        db=self._pending_db)
+                else:
+                    txn.delete(_SCAN_PARTIAL_KEY, db=self._pending_db)
+                if ai_neighbors is _KEEP_AI_NEIGHBORS:
+                    pass
+                elif ai_neighbors is None:
+                    txn.delete(_SCAN_AI_NEIGHBORS_KEY, db=self._pending_db)
+                else:
+                    txn.put(_SCAN_AI_NEIGHBORS_KEY,
+                            _encode_ai_neighbors(ai_neighbors),
+                            db=self._pending_db)
         logger.info(f"Duplicate scan metadata saved for threshold {threshold} "
                     f"(AI threshold {ai_threshold}).")
         return True
 
-    def is_pending_scan_completed(self, threshold, ai_threshold=None):
+    def get_partial_scan_paths(self):
+        """Returns the ``partial_paths`` stored with the completed scan."""
+        if not self._lmdb_env or self._pending_db is None:
+            return {}
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                value = txn.get(_SCAN_PARTIAL_KEY, db=self._pending_db)
+        if not value or len(value) % 64:
+            return {}
+        return {value[i:i + 32]: value[i + 32:i + 64]
+                for i in range(0, len(value), 64)}
+
+    def get_hash_failures(self):
+        """
+        Returns the files that previously could not be hashed.
+
+        Returns:
+            dict: SHA-256 path digests mapped to the SHA-256 digest of the file
+                state (device, inode, mtime, ctime and size) that failed.
+        """
+        if not self._lmdb_env or self._pending_db is None:
+            return {}
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                value = txn.get(_HASH_FAILURES_KEY, db=self._pending_db)
+        if not value:
+            return {}
+        if len(value) % 64:
+            logger.warning("Invalid hash failure list; retrying those files.")
+            return {}
+        return {value[i:i + 32]: value[i + 32:i + 64]
+                for i in range(0, len(value), 64)}
+
+    def set_hash_failures(self, failures):
+        """Stores the mapping returned by :meth:`get_hash_failures`."""
+        if not self._lmdb_env or self._pending_db is None:
+            return False
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                if failures:
+                    txn.put(_HASH_FAILURES_KEY, b"".join(
+                        key + failures[key] for key in sorted(failures)),
+                        db=self._pending_db)
+                else:
+                    txn.delete(_HASH_FAILURES_KEY, db=self._pending_db)
+        return True
+
+    def get_ai_neighbors(self):
+        if not self._lmdb_env or self._pending_db is None:
+            return None
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                value = txn.get(_SCAN_AI_NEIGHBORS_KEY, db=self._pending_db)
+        if value is None:
+            return None
+        try:
+            if value[:len(_AI_NEIGHBORS_MAGIC)] == _AI_NEIGHBORS_MAGIC:
+                return _decode_ai_neighbors(value)
+            # Snapshots written by earlier versions were stored as JSON.
+            return json.loads(value)
+        except (ValueError, UnicodeDecodeError):
+            logger.warning("Invalid cached AI neighbors; rebuilding them.")
+            return None
+
+    def is_pending_scan_completed(self, threshold, ai_threshold=None,
+                                  scan_scope=None):
         """
         Checks if a pending scan was previously completed for the given
         thresholds.
@@ -442,7 +748,8 @@ class DuplicateCache(QObject):
         Args:
             threshold (int): Perceptual hash similarity threshold.
             ai_threshold (int, optional): AI similarity threshold that must
-                also match; when None, legacy one-field metadata is accepted.
+                also match; when None, a completed AI scan is compatible.
+            scan_scope (str, optional): Digest of the paths in the scan.
 
         Returns:
             bool: True when a completed scan exists for the given thresholds.
@@ -453,25 +760,50 @@ class DuplicateCache(QObject):
             with self._lmdb_env.begin(write=False) as txn:
                 val = txn.get(b"__scan_completed_threshold__",
                               db=self._pending_db)
-                if val is not None:
-                    try:
-                        parts = val.decode('utf-8').split('|')
-                        saved_thresh = int(parts[0])
-                        # Legacy one-field values imply an AI-disabled scan.
-                        saved_ai = int(parts[1]) if len(parts) > 1 \
-                            and parts[1] else None
-                        if saved_thresh != int(threshold):
-                            return False
-                        if ai_threshold is not None:
-                            return (saved_ai == int(ai_threshold)
-                                    and len(parts) > 2
-                                    and parts[2] == _AI_SCAN_VERSION)
-                        # Caller requested a hash-only scan: any AI value is
-                        # compatible as long as the hash threshold matches.
-                        return True
-                    except Exception:
-                        return False
-        return False
+                return self._scan_metadata_matches(
+                    val, threshold, ai_threshold, scan_scope)
+
+    @staticmethod
+    def _scan_metadata_matches(value, threshold, ai_threshold, scan_scope=None):
+        if value is None:
+            return False
+        try:
+            parts = value.decode('utf-8').split('|')
+            saved_thresh = int(parts[0])
+            saved_ai = int(parts[1]) if len(parts) > 1 and parts[1] else None
+            if (saved_thresh != int(threshold) or len(parts) < 3
+                    or parts[2] != _SCAN_VERSION):
+                return False
+            if scan_scope is not None and (len(parts) < 4 or parts[3] != scan_scope):
+                return False
+            return ai_threshold is None or saved_ai == int(ai_threshold)
+        except (ValueError, UnicodeDecodeError):
+            return False
+
+    def get_completed_scan_snapshot(self, threshold, ai_threshold=None):
+        """Return the last compatible scope and file states from one transaction."""
+        if not self._lmdb_env or self._pending_db is None:
+            return None, None, None
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                marker = txn.get(b"__scan_completed_threshold__", db=self._pending_db)
+                if not self._scan_metadata_matches(marker, threshold, ai_threshold):
+                    return None, None, None
+                paths = txn.get(_SCAN_PATHS_KEY, db=self._pending_db)
+                states = txn.get(_SCAN_STATES_KEY, db=self._pending_db)
+        if paths is None:
+            return None, None, marker
+        if len(paths) % 32:
+            logger.warning("Invalid completed duplicate scan path list.")
+            return None, None, None
+        if states is not None and len(states) % 64:
+            logger.warning("Invalid completed duplicate scan file states.")
+            return None, None, None
+        path_hashes = {paths[i:i + 32] for i in range(0, len(paths), 32)}
+        file_states = (None if states is None else {
+            states[i:i + 32]: states[i + 32:i + 64]
+            for i in range(0, len(states), 64)})
+        return path_hashes, file_states, marker
 
     def __del__(self):
         self.lmdb_close()
@@ -864,10 +1196,13 @@ class DuplicateCache(QObject):
         if not self._lmdb_env:
             return False
 
-        dev1, inode1 = self._get_inode_info(path1)
-        dev2, inode2 = self._get_inode_info(path2)
-        if not inode1 or not inode2:
+        try:
+            stat1, stat2 = os.stat(path1), os.stat(path2)
+        except OSError as exc:
+            logger.warning("Cannot update ignored pair %s, %s: %s", path1, path2, exc)
             return False
+        dev1, inode1 = stat1.st_dev, struct.pack('Q', stat1.st_ino)
+        dev2, inode2 = stat2.st_dev, struct.pack('Q', stat2.st_ino)
         # If are the same file (hardlink/symlink), no need to mark as exception
         if inode1 == inode2 and dev1 == dev2:
             return True
@@ -879,7 +1214,18 @@ class DuplicateCache(QObject):
 
         # Store paths in value to make exception recovery independent of hash DB
         ts = timestamp if timestamp is not None else int(time_module.time())
-        val_str = f"{path1}|{path2}|{similarity if similarity is not None else ''}|{ts}"
+        val_str = (f"{path1}|{path2}|{similarity if similarity is not None else ''}|{ts}"
+                   f"|{self._exception_file_stamp(stat1)}"
+                   f"|{self._exception_file_stamp(stat2)}")
+        if is_exception:
+            try:
+                fingerprints = [self._exception_content_digest(path, st)
+                                for path, st in ((path1, stat1), (path2, stat2))]
+            except OSError as exc:
+                logger.warning("Cannot fingerprint ignored pair %s, %s: %s",
+                               path1, path2, exc)
+                return False
+            val_str += "|" + "|".join(fingerprints)
         value = val_str.encode('utf-8')
 
         with QMutexLocker(self._db_lock):
@@ -894,6 +1240,7 @@ class DuplicateCache(QObject):
         if not self._lmdb_env:
             return False
 
+        self._refresh_exceptions()
         dev1, inode1 = self._get_inode_info(path1)
         dev2, inode2 = self._get_inode_info(path2)
         if not inode1 or not inode2:
@@ -908,6 +1255,182 @@ class DuplicateCache(QObject):
             with self._lmdb_env.begin(write=False) as txn:
                 return txn.get(exception_key, db=self._exceptions_db) is not None
 
+    @staticmethod
+    def _exception_file_stamp(stat_info):
+        return (f"{stat_info.st_dev},{stat_info.st_ino},{stat_info.st_mtime_ns},"
+                f"{stat_info.st_ctime_ns},{stat_info.st_size}")
+
+    @classmethod
+    def _exception_content_digest(cls, path, expected_stat):
+        digest = hashlib.sha256()
+        with open(path, "rb") as file:
+            for block in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(block)
+            actual_stat = os.fstat(file.fileno())
+        if cls._exception_file_stamp(actual_stat) != cls._exception_file_stamp(expected_stat):
+            raise OSError(f"File changed while computing its fingerprint: {path}")
+        return digest.hexdigest()
+
+    def _refresh_exceptions(self, scan_paths=None):
+        """Invalidate ignored pairs and cached comparisons when files change."""
+        if not self._lmdb_env or self._exceptions_db is None:
+            return
+
+        invalidated_ids = set()
+        changed_paths = set()
+        scan_identities = None
+        fingerprints = {}
+
+        def fingerprint(path, stat):
+            identity = (path, self._exception_file_stamp(stat))
+            if identity not in fingerprints:
+                fingerprints[identity] = self._exception_content_digest(path, stat)
+            return fingerprints[identity]
+
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                cursor = txn.cursor(db=self._exceptions_db)
+                updates = []
+                deletions = []
+                for key, value in cursor:
+                    try:
+                        parts = value.decode('utf-8').split('|')
+                    except UnicodeDecodeError:
+                        logger.warning("Cannot decode ignored pair %r", key)
+                        continue
+                    if len(parts) < 4:
+                        key_parts = key.split(b'-')
+                        if len(key_parts) != 4:
+                            logger.warning("Cannot validate legacy ignored pair %r", key)
+                            continue
+                        paths = []
+                        for file_id in (b'-'.join(key_parts[:2]),
+                                        b'-'.join(key_parts[2:])):
+                            stored_hash = txn.get(file_id, db=self._hash_db)
+                            if not stored_hash:
+                                break
+                            try:
+                                hash_parts = stored_hash.decode('utf-8').split('|', 2)
+                            except UnicodeDecodeError:
+                                break
+                            if len(hash_parts) < 2:
+                                break
+                            paths.append(hash_parts[-1])
+                        if len(paths) != 2:
+                            logger.warning("Cannot locate legacy ignored pair %r", key)
+                            continue
+                        parts = paths + ['', '0']
+                    stats = []
+                    relocated = False
+                    for i in range(2):
+                        try:
+                            stats.append(os.stat(parts[i]))
+                        except OSError as exc:
+                            if scan_paths is None or len(parts) < 6:
+                                logger.warning("Cannot validate ignored pair %r: %s",
+                                               key, exc)
+                                break
+                            if scan_identities is None:
+                                scan_identities = {}
+                                for path in scan_paths:
+                                    try:
+                                        st = os.stat(path)
+                                    except OSError:
+                                        continue
+                                    scan_identities[(st.st_dev, st.st_ino)] = (path, st)
+                            try:
+                                dev, inode = parts[4 + i].split(',', 2)[:2]
+                                replacement = scan_identities.get((int(dev), int(inode)))
+                            except ValueError:
+                                replacement = None
+                            if replacement is None:
+                                logger.warning("Cannot validate ignored pair %r: %s",
+                                               key, exc)
+                                break
+                            parts[i], st = replacement
+                            relocated = True
+                            stats.append(st)
+                    if len(stats) != 2:
+                        continue
+                    stamps = [self._exception_file_stamp(st) for st in stats]
+                    if len(parts) < 6:
+                        key_parts = key.split(b'-')
+                        if len(key_parts) != 4:
+                            logger.warning("Cannot validate legacy ignored pair %r", key)
+                            continue
+                        old_ids = {b'-'.join(key_parts[:2]), b'-'.join(key_parts[2:])}
+                        changed = [
+                            i for i, st in enumerate(stats)
+                            if self._get_lmdb_key(
+                                st.st_dev, struct.pack('Q', st.st_ino)) not in old_ids
+                        ]
+                        if not changed:
+                            digests = [fingerprint(parts[i], stats[i]) for i in range(2)]
+                            updates.append((key, ("|".join(parts[:4] + stamps + digests))
+                                            .encode('utf-8')))
+                            continue
+                        invalidated_ids.update(old_ids)
+                    else:
+                        changed = []
+                        digests = list(parts[6:8])
+                        if len(digests) < 2:
+                            digests = [fingerprint(parts[i], stats[i]) for i in range(2)]
+                            for i in range(2):
+                                old = parts[4 + i].split(',')
+                                new = stamps[i].split(',')
+                                if len(old) != 5 or old[:3] != new[:3] or old[4] != new[4]:
+                                    changed.append(i)
+                        else:
+                            for i in range(2):
+                                if parts[4 + i] == stamps[i]:
+                                    continue
+                                old = parts[4 + i].split(',')
+                                new = stamps[i].split(',')
+                                if (len(old) != 5 or old[:2] != new[:2]
+                                        or fingerprint(parts[i], stats[i]) != digests[i]):
+                                    changed.append(i)
+                    if not changed:
+                        if relocated or len(parts) < 8 or parts[4:6] != stamps:
+                            updates.append((key, "|".join(
+                                parts[:4] + stamps + digests).encode('utf-8')))
+                        continue
+                    deletions.append(key)
+                    for i in changed:
+                        changed_paths.add(parts[i])
+                        st = stats[i]
+                        invalidated_ids.add(self._get_lmdb_key(
+                            st.st_dev, struct.pack('Q', st.st_ino)))
+                        if len(parts) >= 6:
+                            try:
+                                old_dev, old_ino = parts[4 + i].split(',', 2)[:2]
+                                invalidated_ids.add(self._get_lmdb_key(
+                                    int(old_dev), struct.pack('Q', int(old_ino))))
+                            except (ValueError, struct.error):
+                                logger.warning("Invalid file stamp in ignored pair %r", key)
+
+                _invalidate_embeddings(changed_paths)
+                for key, value in updates:
+                    txn.put(key, value, db=self._exceptions_db)
+                for key in deletions:
+                    txn.delete(key, db=self._exceptions_db)
+                if deletions:
+                    for file_id in invalidated_ids:
+                        old_hash = txn.get(file_id, db=self._hash_db)
+                        if old_hash:
+                            hash_str = old_hash.decode('utf-8').split('|', 1)[0]
+                            txn.delete(self._hash_str_to_bytes(hash_str), file_id,
+                                       db=self._hash_to_files_db)
+                            txn.delete(file_id, db=self._hash_db)
+                    self._remove_pending_for_identities(txn, invalidated_ids)
+
+            if invalidated_ids:
+                with QWriteLocker(self._hash_cache_lock):
+                    for dev, inode in list(self._hash_cache):
+                        if self._get_lmdb_key(dev, inode) in invalidated_ids:
+                            self._hash_cache.pop((dev, inode), None)
+                logger.info("Removed %d ignored pairs involving changed files.",
+                            len(deletions))
+
     def _remove_pair_entries_for_path(self,
                                       target_dev, target_inode, db_handle, txn=None):
         """Removes all entries involving a specific (dev, inode) pair from a
@@ -921,7 +1444,8 @@ class DuplicateCache(QObject):
             cursor = t.cursor(db=db_handle)
             keys_to_delete = []
             for key_bytes, _ in cursor:  # noqa: E501
-
+                if key_bytes.startswith(b"__"):
+                    continue
                 key_str = key_bytes.decode('utf-8')
                 parts = key_str.split('-')
                 if len(parts) < 4:
@@ -933,6 +1457,8 @@ class DuplicateCache(QObject):
                     keys_to_delete.append(key_bytes)
             for key in keys_to_delete:
                 t.delete(key, db=db_handle)
+                if db_handle == self._pending_db:
+                    t.delete(_LEGACY_PENDING_PREFIX + key, db=db_handle)
 
         if txn:
             do_remove(txn)
@@ -981,6 +1507,8 @@ class DuplicateCache(QObject):
                     # Merge with any existing record for this same pair so a
                     # pair detected by both pipelines is stored only once.
                     existing_val = txn.get(key, db=self._pending_db)
+                    if txn.delete(_LEGACY_PENDING_PREFIX + key, db=self._pending_db):
+                        existing_val = None
                     sim = similarity
                     ai_sim = ai_similarity
                     mth = method if method is not None else (
@@ -1010,6 +1538,7 @@ class DuplicateCache(QObject):
                     # Check if it exists before deleting to avoid errors
                     if txn.get(key, db=self._pending_db):
                         txn.delete(key, db=self._pending_db)
+                    txn.delete(_LEGACY_PENDING_PREFIX + key, db=self._pending_db)
         return True
 
     def mark_as_pending_batch(self, pairs_data):
@@ -1050,6 +1579,27 @@ class DuplicateCache(QObject):
                         DUPLICATE_METHOD_AI if ai_sim is not None
                         else DUPLICATE_METHOD_HASH)
                     existing_val = txn.get(key, db=self._pending_db)
+                    legacy = txn.get(_LEGACY_PENDING_PREFIX + key, db=self._pending_db)
+                    if legacy:
+                        if ai_sim is not None:
+                            if legacy == b"ai" and existing_val:
+                                old = _parse_pending_value(existing_val.decode('utf-8'))
+                                old_sim = str(old[2]) if old[2] is not None else ""
+                                existing_val = f"{old[0]}|{old[1]}|{old_sim}|{old[3]}|hash|".encode()
+                            else:
+                                existing_val = None
+                            txn.delete(_LEGACY_PENDING_PREFIX + key, db=self._pending_db)
+                        elif existing_val:
+                            old = _parse_pending_value(existing_val.decode('utf-8'))
+                            if old[5] is not None:
+                                ai_sim = old[5]
+                                mth = DUPLICATE_METHOD_BOTH
+                                txn.put(_LEGACY_PENDING_PREFIX + key, b"ai",
+                                        db=self._pending_db)
+                            else:
+                                txn.delete(_LEGACY_PENDING_PREFIX + key,
+                                           db=self._pending_db)
+                            existing_val = None if legacy != b"ai" else existing_val
                     if existing_val is not None:
                         _, _, e_sim, e_ts, e_mth, e_ai = _parse_pending_value(
                             existing_val.decode('utf-8'))
@@ -1074,12 +1624,13 @@ class DuplicateCache(QObject):
                     txn.put(key, value, db=self._pending_db)
         return True
 
-    def get_all_exceptions_set(self):
+    def get_all_exceptions_set(self, scan_paths=None):
         """Returns a set of canonical pairs (frozenset of inode-IDs) marked as
         exceptions."""
         exceptions = set()
         if not self._lmdb_env or self._exceptions_db is None:
             return exceptions
+        self._refresh_exceptions(scan_paths)
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=False) as txn:
                 cursor = txn.cursor(db=self._exceptions_db)
@@ -1095,15 +1646,30 @@ class DuplicateCache(QObject):
                         exceptions.add(frozenset((id1, id2)))
         return exceptions
 
-    def get_all_pending_duplicates(self):
-        """Retrieves all pending duplicate pairs from the database."""
+    def get_all_pending_duplicates(self, scan_paths=None, include_legacy=True,
+                                   canonical_scan_paths=None,
+                                   refresh_exceptions=True):
+        """Retrieves all pending duplicate pairs from the database.
+
+        Args:
+            scan_paths (iterable, optional): Restricts results to this scope.
+            include_legacy (bool): Include unreconfirmed legacy pairs.
+            canonical_scan_paths (set, optional): Precomputed real paths of
+                ``scan_paths``; avoids resolving large scopes again.
+            refresh_exceptions (bool): Revalidate ignored pairs first. Callers
+                that just refreshed them may skip this.
+        """
         results = []
         if not self._lmdb_env or self._pending_db is None:
             return results
+        if refresh_exceptions:
+            self._refresh_exceptions()
 
         keys_to_delete = []  # Keys to delete from pending DB
         # List to mark exceptions outside the read transaction
         links_to_ignore = []  # noqa: E501
+        if canonical_scan_paths is None and scan_paths is not None:
+            canonical_scan_paths = set(_realpath_map(scan_paths).values())
 
         with QMutexLocker(self._db_lock):  # noqa: E501
 
@@ -1113,11 +1679,22 @@ class DuplicateCache(QObject):
                 for key, value_bytes in cursor:
                     if key.startswith(b"__"):
                         continue
+                    legacy = txn.get(_LEGACY_PENDING_PREFIX + key, db=self._pending_db)
+                    if not include_legacy and legacy and legacy != b"ai":
+                        continue
                     try:
                         raw1, raw2, sim, ts, method, ai_sim = _parse_pending_value(
                             value_bytes.decode('utf-8'))
+                        if not include_legacy and legacy == b"ai":
+                            if sim is None:
+                                continue
+                            method, ai_sim = DUPLICATE_METHOD_HASH, None
                         p1 = Path(raw1).resolve()
                         p2 = Path(raw2).resolve()
+                        if canonical_scan_paths is not None and (
+                                str(p1) not in canonical_scan_paths
+                                or str(p2) not in canonical_scan_paths):
+                            continue
 
                         # Definitive identity test for symlinks/hardlinks
                         try:
@@ -1126,6 +1703,8 @@ class DuplicateCache(QObject):
                                 links_to_ignore.append((str(p1), str(p2)))
                                 continue
                         except OSError:
+                            if scan_paths is not None:
+                                continue
                             # If file doesn't exist, remove from pending
                             keys_to_delete.append(key)
                             pass
@@ -1138,6 +1717,9 @@ class DuplicateCache(QObject):
                             if ino1 and ino2:
                                 ex_key = self._get_pair_lmdb_key_from_ids(
                                     dev1, ino1, dev2, ino2)
+                                if ex_key != key:
+                                    keys_to_delete.append(key)
+                                    continue
                                 if txn.get(ex_key, db=self._exceptions_db):
                                     keys_to_delete.append(key)
                                     continue
@@ -1146,7 +1728,8 @@ class DuplicateCache(QObject):
                                 DuplicateResult(p1, p2, None, False, sim, ts,
                                                 method, ai_sim))
                         else:
-                            keys_to_delete.append(key)
+                            if scan_paths is None:
+                                keys_to_delete.append(key)
                     except Exception:
                         keys_to_delete.append(key)
                         continue
@@ -1157,6 +1740,7 @@ class DuplicateCache(QObject):
                         for k in keys_to_delete:
                             if txn.get(k, db=self._pending_db):
                                 txn.delete(k, db=self._pending_db)
+                            txn.delete(_LEGACY_PENDING_PREFIX + k, db=self._pending_db)
                     logger.info(f"Cleaned up {len(keys_to_delete)} invalid "
                                 "pending duplicates (files deleted externally)")
                 except Exception as e:
@@ -1168,11 +1752,97 @@ class DuplicateCache(QObject):
 
         return results
 
+    def _legacy_pending_keys(self, txn):
+        cursor = txn.cursor(db=self._pending_db)
+        keys = []
+        if cursor.set_range(_LEGACY_PENDING_PREFIX):
+            for key in cursor.iternext(values=False):
+                if not key.startswith(_LEGACY_PENDING_PREFIX):
+                    break
+                keys.append(key)
+        return keys
+
+    @staticmethod
+    def _canonical_scope(paths, realpaths=None):
+        if realpaths is None:
+            return set(_realpath_map(paths).values())
+        return {realpaths.get(path) or os.path.realpath(path) for path in paths}
+
+    def remove_legacy_pending_for_scope(self, scan_paths, ai_checked_paths=(),
+                                        realpaths=None):
+        """Discard unreconfirmed legacy scores only after a completed scan.
+
+        ``realpaths`` optionally maps paths to their precomputed real paths.
+        """
+        if not self._lmdb_env or self._pending_db is None:
+            return
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                legacy_keys = self._legacy_pending_keys(txn)
+                if not legacy_keys:
+                    return
+                scope = self._canonical_scope(scan_paths, realpaths)
+                ai_scope = self._canonical_scope(ai_checked_paths, realpaths)
+                for legacy_key in legacy_keys:
+                    key = legacy_key[len(_LEGACY_PENDING_PREFIX):]
+                    value = txn.get(key, db=self._pending_db)
+                    if value is None:
+                        txn.delete(legacy_key, db=self._pending_db)
+                        continue
+                    try:
+                        p1, p2, sim, ts, _method, ai_sim = _parse_pending_value(
+                            value.decode('utf-8'))
+                    except (ValueError, UnicodeDecodeError):
+                        logger.warning("Cannot validate legacy pending pair %r", key)
+                        continue
+                    if os.path.realpath(p1) in scope and os.path.realpath(p2) in scope:
+                        legacy = txn.get(legacy_key, db=self._pending_db)
+                        ai_checked = (os.path.realpath(p1) in ai_scope and
+                                      os.path.realpath(p2) in ai_scope)
+                        if ai_sim is not None and not ai_checked:
+                            if legacy != b"ai":
+                                txn.put(key, f"{p1}|{p2}||{ts}|ai|{ai_sim}".encode(),
+                                        db=self._pending_db)
+                            txn.put(legacy_key, b"ai", db=self._pending_db)
+                        elif legacy == b"ai" and sim is not None:
+                            txn.put(key, f"{p1}|{p2}|{sim}|{ts}|hash|".encode(),
+                                    db=self._pending_db)
+                            txn.delete(legacy_key, db=self._pending_db)
+                        else:
+                            txn.delete(key, db=self._pending_db)
+                            txn.delete(legacy_key, db=self._pending_db)
+
+    def has_unchecked_legacy_ai(self, scan_paths, realpaths=None):
+        if not self._lmdb_env or self._pending_db is None:
+            return False
+        scope = None
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                for legacy_key in self._legacy_pending_keys(txn):
+                    key = legacy_key[len(_LEGACY_PENDING_PREFIX):]
+                    value = txn.get(key, db=self._pending_db)
+                    if value is None:
+                        continue
+                    try:
+                        p1, p2, _, _, _, ai_sim = _parse_pending_value(
+                            value.decode('utf-8'))
+                    except (ValueError, UnicodeDecodeError):
+                        logger.warning("Cannot validate legacy pending pair %r", key)
+                        continue
+                    if ai_sim is None:
+                        continue
+                    if scope is None:
+                        scope = self._canonical_scope(scan_paths, realpaths)
+                    if os.path.realpath(p1) in scope and os.path.realpath(p2) in scope:
+                        return True
+        return False
+
     def get_all_exceptions(self):
         """Retrieves all duplicate pairs marked as exceptions from the database."""
         results = []
         if not self._lmdb_env or self._exceptions_db is None:
             return results
+        self._refresh_exceptions()
 
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=False) as txn:
@@ -1375,6 +2045,7 @@ class DuplicateDetector(QThread):
     """
     progress_update = Signal(int, int, str)  # current, total, message
     duplicates_found = Signal(list)  # List of DuplicateResult
+    detection_failed = Signal(str)
     detection_finished = Signal()
 
     def __init__(self,
@@ -1401,7 +2072,8 @@ class DuplicateDetector(QThread):
 
     def stop(self):
         self._is_running = False
-        self.wait()  # Add this line
+        self.wait()
+        self.duplicate_cache.clear_pending_scan_metadata()
 
     def _get_color_histogram(self, path):
         """
@@ -1475,7 +2147,8 @@ class DuplicateDetector(QThread):
             return hash_ok or ai_ok
         return sim is not None and sim >= self.threshold
 
-    def _run_ai_phase(self, merged_results, results_to_save_ai):
+    def _run_ai_phase(self, merged_results, results_to_save_ai, query_paths=None,
+                      neighbor_snapshot=None):
         """
         Runs the FAISS/MediaPipe all-pairs similarity phase.
 
@@ -1529,8 +2202,10 @@ class DuplicateDetector(QThread):
             top_k=DUPLICATE_AI_TOPK_DEFAULT,
             progress_callback=embedding_progress_cb,
             is_running_callback=lambda: self._is_running,
-            search_progress_callback=search_progress_cb)
+            search_progress_callback=search_progress_cb,
+            query_paths=query_paths, neighbor_snapshot=neighbor_snapshot)
         pairs = searcher.run()
+        self._ai_neighbors = searcher.neighbor_snapshot
 
         if not self._is_running:
             return
@@ -1589,14 +2264,71 @@ class DuplicateDetector(QThread):
                     (p1, p2, None, ts, DUPLICATE_METHOD_AI, ai_sim))
 
     def run(self):
+        try:
+            self._run_detection()
+        except (sqlite3.Error, lmdb.Error, OSError) as exc:
+            logger.exception("Duplicate detection failed")
+            self.detection_failed.emit(str(exc))
+            self.detection_finished.emit()
+
+    def _store_hash_failures(self, stored, failed_paths, path_hashes,
+                             current_states):
+        """Updates the persisted hash failures after a completed hashing pass."""
+        failures = {digest: state for digest, state in stored.items()
+                    if digest in current_states or
+                    digest not in self._scanned_path_digests}
+        for path in self.path_to_hash:
+            failures.pop(path_hashes[path], None)
+        for path in failed_paths:
+            digest = path_hashes[path]
+            failures[digest] = current_states[digest]
+        if failures != stored:
+            if failed_paths:
+                logger.info("%d images could not be hashed; they will be skipped "
+                            "until they change.", len(failed_paths))
+            self.duplicate_cache.set_hash_failures(failures)
+
+    def _run_detection(self):
         # Ensure all paths are absolute and normalized at the start
         self.paths_to_scan = [os.path.abspath(os.path.normpath(p))
                               for p in self.paths_to_scan]
 
-        # Pre-load exceptions to avoid UnboundLocalError in Phase 1 and maintain
-        # consistency
-        self.exceptions_set = self.duplicate_cache.get_all_exceptions_set()
         self.scan_paths_set = set(self.paths_to_scan)
+        # Resolve every path once; several later steps need the real paths and
+        # resolving 100k+ paths repeatedly took tens of seconds.
+        self._realpaths = _realpath_map(self.paths_to_scan)
+        scope_hasher = hashlib.sha256()
+        path_hashes = {}
+        for path in sorted(self.scan_paths_set):
+            path_bytes = os.fsencode(path)
+            scope_hasher.update(len(path_bytes).to_bytes(8, "big"))
+            scope_hasher.update(path_bytes)
+            path_hashes[path] = hashlib.sha256(path_bytes).digest()
+        scan_scope = scope_hasher.hexdigest()
+        self._scanned_path_digests = set(path_hashes.values())
+        ai_cache_threshold = self.ai_threshold if self.ai_enabled else None
+        retained_paths, retained_states, retained_marker = \
+            self.duplicate_cache.get_completed_scan_snapshot(
+                self.threshold, ai_cache_threshold)
+        self._ai_neighbors = None
+        completed_paths = None
+        completed_states = None
+        scope_digest = bytes.fromhex(scan_scope)
+        # Files already rechecked within a smaller scan than the retained one.
+        # They are rechecked again only when another scope is scanned.
+        partial_paths = (self.duplicate_cache.get_partial_scan_paths()
+                         if retained_paths is not None else {})
+        if not self.force_full:
+            completed_paths, completed_states = retained_paths, retained_states
+            if completed_paths is None and self.duplicate_cache.is_pending_scan_completed(
+                    self.threshold, ai_cache_threshold, scan_scope):
+                completed_paths = set(path_hashes.values())
+
+        # A failed or interrupted run must not leave an old completion marker
+        # alongside partially updated hashes and pending results.
+        self.duplicate_cache.clear_pending_scan_metadata()
+        self.exceptions_set = self.duplicate_cache.get_all_exceptions_set(
+            self.paths_to_scan)
 
         total_files = len(self.paths_to_scan)
         # merged_results maps a pair key (frozenset of inode identities) to the
@@ -1622,7 +2354,7 @@ class DuplicateDetector(QThread):
         for p in self.paths_to_scan:
             try:
                 # Resolve symlinks to their real physical location
-                rp = os.path.realpath(p)
+                rp = self._realpaths[p]
                 if rp not in canonical_paths:
                     canonical_paths[rp] = p
                     unique_paths_to_scan.append(p)
@@ -1636,6 +2368,14 @@ class DuplicateDetector(QThread):
 
         total_unique = len(unique_paths_to_scan)
         processed_initial = 0
+        has_pending_cache = completed_paths is not None
+        new_paths = ({path for path in unique_paths_to_scan
+                      if path_hashes[path] not in completed_paths or (
+                          completed_states is not None
+                          and path_hashes[path] not in completed_states)
+                      or partial_paths.get(path_hashes[path], scope_digest)
+                      != scope_digest}
+                     if has_pending_cache else set())
 
         # Convert similarity threshold (percentage) to Hamming distance
         distance_threshold = int(MAX_DHASH_DISTANCE * (100 - self.threshold) / 100)
@@ -1647,7 +2387,19 @@ class DuplicateDetector(QThread):
         # 2. Phase 1: Hash Collection (Parallelized)
         self.path_to_hash = {}
         dirty_paths = set()
+        dirty_file_ids = set()
         paths_to_hash_parallel = []
+        current_states = {}
+        changed_state_paths = set()
+        unavailable_paths = set()
+        new_file_ids = set()
+        scope_file_ids = set()
+        # Unreadable or corrupt images are remembered with their file state so
+        # they are not hashed again (and do not count as changed) until they
+        # are modified. A forced full scan retries them.
+        stored_failures = self.duplicate_cache.get_hash_failures()
+        known_failures = {} if self.force_full else stored_failures
+        known_failed_paths = set()
 
         for i, path in enumerate(unique_paths_to_scan):
             if not self._is_running:
@@ -1657,6 +2409,26 @@ class DuplicateDetector(QThread):
                 stat_info = os.stat(path)
                 mtime = stat_info.st_mtime
                 dev, inode = stat_info.st_dev, struct.pack('Q', stat_info.st_ino)
+                if new_paths:
+                    scope_file_ids.add((dev, inode))
+                    if path in new_paths:
+                        new_file_ids.add((dev, inode))
+                path_digest = path_hashes[path]
+                state = (f"{stat_info.st_dev}|{stat_info.st_ino}|{stat_info.st_mtime_ns}|"
+                         f"{stat_info.st_ctime_ns}|{stat_info.st_size}")
+                current_states[path_digest] = hashlib.sha256(state.encode('ascii')).digest()
+                if known_failures.get(path_digest) == current_states[path_digest]:
+                    known_failed_paths.add(path)
+                    unavailable_paths.add(path)
+                    continue
+                state_changed = (retained_states is not None
+                                 and path_digest in retained_states
+                                 and retained_states[path_digest]
+                                 != current_states[path_digest])
+                if state_changed:
+                    dirty_paths.add(path)
+                    dirty_file_ids.add((dev, inode))
+                    changed_state_paths.add(path)
 
                 # Update UI during initial cache check (Phase 1 part A)
                 processed_initial += 1
@@ -1664,6 +2436,8 @@ class DuplicateDetector(QThread):
                     self.duplicate_cache.get_hash_info_for_path(
                         path, mtime, dev, inode)
                 )
+                if state_changed:
+                    cached_h = None
 
                 if cached_h:
                     if cached_path == path:
@@ -1676,6 +2450,7 @@ class DuplicateDetector(QThread):
                         self.path_to_hash[path] = (cached_h, dev, inode)
                 else:
                     dirty_paths.add(path)
+                    dirty_file_ids.add((dev, inode))
                     paths_to_hash_parallel.append((path, mtime, dev, inode))
 
                 current_time = time_module.perf_counter()
@@ -1690,7 +2465,19 @@ class DuplicateDetector(QThread):
                     last_ui_update_time = current_time
 
             except OSError:
+                unavailable_paths.add(path)
                 continue
+
+        # Files that cannot be read (deleted or moved after the view was
+        # loaded) are neither new nor scanned; counting them as new would
+        # disable the early exit on every following run.
+        new_paths -= unavailable_paths
+
+        _invalidate_embeddings(changed_state_paths)
+        self.duplicate_cache.remove_pending_for_file_ids(dirty_file_ids)
+        if new_file_ids:
+            self.duplicate_cache.remove_pending_for_file_ids(
+                new_file_ids, scope_file_ids)
 
         if paths_to_hash_parallel and self._is_running:
             batch_size = pool.maxThreadCount() * 2
@@ -1731,11 +2518,19 @@ class DuplicateDetector(QThread):
                         last_ui_update_time = current_time
 
             hashes_to_batch = []
+            failed_paths = []
             for p, mtime, dev, inode in paths_to_hash_parallel:
                 h = new_hashes.get(p)
                 if h:
                     self.path_to_hash[p] = (h, dev, inode)
                     hashes_to_batch.append((p, h, mtime, dev, inode))
+                elif self._is_running:
+                    failed_paths.append(p)
+            if self._is_running:
+                self._store_hash_failures(stored_failures, failed_paths,
+                                          path_hashes, current_states)
+                unavailable_paths.update(failed_paths)
+                new_paths.difference_update(failed_paths)
 
             if hashes_to_batch:
                 # total_batch = len(hashes_to_batch)
@@ -1756,6 +2551,8 @@ class DuplicateDetector(QThread):
 
                 self.duplicate_cache.add_hashes_batch(hashes_to_batch, progress_callback=batch_progress_cb)
         elif self._is_running:
+            self._store_hash_failures(stored_failures, (), path_hashes,
+                                      current_states)
             # All files were cached in Phase 1 Part A, advance progress to 50%
             fname = os.path.basename(unique_paths_to_scan[-1]) if unique_paths_to_scan else "..."
             self.progress_update.emit(
@@ -1765,7 +2562,13 @@ class DuplicateDetector(QThread):
 
         # Load existing pending duplicates (unless force_full)
         if not self.force_full:
-            pending = self.duplicate_cache.get_all_pending_duplicates()
+            # Exceptions were already revalidated at the start of this run.
+            pending = self.duplicate_cache.get_all_pending_duplicates(
+                self.scan_paths_set, include_legacy=False,
+                canonical_scan_paths=set(self._realpaths.values()),
+                refresh_exceptions=False)
+            scan_paths_by_realpath = {
+                self._realpaths[path]: path for path in self.paths_to_scan}
             total_pending = len(pending)
             for idx, p in enumerate(pending):
                 if not self._is_running:
@@ -1780,12 +2583,12 @@ class DuplicateDetector(QThread):
                     fname = os.path.basename(p.path1)
                     self.progress_update.emit(
                         progress, self._progress_total,
-                        UITexts.DUPLICATE_MSG_ANALYZING.format(filename=fname))
+                        UITexts.DUPLICATE_MSG_LOADING_PENDING.format(filename=fname))
                     last_ui_update_time = current_time
 
                 # Normalize database paths to ensure match with scan set
-                np1, np2 = (os.path.abspath(os.path.normpath(p.path1)),
-                            os.path.abspath(os.path.normpath(p.path2)))
+                np1, np2 = (scan_paths_by_realpath.get(os.path.realpath(p.path1)),
+                            scan_paths_by_realpath.get(os.path.realpath(p.path2)))
 
                 if np1 in self.scan_paths_set and np2 in self.scan_paths_set:
                     # If any of the files changed (is in dirty_paths), the pending
@@ -1827,20 +2630,60 @@ class DuplicateDetector(QThread):
                                 merged_results[pairwise_key] = res
 
         if not self._is_running:
+            self.duplicate_cache.clear_pending_scan_metadata()
             self.detection_finished.emit()
             return
 
-        # Determine if we can rely on existing pending cache for this threshold
-        ai_cache_threshold = self.ai_threshold if self.ai_enabled else None
-        has_pending_cache = (not self.force_full and
-                             self.duplicate_cache.is_pending_scan_completed(
-                                 self.threshold, ai_cache_threshold))
+        if (retained_paths is not None and retained_states is not None
+                and len(retained_paths) > len(path_hashes)):
+            # Keep the larger scope. Files changed or added here are only
+            # checked against this smaller scope, so they are recorded as
+            # partial and rechecked when a different scope is scanned. Their
+            # current state is stored so that repeating this same scan does
+            # not reprocess them every time.
+            unavailable_digests = {path_hashes[path] for path in unavailable_paths}
+            saved_paths = (retained_paths - unavailable_digests) | (
+                set(current_states) - unavailable_digests)
+            saved_states = retained_states.copy()
+            saved_states.update(current_states)
+            for digest in unavailable_digests:
+                saved_states.pop(digest, None)
+            saved_partial = {digest: scope for digest, scope in partial_paths.items()
+                             if digest in saved_states}
+            for path in dirty_paths | new_paths:
+                digest = path_hashes[path]
+                if digest in saved_states:
+                    saved_partial[digest] = scope_digest
+            saved_marker = retained_marker
+        else:
+            saved_paths = {digest for path, digest in path_hashes.items()
+                           if path not in unavailable_paths}
+            saved_states = current_states
+            saved_partial = None
+            saved_marker = None
+        completed_metadata = {
+            "ai_threshold": ai_cache_threshold,
+            "scan_scope": scan_scope,
+            "path_hashes": saved_paths,
+            "file_states": saved_states,
+            "previous_marker": saved_marker,
+            "partial_paths": saved_partial,
+            "ai_neighbors": _KEEP_AI_NEIGHBORS if (
+                has_pending_cache or saved_marker is not None) else None,
+        }
 
+        # Determine if we can rely on existing pending cache for this threshold
         # --- KEY OPTIMIZATION: EARLY EXIT ---
         # If there are no new or modified files AND we have a valid completed
         # pending scan for this threshold, return the results already present
         # in the pending database (they include any AI-detected pairs).
-        if not dirty_paths and has_pending_cache:
+        needs_ai_revalidation = (self.ai_enabled and self.ai_available and
+                                 self.duplicate_cache.has_unchecked_legacy_ai(
+                                     self.paths_to_scan, self._realpaths))
+        if (not dirty_paths and not new_paths and has_pending_cache
+                and not needs_ai_revalidation):
+            self.duplicate_cache.set_pending_scan_metadata(
+                self.threshold, **completed_metadata)
             self.progress_update.emit(
                 self._progress_total, self._progress_total,
                 UITexts.DUPLICATE_FINISHED)
@@ -1851,8 +2694,9 @@ class DuplicateDetector(QThread):
             return
 
         # 3. Phase 2: Incremental Comparison using Persistent BK-Tree
-        paths_to_query = list(dirty_paths) if has_pending_cache \
-            else unique_paths_to_scan
+        paths_to_query = ([p for p in unique_paths_to_scan
+                           if p in dirty_paths or p in new_paths]
+                          if has_pending_cache else unique_paths_to_scan)
 
         total_queries = len(paths_to_query)
         results_to_save = []
@@ -1971,10 +2815,33 @@ class DuplicateDetector(QThread):
         # Runs in this same thread; pairs found here are merged with the hash
         # results so a pair detected by both pipelines is reported only once.
         if self.ai_enabled and self._is_running:
-            self._run_ai_phase(merged_results, results_to_save_ai)
+            self._run_ai_phase(
+                merged_results, results_to_save_ai,
+                # Partial files keep stale rows in the retained neighbor
+                # snapshot, so they are always searched again.
+                query_paths=(paths_to_query + [
+                    path for path in unique_paths_to_scan
+                    if path not in dirty_paths and path not in new_paths
+                    and path_hashes[path] in partial_paths]
+                    if has_pending_cache else None),
+                neighbor_snapshot=(self.duplicate_cache.get_ai_neighbors()
+                                   if has_pending_cache else None))
 
         if results_to_save_ai:
             self.duplicate_cache.mark_as_pending_batch(results_to_save_ai)
+
+        if not self._is_running:
+            self.duplicate_cache.clear_pending_scan_metadata()
+            self.detection_finished.emit()
+            return
+
+        ai_checked_paths = (self._ai_neighbors.get("neighbors", {})
+                            if isinstance(self._ai_neighbors, dict) else ())
+        self.duplicate_cache.remove_legacy_pending_for_scope(
+            self.path_to_hash, ai_checked_paths, realpaths=self._realpaths)
+        if saved_marker is None:
+            completed_metadata["ai_neighbors"] = (
+                self._ai_neighbors if isinstance(self._ai_neighbors, dict) else None)
 
         # Emit 100% analyzing status update before finishing
         fname = os.path.basename(paths_to_query[-1]) if paths_to_query else "..."
@@ -1984,8 +2851,7 @@ class DuplicateDetector(QThread):
 
         # Mark scan as completed for this threshold
         self.duplicate_cache.set_pending_scan_metadata(
-            self.threshold,
-            ai_threshold=self.ai_threshold if self.ai_enabled else None)
+            self.threshold, **completed_metadata)
 
         self.progress_update.emit(
             self._progress_total, self._progress_total,

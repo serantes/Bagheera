@@ -14,13 +14,15 @@ import os
 import sqlite3
 import urllib.request
 import logging
+import math
 import numpy as np
 import faiss
 import PIL.Image
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QImage
 from .constants import (APP_CONFIG, APP_DATA_DIR, IMAGE_EXTENSIONS,
-                        DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS)
+                        DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS,
+                        FAISS_EMBEDDINGS_DB_PATH)
 from .utils import filter_hidden_entries
 
 logger = logging.getLogger(__name__)
@@ -28,7 +30,7 @@ logger = logging.getLogger(__name__)
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/image_embedder/" \
             "mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite"
 MODEL_PATH = os.path.join(APP_DATA_DIR, "mobilenet_v3_small.tflite")
-DB_PATH = os.path.join(APP_DATA_DIR, "faiss_embeddings.db")
+DB_PATH = FAISS_EMBEDDINGS_DB_PATH
 
 # MediaPipe MobileNet V3 Small embedding dimension.
 _EMBEDDING_DIM = 1024
@@ -161,24 +163,40 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
                 logger.info("Vector generation aborted by user.")
                 break
 
+            # A NULL embedding records that this version of the file cannot
+            # be embedded, so it is not retried on every search until its
+            # modification time changes. Readers skip NULL embeddings.
+            # Only problems with the file itself (unreadable or corrupt
+            # image, no embedding produced) are recorded; embedder errors
+            # are retried on the next search.
+            emb_bytes = None
+            store = True
             try:
                 with PIL.Image.open(path) as pil_img:
                     rgb_img = pil_img.convert('RGB')
                     image_np = np.array(rgb_img)
-                mp_image = mp.Image(image_format=mp.ImageFormat.SRGB,
-                                    data=image_np)
-                emb_res = embedder.embed(mp_image)
-                if emb_res.embeddings:
-                    emb_arr = np.array(emb_res.embeddings[0].embedding,
-                                       dtype=np.float32)
-                    emb_bytes = emb_arr.tobytes()
-                    cursor.execute(
-                        "INSERT OR REPLACE INTO embeddings "
-                        "(path, mtime, embedding) VALUES (?, ?, ?)",
-                        (path, mtime, emb_bytes)
-                    )
             except Exception as e:
-                logger.warning(f"Failed to embed image {path}: {e}")
+                logger.warning(f"Failed to read image {path}: {e}")
+            else:
+                try:
+                    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB,
+                                        data=image_np)
+                    emb_res = embedder.embed(mp_image)
+                    if emb_res.embeddings:
+                        emb_arr = np.array(emb_res.embeddings[0].embedding,
+                                           dtype=np.float32)
+                        emb_bytes = emb_arr.tobytes()
+                    else:
+                        logger.warning(f"No embedding produced for image {path}")
+                except Exception as e:
+                    logger.warning(f"Failed to embed image {path}: {e}")
+                    store = False
+            if store:
+                cursor.execute(
+                    "INSERT OR REPLACE INTO embeddings "
+                    "(path, mtime, embedding) VALUES (?, ?, ?)",
+                    (path, mtime, emb_bytes)
+                )
 
             processed += 1
             if processed % 50 == 0:
@@ -283,7 +301,8 @@ class FaissPairSearcher:
 
     def __init__(self, paths, threshold, top_k=DUPLICATE_AI_TOPK_DEFAULT,
                  progress_callback=None, is_running_callback=None,
-                 search_progress_callback=None):
+                 search_progress_callback=None, query_paths=None,
+                 neighbor_snapshot=None):
         """
         Initializes the pair searcher.
 
@@ -297,14 +316,23 @@ class FaissPairSearcher:
                 caller to abort the search; must return True to keep going.
             search_progress_callback (callable, optional): Called with
                 ``(processed, total)`` during the all-pairs search.
+            query_paths (iterable, optional): Changed or newly included paths.
+                When provided, only pairs involving these paths are searched.
         """
-        self.paths = [os.path.abspath(os.path.normpath(p)) for p in paths
-                      if os.path.isfile(p)]
+        # Repeated paths would produce duplicated FAISS rows and an invalid
+        # neighbor snapshot that forces a full rebuild on every run.
+        self.paths = list(dict.fromkeys(
+            os.path.abspath(os.path.normpath(p)) for p in paths
+            if os.path.isfile(p)))
         self.threshold = threshold
         self.top_k = max(1, int(top_k))
         self._progress_callback = progress_callback
         self._is_running_callback = is_running_callback
         self._search_progress_callback = search_progress_callback
+        self._query_paths = (None if query_paths is None else {
+            os.path.abspath(os.path.normpath(p)) for p in query_paths})
+        self._previous_neighbors = neighbor_snapshot
+        self.neighbor_snapshot = None
 
     def _is_running(self):
         """Returns True when the caller did not request an abort."""
@@ -357,44 +385,121 @@ class FaissPairSearcher:
         finally:
             conn.close()
 
-        if len(paths_list) < 2 or not self._is_running():
+        if not paths_list or not self._is_running():
             return []
 
-        # Build the index and perform a batched all-pairs search.
+        # Build the index and perform batched searches.
         embeddings_np = np.vstack(embeddings_list).astype(np.float32)
         index = _build_faiss_index(embeddings_np)
 
         n = len(paths_list)
         k = min(self.top_k + 1, n)
-        if self._search_progress_callback is not None:
-            self._search_progress_callback(0, n)
         if hasattr(faiss, 'GpuIndex') and isinstance(index, faiss.GpuIndex) and k > _GPU_MAX_K:
             logger.info(f"Requested k={k} exceeds GPU constraints; "
                         f"capping k at {_GPU_MAX_K} for CUDA execution.")
             k = _GPU_MAX_K
 
-        batch_size = 128
-        for start in range(0, n, batch_size):
-            if not self._is_running():
-                break
-            batch = embeddings_np[start:start + batch_size]
-            distances, indexes = index.search(batch, k)
+        previous = self._previous_neighbors
+        valid_previous = (
+            self._query_paths is not None
+            and isinstance(previous, dict)
+            and previous.get("top_k") == self.top_k
+            and isinstance(previous.get("neighbors"), dict)
+            and all(
+                isinstance(path, str) and isinstance(value, list)
+                and all(isinstance(item, list) and len(item) == 2
+                        and isinstance(item[0], str)
+                        and isinstance(item[1], (int, float))
+                        and math.isfinite(item[1]) for item in value)
+                for path, value in previous["neighbors"].items()))
+        if valid_previous:
+            previous_rows = previous["neighbors"]
+            previous_k = min(self.top_k + 1, len(previous_rows))
+            if hasattr(faiss, 'GpuIndex') and isinstance(index, faiss.GpuIndex):
+                previous_k = min(previous_k, _GPU_MAX_K)
+            valid_previous = all(
+                len(value) == previous_k
+                and len({item[0] for item in value}) == len(value)
+                and all(item[0] in previous_rows for item in value)
+                for value in previous_rows.values())
+        if self._query_paths is not None and previous is not None and not valid_previous:
+            logger.warning("Invalid cached AI neighbors; rebuilding them.")
+        old_neighbors = previous["neighbors"] if valid_previous else {}
+        current = set(paths_list)
+        old_paths = (current & set(old_neighbors)) - (self._query_paths or set())
+        removed = set(old_neighbors) - old_paths
+        new_rows = [i for i, path in enumerate(paths_list) if path not in old_paths]
+        affected_rows = [
+            i for i, path in enumerate(paths_list) if path in old_paths
+            and any(neighbor[0] in removed for neighbor in old_neighbors[path])]
+        full_rows = list(range(n)) if not valid_previous else new_rows + affected_rows
+        affected_set = set(affected_rows)
+        unaffected_rows = ([] if not valid_previous else [
+            i for i, path in enumerate(paths_list)
+            if path in old_paths and i not in affected_set])
+        neighbors = {}
+        total_queries = len(full_rows) + (len(unaffected_rows) if new_rows else 0)
+        processed = 0
+        if self._search_progress_callback is not None:
+            self._search_progress_callback(0, total_queries)
 
-            for row_idx, (dists, neigh) in enumerate(
-                    zip(distances, indexes)):
-                i = start + row_idx
-                for dist, j in zip(dists, neigh):
-                    if j < 0 or j == i:
-                        continue
-                    sim_pct = int(max(0.0, min(1.0, dist)) * 100)
-                    if sim_pct < self.threshold:
-                        continue
-                    key = (min(i, j), max(i, j))
-                    if key not in pairs or pairs[key][2] < sim_pct:
-                        pairs[key] = (paths_list[key[0]], paths_list[key[1]],
-                                      sim_pct)
-            if self._search_progress_callback is not None:
-                self._search_progress_callback(min(start + batch_size, n), n)
+        def search(search_index, query_rows, target_rows, search_k):
+            nonlocal processed
+            for start in range(0, len(query_rows), 128):
+                if not self._is_running():
+                    break
+                rows = query_rows[start:start + 128]
+                distances, indexes = search_index.search(embeddings_np[rows], search_k)
+                for i, dists, neigh in zip(rows, distances, indexes):
+                    yield i, [(target_rows[j], float(dist))
+                              for dist, j in zip(dists, neigh) if j >= 0]
+                processed += len(rows)
+                if self._search_progress_callback is not None:
+                    self._search_progress_callback(processed, total_queries)
+
+        for i, found in search(index, full_rows, list(range(n)), k):
+            neighbors[paths_list[i]] = [[paths_list[j], score] for j, score in found]
+
+        path_indexes = {path: i for i, path in enumerate(paths_list)}
+        if new_rows and unaffected_rows and self._is_running():
+            new_index = _build_faiss_index(embeddings_np[new_rows].copy())
+            new_k = min(k, len(new_rows))
+            if hasattr(faiss, 'GpuIndex') and isinstance(new_index, faiss.GpuIndex):
+                new_k = min(new_k, _GPU_MAX_K)
+            tie_rows = []
+            for i, found in search(new_index, unaffected_rows, new_rows, new_k):
+                old = [(path_indexes[p], score) for p, score in old_neighbors[paths_list[i]]
+                       if p in path_indexes]
+                combined = sorted(old + found, key=lambda item: (item[1], item[0]),
+                                  reverse=True)
+                if len(combined) > k and abs(combined[k - 1][1] - combined[k][1]) < 1e-6:
+                    tie_rows.append(i)
+                else:
+                    neighbors[paths_list[i]] = [
+                        [paths_list[j], score] for j, score in combined[:k]]
+            total_queries += len(tie_rows)
+            for i, found in search(index, tie_rows, list(range(n)), k):
+                neighbors[paths_list[i]] = [[paths_list[j], score] for j, score in found]
+        else:
+            for i in unaffected_rows:
+                neighbors[paths_list[i]] = old_neighbors[paths_list[i]]
+
+        if not self._is_running():
+            return []
+
+        self.neighbor_snapshot = {"top_k": self.top_k, "neighbors": neighbors}
+        for path, found in neighbors.items():
+            i = path_indexes[path]
+            for target_path, dist in found:
+                target = path_indexes[target_path]
+                if target == i:
+                    continue
+                sim_pct = int(max(0.0, min(1.0, dist)) * 100)
+                if sim_pct < self.threshold:
+                    continue
+                key = (min(i, target), max(i, target))
+                if key not in pairs or pairs[key][2] < sim_pct:
+                    pairs[key] = (paths_list[key[0]], paths_list[key[1]], sim_pct)
 
         results = sorted(pairs.values(),
                          key=lambda item: item[2], reverse=True)
