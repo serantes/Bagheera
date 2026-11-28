@@ -1045,6 +1045,35 @@ class DuplicateCache(QObject):
                         logger.error(f"Error re-indexing {file_id_bytes}: {e}")
         return True
 
+    def remove_stale_hash_entries(self, file_ids):
+        """
+        Removes hash entries whose inode no longer belongs to their path.
+
+        Args:
+            file_ids (iterable): ``(dev, inode_bytes)`` identities to drop.
+        """
+        if not file_ids or not self._lmdb_env:
+            return 0
+        removed = 0
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                for dev, inode in file_ids:
+                    key = self._get_lmdb_key(dev, inode)
+                    value = txn.get(key, db=self._hash_db)
+                    if not value:
+                        continue
+                    hash_str = value.decode('utf-8').split('|', 1)[0]
+                    txn.delete(self._hash_str_to_bytes(hash_str), key,
+                               db=self._hash_to_files_db)
+                    txn.delete(key, db=self._hash_db)
+                    removed += 1
+        with QWriteLocker(self._hash_cache_lock):
+            for file_id in file_ids:
+                self._hash_cache.pop(file_id, None)
+        if removed:
+            logger.info("Removed %d stale hash entries of replaced files.", removed)
+        return removed
+
     def get_files_for_hash(self, hash_bytes):
         """Returns all files that share a hash using the reverse index.
         """  # noqa: E501
@@ -2345,26 +2374,29 @@ class DuplicateDetector(QThread):
 
         pool = self.pool_manager.get_pool()
 
-        # 0. Deduplicate input paths by physical identity (symlinks to same file)
-        # This avoids comparing a file with its symlink or multiple symlinks to
-        # the same target.
-        unique_paths_to_scan = []
-        canonical_paths = {}  # Initialize canonical_paths dictionary
-
+        # 0. Deduplicate input paths by physical identity (device and inode),
+        # which covers symlinks and hardlinks to the same file. Such paths are
+        # never reported as duplicates of each other. The hash cache stores a
+        # single path per inode, so scanning several links of one file made
+        # each of them look "moved" and be reanalyzed on every run. The
+        # representative is the smallest path, so it does not depend on the
+        # order of the view.
+        canonical_paths = {}  # (dev, inode) -> representative path
+        unavailable_inputs = set()
         for p in self.paths_to_scan:
             try:
-                # Resolve symlinks to their real physical location
-                rp = self._realpaths[p]
-                if rp not in canonical_paths:
-                    canonical_paths[rp] = p
-                    unique_paths_to_scan.append(p)
-                else:  # noqa: E501
-                    # It's a symlink or hardlink to something already in the list.
-                    # We mark it as an exception (similarity 100) so it doesn't show up.
-                    self.duplicate_cache.mark_as_exception(
-                        p, canonical_paths[rp], True, similarity=100)
+                st = os.stat(p)
             except OSError:
-                unique_paths_to_scan.append(p)
+                unavailable_inputs.add(p)
+                continue
+            identity = (st.st_dev, st.st_ino)
+            current = canonical_paths.get(identity)
+            if current is None or p < current:
+                canonical_paths[identity] = p
+        representatives = set(canonical_paths.values())
+        unique_paths_to_scan = list(dict.fromkeys(
+            p for p in self.paths_to_scan
+            if p in representatives or p in unavailable_inputs))
 
         total_unique = len(unique_paths_to_scan)
         processed_initial = 0
@@ -2461,7 +2493,7 @@ class DuplicateDetector(QThread):
                     fname = os.path.basename(path)
                     self.progress_update.emit(
                         progress, self._progress_total,
-                        UITexts.DUPLICATE_MSG_HASHING.format(filename=fname))
+                        UITexts.DUPLICATE_MSG_CHECKING.format(filename=fname))
                     last_ui_update_time = current_time
 
             except OSError:
@@ -2557,7 +2589,7 @@ class DuplicateDetector(QThread):
             fname = os.path.basename(unique_paths_to_scan[-1]) if unique_paths_to_scan else "..."
             self.progress_update.emit(
                 total_files, self._progress_total,
-                UITexts.DUPLICATE_MSG_HASHING.format(filename=fname))
+                UITexts.DUPLICATE_MSG_CHECKING.format(filename=fname))
             last_ui_update_time = time_module.perf_counter()
 
         # Load existing pending duplicates (unless force_full)
@@ -2700,6 +2732,10 @@ class DuplicateDetector(QThread):
 
         total_queries = len(paths_to_query)
         results_to_save = []
+        # Hash entries left behind when a file was replaced (same path, new
+        # inode). Using them produced the same pair several times.
+        scanned_ids = {(dev, inode) for _, dev, inode in self.path_to_hash.values()}
+        stale_hash_ids = set()
         results_to_save_ai = []
         start_p2_progress = total_files + int(0.2 * total_files)
         span_p2_progress = max(0, 2 * total_files - start_p2_progress)
@@ -2760,6 +2796,16 @@ class DuplicateDetector(QThread):
                         if p1 == p2:
                             continue
 
+                        # Use the current identity of p2; an index entry with
+                        # another inode is a stale copy of a replaced file.
+                        h2_current = self.path_to_hash.get(p2)
+                        if h2_current is None:
+                            continue
+                        if (dev2, ino2) != (h2_current[1], h2_current[2]):
+                            if (dev2, ino2) not in scanned_ids:
+                                stale_hash_ids.add((dev2, ino2))
+                            continue
+
                         # 2. Check memory caches for physical identity (Inodes)
                         id1, id2 = f"{dev1}-{ino1.hex()}", f"{dev2}-{ino2.hex()}"
                         inode_pair = frozenset((id1, id2))
@@ -2810,6 +2856,8 @@ class DuplicateDetector(QThread):
         # Final flush of remaining updates
         if results_to_save:
             self.duplicate_cache.mark_as_pending_batch(results_to_save)
+        if stale_hash_ids and self._is_running:
+            self.duplicate_cache.remove_stale_hash_entries(stale_hash_ids)
 
         # 4. Phase 3 (AI similarity): optional FAISS/MediaPipe all-pairs phase.
         # Runs in this same thread; pairs found here are merged with the hash

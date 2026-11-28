@@ -1980,3 +1980,69 @@ def test_unreadable_image_embedding_failure_is_remembered(tmp_path, monkeypatch)
         assert len(embedded) == 2
     finally:
         conn.close()
+
+
+def test_hardlinked_paths_are_scanned_once_and_not_reanalyzed(
+        tmp_path, monkeypatch, _hash_counter):
+    """Two hardlinks of one file must not ping-pong in the per-inode cache."""
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first = str(tmp_path / "a" / "img.png")
+    Image.new("RGB", (9, 8), "red").save(first)
+    second = str(tmp_path / "b" / "img.png")
+    os.link(first, second)
+    other = str(tmp_path / "a" / "other.png")
+    Image.new("RGB", (9, 8), "blue").save(other)
+    cache = _make_cache(tmp_path)
+    try:
+        worker = DuplicateDetector([second, other, first], cache,
+                                   SimpleNamespace(get_pool=_InlinePool),
+                                   threshold=90, color_check=False)
+        results = []
+        worker.duplicates_found.connect(results.extend)
+        worker.run()
+        links = {first, second}
+        assert not any({str(r.path1), str(r.path2)} == links for r in results)
+        # Repeating with any order of the same paths does nothing.
+        assert _scan_query_count(cache, [first, other, second]) == (0, 0)
+        assert _scan_query_count(cache, [second, first, other]) == (0, 0)
+    finally:
+        cache.lmdb_close()
+
+
+def test_replaced_files_do_not_produce_repeated_pairs(tmp_path, monkeypatch):
+    """Hash entries of a replaced inode must not duplicate pairs."""
+    import struct
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{name}.png") for name in ("a", "b")]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+    cache = _make_cache(tmp_path)
+    try:
+        # Simulate the entries left by older versions of both files: same
+        # path and hash under an inode that no longer exists.
+        for index, path in enumerate(paths):
+            st = os.stat(path)
+            cache.add_hash_for_path(path, "0" * 16, st.st_mtime, st.st_dev,
+                                    struct.pack('Q', 10 ** 9 + index))
+        worker = DuplicateDetector(paths, cache,
+                                   SimpleNamespace(get_pool=_InlinePool),
+                                   threshold=90, color_check=False,
+                                   force_full=True)
+        results = []
+        worker.duplicates_found.connect(results.extend)
+        worker.run()
+        assert len(results) == 1
+        stale = cache.get_files_for_hash(cache._hash_str_to_bytes("0" * 16))
+        assert sorted(entry[0] for entry in stale) == sorted(paths)
+        assert all(entry[2] == struct.pack('Q', os.stat(entry[0]).st_ino)
+                   for entry in stale)
+    finally:
+        cache.lmdb_close()
