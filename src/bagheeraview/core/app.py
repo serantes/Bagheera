@@ -5878,7 +5878,9 @@ class MainWindow(QMainWindow):
 
             # Get tags and rating for the current image in this viewer
             current_path_in_viewer = w.controller.get_current_path()
-            viewer_tags = []
+            # None means "unknown": the controller then reads metadata from disk.
+            # An empty list would be taken as "this image has no tags".
+            viewer_tags = None
             viewer_rating = 0
             if current_path_in_viewer in self._known_paths:
                 for item_data in self.found_items_data:

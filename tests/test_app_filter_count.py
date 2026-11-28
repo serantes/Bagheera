@@ -166,3 +166,39 @@ def test_filter_counts_only_visible_and_total_images():
         "/photos/sun2.jpg",
         "/photos/sun3.jpg",
     ]
+
+
+def test_filter_sync_keeps_disk_tags_for_unknown_path(monkeypatch, tmp_path):
+    """A viewer opened on a path outside the main view (e.g. from the
+    duplicates dialog) must keep the tags read from disk after a sync."""
+    qapp = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(imageviewer.ImageViewer, "inhibit_screensaver", lambda _: None)
+    monkeypatch.setattr(imageviewer.ImageViewer, "uninhibit_screensaver", lambda _: None)
+
+    outside = tmp_path / "outside.png"
+    visible = tmp_path / "visible.png"
+    assert QPixmap(50, 50).save(str(outside))
+    assert QPixmap(50, 50).save(str(visible))
+
+    from bagheeraview.core import imagecontroller
+    monkeypatch.setattr(
+        imagecontroller, "load_common_metadata",
+        lambda path: SimpleNamespace(
+            tags=["People/Alice"] if path == str(outside) else [], rating=3))
+
+    viewer = imageviewer.ImageViewer(None, [str(outside)], 0, first_load=False)
+    viewer.show()
+    qapp.processEvents()
+
+    window = SimpleNamespace(
+        viewers=[viewer],
+        _known_paths={str(visible)},
+        found_items_data=[],
+    )
+    MainWindow.update_viewers_filter(window, [str(visible)])
+    qapp.processEvents()
+
+    assert viewer.controller.get_current_path() == str(outside)
+    assert viewer.controller._current_tags == ["People/Alice"]
+    assert viewer.controller._current_rating == 3
+    viewer.close()
