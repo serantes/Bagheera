@@ -779,6 +779,9 @@ class ThumbnailCache(QObject):
         self._futures_lock = QMutex()
         self._cache_lock = QReadWriteLock()
         self._disk_cache_lock = QMutex()
+        # Bumped by invalidate_path; lets disk lookups decode outside the
+        # lock and still avoid caching an entry invalidated meanwhile.
+        self._invalidation_gen = 0
         self._db_lock = QMutex()  # Lock specifically for _db_handles access
         self._db_handles = {}  # Cache for LMDB database handles (dbi)
         self._cancel_loading = False
@@ -1214,16 +1217,37 @@ class ThumbnailCache(QObject):
 
     def _check_disk_cache(self, path, search_order, mtime, dev_id, inode_key):
         """Helper to check LMDB synchronously."""
+        # Only the LMDB read is serialized with invalidate_path; the PNG
+        # decode, the slow part, runs outside the lock.
         self._disk_cache_lock.lock()
         try:
-            return self._check_disk_cache_locked(
+            found = self._read_disk_cache_locked(
                 path, search_order, mtime, dev_id, inode_key)
+            gen = self._invalidation_gen
         finally:
             self._disk_cache_lock.unlock()
-
-    def _check_disk_cache_locked(self, path, search_order, mtime, dev_id, inode_key):
-        if not self._lmdb_env or not inode_key or dev_id == 0:
+        if found is None:
             return EMPTY_THUMBNAIL
+
+        size, img_data = found
+        img = QImage()
+        if not img.loadFromData(img_data, "PNG"):
+            return EMPTY_THUMBNAIL
+        with self._write_lock():
+            if gen == self._invalidation_gen:
+                if path not in self._thumbnail_cache:
+                    self._ensure_cache_limit()
+                    self._thumbnail_cache[path] = {}
+                self._thumbnail_cache[path][size] = (img, mtime)
+                self._cache_bytes_size += img.sizeInBytes()
+                self._path_to_inode[path] = (dev_id, inode_key)
+        return ThumbnailResult(img, mtime, size)
+
+    def _read_disk_cache_locked(self, path, search_order, mtime, dev_id,
+                                inode_key):
+        """Returns (size, png_bytes) of the first valid tier, or None."""
+        if not self._lmdb_env or not inode_key or dev_id == 0:
+            return None
 
         txn = None
         try:
@@ -1251,24 +1275,15 @@ class ThumbnailCache(QObject):
                         img_data = payload[8 + path_len:]
                     else:
                         img_data = payload
-
-                    img = QImage()
-                    if img.loadFromData(img_data, "PNG"):
-                        with self._write_lock():
-                            if path not in self._thumbnail_cache:
-                                self._ensure_cache_limit()
-                                self._thumbnail_cache[path] = {}
-                            self._thumbnail_cache[path][size] = (img, mtime)
-                            self._cache_bytes_size += img.sizeInBytes()
-                            self._path_to_inode[path] = (dev_id, inode_key)
-                        return ThumbnailResult(img, mtime, size)
+                    # bytes() copies out of the LMDB page before txn ends
+                    return size, bytes(img_data)
         except Exception as e:
             logger.debug(f"Cache lookup error for {path}: {e}")
         finally:
             if txn:
                 txn.abort()
 
-        return EMPTY_THUMBNAIL
+        return None
 
     def get_available_tier(self, path, requested_size, mtime):
         """Returns the best available tier in memory for the given path."""
@@ -1404,6 +1419,7 @@ class ThumbnailCache(QObject):
             device_id = self._get_device_id(path)
             inode_key = self._get_inode_key(path)
             with self._write_lock():
+                self._invalidation_gen += 1
                 cached_sizes = self._thumbnail_cache.pop(path, {})
                 for img, _ in cached_sizes.values():
                     if img:

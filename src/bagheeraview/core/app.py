@@ -2154,6 +2154,7 @@ class MainWindow(QMainWindow):
             self._old_proxy_model.clear_cache()
 
         self.thumbnail_model = QStandardItemModel(self)
+        self._navigation_row_count = 0  # directory rows in thumbnail_model
         self.proxy_model = ThumbnailSortFilterProxyModel(self)
         self.proxy_model.setSourceModel(self.thumbnail_model)
         self.proxy_model.setDynamicSortFilter(False)  # Manual invalidation
@@ -4465,6 +4466,7 @@ class MainWindow(QMainWindow):
             if item and item.data(ITEM_TYPE_ROLE) in (
                     "directory", "parent_directory"):
                 self.thumbnail_model.removeRow(row)
+        self._navigation_row_count = 0
 
         root = self._directory_navigation_root
         if not root:
@@ -4484,6 +4486,7 @@ class MainWindow(QMainWindow):
                 parent_item.setData(0, MTIME_ROLE)
             parent_item.setToolTip(parent)
             self.thumbnail_model.appendRow(parent_item)
+            self._navigation_row_count += 1
 
         for path in self._directory_navigation_paths:
             name = os.path.basename(path.rstrip(os.sep)) or path
@@ -4498,6 +4501,7 @@ class MainWindow(QMainWindow):
                 item.setData(0, MTIME_ROLE)
             item.setToolTip(path)
             self.thumbnail_model.appendRow(item)
+            self._navigation_row_count += 1
 
     def _on_scan_finished(self, n, select_paths=None):
         """Slot for when the image scanner has finished."""
@@ -4893,11 +4897,16 @@ class MainWindow(QMainWindow):
 
                 # Only rebuild source if requested or desynchronized (e.g. first batch)
                 # If items were added incrementally, count matches and we skip rebuild.
-                if full_reset or \
-                   self.thumbnail_model.rowCount() != len(self.found_items_data):
+                # Directory navigation rows live in the same model but are
+                # not in found_items_data: leave them out of the comparison,
+                # or every rebuild would recreate all the items.
+                thumb_rows = self.thumbnail_model.rowCount() - \
+                    getattr(self, "_navigation_row_count", 0)
+                if full_reset or thumb_rows != len(self.found_items_data):
                     # This would clear the model and reset it, but we want to preserve existing items if possible.
                     # self._set_thumbnail_model()
                     self.thumbnail_model.clear()
+                    self._navigation_row_count = 0
                     self._path_to_model_index.clear()
                     # Fast append of all items
                     for item_data in self.found_items_data:
@@ -4920,6 +4929,7 @@ class MainWindow(QMainWindow):
                     # This would clear the model and reset it, but we want to preserve existing items if possible.
                     # self._set_thumbnail_model()
                     self.thumbnail_model.clear()
+                    self._navigation_row_count = 0
                     self._path_to_model_index.clear()
 
                 # 1. Decorate: Calculate group info once per item with local memoization
@@ -7685,8 +7695,18 @@ class MainWindow(QMainWindow):
             new_stat = os.stat(path)
             new_mtime = new_stat.st_mtime
 
-            # Invalidate the cache to force thumbnail regeneration
-            QPixmapCache.clear()
+            # Invalidate the cache to force thumbnail regeneration.
+            # QPixmapCache keys include the mtime, so a changed mtime already
+            # misses; clearing the whole app-wide cache is only needed when
+            # the mtime stayed the same.
+            old_mtime = None
+            p_idx = self._path_to_model_index.get(path)
+            if p_idx is not None and p_idx.isValid():
+                old_mtime = self.thumbnail_model.data(
+                    QModelIndex(p_idx), MTIME_ROLE)
+            if old_mtime is None or \
+                    int(old_mtime * 1000) == int(new_mtime * 1000):
+                QPixmapCache.clear()
             self.cache.invalidate_path(path)
 
             # Re-read metadata from disk

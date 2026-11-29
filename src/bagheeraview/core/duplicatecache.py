@@ -2972,7 +2972,9 @@ class DuplicateDetector(QThread):
 
                         # 3. Absolute physical identity (pointers to the same object)
                         try:
-                            if (dev1, ino1) == (dev2, ino2) or os.path.samefile(p1, p2):
+                            # dev/ino come from os.stat (follows symlinks), so this is
+                            # already what os.path.samefile would check.
+                            if (dev1, ino1) == (dev2, ino2):
                                 # Silent identity (symlinks): mark and skip
                                 self.duplicate_cache.mark_as_exception(
                                     p1, p2, True, similarity=100)

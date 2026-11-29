@@ -37,9 +37,7 @@ class FileSystemWatcher(QObject):
     monitoring_status_changed = Signal(bool)  # New: Signal for monitoring status
     directory_moved = Signal(str, str)
     directory_modified = Signal(str)  # For changes that might not be specific files
-
-    _modified_events_queue = {}  # {path: QTimer}
-    """Queue to manage debouncing of modification events."""
+    _directory_modified_from_handler = Signal(str)  # Internal, from handler thread
 
     def __init__(self, parent=None):
         """
@@ -49,6 +47,9 @@ class FileSystemWatcher(QObject):
             parent (QObject, optional): The parent object. Defaults to None.
         """
         super().__init__(parent)
+        # Debounce queues {path: QTimer}; per instance, not shared by class.
+        self._modified_events_queue = {}
+        self._directory_events_queue = {}
         self._watched_directories = set()
         self._recursive_watches = {}
         self._debounce_interval = 500  # milliseconds
@@ -59,6 +60,8 @@ class FileSystemWatcher(QObject):
             self._observer.start()
             # Connect the internal signal to the debouncing slot
             self._file_modified_from_handler.connect(self._on_file_modified_debounced)
+            self._directory_modified_from_handler.connect(
+                self._on_directory_modified_debounced)
         else:
             self._observer = None  # Keep observer as None if watchdog is not available
 
@@ -84,6 +87,24 @@ class FileSystemWatcher(QObject):
             timer.timeout.connect(lambda p=path: self._emit_modified_after_debounce(p))
             self._modified_events_queue[path] = timer
         self._modified_events_queue[path].start()
+
+    def _on_directory_modified_debounced(self, path):
+        """Coalesces directory events (a bulk copy sends hundreds of them)."""
+        timer = self._directory_events_queue.get(path)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(self._debounce_interval)
+            timer.timeout.connect(
+                lambda p=path: self._emit_directory_after_debounce(p))
+            self._directory_events_queue[path] = timer
+        timer.start()
+
+    def _emit_directory_after_debounce(self, path):
+        timer = self._directory_events_queue.pop(path, None)
+        if timer is not None:
+            timer.deleteLater()
+        self.directory_modified.emit(path)
 
     def _emit_modified_after_debounce(self, path):
         """
@@ -216,6 +237,8 @@ class FileSystemWatcher(QObject):
             self._observer.join()
         for timer in self._modified_events_queue.values():
             timer.stop()
+        for timer in self._directory_events_queue.values():
+            timer.stop()
 
         if HAVE_WATCHDOG:
             print("FileSystemWatcher stopped.")
@@ -241,7 +264,7 @@ class FileSystemWatcher(QObject):
             def on_created(self, event):
                 """Called when a file or directory is created."""
                 if event.is_directory:
-                    self.watcher.directory_modified.emit(event.src_path)
+                    self.watcher._directory_modified_from_handler.emit(event.src_path)
                     return
                 if self._is_image_file(event.src_path):
                     self.watcher.file_created.emit(event.src_path)
@@ -249,7 +272,7 @@ class FileSystemWatcher(QObject):
             def on_deleted(self, event):
                 """Called when a file or directory is deleted."""
                 if event.is_directory:
-                    self.watcher.directory_modified.emit(event.src_path)
+                    self.watcher._directory_modified_from_handler.emit(event.src_path)
                     return
                 if self._is_image_file(event.src_path):
                     self.watcher.file_deleted.emit(event.src_path)
@@ -258,23 +281,27 @@ class FileSystemWatcher(QObject):
                 """Called when a file or directory is moved or renamed."""
                 if event.is_directory:
                     self.watcher.directory_moved.emit(event.src_path, event.dest_path)
-                    self.watcher.directory_modified.emit(event.src_path)
-                    self.watcher.directory_modified.emit(event.dest_path)
+                    self.watcher._directory_modified_from_handler.emit(event.src_path)
+                    self.watcher._directory_modified_from_handler.emit(event.dest_path)
                     return
-                self.watcher.file_moved.emit(event.src_path, event.dest_path)
+                if self._is_image_file(event.src_path) or \
+                        self._is_image_file(event.dest_path):
+                    self.watcher.file_moved.emit(event.src_path, event.dest_path)
 
             def on_closed(self, event):
                 """Called when a file is closed."""
                 if event.is_directory:
-                    self.watcher.directory_modified.emit(event.src_path)
+                    self.watcher._directory_modified_from_handler.emit(event.src_path)
                     return
                 if self._is_image_file(event.src_path):
-                    self.watcher.file_modified.emit(event.src_path)
+                    # Same debounce as on_modified: one save sends both
+                    # events and must produce a single file_modified.
+                    self.watcher._file_modified_from_handler.emit(event.src_path)
 
             def on_modified(self, event):
                 """Called when a file or directory is modified."""
                 if event.is_directory:
-                    self.watcher.directory_modified.emit(event.src_path)
+                    self.watcher._directory_modified_from_handler.emit(event.src_path)
                     return
                 if self._is_image_file(event.src_path):
                     self.watcher._file_modified_from_handler.emit(event.src_path)

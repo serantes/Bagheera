@@ -1420,11 +1420,8 @@ class ZoomManager(QObject):
         w_avail = viewport.width()
         h_avail = viewport.height()
 
-        transform = QTransform().rotate(self.viewer.controller.rotation)
-        transformed_pixmap = self.viewer.controller.pixmap_original.transformed(
-            transform, Qt.SmoothTransformation)
-        img_w = transformed_pixmap.width()
-        img_h = transformed_pixmap.height()
+        # Rotated size without transforming the full-resolution pixmap
+        img_w, img_h = self._rotated_size()
 
         if img_w == 0 or img_h == 0:
             return
@@ -1433,10 +1430,18 @@ class ZoomManager(QObject):
         self.zoomed.emit(self.viewer.controller.zoom_factor)
         self.viewer.update_view(resize_win=False)
 
+    def _rotated_size(self):
+        """Size of the original pixmap once the current rotation is applied."""
+        pixmap = self.viewer.controller.pixmap_original
+        if pixmap.isNull():
+            return 0, 0
+        rect = QTransform().rotate(self.viewer.controller.rotation).mapRect(
+            QRectF(0, 0, pixmap.width(), pixmap.height()))
+        return round(rect.width()), round(rect.height())
+
     def calculate_initial_zoom(self, available_w, available_h, is_fullscreen):
         """Calculates and sets the initial zoom factor when loading an image."""
-        orig_w = self.viewer.controller.pixmap_original.width()
-        orig_h = self.viewer.controller.pixmap_original.height()
+        orig_w, orig_h = self._rotated_size()
 
         if orig_w > 0 and orig_h > 0:
             factor = min(available_w / orig_w, available_h / orig_h)
@@ -1458,12 +1463,8 @@ class ZoomManager(QObject):
         vp_w = viewport.width()
         vp_h = viewport.height()
 
-        # Use the original pixmap dimensions for zoom calculation
-        transform = QTransform().rotate(self.viewer.controller.rotation)
-        transformed_pixmap = self.viewer.controller.pixmap_original.transformed(
-            transform, Qt.SmoothTransformation)
-        img_w = transformed_pixmap.width()
-        img_h = transformed_pixmap.height()
+        # Rotated size without transforming the full-resolution pixmap
+        img_w, img_h = self._rotated_size()
 
         if img_w == 0 or img_h == 0:
             return

@@ -9,6 +9,7 @@ Classes:
 """
 import os
 import sys
+import time
 import collections
 import logging
 from datetime import datetime
@@ -94,6 +95,23 @@ def is_baloo_available() -> bool:
     return False
 
 
+_BALOO_CHECK_TTL = 30.0  # seconds
+_baloo_check = [None, 0.0]  # [available, checked_at]
+
+
+def _baloo_available_cached() -> bool:
+    """is_baloo_available(), cached for a few seconds.
+
+    Bulk edits call notify_baloo once per file; without the cache each call
+    makes a blocking NameHasOwner round trip on the bus.
+    """
+    now = time.monotonic()
+    if _baloo_check[0] is None or now - _baloo_check[1] > _BALOO_CHECK_TTL:
+        _baloo_check[0] = is_baloo_available()
+        _baloo_check[1] = now
+    return _baloo_check[0]
+
+
 def notify_baloo(path: str) -> None:
     """
     Notifies the Baloo file indexer about a file change using DBus.
@@ -107,7 +125,7 @@ def notify_baloo(path: str) -> None:
         return
 
     # Check if Baloo is registered on the bus before pushing the message
-    if not is_baloo_available():
+    if not _baloo_available_cached():
         print(
             "Warning: Cannot notify Baloo. 'org.kde.baloo' service "
             "is not available on DBus.",

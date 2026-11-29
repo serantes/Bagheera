@@ -80,6 +80,14 @@ def _load_mp_image(path):
         return mp.Image.create_from_file(path)
 
 
+def _mtime_ns(path):
+    """Returns the file's st_mtime_ns, or None if it cannot be read."""
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
 class ImagePreloader(QThread):
     """
     A worker thread to preload the next image in the sequence.
@@ -222,12 +230,18 @@ class ImageController(QObject):
         self._cached_next_image = None
         self._cached_next_index = -1
         self._initial_image_future = None
+        self._left_image = None
+
+    def _preload_target_index(self):
+        """Index to preload: the neighbour in the current browsing direction."""
+        step = getattr(self, "_nav_step", 1)
+        return (self.index + step) % len(self.image_list)
 
     def _trigger_preload(self):
         """Identifies the next image in the list and asks the preloader to load it."""
         if not self.image_list:
             return
-        next_idx = (self.index + 1) % len(self.image_list)
+        next_idx = self._preload_target_index()
         if next_idx == self.index:
             return
 
@@ -247,7 +261,7 @@ class ImageController(QObject):
         # The signal now emits (index, path, QImage, tags, rating)
         # Verify if the loaded path still corresponds to the next index
         if self.image_list:
-            next_idx = (self.index + 1) % len(self.image_list)
+            next_idx = self._preload_target_index()
             if self.image_list[next_idx] == path:
                 self._cached_next_index = next_idx
                 self._cached_next_image = image
@@ -284,6 +298,20 @@ class ImageController(QObject):
             self._trigger_preload()
             return True, False
 
+        # Remember the image being left, so stepping back to it is instant,
+        # and the browsing direction, so the preloader looks the right way.
+        left_path = self._loaded_path
+        if left_path and not self.pixmap_original.isNull():
+            self._left_image = (left_path, self.pixmap_original,
+                                self._current_tags, self._current_rating,
+                                _mtime_ns(left_path))
+        if self.image_list and left_path:
+            n = len(self.image_list)
+            prev_idx = getattr(self, "_last_loaded_index", -1)
+            if 0 <= prev_idx < n and n > 2:
+                self._nav_step = -1 if self.index == (prev_idx - 1) % n else 1
+        self._last_loaded_index = self.index
+
         self.pixmap_original = QPixmap()
         self._loaded_path = None
         self.rotation = 0
@@ -293,6 +321,18 @@ class ImageController(QObject):
 
         if not path:
             return False, False
+
+        left = getattr(self, "_left_image", None)
+        if left is not None and left[0] == path and left[0] != left_path \
+                and left[4] is not None and left[4] == _mtime_ns(path):
+            _, self.pixmap_original, tags, rating, _ = left
+            self._left_image = None
+            self._current_tags, self._current_rating = tags, rating
+            self._current_metadata_path = path
+            self._loaded_path = path
+            self.load_regions()
+            self._trigger_preload()
+            return True, True
 
         # Check cache
         if self.index == self._cached_next_index and self._cached_next_image:
