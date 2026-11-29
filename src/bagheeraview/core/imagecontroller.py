@@ -11,6 +11,7 @@ Classes:
                      interacts with the ImagePreloader.
 """
 import os
+import threading
 import logging
 import math
 from PySide6.QtCore import QThread, Signal, QMutex, QWaitCondition, QObject, Qt, QSize
@@ -86,6 +87,36 @@ def _mtime_ns(path):
         return os.stat(path).st_mtime_ns
     except OSError:
         return None
+
+
+_detector_cache = threading.local()
+
+
+def _cached_detector(key, create):
+    """Returns a MediaPipe detector, creating it once per thread and config.
+
+    Loading the .tflite model is expensive and batch region detection used
+    to do it for every image. MediaPipe detectors are not thread-safe, so
+    each thread keeps its own.
+    """
+    cache = getattr(_detector_cache, "detectors", None)
+    if cache is None:
+        cache = _detector_cache.detectors = {}
+    detector = cache.get(key)
+    if detector is None:
+        # Silence MediaPipe warnings (stderr) during initialization
+        stderr_fd = 2
+        null_fd = os.open(os.devnull, os.O_WRONLY)
+        save_fd = os.dup(stderr_fd)
+        try:
+            os.dup2(null_fd, stderr_fd)
+            detector = create()
+        finally:
+            os.dup2(save_fd, stderr_fd)
+            os.close(null_fd)
+            os.close(save_fd)
+        cache[key] = detector
+    return detector
 
 
 class ImagePreloader(QThread):
@@ -626,17 +657,9 @@ class ImageController(QObject):
             options = vision.FaceDetectorOptions(base_options=base_options,
                                                  min_detection_confidence=0.7)
 
-            # Silence MediaPipe warnings (stderr) during initialization
-            stderr_fd = 2
-            null_fd = os.open(os.devnull, os.O_WRONLY)
-            save_fd = os.dup(stderr_fd)
-            try:
-                os.dup2(null_fd, stderr_fd)
-                detector = vision.FaceDetector.create_from_options(options)
-            finally:
-                os.dup2(save_fd, stderr_fd)
-                os.close(null_fd)
-                os.close(save_fd)
+            detector = _cached_detector(
+                ("face", id(vision.FaceDetector), MEDIAPIPE_FACE_MODEL_PATH),
+                lambda: vision.FaceDetector.create_from_options(options))
 
             mp_image = _load_mp_image(path)
             detection_result = detector.detect(mp_image)
@@ -700,17 +723,11 @@ class ImageController(QObject):
                 max_results=max_results,
                 category_allowlist=allowlist)
 
-            # Silence MediaPipe warnings (stderr) during initialization
-            stderr_fd = 2
-            null_fd = os.open(os.devnull, os.O_WRONLY)
-            save_fd = os.dup(stderr_fd)
-            try:
-                os.dup2(null_fd, stderr_fd)
-                detector = vision.ObjectDetector.create_from_options(options)
-            finally:
-                os.dup2(save_fd, stderr_fd)
-                os.close(null_fd)
-                os.close(save_fd)
+            detector = _cached_detector(
+                ("object", id(vision.ObjectDetector), MEDIAPIPE_OBJECT_MODEL_PATH,
+                 tuple(allowlist),
+                 max_results),
+                lambda: vision.ObjectDetector.create_from_options(options))
 
             mp_image = _load_mp_image(path)
             detection_result = detector.detect(mp_image)
