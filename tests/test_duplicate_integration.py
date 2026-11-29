@@ -1241,7 +1241,7 @@ def test_cancelled_scan_rechecks_all_files_and_preserves_pending(tmp_path, phase
                                      color_check=False)
         results = []
         detector.duplicates_found.connect(results.append)
-        method = ("get_hash_info_for_path" if phase == "hash_collection"
+        method = ("get_hash_infos_for_files" if phase == "hash_collection"
                   else "persistent_bktree_query")
         original = getattr(cache, method)
 
@@ -1708,8 +1708,9 @@ def test_detector_progress_reserves_ai_phase(
             Image.new("RGB", (4, 4), "red").save(path)
     cache = MagicMock()
     cache.get_all_exceptions_set.return_value = set()
-    cache.get_hash_info_for_path.side_effect = (
-        lambda path, *_args: ("0" * 16 if cached_hashes else None, None, path))
+    cache.get_hash_infos_for_files.side_effect = lambda items: [
+        ("0" * 16, None, paths[index]) if cached_hashes else (None, 0, None)
+        for index in range(len(items))]
     cache.get_all_pending_duplicates.return_value = []
     cache.get_completed_scan_snapshot.return_value = (None, None, None)
     cache.is_pending_scan_completed.return_value = False

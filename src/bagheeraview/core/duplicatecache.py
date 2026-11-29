@@ -76,8 +76,30 @@ def _realpath_map(paths):
     very slow for large collections. Images share few parent directories, so
     each directory is resolved once and only the final component is checked;
     symlinked or unusual entries fall back to ``os.path.realpath``.
+    Directories are resolved the same way from their already resolved parent,
+    so sibling directories do not lstat() their common ancestors again.
     """
     dir_cache = {}
+
+    def resolve_dir(directory):
+        real = dir_cache.get(directory)
+        if real is not None:
+            return real
+        parent, name = os.path.split(directory)
+        if not name:
+            real = directory  # Filesystem root
+        else:
+            try:
+                is_link = stat_module.S_ISLNK(os.lstat(directory).st_mode)
+            except OSError:
+                is_link = True
+            if is_link or name in (".", ".."):
+                real = os.path.realpath(directory)
+            else:
+                real = os.path.join(resolve_dir(parent), name)
+        dir_cache[directory] = real
+        return real
+
     result = {}
     for path in paths:
         if path in result:
@@ -90,10 +112,7 @@ def _realpath_map(paths):
         if is_link or not name or name in (".", "..") or not os.path.isabs(path):
             result[path] = os.path.realpath(path)
             continue
-        real_parent = dir_cache.get(parent)
-        if real_parent is None:
-            real_parent = dir_cache[parent] = os.path.realpath(parent)
-        result[path] = os.path.join(real_parent, name)
+        result[path] = os.path.join(resolve_dir(parent), name)
     return result
 
 
@@ -846,26 +865,63 @@ class DuplicateCache(QObject):
             with self._lmdb_env.begin(write=False) as txn:
                 lmdb_key = self._get_lmdb_key(dev_id, inode_key_bytes)
                 value_bytes = txn.get(lmdb_key, db=self._hash_db)
-                if value_bytes:
-                    # Handle format "hash_value_str|mtime|path_str" or old "hash|path"
-                    parts = value_bytes.decode('utf-8').split('|', 2)
-                    if len(parts) == 3:
-                        hash_str = parts[0]
-                        mtime_str = parts[1]
-                        path_str = os.path.abspath(os.path.normpath(parts[2]))
-                        mtime = float(mtime_str)
-                    elif len(parts) == 2:
-                        hash_str = parts[0]
-                        path_str = os.path.abspath(os.path.normpath(parts[1]))
-                        mtime = 0.0  # Force re-hash
-                    else:
-                        return None, 0, None
+        entry = self._parse_hash_entry(value_bytes)
+        if entry is None:
+            return None, 0, None
+        with QWriteLocker(self._hash_cache_lock):
+            self._hash_cache[(dev_id, inode_key_bytes)] = entry
+        return entry
 
-                    with QWriteLocker(self._hash_cache_lock):
-                        self._hash_cache[(dev_id, inode_key_bytes)] = (
-                            hash_str, mtime, path_str)
-                    return hash_str, mtime, path_str
-        return None, 0, None
+    @staticmethod
+    def _parse_hash_entry(value_bytes):
+        """Parses a hash DB value into ``(hash, mtime, path)``, or None."""
+        if not value_bytes:
+            return None
+        # Handle format "hash_value_str|mtime|path_str" or old "hash|path"
+        parts = value_bytes.decode('utf-8').split('|', 2)
+        if len(parts) == 3:
+            return (parts[0], float(parts[1]),
+                    os.path.abspath(os.path.normpath(parts[2])))
+        if len(parts) == 2:
+            # Old format without mtime: force a re-hash
+            return parts[0], 0.0, os.path.abspath(os.path.normpath(parts[1]))
+        return None
+
+    def get_hash_infos_for_files(self, items):
+        """Batch form of :meth:`get_hash_info_for_path`.
+
+        ``items`` is a sequence of ``(mtime, dev_id, inode_key_bytes)``. All
+        entries missing from the in-memory cache are read in a single LMDB
+        transaction; opening one per file dominated the cost of checking
+        large collections. Returns one ``(hash, mtime, path)`` tuple per item,
+        ``(None, 0, None)`` when there is no hash or the mtime differs.
+        """
+        keys = [(dev_id, inode) for _mtime, dev_id, inode in items]
+        with QReadLocker(self._hash_cache_lock):
+            found = {key: self._hash_cache.get(key) for key in keys}
+        missing = [key for key, entry in found.items() if not entry]
+        if missing and self._lmdb_env:
+            loaded = {}
+            with QMutexLocker(self._db_lock):
+                with self._lmdb_env.begin(write=False) as txn:
+                    for key in missing:
+                        entry = self._parse_hash_entry(txn.get(
+                            self._get_lmdb_key(*key), db=self._hash_db))
+                        if entry is not None:
+                            loaded[key] = entry
+            if loaded:
+                with QWriteLocker(self._hash_cache_lock):
+                    self._hash_cache.update(loaded)
+                found.update(loaded)
+        results = []
+        for (mtime, dev_id, inode), key in zip(items, keys):
+            entry = found.get(key) if inode else None
+            # Return hash only if mtime matches (with small float tolerance)
+            if entry and entry[0] and abs(entry[1] - mtime) < 0.001:
+                results.append(entry)
+            else:
+                results.append((None, 0, None))
+        return results
 
     def get_hash_info_for_path(self, path, current_mtime, dev_id=None,
                                inode_key_bytes=None):
@@ -2466,12 +2522,15 @@ class DuplicateDetector(QThread):
         # order of the view.
         canonical_paths = {}  # (dev, inode) -> representative path
         unavailable_inputs = set()
+        # Reused by Phase 1 so every file is stat()ed only once per scan.
+        input_stats = {}
         for p in self.paths_to_scan:
             try:
                 st = os.stat(p)
             except OSError:
                 unavailable_inputs.add(p)
                 continue
+            input_stats[p] = st
             identity = (st.st_dev, st.st_ino)
             current = canonical_paths.get(identity)
             if current is None or p < current:
@@ -2516,12 +2575,21 @@ class DuplicateDetector(QThread):
         known_failures = {} if self.force_full else stored_failures
         known_failed_paths = set()
 
-        for i, path in enumerate(unique_paths_to_scan):
+        # Files are checked in chunks so the hash cache is read with one LMDB
+        # transaction per chunk instead of one per file; the chunks keep the
+        # DB lock short and the scan responsive to cancellation.
+        lookup_chunk = 1000
+        for chunk_start in range(0, total_unique, lookup_chunk):
             if not self._is_running:
                 break
-
-            try:
-                stat_info = os.stat(path)
+            lookups = []  # (index, path, mtime, dev, inode, state_changed)
+            for i in range(chunk_start,
+                           min(chunk_start + lookup_chunk, total_unique)):
+                path = unique_paths_to_scan[i]
+                stat_info = input_stats.get(path)
+                if stat_info is None:
+                    unavailable_paths.add(path)
+                    continue
                 mtime = stat_info.st_mtime
                 dev, inode = stat_info.st_dev, struct.pack('Q', stat_info.st_ino)
                 if new_paths:
@@ -2544,13 +2612,18 @@ class DuplicateDetector(QThread):
                     dirty_paths.add(path)
                     dirty_file_ids.add((dev, inode))
                     changed_state_paths.add(path)
+                lookups.append((i, path, mtime, dev, inode, state_changed))
 
+            if not lookups:
+                continue
+            cached_infos = self.duplicate_cache.get_hash_infos_for_files(
+                [(mtime, dev, inode)
+                 for _i, _path, mtime, dev, inode, _changed in lookups])
+
+            for (i, path, mtime, dev, inode, state_changed), (
+                    cached_h, _, cached_path) in zip(lookups, cached_infos):
                 # Update UI during initial cache check (Phase 1 part A)
                 processed_initial += 1
-                cached_h, _, cached_path = (
-                    self.duplicate_cache.get_hash_info_for_path(
-                        path, mtime, dev, inode)
-                )
                 if state_changed:
                     cached_h = None
 
@@ -2578,10 +2651,6 @@ class DuplicateDetector(QThread):
                         progress, self._progress_total,
                         UITexts.DUPLICATE_MSG_CHECKING.format(filename=fname))
                     last_ui_update_time = current_time
-
-            except OSError:
-                unavailable_paths.add(path)
-                continue
 
         # Files that cannot be read (deleted or moved after the view was
         # loaded) are neither new nor scanned; counting them as new would
