@@ -1185,13 +1185,20 @@ def test_cancelled_incremental_scan_retries_new_pairs(tmp_path):
 
         with patch.object(cache, "persistent_bktree_query", side_effect=cancel):
             detector.run()
-        assert not cache.is_pending_scan_completed(90)
+        # The previous record is kept; the interrupted file is still new.
+        snapshot_paths = cache.get_completed_scan_snapshot(90)[0]
+        assert snapshot_paths is not None and len(snapshot_paths) == 2
 
         retry = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
         results = []
         retry.duplicates_found.connect(results.extend)
         retry.run()
         assert len(results) == 3
+
+        again = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        with patch.object(cache, "persistent_bktree_query") as query:
+            again.run()
+        query.assert_not_called()
     finally:
         cache.lmdb_close()
 
@@ -1208,8 +1215,13 @@ def test_failed_incremental_scan_does_not_leave_completed_marker(tmp_path):
                           side_effect=RuntimeError("comparison failed")):
             with pytest.raises(RuntimeError, match="comparison failed"):
                 detector.run()
-        assert not cache.is_pending_scan_completed(90)
-        assert cache.get_completed_scan_snapshot(90)[0] is None
+        # Only the previous, smaller scan remains recorded as completed.
+        assert len(cache.get_completed_scan_snapshot(90)[0]) == 2
+        retry = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        results = []
+        retry.duplicates_found.connect(results.extend)
+        retry.run()
+        assert len(results) == 3
     finally:
         cache.lmdb_close()
 
@@ -2067,5 +2079,57 @@ def test_get_exception_scores_returns_pairs_among_paths(tmp_path):
         scores = cache.get_exception_scores([a, b, c])
         assert scores == {frozenset((a, b)): 93.0, frozenset((b, c)): None}
         assert cache.get_exception_scores([a, c]) == {}
+    finally:
+        cache.lmdb_close()
+
+
+@pytest.mark.parametrize("cancel_subset", [False, True])
+def test_subset_scan_does_not_force_reanalysis_of_all_files(
+        tmp_path, monkeypatch, _hash_counter, cancel_subset):
+    """All files -> current location (13 files) -> all files again."""
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{index:02}.png") for index in range(20)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+    cache = _make_cache(tmp_path)
+    try:
+        assert _scan_query_count(cache, paths)[0] == 20
+        if cancel_subset:
+            subset = DuplicateDetector(paths[:3], cache, MagicMock(),
+                                       color_check=False)
+            original = cache.get_all_pending_duplicates
+
+            def cancel(*args, **kwargs):
+                subset._is_running = False
+                return original(*args, **kwargs)
+
+            with patch.object(cache, "get_all_pending_duplicates", side_effect=cancel):
+                subset.run()
+        else:
+            # A subset scan whose size is not smaller than the change set
+            # must not replace the record of the whole collection.
+            extra = str(tmp_path / "new.png")
+            Image.new("RGB", (9, 8), "blue").save(extra)
+            assert _scan_query_count(cache, paths[:3] + [extra]) == (1, 1)
+        assert _scan_query_count(cache, paths) == (0, 0)
+        assert len(cache.get_all_pending_duplicates(set(paths))) == 190
+    finally:
+        cache.lmdb_close()
+
+
+def test_scan_covering_all_existing_files_refreshes_record(tmp_path):
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        DuplicateDetector(paths, cache, MagicMock(), color_check=False).run()
+        os.remove(paths[2])
+        DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False).run()
+        assert len(cache.get_completed_scan_snapshot(90)[0]) == 2
+        assert cache.get_partial_scan_paths() == {}
     finally:
         cache.lmdb_close()

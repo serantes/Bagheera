@@ -1045,6 +1045,19 @@ class DuplicateCache(QObject):
                         logger.error(f"Error re-indexing {file_id_bytes}: {e}")
         return True
 
+    def get_hashed_paths(self):
+        """Returns the paths stored in the hash cache."""
+        paths = []
+        if not self._lmdb_env or self._hash_db is None:
+            return paths
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                for value in txn.cursor(db=self._hash_db).iternext(keys=False):
+                    parts = value.decode('utf-8', 'replace').split('|', 2)
+                    if len(parts) == 3:
+                        paths.append(os.path.abspath(os.path.normpath(parts[2])))
+        return paths
+
     def remove_stale_hash_entries(self, file_ids):
         """
         Removes hash entries whose inode no longer belongs to their path.
@@ -2147,7 +2160,30 @@ class DuplicateDetector(QThread):
     def stop(self):
         self._is_running = False
         self.wait()
-        self.duplicate_cache.clear_pending_scan_metadata()
+        self._discard_unsafe_scan_record()
+
+    def _discard_unsafe_scan_record(self):
+        """
+        Drops the completed-scan record after an aborted run when it cannot
+        detect what that run changed.
+
+        Records with file states are kept: files touched by the aborted run
+        have a different state or are not in the record, so the next run
+        processes them again. Discarding the record instead made the next run
+        treat every file as new.
+        """
+        if not getattr(self, "_keep_scan_record", False):
+            self.duplicate_cache.clear_pending_scan_metadata()
+
+    def _record_has_existing_files(self, digests):
+        """True when some of ``digests`` (path digests) are existing files."""
+        if len(digests) > 2000:
+            return True
+        for path in self.duplicate_cache.get_hashed_paths():
+            if (hashlib.sha256(os.fsencode(path)).digest() in digests
+                    and os.path.exists(path)):
+                return True
+        return False
 
     def _get_color_histogram(self, path):
         """
@@ -2398,9 +2434,11 @@ class DuplicateDetector(QThread):
                     self.threshold, ai_cache_threshold, scan_scope):
                 completed_paths = set(path_hashes.values())
 
-        # A failed or interrupted run must not leave an old completion marker
-        # alongside partially updated hashes and pending results.
-        self.duplicate_cache.clear_pending_scan_metadata()
+        # A record with file states stays valid if this run is interrupted
+        # (see _discard_unsafe_scan_record); older records without states
+        # cannot detect partial updates and are invalidated now.
+        self._keep_scan_record = retained_states is not None
+        self._discard_unsafe_scan_record()
         self.exceptions_set = self.duplicate_cache.get_all_exceptions_set(
             self.paths_to_scan)
 
@@ -2707,18 +2745,21 @@ class DuplicateDetector(QThread):
                                 merged_results[pairwise_key] = res
 
         if not self._is_running:
-            self.duplicate_cache.clear_pending_scan_metadata()
+            self._discard_unsafe_scan_record()
             self.detection_finished.emit()
             return
 
-        if (retained_paths is not None and retained_states is not None
-                and len(retained_paths) > len(path_hashes)):
-            # Keep the larger scope. Files changed or added here are only
-            # checked against this smaller scope, so they are recorded as
-            # partial and rechecked when a different scope is scanned. Their
-            # current state is stored so that repeating this same scan does
-            # not reprocess them every time.
-            unavailable_digests = {path_hashes[path] for path in unavailable_paths}
+        unavailable_digests = {path_hashes[path] for path in unavailable_paths}
+        uncovered = (set() if retained_paths is None or retained_states is None
+                     else retained_paths - set(path_hashes.values()))
+        if uncovered and self._record_has_existing_files(uncovered):
+            # This scan does not cover every file analyzed before, so it is
+            # merged into the record instead of replacing it (replacing it
+            # made the next larger scan reanalyze everything). Files changed
+            # or added here were only checked against this scan, so they are
+            # recorded as partial and rechecked when a different scope is
+            # scanned. Their current state is stored so that repeating this
+            # same scan does not reprocess them every time.
             saved_paths = (retained_paths - unavailable_digests) | (
                 set(current_states) - unavailable_digests)
             saved_states = retained_states.copy()
@@ -2924,7 +2965,7 @@ class DuplicateDetector(QThread):
             self.duplicate_cache.mark_as_pending_batch(results_to_save_ai)
 
         if not self._is_running:
-            self.duplicate_cache.clear_pending_scan_metadata()
+            self._discard_unsafe_scan_record()
             self.detection_finished.emit()
             return
 
