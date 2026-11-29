@@ -711,13 +711,22 @@ def test_failed_detection_reports_error_instead_of_success():
 def test_failed_ignore_keeps_pair_visible():
     from bagheeraview.core.duplicatedialog import DuplicateManagerDialog
 
+    dup = DuplicateResult("a", "b", None, False, 95, 1)
     dialog = MagicMock()
-    dialog.current_dup_pair = DuplicateResult("a", "b", None, False, 95, 1)
+    dialog.duplicates = [dup]
+    dialog._ignore_history = []
+    dialog._ignored_scores = {}
+    dialog.table_widget.currentRow.return_value = 0
+    dialog._store_ignored.side_effect = \
+        lambda d: DuplicateManagerDialog._store_ignored(dialog, d)
     dialog.cache.mark_as_exception.return_value = False
     with patch("bagheeraview.core.duplicatedialog.QMessageBox.warning") as warning:
-        DuplicateManagerDialog._keep_both(dialog)
+        assert not DuplicateManagerDialog._ignore_pairs(dialog, [0])
     warning.assert_called_once()
-    dialog._handle_action.assert_not_called()
+    assert dialog.duplicates == [dup]
+    assert not dialog._ignore_history
+    dialog.cache.mark_as_pending.assert_not_called()
+    dialog._reselect_after_change.assert_not_called()
 
 
 def test_moved_and_modified_ignored_file_is_reanalysed(tmp_path, monkeypatch):
@@ -2044,5 +2053,19 @@ def test_replaced_files_do_not_produce_repeated_pairs(tmp_path, monkeypatch):
         assert sorted(entry[0] for entry in stale) == sorted(paths)
         assert all(entry[2] == struct.pack('Q', os.stat(entry[0]).st_ino)
                    for entry in stale)
+    finally:
+        cache.lmdb_close()
+
+
+def test_get_exception_scores_returns_pairs_among_paths(tmp_path):
+    """Only ignored pairs whose two files are requested are returned."""
+    a, b, c = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        assert cache.mark_as_exception(a, b, True, similarity=93)
+        assert cache.mark_as_exception(b, c, True)
+        scores = cache.get_exception_scores([a, b, c])
+        assert scores == {frozenset((a, b)): 93.0, frozenset((b, c)): None}
+        assert cache.get_exception_scores([a, c]) == {}
     finally:
         cache.lmdb_close()

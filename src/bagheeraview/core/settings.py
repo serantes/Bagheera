@@ -648,6 +648,12 @@ class SettingsDialog(QDialog):
             UITexts.SETTINGS_DUPLICATE_CONFIRM_DELETE_TOOLTIP)
         duplicates_layout.addWidget(self.duplicate_confirm_delete_checkbox)
 
+        self.duplicate_transitive_ignore_checkbox = QCheckBox(
+            UITexts.SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_LABEL)
+        self.duplicate_transitive_ignore_checkbox.setToolTip(
+            UITexts.SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_TOOLTIP)
+        duplicates_layout.addWidget(self.duplicate_transitive_ignore_checkbox)
+
         duplicates_layout.addLayout(threshold_similar_layout)
 
         duplicates_layout.addStretch()
@@ -1243,6 +1249,8 @@ class SettingsDialog(QDialog):
 
         duplicate_confirm_delete = APP_CONFIG.get("duplicate_confirm_delete", True)
         self.duplicate_confirm_delete_checkbox.setChecked(duplicate_confirm_delete)
+        self.duplicate_transitive_ignore_checkbox.setChecked(
+            APP_CONFIG.get("duplicate_transitive_ignore", True))
 
         duplicate_whitelist = APP_CONFIG.get(
             "duplicate_whitelist", SCANNER_SETTINGS_DEFAULTS["duplicate_whitelist"])
@@ -1665,6 +1673,8 @@ class SettingsDialog(QDialog):
             self.default_delete_to_trash_checkbox.isChecked()
         APP_CONFIG["duplicate_confirm_delete"] = \
             self.duplicate_confirm_delete_checkbox.isChecked()
+        APP_CONFIG["duplicate_transitive_ignore"] = \
+            self.duplicate_transitive_ignore_checkbox.isChecked()
         wl_paths = [self.duplicate_whitelist_list.item(i).text()
                     for i in range(self.duplicate_whitelist_list.count())]
         APP_CONFIG["duplicate_whitelist"] = ",".join(wl_paths)

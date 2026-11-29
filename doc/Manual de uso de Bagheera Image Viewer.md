@@ -353,6 +353,10 @@ Barra de acciones inferior:
 * **Conservar ambas** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Conservar ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
   * **Ctrl + clic** en *Conservar ambas*: ignora de una vez todas las parejas de la lista.
   * **Mayús + clic** en *Conservar ambas*: deshace la última acción de ignorar (una pareja o todo un bloque ignorado con Ctrl + clic). Las parejas se retiran de ignorados, vuelven a quedar pendientes y reaparecen en la lista. Puede repetirse para deshacer acciones anteriores realizadas mientras la ventana sigue abierta.
+  * **Ignorados deducidos**: si se conservan dos parejas que comparten una imagen (A-B y B-C), la tercera pareja (A-C) también se ignora, siempre que no sea más parecida que las otras dos ni un duplicado exacto. Cuentan también las parejas ignoradas en sesiones anteriores y las deducciones se encadenan. Un aviso bajo la lista indica cuántas parejas se han deducido; **Mayús + clic** en *Conservar ambas* las deshace junto con la pareja que las provocó. Se puede desactivar en Ajustes (ver sección 7.6).
+* **Mantener grupo** (`G`): ignora de una vez todas las parejas del grupo de la pareja actual que estén visibles con el filtro de tipo activo. Solo está activo si el grupo tiene más de una pareja, y **Mayús + clic** en *Conservar ambas* lo deshace.
+
+La columna **Grupo** reúne las imágenes parecidas entre sí (A-B, B-C, A-C...) en grupos numerados, ordenados por su pareja más parecida, y mantiene juntas en la lista las parejas de cada grupo. Las parejas que no forman parte de un grupo mayor muestran un guion. Los grupos se limitan a 20 imágenes (`duplicate_group_max_size` en el fichero de configuración, 0 = sin límite), uniendo primero las parejas más parecidas, para que una cadena de imágenes ligeramente distintas no acabe en un único grupo enorme.
 
 Las etiquetas de resolución y tamaño muestran en distinto color cuál de los dos archivos ofrece mejor calidad en cada apartado.
 
@@ -430,6 +434,7 @@ Configuración para la detección de rostros, mascotas, cuerpos u objetos:
 * **Similitud mediante IA**: Activa la comparación visual basada en modelos de IA (MediaPipe/FAISS).
 * **Umbral de similitud IA**: Tolerancia del modelo de inteligencia artificial (del 70% al 100%).
 * **Confirmar borrado**: Pide confirmación antes de enviar un archivo duplicado a la papelera.
+* **Deducir parejas ignoradas**: Si se conservan A-B y B-C, ignora también A-C salvo que sea más parecida que ellas o un duplicado exacto (activado por defecto).
 * **Lista blanca**: Directorios incluidos en los análisis globales de duplicados.
 * **Lista negra**: Directorios omitidos en el análisis.
 * **Enviar a la papelera por defecto**: Define si la tecla `Supr` mueve las fotos a la papelera o las elimina definitivamente del disco duro.

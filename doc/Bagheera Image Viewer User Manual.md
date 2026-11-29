@@ -524,11 +524,28 @@ Bottom action bar (always visible):
     or a whole Ctrl + click batch): the pairs are removed from the ignored list,
     marked as pending again and put back in the list. It can be repeated to
     undo earlier ignore actions made while the window is open.
+  * **Deduced ignores**: when two pairs sharing an image are kept (A-B and
+    B-C), the third pair (A-C) is ignored too, as long as it is not more
+    similar than the other two and is not an exact duplicate. Pairs ignored in
+    earlier sessions count as well, and deductions chain. A notice below the
+    list shows how many pairs were deduced; Shift + click on Keep Both undoes
+    them together with the pair that triggered them. This can be disabled in
+    Settings (see Section 7.6).
+* **Keep Group** (G): ignores at once every pair of the current pair's group
+  that is visible with the current type filter. It is only enabled when the
+  group has more than one pair, and Shift + click on Keep Both undoes it.
 * In **Review ignored** mode, the Skip button becomes **Remove from ignored**.
 
 The size and resolution labels below each image are colored independently to
 show which file wins each comparison, and the percentage column of the list
 applies the same color coding to every row.
+
+The **Group** column gathers mutually similar images (A-B, B-C, A-C...) into
+numbered groups, ordered by their most similar pair, and keeps the pairs of
+each group together in the list. Pairs that do not belong to a larger group
+show a dash. Groups are limited to 20 images (`duplicate_group_max_size` in the
+configuration file, 0 = no limit), joining the most similar pairs first, so a
+chain of slightly different images does not end up in a single huge group.
 
 ### 6.3. Settings
 
@@ -634,6 +651,8 @@ Configure settings related to face, pet, body, object, and landmark detection.
   independently of the hash threshold.
 * **Confirm before deleting duplicates**: Show a confirmation dialog before
   moving a duplicate image to the trash.
+* **Deduce ignored pairs**: When A-B and B-C are kept, also ignore A-C unless it
+  is more similar than them or an exact duplicate (enabled by default).
 * **Whitelist (folders to include)**: Comma-separated paths of folders to scan
   when using 'Detect all' or searching for similar images. The scanner's hidden
   directory and file settings apply within these folders. A folder explicitly

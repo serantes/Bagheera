@@ -1866,6 +1866,51 @@ class DuplicateCache(QObject):
                         return True
         return False
 
+    def get_exception_scores(self, paths):
+        """
+        Returns the ignored pairs whose two files are both in ``paths``.
+
+        The exceptions are read as stored, without revalidating them: the
+        duplicate detector already refreshed them during the scan that
+        produced ``paths``. Legacy entries without paths in their value are
+        skipped.
+
+        Args:
+            paths (iterable): File paths of interest.
+
+        Returns:
+            dict: ``frozenset((abs_path1, abs_path2)) -> similarity`` where
+            similarity is a number or None when it was not stored.
+        """
+        scores = {}
+        if not self._lmdb_env or self._exceptions_db is None:
+            return scores
+        wanted = {os.path.abspath(os.path.normpath(p)) for p in paths}
+        if len(wanted) < 2:
+            return scores
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                cursor = txn.cursor(db=self._exceptions_db)
+                for _key, value_bytes in cursor:
+                    try:
+                        parts = value_bytes.decode('utf-8').split('|')
+                    except UnicodeDecodeError:
+                        continue
+                    if len(parts) < 2:
+                        continue
+                    p1 = os.path.abspath(os.path.normpath(parts[0]))
+                    p2 = os.path.abspath(os.path.normpath(parts[1]))
+                    if p1 == p2 or p1 not in wanted or p2 not in wanted:
+                        continue
+                    similarity = None
+                    if len(parts) > 2 and parts[2]:
+                        try:
+                            similarity = float(parts[2])
+                        except ValueError:
+                            pass
+                    scores[frozenset((p1, p2))] = similarity
+        return scores
+
     def get_all_exceptions(self):
         """Retrieves all duplicate pairs marked as exceptions from the database."""
         results = []

@@ -9,6 +9,7 @@ zooming and scrolling.
 Classes:
     DuplicateManagerDialog: A dialog to review and manage duplicate image pairs.
 """
+import logging
 import os
 import subprocess
 from datetime import datetime
@@ -30,12 +31,26 @@ from .constants import (
     DUPLICATE_METHOD_HASH, DUPLICATE_METHOD_AI, DUPLICATE_METHOD_BOTH
 )
 from .duplicatecache import duplicate_sort_key
+from .duplicategroups import (
+    DEFAULT_MAX_GROUP_SIZE, find_transitive_ignores, group_pairs, pair_key,
+    primary_score
+)
 from .propertiesdialog import PropertiesDialog
 from .widgets import MiddleElidedLabel
 
 # Role used to store the numeric sort key of a row's primary column.
 # SORT_KEY_ROLE = Qt.UserRole + 1 keeps the original index in Qt.UserRole.
 SORT_KEY_ROLE = Qt.UserRole + 1
+
+# Sort key weight of a pair's group rank. It must exceed any value returned
+# by ``duplicate_sort_key`` so pairs of the same group stay together while
+# keeping the confidence order inside each group.
+GROUP_SORT_WEIGHT = 10000
+
+# Milliseconds the deduced-ignores notice stays visible.
+NOTICE_TIMEOUT_MS = 6000
+
+logger = logging.getLogger(__name__)
 
 
 class SortKeyItem(QTableWidgetItem):
@@ -95,6 +110,16 @@ class DuplicateManagerDialog(QDialog):
         # Undo history for "Keep Both": each entry is the list of
         # (original_index, pair) tuples ignored by a single action.
         self._ignore_history = []
+        # Ignored pairs known to the dialog (``pair_key -> score``): those
+        # stored before it opened plus those ignored while it is open. They
+        # are the evidence used to deduce further ignores.
+        self._ignored_scores = {}
+        # Group of each pair in ``self.duplicates`` and per-group
+        # ``(file_count, pair_count)``; rebuilt by ``_populate_list``.
+        self._group_ids = []
+        self._group_info = {}
+        if not review_mode:
+            self._load_ignored_evidence()
 
         self.active_pane = None  # Track the focused pane
         self.current_dup_pair = None  # Stores the current DuplicateResult object
@@ -165,19 +190,16 @@ class DuplicateManagerDialog(QDialog):
             self.table_widget.horizontalHeader().setSectionResizeMode(
                 2, QHeaderView.Stretch)
         else:
-            columns = 4
+            columns = 5
             self.table_widget.setColumnCount(columns)
             self.table_widget.setHorizontalHeaderLabels([
                 UITexts.DUPLICATE_COL_TYPE, UITexts.DUPLICATE_COL_HASH,
-                UITexts.DUPLICATE_COL_AI, UITexts.CONTEXT_MENU_OPEN])
-            self.table_widget.horizontalHeader().setSectionResizeMode(
-                0, QHeaderView.ResizeToContents)
-            self.table_widget.horizontalHeader().setSectionResizeMode(
-                1, QHeaderView.ResizeToContents)
-            self.table_widget.horizontalHeader().setSectionResizeMode(
-                2, QHeaderView.ResizeToContents)
-            self.table_widget.horizontalHeader().setSectionResizeMode(
-                3, QHeaderView.Stretch)
+                UITexts.DUPLICATE_COL_AI, UITexts.DUPLICATE_COL_GROUP,
+                UITexts.CONTEXT_MENU_OPEN])
+            header = self.table_widget.horizontalHeader()
+            for col in range(columns - 1):
+                header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(columns - 1, QHeaderView.Stretch)
 
         self.table_widget.verticalHeader().setVisible(False)
         self.table_widget.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -185,6 +207,15 @@ class DuplicateManagerDialog(QDialog):
         self.table_widget.currentCellChanged.connect(self._on_cell_changed)
         self.table_widget.setSortingEnabled(True)
         left_layout.addWidget(self.table_widget)
+
+        # Transient notice shown when ignores were deduced automatically.
+        self.notice_lbl = QLabel()
+        self.notice_lbl.setWordWrap(True)
+        self.notice_lbl.hide()
+        left_layout.addWidget(self.notice_lbl)
+        self._notice_timer = QTimer(self)
+        self._notice_timer.setSingleShot(True)
+        self._notice_timer.timeout.connect(self.notice_lbl.hide)
 
         # Right side: Main tabs + bottom action bar
         self.main_tabs = QTabWidget()
@@ -244,6 +275,13 @@ class DuplicateManagerDialog(QDialog):
                                           UITexts.DUPLICATE_KEEP_BOTH_TOOLTIP,
                                           "dup_keep_both")
 
+        self.btn_keep_group = QPushButton(
+            QIcon.fromTheme("emblem-important"), UITexts.DUPLICATE_KEEP_GROUP)
+        self.btn_keep_group.clicked.connect(self._keep_group)
+        self._set_button_shortcut_tooltip(self.btn_keep_group,
+                                          UITexts.DUPLICATE_KEEP_GROUP_TOOLTIP,
+                                          "dup_keep_group")
+
         self.btn_skip = QPushButton(UITexts.DUPLICATE_SKIP)
         self.btn_skip.clicked.connect(self._skip)
         self._set_button_shortcut_tooltip(self.btn_skip,
@@ -260,10 +298,12 @@ class DuplicateManagerDialog(QDialog):
         btn_layout.addWidget(self.btn_overwrite)
         btn_layout.addStretch()
         btn_layout.addWidget(self.btn_keep_both)
+        btn_layout.addWidget(self.btn_keep_group)
         btn_layout.addWidget(self.btn_skip)
 
         if self.review_mode:
             self.btn_keep_both.hide()
+            self.btn_keep_group.hide()
             self.btn_skip.setText(UITexts.DUPLICATE_REMOVE_IGNORED)
             self.btn_skip.setIcon(QIcon.fromTheme("list-remove"))
             self._set_button_shortcut_tooltip(self.btn_skip,
@@ -483,8 +523,8 @@ class DuplicateManagerDialog(QDialog):
         Handles keyboard shortcuts for navigation and actions.
 
         Provides quick access to deletion (``dup_delete_left`` /
-        ``dup_delete_right``), keep-both (``dup_keep_both``) and skip
-        (``dup_skip``), as well as standard zoom controls
+        ``dup_delete_right``), keep-both (``dup_keep_both``), keep-group
+        (``dup_keep_group``) and skip (``dup_skip``), as well as standard zoom controls
         (``dup_zoom_in``/``dup_zoom_out``/``dup_reset_zoom``). All of these
         keys are configurable through the "Configure keyboard shortcuts"
         dialog. ``Delete``/``Shift+Delete`` move the active pane's image to
@@ -506,6 +546,11 @@ class DuplicateManagerDialog(QDialog):
         elif self._dialog_key_matches(event, "dup_keep_both"):
             if not self.review_mode:
                 self._keep_both()
+                event.accept()
+            return
+        elif self._dialog_key_matches(event, "dup_keep_group"):
+            if not self.review_mode:
+                self._keep_group()
                 event.accept()
             return
         elif self._dialog_key_matches(event, "dup_skip"):
@@ -1074,6 +1119,12 @@ class DuplicateManagerDialog(QDialog):
         self.table_widget.setSortingEnabled(False)
         self.table_widget.blockSignals(True)
         self.table_widget.setRowCount(0)
+        if self.review_mode:
+            self._group_ids, self._group_info = [], {}
+        else:
+            self._group_ids, self._group_info = group_pairs(
+                self.duplicates, self._max_group_size())
+        group_count = len(self._group_info)
         for i, dup in enumerate(self.duplicates):
             name1 = os.path.basename(dup.path1)
             name2 = os.path.basename(dup.path2)
@@ -1098,8 +1149,14 @@ class DuplicateManagerDialog(QDialog):
             if not self.review_mode:
                 # Column 0 (normal mode): detection type with a numeric sort
                 # key so the table is ordered by confidence, not by text.
+                # Primary sort: group rank (best group first), then the
+                # detection confidence inside the group.
+                group_id = self._group_ids[i]
                 type_item = SortKeyItem(self._type_text(dup))
-                type_item.setData(SORT_KEY_ROLE, duplicate_sort_key(dup))
+                type_item.setData(
+                    SORT_KEY_ROLE,
+                    (group_count - group_id + 1) * GROUP_SORT_WEIGHT
+                    + duplicate_sort_key(dup))
                 type_item.setData(Qt.UserRole, i)
                 type_item.setTextAlignment(Qt.AlignCenter)
                 type_color = self._type_color(dup)
@@ -1134,13 +1191,15 @@ class DuplicateManagerDialog(QDialog):
                 if ai_color:
                     ai_item.setForeground(QBrush(QColor(ai_color)))
                 self.table_widget.setItem(row, col_offset + 1, ai_item)
+                self.table_widget.setItem(
+                    row, col_offset + 2, self._group_item(group_id))
 
             # Last column: File names
             names_item = QTableWidgetItem(f"{name1} ↔ {name2}")
             if self.review_mode:
                 self.table_widget.setItem(row, col_offset + 1, names_item)
             else:
-                self.table_widget.setItem(row, col_offset + 2, names_item)
+                self.table_widget.setItem(row, col_offset + 3, names_item)
 
         # Apply the current filter, then sort by detection confidence.
         self._apply_filter_row_visibility()
@@ -1253,6 +1312,7 @@ class DuplicateManagerDialog(QDialog):
         """Slot triggered when the selected row in the pairs table changes."""
         if row >= 0:
             self._load_pair(row)
+        self._update_keep_group_button()
 
     @staticmethod
     def _similarity_color(similarity):
@@ -1562,6 +1622,7 @@ class DuplicateManagerDialog(QDialog):
             "dup_delete_left": self._delete_left,
             "dup_delete_right": self._delete_right,
             "dup_keep_both": self._keep_both,
+            "dup_keep_group": self._keep_group,
             "dup_skip": self._skip,
             "dup_zoom_in": self._shortcut_zoom_in,
             "dup_zoom_out": self._shortcut_zoom_out,
@@ -1574,7 +1635,8 @@ class DuplicateManagerDialog(QDialog):
             "delete_permanently": self._shortcut_delete,
         }
         for action, handler in handlers.items():
-            if action == "dup_keep_both" and self.review_mode:
+            if action in ("dup_keep_both", "dup_keep_group") \
+                    and self.review_mode:
                 continue
             key_combo = (self._dialog_shortcut(action)
                          if action.startswith("dup_")
@@ -1965,6 +2027,12 @@ class DuplicateManagerDialog(QDialog):
                 self.duplicates[i] = d._replace(path1=p1, path2=p2)
                 updated = True
 
+        # Keep the deduction evidence pointing at the current paths.
+        for key in [k for k in self._ignored_scores if old_path in k]:
+            score = self._ignored_scores.pop(key)
+            other = next((p for p in key if p != old_path), old_path)
+            self._ignored_scores[pair_key(new_path, other)] = score
+
         if updated:
             current_row = self.table_widget.currentRow()
             self._populate_list()
@@ -2008,6 +2076,7 @@ class DuplicateManagerDialog(QDialog):
                 failed = True
                 continue
             self.cache.mark_as_exception(dup.path1, dup.path2, False)
+            self._ignored_scores.pop(pair_key(dup.path1, dup.path2), None)
             self.cache.mark_as_pending(
                 dup.path1, dup.path2, True,
                 similarity=dup.similarity,
@@ -2037,50 +2106,206 @@ class DuplicateManagerDialog(QDialog):
 
     def _keep_all_both(self):
         """Marks every pair in the current list as an exception."""
-        ignored_indices = set()
-        failed = False
-        current_row = max(0, self.table_widget.currentRow())
+        self._ignore_pairs(range(len(self.duplicates)))
 
-        for index, dup in enumerate(self.duplicates):
-            similarity = dup.similarity
-            if similarity is None:
-                similarity = dup.ai_similarity
-            if not self.cache.mark_as_exception(
-                    dup.path1, dup.path2, True, similarity=similarity):
-                failed = True
+    def _keep_both(self):
+        """Marks the current pair as an exception to ignore in future scans."""
+        index = self._current_index()
+        if index is None:
+            return
+        self._ignore_pairs([index])
+
+    def _keep_group(self):
+        """
+        Marks every visible pair of the current pair's group as an exception.
+
+        Pairs hidden by the type filter are left untouched: the user has not
+        seen them.
+        """
+        if self.review_mode:
+            return
+        index = self._current_index()
+        if index is None or index >= len(self._group_ids):
+            return
+        group_id = self._group_ids[index]
+        indices = []
+        for row in range(self.table_widget.rowCount()):
+            if self.table_widget.isRowHidden(row):
                 continue
-            self.cache.mark_as_pending(dup.path1, dup.path2, False)
-            ignored_indices.add(index)
+            item = self.table_widget.item(row, 0)
+            row_index = item.data(Qt.UserRole) if item else None
+            if row_index is not None and self._group_ids[row_index] == group_id:
+                indices.append(row_index)
+        self._ignore_pairs(sorted(indices))
+
+    def _current_index(self):
+        """
+        Returns the index in ``self.duplicates`` of the selected row.
+
+        Returns:
+            int or None: The index, or None when no valid row is selected.
+        """
+        row = self.table_widget.currentRow()
+        item = self.table_widget.item(row, 0) if row >= 0 else None
+        index = item.data(Qt.UserRole) if item else None
+        if index is None or not 0 <= index < len(self.duplicates):
+            return None
+        return index
+
+    def _ignore_pairs(self, indices):
+        """
+        Ignores the given pairs plus those that can be deduced from them.
+
+        Every pair is stored as an exception and removed from the pending
+        database. When transitive ignoring is enabled, pending pairs closing
+        a triangle of ignored pairs are ignored too (see
+        :func:`find_transitive_ignores`). All of them form a single undo
+        entry. Pairs that cannot be stored stay listed.
+
+        Args:
+            indices (iterable): Indices in ``self.duplicates``.
+
+        Returns:
+            bool: True if at least one pair was ignored.
+        """
+        current_row = max(0, self.table_widget.currentRow())
+        ignored = []
+        new_keys = []
+        failed = False
+        for index in indices:
+            dup = self.duplicates[index]
+            if self._store_ignored(dup):
+                ignored.append(index)
+                new_keys.append(pair_key(dup.path1, dup.path2))
+            else:
+                failed = True
+
+        inferred = []
+        if new_keys and APP_CONFIG.get("duplicate_transitive_ignore", True):
+            inferred = self._ignore_deduced(set(ignored), new_keys)
 
         if failed:
             QMessageBox.warning(self, UITexts.ERROR,
                                 UITexts.DUPLICATE_IGNORE_ERROR)
+        if not ignored:
+            return False
 
-        if ignored_indices:
-            self._ignore_history.append(
-                [(index, self.duplicates[index])
-                 for index in sorted(ignored_indices)])
-            self.duplicates = [
-                dup for index, dup in enumerate(self.duplicates)
-                if index not in ignored_indices
-            ]
-            self._reselect_after_change(current_row)
+        removed = set(ignored) | set(inferred)
+        self._ignore_history.append(
+            [(index, self.duplicates[index]) for index in sorted(removed)])
+        self.duplicates = [dup for index, dup in enumerate(self.duplicates)
+                           if index not in removed]
+        self._reselect_after_change(current_row)
+        if inferred:
+            self._show_notice(
+                UITexts.DUPLICATE_INFERRED_IGNORES.format(count=len(inferred)))
+        return True
 
-    def _keep_both(self):
-        """Marks the current pair as an exception to ignore in future scans."""
-        if self.current_dup_pair:
-            dup = self.current_dup_pair
-            # AI-only pairs have no hash similarity; store the AI score so
-            # the exceptions table shows a meaningful value.
-            similarity = dup.similarity
-            if similarity is None:
-                similarity = dup.ai_similarity
-            if not self.cache.mark_as_exception(
-                    dup.path1, dup.path2, True, similarity=similarity):
-                QMessageBox.warning(self, UITexts.ERROR,
-                                    UITexts.DUPLICATE_IGNORE_ERROR)
-                return
-        self._handle_action(skip=False, permanent=False)
+    def _store_ignored(self, dup):
+        """
+        Stores a pair as an exception and drops it from the pending database.
+
+        Args:
+            dup (DuplicateResult): The pair to ignore.
+
+        Returns:
+            bool: True on success.
+        """
+        # AI-only pairs have no hash similarity; store the AI score so the
+        # exceptions table shows a meaningful value.
+        score = primary_score(dup)
+        if not self.cache.mark_as_exception(
+                dup.path1, dup.path2, True, similarity=score):
+            return False
+        self.cache.mark_as_pending(dup.path1, dup.path2, False)
+        self._ignored_scores[pair_key(dup.path1, dup.path2)] = score
+        return True
+
+    def _ignore_deduced(self, excluded, new_keys):
+        """
+        Stores the pending pairs deduced from newly ignored pairs.
+
+        Args:
+            excluded (set): Indices already ignored by the current action.
+            new_keys (list): Pair keys of the pairs just ignored.
+
+        Returns:
+            list: Indices in ``self.duplicates`` of the deduced pairs that
+            were stored.
+        """
+        pending = {}
+        index_of = {}
+        for index, dup in enumerate(self.duplicates):
+            if index in excluded:
+                continue
+            key = pair_key(dup.path1, dup.path2)
+            pending[key] = dup
+            index_of[key] = index
+
+        stored = []
+        for key in find_transitive_ignores(pending, self._ignored_scores,
+                                           new_keys):
+            index = index_of[key]
+            if self._store_ignored(self.duplicates[index]):
+                stored.append(index)
+            else:
+                logger.warning("Cannot store deduced ignored pair %s",
+                               sorted(key))
+        return stored
+
+    def _load_ignored_evidence(self):
+        """Loads the stored ignored pairs among the listed files."""
+        paths = {p for dup in self.duplicates for p in (dup.path1, dup.path2)}
+        try:
+            scores = self.cache.get_exception_scores(paths)
+        except Exception:  # noqa: BLE001 - evidence is optional
+            logger.exception("Cannot load ignored pairs for deduction")
+            return
+        if isinstance(scores, dict):
+            self._ignored_scores = dict(scores)
+
+    def _max_group_size(self):
+        """Returns the configured maximum number of files per group."""
+        try:
+            return max(0, int(APP_CONFIG.get("duplicate_group_max_size",
+                                             DEFAULT_MAX_GROUP_SIZE)))
+        except (TypeError, ValueError):
+            return DEFAULT_MAX_GROUP_SIZE
+
+    def _group_item(self, group_id):
+        """
+        Builds the table item of the group column.
+
+        Single-pair groups show a dash: they are plain pairs.
+
+        Args:
+            group_id (int): The group of the row's pair.
+
+        Returns:
+            SortKeyItem: The item, sortable by group number.
+        """
+        files, pairs = self._group_info.get(group_id, (2, 1))
+        item = SortKeyItem(str(group_id) if pairs > 1 else "-")
+        item.setData(SORT_KEY_ROLE, group_id)
+        item.setTextAlignment(Qt.AlignCenter)
+        item.setToolTip(UITexts.DUPLICATE_GROUP_TOOLTIP.format(
+            group=group_id, files=files, pairs=pairs))
+        return item
+
+    def _update_keep_group_button(self):
+        """Enables Keep Group only when the current group has several pairs."""
+        index = self._current_index()
+        enabled = False
+        if index is not None and index < len(self._group_ids):
+            group_id = self._group_ids[index]
+            enabled = self._group_info.get(group_id, (0, 0))[1] > 1
+        self.btn_keep_group.setEnabled(enabled)
+
+    def _show_notice(self, text):
+        """Shows a transient notice below the pairs table."""
+        self.notice_lbl.setText(text)
+        self.notice_lbl.show()
+        self._notice_timer.start(NOTICE_TIMEOUT_MS)
 
     def _skip(self):
         """Skips the current pair without marking it as an exception."""
@@ -2147,15 +2372,11 @@ class DuplicateManagerDialog(QDialog):
             self.duplicates = [d for d in self.duplicates
                                if d.path1 != delete_path and d.path2 != delete_path]
         else:
-            # Skip or KeepBoth:
-            if not skip:  # "Keep Both" case
-                # It's no longer pending, it's an exception (already marked in
-                # _keep_both)
+            # Skip, or "Remove from ignored" in review mode. Keep Both has
+            # its own path (_ignore_pairs).
+            if not skip:
                 self.cache.mark_as_pending(
                     current_pair.path1, current_pair.path2, False)
-                if not self.review_mode:
-                    self._ignore_history.append(
-                        [(original_index, current_pair)])
             # Note: if it's "Skip", we do NOT remove it from pending DB, so it stays
             # there for next time.
             if 0 <= original_index < len(self.duplicates):
