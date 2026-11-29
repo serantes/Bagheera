@@ -12,6 +12,7 @@ Classes:
     DuplicateDetector: Background thread that performs the duplicate analysis.
 """
 import os
+import threading
 import logging
 import hashlib
 import json
@@ -1390,8 +1391,29 @@ class DuplicateCache(QObject):
         return (f"{stat_info.st_dev},{stat_info.st_ino},{stat_info.st_mtime_ns},"
                 f"{stat_info.st_ctime_ns},{stat_info.st_size}")
 
+    # (path, file stamp) -> content digest. The stamp includes mtime, ctime
+    # and size, so an entry is only reused for an unchanged file; it saves
+    # re-reading a file that appears in many ignored pairs (Keep All).
+    _content_digest_cache = {}
+    _content_digest_cache_max = 4096
+    _content_digest_lock = threading.Lock()
+
     @classmethod
     def _exception_content_digest(cls, path, expected_stat):
+        key = (path, cls._exception_file_stamp(expected_stat))
+        with cls._content_digest_lock:
+            cached = cls._content_digest_cache.get(key)
+        if cached is not None:
+            return cached
+        result = cls._compute_content_digest(path, expected_stat)
+        with cls._content_digest_lock:
+            if len(cls._content_digest_cache) >= cls._content_digest_cache_max:
+                cls._content_digest_cache.pop(next(iter(cls._content_digest_cache)))
+            cls._content_digest_cache[key] = result
+        return result
+
+    @classmethod
+    def _compute_content_digest(cls, path, expected_stat):
         digest = hashlib.sha256()
         with open(path, "rb") as file:
             for block in iter(lambda: file.read(1024 * 1024), b""):

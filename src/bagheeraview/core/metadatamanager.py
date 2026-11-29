@@ -330,36 +330,66 @@ class MetadataManager:
         try:
             image = exiv2.ImageFactory.open(path)
             image.readMetadata()
-            exif = image.exifData()
-
-            lat_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitude")
-            lat_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitudeRef")
-            lon_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitude")
-            lon_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitudeRef")
-
-            lat_it = exif.findKey(lat_key)
-            lat_ref_it = exif.findKey(lat_ref_key)
-            lon_it = exif.findKey(lon_key)
-            lon_ref_it = exif.findKey(lon_ref_key)
-
-            if (lat_it == exif.end() or lon_it == exif.end()):
-                return None
-
-            lat = MetadataManager._dms_rational_to_decimal(lat_it.toString())
-            lon = MetadataManager._dms_rational_to_decimal(lon_it.toString())
-
-            if lat is None or lon is None:
-                return None
-
-            if lat_ref_it != exif.end() and lat_ref_it.toString().strip() == 'S':
-                lat = -lat
-            if lon_ref_it != exif.end() and lon_ref_it.toString().strip() == 'W':
-                lon = -lon
-
-            return (lat, lon)
+            return MetadataManager._gps_from_exif(image.exifData())
         except Exception as e:
             logger.debug(f"read_gps error for {path}: {e}")
             return None
+
+    @staticmethod
+    def _gps_from_exif(exif):
+        """(lat, lon) from parsed EXIF data, or None."""
+        lat_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitude")
+        lat_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitudeRef")
+        lon_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitude")
+        lon_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitudeRef")
+
+        lat_it = exif.findKey(lat_key)
+        lat_ref_it = exif.findKey(lat_ref_key)
+        lon_it = exif.findKey(lon_key)
+        lon_ref_it = exif.findKey(lon_ref_key)
+
+        if (lat_it == exif.end() or lon_it == exif.end()):
+            return None
+
+        lat = MetadataManager._dms_rational_to_decimal(lat_it.toString())
+        lon = MetadataManager._dms_rational_to_decimal(lon_it.toString())
+
+        if lat is None or lon is None:
+            return None
+
+        if lat_ref_it != exif.end() and lat_ref_it.toString().strip() == 'S':
+            lat = -lat
+        if lon_ref_it != exif.end() and lon_ref_it.toString().strip() == 'W':
+            lon = -lon
+
+        return (lat, lon)
+
+    @staticmethod
+    def read_gps_and_datetime(path):
+        """read_gps() and read_datetime() opening and parsing the file once.
+
+        Returns:
+            tuple: ``(coords or None, datetime str or None)``.
+        """
+        if not HAVE_EXIV2:
+            return None, None
+        try:
+            image = exiv2.ImageFactory.open(path)
+            image.readMetadata()
+            exif = image.exifData()
+        except Exception as e:
+            logger.debug(f"read_gps_and_datetime error for {path}: {e}")
+            return None, None
+        coords = dt = None
+        try:
+            coords = MetadataManager._gps_from_exif(exif)
+        except Exception as e:
+            logger.debug(f"read_gps error for {path}: {e}")
+        try:
+            dt = MetadataManager._datetime_from_exif(exif)
+        except Exception as e:
+            logger.debug(f"read_datetime error for {path}: {e}")
+        return coords, dt
 
     @staticmethod
     def read_datetime(path):
@@ -377,24 +407,27 @@ class MetadataManager:
         """
         if not HAVE_EXIV2:
             return None
-
         try:
             image = exiv2.ImageFactory.open(path)
             image.readMetadata()
-            exif = image.exifData()
-            values = {}
-            for datum in exif:
-                key = datum.key()
-                if key in (
-                        "Exif.Photo.DateTimeOriginal",
-                        "Exif.Photo.DateTimeDigitized",
-                        "Exif.Image.DateTime"):
-                    values[key] = datum.toString().strip()
-
-            return MetadataManager.parse_datetime(values)
+            return MetadataManager._datetime_from_exif(image.exifData())
         except Exception as e:
             logger.debug(f"read_datetime error for {path}: {e}")
         return None
+
+    @staticmethod
+    def _datetime_from_exif(exif):
+        """Capture timestamp from parsed EXIF data, or None."""
+        values = {}
+        for datum in exif:
+            key = datum.key()
+            if key in (
+                    "Exif.Photo.DateTimeOriginal",
+                    "Exif.Photo.DateTimeDigitized",
+                    "Exif.Image.DateTime"):
+                values[key] = datum.toString().strip()
+
+        return MetadataManager.parse_datetime(values)
 
     @staticmethod
     def parse_datetime(metadata):

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QIcon, QDesktopServices
 from PySide6.QtCore import (
-    Signal, Slot, Qt, QTimer, QObject, QUrl, QFile, QIODevice, QEvent
+    Signal, Slot, Qt, QTimer, QObject, QUrl, QFile, QIODevice, QEvent, QThread
 )
 
 from .constants import UITexts
@@ -290,6 +290,25 @@ class _MapBridge(QObject):
         self.placeholder_cleared.emit()
 
 
+class _GpsReader(QThread):
+    """Reads GPS coordinates and capture dates in the background."""
+    # request id, preserve map view, {path: (coords or None, datetime or None)}
+    results_ready = Signal(int, bool, dict)
+
+    def __init__(self, paths, request, preserve_map_view):
+        # No parent: deleting the widget must not destroy a running thread.
+        super().__init__()
+        self._paths = list(paths)
+        self._request = request
+        self._preserve = preserve_map_view
+
+    def run(self):
+        results = {}
+        for path in self._paths:
+            results[path] = MetadataManager.read_gps_and_datetime(path)
+        self.results_ready.emit(self._request, self._preserve, results)
+
+
 class GeoMapWidget(QWidget):
     """Sidebar tab widget that displays selected photos on an OpenStreetMap.
 
@@ -316,6 +335,10 @@ class GeoMapWidget(QWidget):
         self._edit_paths = []    # paths being geolocated in edit mode
         self._gps_cache = {}     # path -> (lat, lon) or None, per refresh
         self._datetime_cache = {}  # path -> capture datetime or None
+        self._cache_mtime = {}     # path -> st_mtime_ns the caches belong to
+        self._gps_reader = None
+        self._gps_readers = set()  # running readers, kept alive until done
+        self._gps_request = 0      # drops results of superseded reads
         self.web_view = None     # set below if WebEngine is available
         self._bridge = None
         self._channel = None
@@ -613,15 +636,64 @@ class GeoMapWidget(QWidget):
                 self.web_view.page().runJavaScript("clearMarkers();")
             return
 
-        # Read GPS data for all selected paths (use cache for speed)
+        # Drop cache entries of files changed since they were read
+        for path in paths:
+            try:
+                mtime = os.stat(path).st_mtime_ns
+            except OSError:
+                mtime = None
+            if path not in self._cache_mtime:
+                self._cache_mtime[path] = mtime
+            elif self._cache_mtime[path] != mtime:
+                self._gps_cache.pop(path, None)
+                self._datetime_cache.pop(path, None)
+                self._cache_mtime[path] = mtime
+
+        # EXIF reads are slow for big selections: do them off the GUI thread
+        missing = [path for path in paths if path not in self._gps_cache]
+        if missing:
+            self._gps_request += 1
+            request = self._gps_request
+            reader = _GpsReader(missing, request, bool(preserve_map_view))
+            reader.results_ready.connect(self._on_gps_read)
+            self._gps_readers.add(reader)
+            reader.finished.connect(
+                lambda reader=reader: self._gps_readers.discard(reader))
+            reader.finished.connect(reader.deleteLater)
+            self.status_lbl.setText(UITexts.MAP_READING_GPS)
+            reader.start()
+            return
+        self._render_markers(paths, preserve_map_view)
+
+    def _remember_written_gps(self, path, coords):
+        """Caches coordinates we just wrote, so no re-read is needed."""
+        self._gps_cache[path] = coords
+        try:
+            self._cache_mtime[path] = os.stat(path).st_mtime_ns
+        except OSError:
+            self._cache_mtime[path] = None
+
+    def _on_gps_read(self, request, preserve_map_view, results):
+        for path, (coords, dt) in results.items():
+            self._gps_cache[path] = coords
+            self._datetime_cache[path] = dt
+        if request != self._gps_request:
+            return  # a newer selection is being read
+        paths = self._current_paths
+        if all(path in self._gps_cache for path in paths):
+            self._render_markers(paths, preserve_map_view)
+        else:
+            self._do_refresh(preserve_map_view)
+
+    def _render_markers(self, paths, preserve_map_view):
+        """Updates labels, buttons and JS markers from the caches."""
         gps_data = []
         ungeolocated = []
         for path in paths:
-            if path not in self._gps_cache:
-                self._gps_cache[path] = MetadataManager.read_gps(path)
-            coords = self._gps_cache[path]
+            coords = self._gps_cache.get(path)
             if coords:
                 if path not in self._datetime_cache:
+                    # Coordinates cached by other code paths (e.g. edits)
                     self._datetime_cache[path] = MetadataManager.read_datetime(
                         path)
                 gps_data.append({
@@ -801,7 +873,7 @@ class GeoMapWidget(QWidget):
             except Exception as exc:
                 errors.append((path, exc))
             else:
-                self._gps_cache.pop(path, None)
+                self._remember_written_gps(path, tuple(coords))
                 copied_count += 1
                 updated_paths.append(path)
 
@@ -874,7 +946,7 @@ class GeoMapWidget(QWidget):
             except Exception as exc:
                 errors.append((path, exc))
             else:
-                self._gps_cache.pop(path, None)
+                self._remember_written_gps(path, (lat, lon))
                 updated_paths.append(path)
 
         if updated_paths:
@@ -899,7 +971,7 @@ class GeoMapWidget(QWidget):
         path = self._current_paths[0]
         try:
             MetadataManager.clear_gps(path)
-            self._gps_cache.pop(path, None)
+            self._remember_written_gps(path, None)
             self.geolocation_changed.emit([path])
             self._do_refresh(preserve_map_view=True)
         except Exception as e:
