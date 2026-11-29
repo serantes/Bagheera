@@ -486,3 +486,204 @@ def test_keep_both_shift_click_without_history_informs(dialog):
     info.assert_called_once()
     assert dialog.duplicates == before
     dialog.cache.mark_as_exception.assert_not_called()
+
+
+# --- Transitive ignores and groups ---------------------------------------
+
+@pytest.fixture()
+def make_dialog(tmp_path, request):
+    """
+    Factory building a dialog over real PNG files named after the letters
+    of each ``(name1, name2, similarity)`` spec.
+    """
+    dialogs = []
+
+    def _make(specs, stored_scores=None):
+        paths = {}
+        colors = iter(["#ff0000", "#00ff00", "#0000ff", "#ffff00",
+                       "#00ffff", "#ff00ff", "#808080", "#ffffff"])
+        dups = []
+        for name1, name2, similarity in specs:
+            for name in (name1, name2):
+                if name not in paths:
+                    paths[name] = tmp_path / f"{name}.png"
+                    _write_png(paths[name], next(colors))
+            dups.append(_FakeDuplicate(str(paths[name1]), str(paths[name2]),
+                                       similarity))
+        cache = MagicMock()
+        cache.mark_as_exception.return_value = True
+        cache.get_exception_scores.return_value = stored_scores or {}
+        dlg = DuplicateManagerDialog(dups, cache, FakeMainWindow(),
+                                     review_mode=False)
+        dialogs.append(dlg)
+        return dlg, dups, {k: str(v) for k, v in paths.items()}
+
+    def _cleanup():
+        for dlg in dialogs:
+            dlg.close()
+            dlg.left_pane.cleanup()
+            dlg.right_pane.cleanup()
+            dlg.deleteLater()
+        QApplication.processEvents()
+
+    request.addfinalizer(_cleanup)
+    return _make
+
+
+def _select(dlg, dup):
+    """Makes ``dup`` the current row of the pairs table."""
+    for row in range(dlg.table_widget.rowCount()):
+        index = dlg.table_widget.item(row, 0).data(Qt.UserRole)
+        if dlg.duplicates[index] is dup:
+            dlg.table_widget.setCurrentCell(row, 0)
+            return row
+    raise AssertionError("pair not listed")
+
+
+TRIANGLE = [("a", "b", 95.0), ("b", "c", 93.0), ("a", "c", 90.0)]
+
+
+def test_triangle_third_pair_is_ignored_by_deduction(make_dialog):
+    """Ignoring A-B and B-C also ignores the less similar A-C."""
+    dlg, (ab, bc, ac), _paths = make_dialog(TRIANGLE)
+    _select(dlg, ab)
+    dlg._keep_both()
+    assert dlg.duplicates == [bc, ac]
+    assert dlg.notice_lbl.isHidden()
+
+    _select(dlg, bc)
+    with patch.object(dlg, "close"):
+        dlg._keep_both()
+
+    assert not dlg.duplicates
+    dlg.cache.mark_as_exception.assert_any_call(
+        ac.path1, ac.path2, True, similarity=90.0)
+    dlg.cache.mark_as_pending.assert_any_call(ac.path1, ac.path2, False)
+    assert not dlg.notice_lbl.isHidden()
+
+
+def test_undo_restores_deduced_pairs_with_their_trigger(make_dialog):
+    """Shift-undo reverts the user's pair and what was deduced from it."""
+    dlg, (ab, bc, ac), _paths = make_dialog(TRIANGLE)
+    _select(dlg, ab)
+    dlg._keep_both()
+    _select(dlg, bc)
+    with patch.object(dlg, "close"):
+        dlg._keep_both()
+        dlg._undo_last_ignore()
+
+    assert set(map(id, dlg.duplicates)) == {id(bc), id(ac)}
+    assert len(dlg._ignore_history) == 1
+    # The evidence forgot B-C, so ignoring A-C alone deduces nothing.
+    _select(dlg, ac)
+    dlg._keep_both()
+    assert dlg.duplicates == [bc]
+
+
+def test_more_similar_or_exact_pair_is_not_deduced(make_dialog):
+    """A-C closer than A-B / B-C (here an exact copy) stays listed."""
+    dlg, (ab, bc, ac), _paths = make_dialog(
+        [("a", "b", 95.0), ("b", "c", 93.0), ("a", "c", 100.0)])
+    _select(dlg, ab)
+    dlg._keep_both()
+    _select(dlg, bc)
+    dlg._keep_both()
+    assert dlg.duplicates == [ac]
+
+
+def test_deduction_uses_pairs_ignored_in_previous_sessions(make_dialog,
+                                                           tmp_path):
+    """Stored exceptions among the listed files count as evidence."""
+    stored = {frozenset((str(tmp_path / "a.png"), str(tmp_path / "b.png"))): 95}
+    dlg, (bc, ac), _paths = make_dialog(
+        [("b", "c", 93.0), ("a", "c", 90.0)], stored_scores=stored)
+    _select(dlg, bc)
+    with patch.object(dlg, "close"):
+        dlg._keep_both()
+    assert not dlg.duplicates
+
+
+def test_deduction_can_be_disabled(make_dialog):
+    dlg, (ab, bc, ac), _paths = make_dialog(TRIANGLE)
+    with patch.dict(constants.APP_CONFIG, {"duplicate_transitive_ignore": False}):
+        _select(dlg, ab)
+        dlg._keep_both()
+        _select(dlg, bc)
+        dlg._keep_both()
+    assert dlg.duplicates == [ac]
+
+
+def test_group_column_and_rows_stay_together(make_dialog):
+    """Group pairs are consecutive and single pairs show a dash."""
+    dlg, dups, _paths = make_dialog(
+        [("a", "b", 95.0), ("x", "y", 99.0), ("b", "c", 93.0),
+         ("a", "c", 90.0)])
+    group_col = 3
+    labels = [dlg.table_widget.item(r, group_col).text()
+              for r in range(dlg.table_widget.rowCount())]
+    # The single 99 % pair is group 1 (its best pair is the strongest) and
+    # is listed first; the triangle (group 2) follows in one block, although
+    # its pairs were interleaved with it in the input.
+    assert labels == ["-", "2", "2", "2"]
+    sims = [dlg.table_widget.item(r, 1).data(Qt.DisplayRole)
+            for r in range(1, 4)]
+    assert sims == [95.0, 93.0, 90.0]
+    names_item = dlg.table_widget.item(0, 4)
+    assert "↔" in names_item.text()
+
+
+def test_keep_group_ignores_every_pair_of_the_group(make_dialog):
+    dlg, (ab, xy, bc, ac), _paths = make_dialog(
+        [("a", "b", 95.0), ("x", "y", 99.0), ("b", "c", 93.0),
+         ("a", "c", 90.0)])
+    _select(dlg, xy)
+    assert not dlg.btn_keep_group.isEnabled()
+    _select(dlg, bc)
+    assert dlg.btn_keep_group.isEnabled()
+
+    dlg._keep_group()
+
+    assert dlg.duplicates == [xy]
+    assert dlg.cache.mark_as_exception.call_count == 3
+    dlg._undo_last_ignore()
+    assert len(dlg.duplicates) == 4
+
+
+def test_keep_group_button_hidden_in_review_mode(tmp_path):
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    _write_png(a, "#ff0000")
+    _write_png(b, "#0000ff")
+    dlg = DuplicateManagerDialog([_FakeDuplicate(str(a), str(b), 92.0)],
+                                 MagicMock(), FakeMainWindow(), review_mode=True)
+    try:
+        assert dlg.btn_keep_group.isHidden()
+        dlg.cache.get_exception_scores.assert_not_called()
+    finally:
+        dlg.close()
+        dlg.left_pane.cleanup()
+        dlg.right_pane.cleanup()
+        dlg.deleteLater()
+        QApplication.processEvents()
+
+
+def test_group_i18n_keys_parity():
+    keys = ["DUPLICATE_KEEP_GROUP", "DUPLICATE_KEEP_GROUP_TOOLTIP",
+            "DUPLICATE_COL_GROUP", "DUPLICATE_GROUP_TOOLTIP",
+            "DUPLICATE_INFERRED_IGNORES",
+            "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_LABEL",
+            "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_TOOLTIP"]
+    for lang, texts in constants._UI_TEXTS.items():
+        for key in keys:
+            assert key in texts, f"{key} missing in language '{lang}'"
+
+
+def test_keep_group_skips_pairs_hidden_by_the_filter(make_dialog):
+    """Only the group pairs the user can see are ignored."""
+    dlg, (ab, bc, ac), _paths = make_dialog(TRIANGLE)
+    ac.method = "ai"
+    dlg._populate_list()
+    dlg.filter_combo.setCurrentIndex(1)  # Duplicates (hash) only
+    _select(dlg, ab)
+    with patch.dict(constants.APP_CONFIG, {"duplicate_transitive_ignore": False}):
+        dlg._keep_group()
+    assert dlg.duplicates == [ac]

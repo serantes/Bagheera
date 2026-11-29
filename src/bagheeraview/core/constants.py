@@ -188,6 +188,8 @@ SCANNER_SETTINGS_DEFAULTS = {
     "duplicate_threshold": 90,  # Similarity percentage (50-100)
     "duplicate_method": "histogram_hashing",
     "duplicate_confirm_delete": True,
+    "duplicate_transitive_ignore": True,
+    "duplicate_group_max_size": 20,  # Max files per group (0 = no limit)
     "default_delete_to_trash": True,
     "duplicate_whitelist": "",
     "duplicate_blacklist": "",
@@ -556,6 +558,7 @@ DEFAULT_DIALOG_SHORTCUTS = {
     "dup_delete_left": (Qt.Key_U, Qt.NoModifier),
     "dup_delete_right": (Qt.Key_I, Qt.NoModifier),
     "dup_keep_both": (Qt.Key_O, Qt.NoModifier),
+    "dup_keep_group": (Qt.Key_G, Qt.NoModifier),
     "dup_skip": (Qt.Key_P, Qt.NoModifier),
     "dup_zoom_in": (Qt.Key_Plus, Qt.NoModifier),
     "dup_zoom_out": (Qt.Key_Minus, Qt.NoModifier),
@@ -574,6 +577,7 @@ DIALOG_ACTIONS = {
     "dup_delete_left": ("Delete Left Image", "Duplicates"),
     "dup_delete_right": ("Delete Right Image", "Duplicates"),
     "dup_keep_both": ("Keep Both", "Duplicates"),
+    "dup_keep_group": ("Keep Whole Group", "Duplicates"),
     "dup_skip": ("Skip", "Duplicates"),
     "dup_zoom_in": ("Zoom In", "Duplicates"),
     "dup_zoom_out": ("Zoom Out", "Duplicates"),
@@ -874,6 +878,9 @@ _UI_TEXTS = {
         "detection.",
         "METHOD_HISTOGRAM_HASHING": "Histogram + Hashing",
         "METHOD_RESNET": "ResNet (AI Based)",
+        "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_LABEL": "Deduce ignored pairs",
+        "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_TOOLTIP": "When A-B and B-C are kept, also "
+        "ignore A-C unless it is more similar than them or an exact duplicate.",
         "SETTINGS_DUPLICATE_CONFIRM_DELETE_LABEL": "Confirm before deleting duplicates",
         "SETTINGS_DUPLICATE_WHITELIST_LABEL": "Whitelist (folders to include):",
         "SETTINGS_DUPLICATE_WHITELIST_TOOLTIP": "Comma-separated paths of folders to "
@@ -937,6 +944,12 @@ _UI_TEXTS = {
         "DUPLICATE_KEEP_BOTH": "Keep Both (Ignore)",
         "DUPLICATE_KEEP_BOTH_TOOLTIP": "Keep Both (Ignore). Ctrl+click: ignore every "
         "listed pair. Shift+click: undo the last ignore",
+        "DUPLICATE_KEEP_GROUP": "Keep Group",
+        "DUPLICATE_KEEP_GROUP_TOOLTIP": "Keep every image of the current group (ignore all "
+        "its pairs). Shift+click on Keep Both undoes it",
+        "DUPLICATE_COL_GROUP": "Group",
+        "DUPLICATE_GROUP_TOOLTIP": "Group {group}: {files} images, {pairs} pairs",
+        "DUPLICATE_INFERRED_IGNORES": "{count} more pairs ignored by deduction",
         "DUPLICATE_UNDO_IGNORE_NOTHING": "There is no ignore action to undo.",
         "DUPLICATE_UNDO_IGNORE_MISSING": "Some pairs could not be restored because one "
         "of their files no longer exists.",
@@ -1731,6 +1744,9 @@ _UI_TEXTS = {
         "de duplicados.",
         "METHOD_HISTOGRAM_HASHING": "Histograma + Hashing",
         "METHOD_RESNET": "ResNet (Basado en IA)",
+        "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_LABEL": "Deducir parejas ignoradas",
+        "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_TOOLTIP": "Si se mantienen A-B y B-C, ignora "
+        "también A-C salvo que sea más parecida que ellas o un duplicado exacto.",
         "SETTINGS_DUPLICATE_CONFIRM_DELETE_LABEL": "Confirmar antes de borrar "
         "duplicados",
         "SETTINGS_DUPLICATE_WHITELIST_LABEL": "Lista blanca (carpetas a incluir):",
@@ -1798,6 +1814,12 @@ _UI_TEXTS = {
         "DUPLICATE_KEEP_BOTH": "Mantener Ambas (Ignorar)",
         "DUPLICATE_KEEP_BOTH_TOOLTIP": "Mantener Ambas (Ignorar). Ctrl+clic: ignora todas "
         "las parejas de la lista. Mayús+clic: deshace el último ignorar",
+        "DUPLICATE_KEEP_GROUP": "Mantener Grupo",
+        "DUPLICATE_KEEP_GROUP_TOOLTIP": "Mantiene todas las imágenes del grupo actual (ignora "
+        "todas sus parejas). Mayús+clic en Mantener Ambas lo deshace",
+        "DUPLICATE_COL_GROUP": "Grupo",
+        "DUPLICATE_GROUP_TOOLTIP": "Grupo {group}: {files} imágenes, {pairs} parejas",
+        "DUPLICATE_INFERRED_IGNORES": "{count} parejas más ignoradas por deducción",
         "DUPLICATE_UNDO_IGNORE_NOTHING": "No hay ninguna acción de ignorar que deshacer.",
         "DUPLICATE_UNDO_IGNORE_MISSING": "Algunas parejas no se pudieron restaurar porque "
         "uno de sus ficheros ya no existe.",
@@ -2598,6 +2620,9 @@ _UI_TEXTS = {
         "de duplicados.",
         "METHOD_HISTOGRAM_HASHING": "Histograma + Hashing",
         "METHOD_RESNET": "ResNet (Baseado en IA)",
+        "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_LABEL": "Deducir parellas ignoradas",
+        "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_TOOLTIP": "Se se manteñen A-B e B-C, ignora "
+        "tamén A-C agás que sexa máis parecida ca elas ou un duplicado exacto.",
         "SETTINGS_DUPLICATE_CONFIRM_DELETE_LABEL": "Confirmar antes de borrar "
         "duplicados",
         "SETTINGS_DUPLICATE_WHITELIST_LABEL": "Lista branca (cartafoles a incluír):",
@@ -2664,6 +2689,12 @@ _UI_TEXTS = {
         "DUPLICATE_KEEP_BOTH": "Manter Ambas (Ignorar)",
         "DUPLICATE_KEEP_BOTH_TOOLTIP": "Manter Ambas (Ignorar). Ctrl+clic: ignora todas "
         "as parellas da lista. Maiús+clic: desfai o último ignorar",
+        "DUPLICATE_KEEP_GROUP": "Manter Grupo",
+        "DUPLICATE_KEEP_GROUP_TOOLTIP": "Mantén todas as imaxes do grupo actual (ignora "
+        "todas as súas parellas). Maiús+clic en Manter Ambas desfaino",
+        "DUPLICATE_COL_GROUP": "Grupo",
+        "DUPLICATE_GROUP_TOOLTIP": "Grupo {group}: {files} imaxes, {pairs} parellas",
+        "DUPLICATE_INFERRED_IGNORES": "{count} parellas máis ignoradas por dedución",
         "DUPLICATE_UNDO_IGNORE_NOTHING": "Non hai ningunha acción de ignorar que desfacer.",
         "DUPLICATE_UNDO_IGNORE_MISSING": "Algunhas parellas non se puideron restaurar porque "
         "un dos seus ficheiros xa non existe.",
