@@ -324,6 +324,12 @@ def reverse_image_search(
         verbose=verbose,
     )
 
+    open_search_urls(urls, verbose=verbose)
+    return urls
+
+
+def open_search_urls(urls: dict[str, str], verbose: bool = False) -> None:
+    """Open the given reverse-search result URLs in the browser."""
     first_tab = True
 
     for engine, url in urls.items():
@@ -336,8 +342,6 @@ def reverse_image_search(
             first_tab = False
         else:
             webbrowser.open_new_tab(url)
-
-    return urls
 
 
 def main() -> None:

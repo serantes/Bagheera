@@ -1529,6 +1529,25 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
         return left_name_lower < right_name_lower
 
 
+class _ReverseSearchThread(QThread):
+    """Prepares and uploads an image for reverse search in the background."""
+    urls_ready = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, image_path, engines, parent=None):
+        super().__init__(parent)
+        self._image_path = image_path
+        self._engines = engines
+
+    def run(self):
+        try:
+            from .reverse_image_search import get_search_urls
+            self.urls_ready.emit(
+                get_search_urls(self._image_path, engines=self._engines))
+        except Exception as error:  # noqa: BLE001 - report to the GUI
+            self.failed.emit(str(error))
+
+
 class MainWindow(QMainWindow):
     """
     The main application window, which serves as the central hub for browsing
@@ -1573,6 +1592,9 @@ class MainWindow(QMainWindow):
         self.mru_tags = deque(maxlen=APP_CONFIG.get(
             "tags_menu_max_items", TAGS_MENU_MAX_ITEMS_DEFAULT))
         self.scanner = None
+        # Threads kept alive until they finish, so that dropping our
+        # reference never destroys a running QThread.
+        self._retired_threads = set()
         self._scan_generation = 0
         self._directory_navigation_root = None
         self._directory_navigation_paths = []
@@ -2862,6 +2884,8 @@ class MainWindow(QMainWindow):
             count = self.duplicate_cache.clean_stale_hashes()
             if notify_user:
                 self.status_lbl.setText(f"Cleaned up {count} stale hash entries.")
+            return count
+        return 0
 
     def repair_duplicate_index(self, notify_user: bool = True):
         """Regenerates the BK-Tree and reverse index."""
@@ -3170,6 +3194,7 @@ class MainWindow(QMainWindow):
         # Signal all threads to stop first
         if self.scanner:
             self.scanner.stop()
+            self._retire_thread(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
             self.thumbnail_generator.stop()
         if self.duplicate_detector and self.duplicate_detector.isRunning():
@@ -3214,9 +3239,11 @@ class MainWindow(QMainWindow):
                         QApplication.processEvents()
                 progress.close()
 
+        if threads_to_wait:
+            QApplication.restoreOverrideCursor()
+
         if self.duplicate_cache:
             self.duplicate_cache.lmdb_close()
-            QApplication.restoreOverrideCursor()
 
         # 2. Close the cache safely now that no threads are using it
         self.cache.lmdb_close()
@@ -3660,7 +3687,11 @@ class MainWindow(QMainWindow):
                 os.remove(path)
             else:
                 # Use 'gio trash' for moving to trash can on Linux
-                subprocess.run(["gio", "trash", path])
+                result = subprocess.run(["gio", "trash", path],
+                                        capture_output=True, text=True)
+                if result.returncode != 0 or os.path.exists(path):
+                    raise OSError(result.stderr.strip()
+                                  or f"gio trash failed for {path}")
             self._mark_path_as_app_modified(path)
             self._forget_path(path)
         except Exception as e:
@@ -3703,7 +3734,8 @@ class MainWindow(QMainWindow):
         if path in self._path_to_model_index:
             del self._path_to_model_index[path]
 
-        self.duplicate_cache.remove_hash_for_path(path)
+        if self.duplicate_cache:
+            self.duplicate_cache.remove_hash_for_path(path)
         # Remove from found_items_data to ensure consistency
         self.found_items_data = [x for x in self.found_items_data if x[0] != path]
         self._known_paths.discard(path)
@@ -3799,7 +3831,8 @@ class MainWindow(QMainWindow):
             mode = "copied"
             self._paths_being_modified_by_app.discard(final)
             self.cache.invalidate_path(final)
-            self.duplicate_cache.remove_hash_for_path(final)
+            if self.duplicate_cache:
+                self.duplicate_cache.remove_hash_for_path(final)
             self.on_fs_file_modified(final)
 
         if mode == "renamed":
@@ -5451,13 +5484,16 @@ class MainWindow(QMainWindow):
                     item.setToolTip(tooltip_text)
                 except Exception:
                     item.setData([], TAGS_ROLE)
+                tags = item.data(TAGS_ROLE) or []
 
-                self._update_internal_data(path, tags=item.data(TAGS_ROLE))
+                self._update_internal_data(path, tags=tags)
 
-                # Update LMDB metadata cache
+                # Update LMDB metadata cache (keep the current rating)
                 try:
                     st = os.stat(path)
-                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_mtime, tags, 0, path)
+                    rating = item.data(RATING_ROLE) or 0
+                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_mtime,
+                                            tags, rating, path)
                 except OSError:
                     pass
 
@@ -5995,8 +6031,11 @@ class MainWindow(QMainWindow):
             return
 
         # Get tags and rating for the current image
-        current_image_data = self.found_items_data[self.found_items_data.index(
-            next(item for item in self.found_items_data if item[0] == clicked_path))]
+        current_image_data = next(
+            (item for item in self.found_items_data if item[0] == clicked_path),
+            None)
+        if current_image_data is None:
+            return
         initial_tags = current_image_data[3]
         initial_rating = current_image_data[4]
         viewer = ImageViewer(self.cache, visible_paths, new_idx,
@@ -7209,12 +7248,32 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, UITexts.ERROR, UITexts.FILE_NOT_FOUND)
             return
 
-        try:
-            from .reverse_image_search import reverse_image_search
+        if not APP_CONFIG.get("reverse_image_search_confirmed", False):
+            box = QMessageBox(QMessageBox.Question, UITexts.REVERSE_IMAGE_SEARCH,
+                              UITexts.REVERSE_IMAGE_SEARCH_CONFIRM,
+                              QMessageBox.Yes | QMessageBox.No, self)
+            box.setDefaultButton(QMessageBox.No)
+            dont_ask = QCheckBox(UITexts.DONT_ASK_AGAIN)
+            box.setCheckBox(dont_ask)
+            if box.exec() != QMessageBox.Yes:
+                return
+            if dont_ask.isChecked():
+                APP_CONFIG["reverse_image_search_confirmed"] = True
+                save_app_config()
 
-            reverse_image_search(image_path, engines=engines)
-        except (OSError, RuntimeError, ValueError) as error:
-            QMessageBox.critical(self, UITexts.ERROR, str(error))
+        # Image preparation and upload can take seconds: run off the GUI thread.
+        worker = _ReverseSearchThread(image_path, engines, self)
+        worker.urls_ready.connect(self._on_reverse_search_ready)
+        worker.failed.connect(
+            lambda message: QMessageBox.critical(self, UITexts.ERROR, message))
+        worker.finished.connect(worker.deleteLater)
+        self.status_lbl.setText(UITexts.REVERSE_IMAGE_SEARCH + "…")
+        worker.start()
+
+    def _on_reverse_search_ready(self, urls):
+        from .reverse_image_search import open_search_urls
+        self.status_lbl.setText(UITexts.READY)
+        open_search_urls(urls)
 
     def populate_reverse_image_search_submenu(self, menu, image_path):
         """Adds the all-engines and per-engine reverse-search actions."""
@@ -7775,7 +7834,8 @@ class MainWindow(QMainWindow):
                 self._known_paths.add(new_path)
 
                 # Clean up group cache since the key (path) has changed
-                self.duplicate_cache.rename_entry(old_path, new_path)
+                if self.duplicate_cache:
+                    self.duplicate_cache.rename_entry(old_path, new_path)
                 cache_key = (old_path, item_data[2], item_data[4])
                 if cache_key in self._group_info_cache:
                     del self._group_info_cache[cache_key]
@@ -8074,6 +8134,19 @@ class MainWindow(QMainWindow):
         dialog = DuplicateManagerDialog(duplicates, self.duplicate_cache, self)
         dialog.show()
 
+    def _retire_thread(self, thread):
+        """Keeps a reference to a still-running QThread until it finishes."""
+        if thread is None:
+            return
+        try:
+            if not thread.isRunning():
+                return
+        except RuntimeError:  # C++ object already deleted
+            return
+        self._retired_threads.add(thread)
+        thread.finished.connect(
+            lambda t=thread: self._retired_threads.discard(t))
+
     def on_duplicate_detection_finished(self):
         """Cleans up after duplicate detection is complete."""
         error = self._duplicate_detection_error
@@ -8084,6 +8157,7 @@ class MainWindow(QMainWindow):
         self.btn_cancel_duplicates.hide()
         self.status_counter_lbl.hide()
         self.status_lbl.setText(UITexts.ERROR if error else UITexts.DUPLICATE_FINISHED)
+        self._retire_thread(self.duplicate_detector)
         self.duplicate_detector = None
         if error:
             QMessageBox.warning(

@@ -2016,8 +2016,8 @@ class DuplicateCache(QObject):
                             key_str = key_bytes.decode('utf-8')  # noqa: E501
                             kp = key_str.split('-')
                             if len(kp) == 4:
-                                k1, k2 = f"{kp[0]}-{kp[1]}".encode(),
-                                f"{kp[2]}-{kp[3]}".encode()
+                                k1 = f"{kp[0]}-{kp[1]}".encode()
+                                k2 = f"{kp[2]}-{kp[3]}".encode()
                                 v1, v2 = txn.get(k1, db=self._hash_db), \
                                     txn.get(k2, db=self._hash_db)
                                 if v1 and v2:
@@ -2432,7 +2432,7 @@ class DuplicateDetector(QThread):
     def run(self):
         try:
             self._run_detection()
-        except (sqlite3.Error, lmdb.Error, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 - always report to the GUI
             logger.exception("Duplicate detection failed")
             self.detection_failed.emit(str(exc))
             self.detection_finished.emit()

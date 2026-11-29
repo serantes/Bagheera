@@ -17,7 +17,7 @@ import os
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QInputDialog,
-    QDialog, QDialogButtonBox, QListWidget, QLabel, QRadioButton
+    QDialog, QDialogButtonBox, QListWidget, QLabel, QRadioButton, QApplication
 )
 from PySide6.QtGui import QIcon, QDesktopServices
 from PySide6.QtCore import (
@@ -159,7 +159,9 @@ function showMarkers(data, preserveView) {
     var icon = item.selected ? redIcon : blueIcon;
     var title = item.datetime ? item.name + ' - ' + item.datetime : item.name;
     var m = L.marker([item.lat, item.lon], {icon: icon, title: title});
-    m.bindPopup('<b>' + item.name + '</b>');
+    var popup = document.createElement('b');
+    popup.textContent = item.name;  // never parse file names as HTML
+    m.bindPopup(popup);
     m.on('click', function() {
       if(bridge) bridge.markerClicked(item.path);
     });
@@ -501,6 +503,11 @@ class GeoMapWidget(QWidget):
             self.web_view.loadFinished.connect(self._on_map_load_finished)
             self.web_view.setHtml(html)
             self._map_layout.addWidget(self.web_view)
+            # The page must be deleted before the WebEngine profile is
+            # released at exit, otherwise Chromium may crash.
+            app = QApplication.instance()
+            if app is not None:
+                app.aboutToQuit.connect(self._teardown_web_view)
 
             self._bridge.marker_clicked.connect(self._on_marker_clicked)
             self._bridge.map_clicked.connect(self._on_map_clicked)
@@ -530,9 +537,27 @@ class GeoMapWidget(QWidget):
 
     def _invalidate_map_size(self):
         if self.web_view is not None and self._map_loaded:
-            QTimer.singleShot(
-                0, lambda: self.web_view.page().runJavaScript(
-                    "map.invalidateSize({pan:false});"))
+            QTimer.singleShot(0, self._run_invalidate_size)
+
+    def _run_invalidate_size(self):
+        if self.web_view is not None and self._map_loaded:
+            self.web_view.page().runJavaScript(
+                "map.invalidateSize({pan:false});")
+
+    def _teardown_web_view(self):
+        """Deletes the web view and its page before the profile goes away."""
+        view = self.web_view
+        if view is None:
+            return
+        self.web_view = None
+        self._map_loaded = False
+        try:
+            view.stop()
+            self._map_layout.removeWidget(view)
+            view.deleteLater()  # also deletes its default page (a child)
+        except RuntimeError:  # already deleted by Qt
+            pass
+        self._channel = None
 
     # ------------------------------------------------------------------
     # Public API

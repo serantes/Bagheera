@@ -1211,10 +1211,17 @@ def test_failed_incremental_scan_does_not_leave_completed_marker(tmp_path):
             cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
         DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False).run()
         detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        errors = []
+        finished = []
+        detector.detection_failed.connect(errors.append)
+        detector.detection_finished.connect(lambda: finished.append(True))
         with patch.object(cache, "persistent_bktree_query",
                           side_effect=RuntimeError("comparison failed")):
-            with pytest.raises(RuntimeError, match="comparison failed"):
-                detector.run()
+            # Unexpected errors must reach the GUI instead of killing the
+            # thread silently.
+            detector.run()
+        assert errors == ["comparison failed"]
+        assert finished == [True]
         # Only the previous, smaller scan remains recorded as completed.
         assert len(cache.get_completed_scan_snapshot(90)[0]) == 2
         retry = DuplicateDetector(paths, cache, MagicMock(), color_check=False)

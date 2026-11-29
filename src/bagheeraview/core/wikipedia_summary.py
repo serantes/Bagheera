@@ -245,17 +245,12 @@ def _http_get(url: str, accept: str = "application/json",
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT, context=context) as response:
             data = response.read(max_bytes + 1) if max_bytes else response.read()
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ssl.SSLError):
-        try:
-            insecure_context = ssl._create_unverified_context()
-            with urllib.request.urlopen(request, timeout=TIMEOUT, context=insecure_context) as response:
-                data = response.read(max_bytes + 1) if max_bytes else response.read()
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                raise WikipediaNotFound(url) from exc
-            raise WikipediaNetworkError(f"HTTP {exc.code} for {url}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise WikipediaNetworkError(f"{exc} ({url})") from exc
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise WikipediaNotFound(url) from exc
+        raise WikipediaNetworkError(f"HTTP {exc.code} for {url}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise WikipediaNetworkError(f"{exc} ({url})") from exc
 
     if max_bytes and len(data) > max_bytes:
         raise WikipediaError(f"Response larger than {max_bytes} bytes: {url}")

@@ -12,7 +12,6 @@ Classes:
 """
 import os
 import re
-import shutil
 import urllib.request
 
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
@@ -123,13 +122,24 @@ class ModelDownloader(QThread):
         super().__init__(parent)
         self.url = url
         self.dest_path = dest_path
+        self._abort = False
+
+    def stop(self):
+        """Requests the download to stop; the partial file is removed."""
+        self._abort = True
 
     def run(self):
         try:
             os.makedirs(os.path.dirname(self.dest_path), exist_ok=True)
-            with urllib.request.urlopen(self.url) as response, \
+            with urllib.request.urlopen(self.url, timeout=30) as response, \
                  open(self.dest_path, 'wb') as out_file:
-                shutil.copyfileobj(response, out_file)
+                while not self._abort:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    out_file.write(chunk)
+            if self._abort:
+                raise RuntimeError("Download cancelled")
             self.download_complete.emit(True, "")
         except Exception as e:
             if os.path.exists(self.dest_path):
