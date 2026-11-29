@@ -5,6 +5,12 @@ Changelog
 Unreleased
 ==========
 
+- Duplicate manager: keeping two pairs that share an image (A-B, B-C) now
+  also ignores the third pair (A-C) unless it is more similar or an exact
+  duplicate; this can be disabled in Settings. Mutually similar images are
+  shown as groups, and the new Keep Group action (G) ignores a whole group
+  at once.
+
 Version 1.2.0
 =============
 
