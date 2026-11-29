@@ -51,6 +51,9 @@ class FileSystemWatcher(QObject):
         self._modified_events_queue = {}
         self._directory_events_queue = {}
         self._watched_directories = set()
+        # path -> ObservedWatch, so single watches can be unscheduled without
+        # re-walking (and re-adding inotify watches for) every other tree.
+        self._watch_handles = {}
         self._recursive_watches = {}
         self._debounce_interval = 500  # milliseconds
 
@@ -143,13 +146,9 @@ class FileSystemWatcher(QObject):
                 if self._recursive_watches.get(watched, True) == recursive:
                     return
                 try:
-                    self._observer.unschedule_all()
+                    self._unschedule(watched)
                     self._recursive_watches[watched] = recursive
-                    for watched_path in self._watched_directories:
-                        self._observer.schedule(
-                            self._event_handler, watched_path,
-                            recursive=self._recursive_watches.get(
-                                watched_path, True))
+                    self._schedule(watched, recursive)
                 except Exception as e:
                     print(f"Error updating watchdog for {abs_path}: {e}")
                 return
@@ -168,20 +167,16 @@ class FileSystemWatcher(QObject):
 
         try:
             if covered_children:
-                self._observer.unschedule_all()
                 for child in covered_children:
+                    self._unschedule(child)
                     self._watched_directories.remove(child)
                     self._recursive_watches.pop(child, None)
+                self._schedule(abs_path, True)
                 self._watched_directories.add(abs_path)
                 self._recursive_watches[abs_path] = True
-                for p in self._watched_directories:
-                    self._observer.schedule(
-                        self._event_handler, p,
-                        recursive=self._recursive_watches.get(p, True))
                 print(f"Consolidated monitoring at parent: {abs_path}")
             else:
-                self._observer.schedule(
-                    self._event_handler, abs_path, recursive=recursive)
+                self._schedule(abs_path, recursive)
                 self._watched_directories.add(abs_path)
                 self._recursive_watches[abs_path] = recursive
                 print(f"Monitoring: {abs_path}")
@@ -191,6 +186,18 @@ class FileSystemWatcher(QObject):
 
         if not old_monitoring_state and self._watched_directories:
             self.monitoring_status_changed.emit(True)
+
+    def _schedule(self, path, recursive):
+        self._watch_handles[path] = self._observer.schedule(
+            self._event_handler, path, recursive=recursive)
+
+    def _unschedule(self, path):
+        watch = self._watch_handles.pop(path, None)
+        if watch is not None:
+            try:
+                self._observer.unschedule(watch)
+            except KeyError:  # already gone (e.g. directory deleted)
+                pass
 
     def remove_path(self, path):
         """
@@ -204,13 +211,9 @@ class FileSystemWatcher(QObject):
         abs_path = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
         if abs_path in self._watched_directories:
             old_monitoring_state = bool(self._watched_directories)
-            self._observer.unschedule_all()  # Simpler to unschedule all and re-add
+            self._unschedule(abs_path)
             self._watched_directories.remove(abs_path)
             self._recursive_watches.pop(abs_path, None)
-            for p in list(self._watched_directories):  # Iterate over a copy
-                self._observer.schedule(
-                    self._event_handler, p,
-                    recursive=self._recursive_watches.get(p, True))
             print(f"Stopped monitoring: {abs_path}")
             if HAVE_WATCHDOG and old_monitoring_state and not self._watched_directories:
                 self.monitoring_status_changed.emit(False)
@@ -222,6 +225,7 @@ class FileSystemWatcher(QObject):
 
         old_monitoring_state = bool(self._watched_directories)
         self._observer.unschedule_all()
+        self._watch_handles.clear()
         self._watched_directories.clear()
         self._recursive_watches.clear()
         print("Cleared all monitored paths.")

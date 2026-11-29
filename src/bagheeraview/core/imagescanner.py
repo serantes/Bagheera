@@ -74,6 +74,9 @@ LEGACY_THUMBNAIL_CACHE_HEADER = b"PTH\0"
 ORIENTATION_SENSITIVE_EXTENSIONS = RAW_IMAGE_EXTENSIONS | {".png", ".webp"}
 
 
+_THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache PNG encoding
+
+
 class SearchArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
@@ -201,6 +204,7 @@ class ScannerWorker(QRunnable):
         self.force_thumbnail_refresh = force_thumbnail_refresh
         self._is_cancelled = False
         self.thumbnail_generated = False
+        self.done = False  # set just before the semaphore is released
         # Result will be (path, thumb, mtime, tags, rating, inode, dev) or None
         self.result = None
 
@@ -312,6 +316,7 @@ class ScannerWorker(QRunnable):
                     pass
             if self.emitter:
                 self.emitter.emit_progress()
+            self.done = True
             if self.semaphore:
                 self.semaphore.release()
 
@@ -1586,9 +1591,6 @@ class ThumbnailCache(QObject):
                 dirs_to_write.append((path_key, val))
                 continue
 
-            # Small sleep to yield GIL/CPU to UI thread during heavy batch encoding
-            QThread.msleep(1)
-
             if len(item) >= 6:
                 device_id, inode_key, img, mtime, size, path = item[:6]
             else:
@@ -1721,14 +1723,17 @@ class ThumbnailCache(QObject):
                 logger.error("Failed to open buffer for image conversion")
                 return None
 
-            if not img.save(buf, "PNG"):
+            # For PNG, Qt maps quality to zlib level (100 = none, -1 = 6).
+            # 80 gives level ~1: much faster encoding, slightly bigger files.
+            if not img.save(buf, "PNG", _THUMBNAIL_PNG_QUALITY):
                 logger.warning(f"Failed to save QImage to buffer for {img.size()} (first attempt). Retrying with ARGB32.")
                 # libpng errors (like "Incorrect data in iCCP") can cause save() topi
                 # fail.
                 # Converting to a standard format strips problematic metadata/profiles.
                 ba.clear()
                 buf.seek(0)
-                if not img.convertToFormat(QImage.Format_ARGB32).save(buf, "PNG"):
+                if not img.convertToFormat(QImage.Format_ARGB32).save(
+                        buf, "PNG", _THUMBNAIL_PNG_QUALITY):
                     logger.error(f"Failed to save QImage to buffer for {img.size()} (second attempt).")
                     logger.error("Failed to save image to buffer")
                     return None
@@ -1933,7 +1938,7 @@ class ThumbnailGenerator(QThread):
         finally:
             self._queue_mutex.unlock()
 
-    def _take_batch(self, size):
+    def _take_batch(self, size, close_if_empty=True):
         self._queue_mutex.lock()
         try:
             paths = []
@@ -1943,7 +1948,7 @@ class ThumbnailGenerator(QThread):
                     if path in self._pending:
                         self._pending.remove(path)
                         paths.append(path)
-            if not paths:
+            if not paths and close_if_empty:
                 self._accepting = False
             return paths
         finally:
@@ -1980,45 +1985,47 @@ class ThumbnailGenerator(QThread):
                 # Signal remains int, format in receiver
                 self.progress.emit(processed_count, total)
 
-        # Process in batches to avoid saturating the global thread pool queue.
-        # This allows the application to respond to stop() signals almost
-        # immediately.
+        # Keep a bounded window of in-flight workers (one per pool thread)
+        # and start the next path as soon as any worker finishes, instead of
+        # waiting for the slowest one of each chunk. The bound keeps the pool
+        # queue short, so stop() and prioritize() take effect quickly.
+        window = max(1, pool.maxThreadCount())
+        in_flight = 0
         while True:
-            if self._abort:
+            if not self._abort and in_flight < window:
+                # Only close the queue when nothing is running anymore, so
+                # paths added meanwhile are still accepted.
+                batch_slice = self._take_batch(
+                    window - in_flight, close_if_empty=(in_flight == 0))
+                for path in batch_slice:
+                    if self._abort:
+                        break
+                    runnable = ScannerWorker(
+                        self.cache, path, target_sizes=[self.size],
+                        load_metadata=False, signal_emitter=emitter,
+                        semaphore=sem,
+                        force_thumbnail_refresh=self.force_thumbnail_refresh)
+                    runnable.setAutoDelete(False)
+
+                    self._workers_mutex.lock()
+                    self._workers.append(runnable)
+                    self._workers_mutex.unlock()
+
+                    pool.start(runnable)
+                    in_flight += 1
+            if in_flight == 0:
                 break
 
-            batch_slice = self._take_batch(max(1, pool.maxThreadCount()))
-            if not batch_slice:
-                break
-            started_in_batch = 0
-
-            for path in batch_slice:
-                if self._abort:
-                    break
-                runnable = ScannerWorker(self.cache, path, target_sizes=[self.size],
-                                         load_metadata=False, signal_emitter=emitter,
-                                         semaphore=sem,
-                                         force_thumbnail_refresh=self.force_thumbnail_refresh)
-                runnable.setAutoDelete(False)
-
-                self._workers_mutex.lock()
-                self._workers.append(runnable)
-                self._workers_mutex.unlock()
-
-                pool.start(runnable)
-                started_in_batch += 1
-
-            if started_in_batch > 0:
-                # Wait for the current batch to finish before queuing more
-                for _ in range(started_in_batch):
-                    sem.acquire()
-                    processed_count += 1
-                    report_progress()
-                self.generated_count += sum(
-                    worker.thumbnail_generated for worker in self._workers)
-                self._workers_mutex.lock()
-                self._workers.clear()
-                self._workers_mutex.unlock()
+            sem.acquire()
+            in_flight -= 1
+            processed_count += 1
+            report_progress()
+            # Collect finished workers (at most `window` are tracked)
+            self._workers_mutex.lock()
+            finished = [w for w in self._workers if w.done]
+            self._workers = [w for w in self._workers if not w.done]
+            self._workers_mutex.unlock()
+            self.generated_count += sum(w.thumbnail_generated for w in finished)
 
         self._workers_mutex.lock()
         self._workers.clear()
@@ -2261,7 +2268,7 @@ class ImageScanner(QThread):
             if cached_mtime > 0 and abs(cached_mtime - dir_stat.st_mtime) < 0.001:
                 for p in cached_files:
                     if (p and (self._scan_hidden_files
-                               or not Path(p).name.startswith("."))
+                               or not os.path.basename(p).startswith("."))
                             and p not in self._seen_files):
                         self.all_files.append(p)
                         self._seen_files.add(p)
@@ -2270,11 +2277,16 @@ class ImageScanner(QThread):
                 # subdirectories must be explored if max depth isn't reached.
                 if current_depth < max_level:
                     try:
-                        for item in dir_path.iterdir():
-                            if not self._is_running:
-                                return
-                            if item.is_dir() and (self._scan_hidden_dirs or not item.name.startswith(".")):
-                                self._scan_directory(item, current_depth + 1)
+                        # os.scandir: DirEntry knows the entry type, no stat
+                        with os.scandir(dir_path) as entries:
+                            for item in entries:
+                                if not self._is_running:
+                                    return
+                                if item.is_dir() and (
+                                        self._scan_hidden_dirs
+                                        or not item.name.startswith(".")):
+                                    self._scan_directory(
+                                        Path(item.path), current_depth + 1)
                     except (PermissionError, OSError):
                         pass
                 return  # FIX: There is a severe problem here because new files not cached are not found
@@ -2283,11 +2295,14 @@ class ImageScanner(QThread):
 
         files_in_dir = []
         try:
-            for item in dir_path.iterdir():
+            with os.scandir(dir_path) as entries:
+                items = list(entries)
+            for item in items:
                 if not self._is_running:
                     return
-                if item.is_file() and item.suffix.lower() in IMAGE_EXTENSIONS:
-                    p = os.path.abspath(str(item))
+                if os.path.splitext(item.name)[1].lower() in IMAGE_EXTENSIONS \
+                        and item.is_file():
+                    p = os.path.abspath(item.path)
                     if (self._scan_hidden_files
                             or not item.name.startswith(".")) \
                             and p not in self._seen_files:
@@ -2299,7 +2314,7 @@ class ImageScanner(QThread):
                     files_in_dir.append(p)
                 elif item.is_dir() and (
                         self._scan_hidden_dirs or not item.name.startswith(".")):
-                    self._scan_directory(item, current_depth + 1)
+                    self._scan_directory(Path(item.path), current_depth + 1)
 
             # Cache findings for this directory
             if dir_stat:
