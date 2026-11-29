@@ -184,6 +184,36 @@ def _is_visible_viewer(viewer):
             and viewer.isVisible())
 
 
+def _find_item_data_index(window, path):
+    """Index of `path` in window.found_items_data, or None. O(1) amortized.
+
+    The path -> index map is never trusted blindly: a hit is checked
+    against the list and a mismatch or miss rebuilds the map, so the many
+    places that reassign, sort or filter found_items_data need no
+    bookkeeping.
+    """
+    data = window.found_items_data
+    cache = getattr(window, "_found_items_index", None)
+    if cache is None:
+        cache = window._found_items_index = {}
+    index = cache.get(path)
+    if index is not None and index < len(data) and data[index][0] == path:
+        return index
+    # Miss or stale entry: rebuild. Paths are almost always present, so
+    # misses are rare and lookups stay O(1) amortized.
+    rebuilt = {}
+    for i in range(len(data) - 1, -1, -1):  # first occurrence wins
+        rebuilt[data[i][0]] = i
+    window._found_items_index = rebuilt
+    return rebuilt.get(path)
+
+
+def _get_item_data(window, path):
+    """The found_items_data tuple for `path`, or None."""
+    index = _find_item_data_index(window, path)
+    return None if index is None else window.found_items_data[index]
+
+
 class ShortcutHelpDialog(QDialog):
     """A dialog to display, filter, and edit keyboard shortcuts."""
     def __init__(self, global_shortcuts, viewer_shortcuts, dialog_shortcuts,
@@ -1612,6 +1642,24 @@ class MainWindow(QMainWindow):
         self._is_loading_all = False
         self._force_thumbnail_refresh = False
         self.found_items_data = []
+        # Lazily (re)built path -> index map, see _find_item_data_index
+        self._found_items_index = {}
+        # External deletions, batched (see on_fs_file_deleted)
+        self._pending_fs_deletes = set()
+        self._fs_delete_timer = QTimer(self)
+        self._fs_delete_timer.setSingleShot(True)
+        self._fs_delete_timer.setInterval(150)
+        self._fs_delete_timer.timeout.connect(self._process_pending_fs_deletes)
+        self._rename_rebuild_timer = QTimer(self)
+        self._rename_rebuild_timer.setSingleShot(True)
+        self._rename_rebuild_timer.setInterval(100)
+        self._rename_rebuild_timer.timeout.connect(
+            lambda: self.rebuild_view(full_reset=False))
+        self._pending_fs_modified = set()
+        self._fs_modified_timer = QTimer(self)
+        self._fs_modified_timer.setSingleShot(True)
+        self._fs_modified_timer.setInterval(150)
+        self._fs_modified_timer.timeout.connect(self._process_pending_fs_modified)
 
         self._high_res_mode_active = False
         self._is_loading = False
@@ -3078,7 +3126,9 @@ class MainWindow(QMainWindow):
             except IOError as exc:
                 failures.append(f"{path}: {exc}")
             else:
-                self.update_metadata_for_path(path)
+                self.update_metadata_for_path(path, refresh=False)
+        # One sidebar refresh and filter pass for the whole selection
+        self._refresh_after_metadata_change()
 
         if failures:
             QMessageBox.critical(self, UITexts.ERROR, "\n".join(failures))
@@ -4661,34 +4711,34 @@ class MainWindow(QMainWindow):
     def _update_internal_data(self, path, qi=None, mtime=None, tags=None, rating=None,
                               inode=None, dev=None):
         """Updates the internal data list to match model changes."""
-        for i, item_data in enumerate(self.found_items_data):
-            if item_data[0] == path:
-                # tuple: (path, qi, mtime, tags, rating, inode, dev)
-                # curr_qi = item_data[1]
-                curr_mtime = item_data[2]
-                curr_tags = item_data[3]
-                curr_rating = item_data[4]
-                # Preserve inode and dev if available (indices 5 and 6)
-                curr_inode = item_data[5] if len(item_data) > 5 else None
-                curr_dev = item_data[6] if len(item_data) > 6 else None
+        i = _find_item_data_index(self, path)
+        if i is not None:
+            item_data = self.found_items_data[i]
+            # tuple: (path, qi, mtime, tags, rating, inode, dev)
+            # curr_qi = item_data[1]
+            curr_mtime = item_data[2]
+            curr_tags = item_data[3]
+            curr_rating = item_data[4]
+            # Preserve inode and dev if available (indices 5 and 6)
+            curr_inode = item_data[5] if len(item_data) > 5 else None
+            curr_dev = item_data[6] if len(item_data) > 6 else None
 
-                new_qi = qi if qi is not None else item_data[1]  # Preserve existing qi if not explicitly provided
-                new_mtime = mtime if mtime is not None else curr_mtime
-                new_tags = tags if tags is not None else curr_tags
-                new_rating = rating if rating is not None else curr_rating
-                new_inode = inode if inode is not None else curr_inode
-                new_dev = dev if dev is not None else curr_dev
+            new_qi = qi if qi is not None else item_data[1]  # Preserve existing qi if not explicitly provided
+            new_mtime = mtime if mtime is not None else curr_mtime
+            new_tags = tags if tags is not None else curr_tags
+            new_rating = rating if rating is not None else curr_rating
+            new_inode = inode if inode is not None else curr_inode
+            new_dev = dev if dev is not None else curr_dev
 
-                # Check if sorting/grouping keys (mtime, rating) changed
-                if (mtime is not None and mtime != curr_mtime) or \
-                   (rating is not None and rating != curr_rating):
-                    cache_key = (path, curr_mtime, curr_rating)
-                    if cache_key in self._group_info_cache:
-                        del self._group_info_cache[cache_key]
+            # Check if sorting/grouping keys (mtime, rating) changed
+            if (mtime is not None and mtime != curr_mtime) or \
+               (rating is not None and rating != curr_rating):
+                cache_key = (path, curr_mtime, curr_rating)
+                if cache_key in self._group_info_cache:
+                    del self._group_info_cache[cache_key]
 
-                self.found_items_data[i] = (path, new_qi, new_mtime,
-                                            new_tags, new_rating, new_inode, new_dev)
-                break
+            self.found_items_data[i] = (path, new_qi, new_mtime,
+                                        new_tags, new_rating, new_inode, new_dev)
 
     def _match_item(self, target, item):
         """Checks if a data target matches a model item."""
@@ -5926,11 +5976,10 @@ class MainWindow(QMainWindow):
             viewer_tags = None
             viewer_rating = 0
             if current_path_in_viewer in self._known_paths:
-                for item_data in self.found_items_data:
-                    if item_data[0] == current_path_in_viewer:
-                        viewer_tags = item_data[3]
-                        viewer_rating = item_data[4]
-                        break
+                item_data = _get_item_data(self, current_path_in_viewer)
+                if item_data is not None:
+                    viewer_tags = item_data[3]
+                    viewer_rating = item_data[4]
             # Optimization: avoid update if list is identical
             current_path = w.controller.get_current_path()
             target_list = visible_paths
@@ -6041,9 +6090,7 @@ class MainWindow(QMainWindow):
             return
 
         # Get tags and rating for the current image
-        current_image_data = next(
-            (item for item in self.found_items_data if item[0] == clicked_path),
-            None)
+        current_image_data = _get_item_data(self, clicked_path)
         if current_image_data is None:
             return
         initial_tags = current_image_data[3]
@@ -6149,9 +6196,12 @@ class MainWindow(QMainWindow):
         self.mru_tags.appendleft(tag)
         self.save_config()  # Save on change
 
-    def update_metadata_for_path(self, path, metadata=None):
+    def update_metadata_for_path(self, path, metadata=None, refresh=True):
         """Finds an item by path and updates its metadata in the model and internal
-        data."""
+        data.
+
+        Pass refresh=False when updating many paths, then call
+        _refresh_after_metadata_change() once at the end."""
         if not path:
             return
 
@@ -6196,6 +6246,11 @@ class MainWindow(QMainWindow):
                 except OSError:
                     pass
 
+        if refresh:
+            self._refresh_after_metadata_change()
+
+    def _refresh_after_metadata_change(self):
+        """Refreshes the sidebar and filters after metadata edits."""
         if self.main_dock.isVisible():
             self.on_sidebar_tab_changed()
 
@@ -6341,22 +6396,26 @@ class MainWindow(QMainWindow):
         self.thumbnail_generator.start()
         self._thumbnail_priority_timer.start()
 
-    def _queue_thumbnail_refresh(self, path):
+    def _queue_thumbnail_refresh(self, paths):
+        """Regenerates the thumbnails of a path or a list of paths."""
         if self._is_loading:
+            return
+        paths = [paths] if isinstance(paths, str) else list(paths)
+        if not paths:
             return
         size = self._get_tier_for_size(self.current_thumb_size)
         generator = self.thumbnail_generator
         if generator and generator.isRunning():
-            if generator.size == size and generator.add_paths([path]):
-                generator.prioritize([path] + self._priority_thumbnail_paths())
+            if generator.size == size and generator.add_paths(paths):
+                generator.prioritize(paths + self._priority_thumbnail_paths())
                 return
             self.generate_missing_thumbnails(size)
         else:
-            self._start_thumbnail_generator([path], size)
+            self._start_thumbnail_generator(paths, size)
 
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
             self.thumbnail_generator.prioritize(
-                [path] + self._priority_thumbnail_paths())
+                paths + self._priority_thumbnail_paths())
 
     def on_high_res_generation_finished(self):
         """Slot called when the background thumbnail generation is complete."""
@@ -7210,7 +7269,9 @@ class MainWindow(QMainWindow):
 
             if add_tag:
                 added_tag = True
-            self.update_metadata_for_path(path)
+            self.update_metadata_for_path(path, refresh=False)
+        # One sidebar refresh and filter pass for the whole selection
+        self._refresh_after_metadata_change()
 
         if added_tag:
             self.add_to_mru_tags(tag)
@@ -7630,32 +7691,92 @@ class MainWindow(QMainWindow):
         if path not in self._known_paths:
             return  # Not a file we're tracking
 
-        # Remove from internal data structures
-        self.found_items_data = [item for item in self.found_items_data
-                                 if item[0] != path]
-        self._known_paths.discard(path)
-        self.proxy_model.remove_from_cache(path)
-        self.cache.invalidate_path(path)  # Clear from cache
+        # Deleting many files sends one event per file: collect them and
+        # process them together, with a single list pass and rebuild.
+        self._pending_fs_deletes.add(path)
+        self._fs_delete_timer.start()
 
-        # Update any open viewers
+    def _process_pending_fs_modified(self):
+        """Refreshes views once for all the externally modified files."""
+        paths = self._pending_fs_modified
+        self._pending_fs_modified = set()
+        paths = {p for p in paths if p in self._known_paths}
+        if not paths:
+            return
+
+        # Handle grouped vs flat views
+        is_grouped = self.view_mode_combo.currentIndex() > 0
+        if is_grouped:
+            # Grouped views need a full rebuild to ensure correct group headers and order
+            self.rebuild_view(full_reset=True)
+        else:
+            # Flat view: invalidate proxy model to update sorting and filtering on the item
+            self.proxy_model.invalidate()
+
+        self._queue_thumbnail_refresh(list(paths))
+
+        # Update sidebar/status panel if a modified file is selected
+        if not paths.isdisjoint(self.get_selected_paths()):
+            self.update_tag_edit_widget()
+            self.update_info_widget()
+
+        # Update other open viewers showing these files
+        for v in list(self.viewers):
+            try:
+                if isinstance(v, ImageViewer) and v.isVisible():
+                    if v.controller.get_current_path() in paths:
+                        v.update_view(resize_win=False)
+                        v.populate_filmstrip()
+                    elif not paths.isdisjoint(v.controller.image_list):
+                        v.populate_filmstrip()
+            except RuntimeError:
+                continue
+
+        if len(paths) == 1:
+            self.status_lbl.setText(
+                f"File modified: {os.path.basename(next(iter(paths)))}")
+        else:
+            self.status_lbl.setText(f"{len(paths)} files modified")
+
+    def _process_pending_fs_deletes(self):
+        """Applies the externally deleted files collected so far, in one go."""
+        paths = self._pending_fs_deletes
+        self._pending_fs_deletes = set()
+        paths = {p for p in paths if p in self._known_paths}
+        if not paths:
+            return
+
+        # Remove from internal data structures (one O(N) pass)
+        self.found_items_data = [item for item in self.found_items_data
+                                 if item[0] not in paths]
+        for path in paths:
+            self._known_paths.discard(path)
+            self.proxy_model.remove_from_cache(path)
+            self.cache.invalidate_path(path)  # Clear from cache
+
+        # Update any open viewers, once per viewer
         for w in QApplication.topLevelWidgets():
             if isinstance(w, ImageViewer):
-                if path in w.controller.image_list:
-                    try:
-                        deleted_idx = w.controller.image_list.index(path)
-                        new_list = list(w.controller.image_list)
-                        new_list.remove(path)
-                        w.refresh_after_delete(new_list, deleted_idx)
-                    except (ValueError, RuntimeError):
-                        pass
+                try:
+                    old_list = w.controller.image_list
+                    deleted = [i for i, p in enumerate(old_list) if p in paths]
+                    if deleted:
+                        new_list = [p for p in old_list if p not in paths]
+                        w.refresh_after_delete(new_list, deleted[0])
+                except (ValueError, RuntimeError):
+                    pass
 
-        # Invalidate caches that might hold references to the deleted path
+        # Invalidate caches that might hold references to the deleted paths
         self._visible_paths_cache = None
-        keys_to_remove = [k for k in self._group_info_cache if k[0] == path]
+        keys_to_remove = [k for k in self._group_info_cache if k[0] in paths]
         for k in keys_to_remove:
             del self._group_info_cache[k]
         self.rebuild_view()
-        self.status_lbl.setText(f"File deleted: {os.path.basename(path)}")
+        if len(paths) == 1:
+            self.status_lbl.setText(
+                f"File deleted: {os.path.basename(next(iter(paths)))}")
+        else:
+            self.status_lbl.setText(f"{len(paths)} files deleted")
 
     def on_fs_file_moved(self, old_path, new_path):
         """Handles a file being renamed or moved."""
@@ -7751,36 +7872,10 @@ class MainWindow(QMainWindow):
                         source_index = QModelIndex(p_idx)
                         self.thumbnail_model.dataChanged.emit(source_index, source_index)
 
-            # Handle grouped vs flat views
-            is_grouped = self.view_mode_combo.currentIndex() > 0
-            if is_grouped:
-                # Grouped views need a full rebuild to ensure correct group headers and order
-                self.rebuild_view(full_reset=True)
-            else:
-                # Flat view: invalidate proxy model to update sorting and filtering on the item
-                self.proxy_model.invalidate()
-
-            self._queue_thumbnail_refresh(path)
-
-            # Update sidebar/status panel if this file is selected
-            selected_paths = self.get_selected_paths()
-            if path in selected_paths:
-                self.update_tag_edit_widget()
-                self.update_info_widget()
-
-            # Update other open viewers currently showing this file
-            for v in list(self.viewers):
-                try:
-                    if isinstance(v, ImageViewer) and v.isVisible():
-                        if v.controller.get_current_path() == path:
-                            v.update_view(resize_win=False)
-                            v.populate_filmstrip()
-                        elif path in v.controller.image_list:
-                            v.populate_filmstrip()
-                except RuntimeError:
-                    continue
-
-            self.status_lbl.setText(f"File modified: {os.path.basename(path)}")
+            # The view rebuild, thumbnail regeneration and viewer refresh are
+            # costly: batch them, since a bulk edit sends one event per file.
+            self._pending_fs_modified.add(path)
+            self._fs_modified_timer.start()
         except Exception:
             # Fallback to full refresh if error occurs
             self.refresh_content()
@@ -7845,21 +7940,23 @@ class MainWindow(QMainWindow):
         self._visible_paths_cache = None
         # Update found_items_data to ensure consistency on future rebuilds
         current_tags = None
-        for i, item_data in enumerate(self.found_items_data):
-            if item_data[0] == old_path:
-                # tuple structure: (path, qi, mtime, tags, rating, inode, dev)
-                self.found_items_data[i] = (new_path,) + item_data[1:]
-                current_tags = item_data[3]
-                self._known_paths.discard(old_path)
-                self._known_paths.add(new_path)
+        i = _find_item_data_index(self, old_path)
+        if i is not None:
+            item_data = self.found_items_data[i]
+            # tuple structure: (path, qi, mtime, tags, rating, inode, dev)
+            self.found_items_data[i] = (new_path,) + item_data[1:]
+            self._found_items_index.pop(old_path, None)
+            self._found_items_index[new_path] = i
+            current_tags = item_data[3]
+            self._known_paths.discard(old_path)
+            self._known_paths.add(new_path)
 
-                # Clean up group cache since the key (path) has changed
-                if self.duplicate_cache:
-                    self.duplicate_cache.rename_entry(old_path, new_path)
-                cache_key = (old_path, item_data[2], item_data[4])
-                if cache_key in self._group_info_cache:
-                    del self._group_info_cache[cache_key]
-                break
+            # Clean up group cache since the key (path) has changed
+            if self.duplicate_cache:
+                self.duplicate_cache.rename_entry(old_path, new_path)
+            cache_key = (old_path, item_data[2], item_data[4])
+            if cache_key in self._group_info_cache:
+                del self._group_info_cache[cache_key]
 
         # Update proxy model cache to avoid stale entries
         self.proxy_model.remove_from_cache(old_path)
@@ -7914,7 +8011,8 @@ class MainWindow(QMainWindow):
 
         # rebuild_view(full_reset=False) garantiza que el orden se actualice
         # quirúrgicamente sin parpadeos ni re-escaneos de disco.
-        self.rebuild_view(full_reset=False)
+        # Coalesced: a bulk external rename sends one event per file.
+        self._rename_rebuild_timer.start()
 
     def rename_selected_images(self):
         """Renames each selected image in turn; Cancel stops the whole batch."""

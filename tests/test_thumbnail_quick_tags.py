@@ -57,7 +57,8 @@ def test_thumbnail_quick_tag_applies_to_all_selected_images(monkeypatch):
 
     window = SimpleNamespace(
         add_to_mru_tags=mru.append,
-        update_metadata_for_path=refreshed.append,
+        update_metadata_for_path=lambda path, refresh=True: refreshed.append(path),
+        _refresh_after_metadata_change=lambda: refreshed.append("refresh"),
     )
     paths = ["/images/one.jpg", "/images/two.jpg"]
     MainWindow.apply_quick_tag_to_selection(window, "new", True, paths)
@@ -65,5 +66,6 @@ def test_thumbnail_quick_tag_applies_to_all_selected_images(monkeypatch):
     assert [(path, value) for path, _name, value in written] == [
         (path, "existing,new") for path in paths
     ]
-    assert refreshed == paths
+    # Per-path updates, then a single sidebar/filter refresh
+    assert refreshed == paths + ["refresh"]
     assert mru == ["new"]
