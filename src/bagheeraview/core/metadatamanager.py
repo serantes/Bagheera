@@ -9,6 +9,7 @@ Classes:
 """
 import os
 import sys
+import time
 import collections
 import logging
 from datetime import datetime
@@ -19,6 +20,14 @@ try:
 except ImportError:
     exiv2 = None
     HAVE_EXIV2 = False
+
+
+def _is_jpeg_segment_too_large(error):
+    """True if an exiv2 error is the JPEG metadata segment size limit."""
+    if exiv2 is None:
+        return False
+    code = getattr(error, "code", None)
+    return code == exiv2.ErrorCode.kerTooLargeJpegSegment
 
 
 from .utils import preserve_mtime
@@ -86,6 +95,23 @@ def is_baloo_available() -> bool:
     return False
 
 
+_BALOO_CHECK_TTL = 30.0  # seconds
+_baloo_check = [None, 0.0]  # [available, checked_at]
+
+
+def _baloo_available_cached() -> bool:
+    """is_baloo_available(), cached for a few seconds.
+
+    Bulk edits call notify_baloo once per file; without the cache each call
+    makes a blocking NameHasOwner round trip on the bus.
+    """
+    now = time.monotonic()
+    if _baloo_check[0] is None or now - _baloo_check[1] > _BALOO_CHECK_TTL:
+        _baloo_check[0] = is_baloo_available()
+        _baloo_check[1] = now
+    return _baloo_check[0]
+
+
 def notify_baloo(path: str) -> None:
     """
     Notifies the Baloo file indexer about a file change using DBus.
@@ -99,7 +125,7 @@ def notify_baloo(path: str) -> None:
         return
 
     # Check if Baloo is registered on the bus before pushing the message
-    if not is_baloo_available():
+    if not _baloo_available_cached():
         print(
             "Warning: Cannot notify Baloo. 'org.kde.baloo' service "
             "is not available on DBus.",
@@ -239,8 +265,7 @@ class MetadataManager:
             notify_baloo(path)
             mark_app_modified(path)
         except Exception as e:
-            error_msg = str(e)
-            if "kerTooLargeJpegSegment" in error_msg or "38" in error_msg:
+            if _is_jpeg_segment_too_large(e):
                 msg = UITexts.ERROR_JPEG_METADATA_LIMIT.format(os.path.basename(path))
                 logger.error(msg)
                 raise IOError(msg) from e
@@ -305,36 +330,66 @@ class MetadataManager:
         try:
             image = exiv2.ImageFactory.open(path)
             image.readMetadata()
-            exif = image.exifData()
-
-            lat_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitude")
-            lat_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitudeRef")
-            lon_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitude")
-            lon_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitudeRef")
-
-            lat_it = exif.findKey(lat_key)
-            lat_ref_it = exif.findKey(lat_ref_key)
-            lon_it = exif.findKey(lon_key)
-            lon_ref_it = exif.findKey(lon_ref_key)
-
-            if (lat_it == exif.end() or lon_it == exif.end()):
-                return None
-
-            lat = MetadataManager._dms_rational_to_decimal(lat_it.toString())
-            lon = MetadataManager._dms_rational_to_decimal(lon_it.toString())
-
-            if lat is None or lon is None:
-                return None
-
-            if lat_ref_it != exif.end() and lat_ref_it.toString().strip() == 'S':
-                lat = -lat
-            if lon_ref_it != exif.end() and lon_ref_it.toString().strip() == 'W':
-                lon = -lon
-
-            return (lat, lon)
+            return MetadataManager._gps_from_exif(image.exifData())
         except Exception as e:
             logger.debug(f"read_gps error for {path}: {e}")
             return None
+
+    @staticmethod
+    def _gps_from_exif(exif):
+        """(lat, lon) from parsed EXIF data, or None."""
+        lat_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitude")
+        lat_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitudeRef")
+        lon_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitude")
+        lon_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitudeRef")
+
+        lat_it = exif.findKey(lat_key)
+        lat_ref_it = exif.findKey(lat_ref_key)
+        lon_it = exif.findKey(lon_key)
+        lon_ref_it = exif.findKey(lon_ref_key)
+
+        if (lat_it == exif.end() or lon_it == exif.end()):
+            return None
+
+        lat = MetadataManager._dms_rational_to_decimal(lat_it.toString())
+        lon = MetadataManager._dms_rational_to_decimal(lon_it.toString())
+
+        if lat is None or lon is None:
+            return None
+
+        if lat_ref_it != exif.end() and lat_ref_it.toString().strip() == 'S':
+            lat = -lat
+        if lon_ref_it != exif.end() and lon_ref_it.toString().strip() == 'W':
+            lon = -lon
+
+        return (lat, lon)
+
+    @staticmethod
+    def read_gps_and_datetime(path):
+        """read_gps() and read_datetime() opening and parsing the file once.
+
+        Returns:
+            tuple: ``(coords or None, datetime str or None)``.
+        """
+        if not HAVE_EXIV2:
+            return None, None
+        try:
+            image = exiv2.ImageFactory.open(path)
+            image.readMetadata()
+            exif = image.exifData()
+        except Exception as e:
+            logger.debug(f"read_gps_and_datetime error for {path}: {e}")
+            return None, None
+        coords = dt = None
+        try:
+            coords = MetadataManager._gps_from_exif(exif)
+        except Exception as e:
+            logger.debug(f"read_gps error for {path}: {e}")
+        try:
+            dt = MetadataManager._datetime_from_exif(exif)
+        except Exception as e:
+            logger.debug(f"read_datetime error for {path}: {e}")
+        return coords, dt
 
     @staticmethod
     def read_datetime(path):
@@ -352,24 +407,27 @@ class MetadataManager:
         """
         if not HAVE_EXIV2:
             return None
-
         try:
             image = exiv2.ImageFactory.open(path)
             image.readMetadata()
-            exif = image.exifData()
-            values = {}
-            for datum in exif:
-                key = datum.key()
-                if key in (
-                        "Exif.Photo.DateTimeOriginal",
-                        "Exif.Photo.DateTimeDigitized",
-                        "Exif.Image.DateTime"):
-                    values[key] = datum.toString().strip()
-
-            return MetadataManager.parse_datetime(values)
+            return MetadataManager._datetime_from_exif(image.exifData())
         except Exception as e:
             logger.debug(f"read_datetime error for {path}: {e}")
         return None
+
+    @staticmethod
+    def _datetime_from_exif(exif):
+        """Capture timestamp from parsed EXIF data, or None."""
+        values = {}
+        for datum in exif:
+            key = datum.key()
+            if key in (
+                    "Exif.Photo.DateTimeOriginal",
+                    "Exif.Photo.DateTimeDigitized",
+                    "Exif.Image.DateTime"):
+                values[key] = datum.toString().strip()
+
+        return MetadataManager.parse_datetime(values)
 
     @staticmethod
     def parse_datetime(metadata):
@@ -525,7 +583,7 @@ class XattrManager:
             notify_baloo(file_path)
         except Exception as e:
             raise IOError(f"Could not save xattr '{attr_name}' "
-                          "for {file_path}: {e}") from e
+                          f"for {file_path}: {e}") from e
 
     @staticmethod
     def get_all_attributes(path):

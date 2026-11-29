@@ -113,6 +113,23 @@ def rating_menu_label(rating, font=None):
     return "★" * full_stars + "½" * has_half_star + "☆" * empty_stars
 
 
+# Zoom limits: below MIN the image is unusable, and above MAX (or a scaled
+# side larger than _MAX_SCALED_SIDE px) the scaled pixmap would need GBs.
+_MIN_ZOOM = 0.02
+_MAX_ZOOM = 16.0
+_MAX_SCALED_SIDE = 32000
+
+
+def _clamp_zoom(zoom, pixmap):
+    """Clamps a zoom factor so the scaled image stays a sane size."""
+    max_zoom = _MAX_ZOOM
+    if pixmap is not None and not pixmap.isNull():
+        side = max(pixmap.width(), pixmap.height())
+        if side > 0:
+            max_zoom = min(max_zoom, _MAX_SCALED_SIDE / side)
+    return min(max(zoom, _MIN_ZOOM), max(max_zoom, _MIN_ZOOM))
+
+
 class HighlightWidget(QWidget):
     """Widget to show a highlight border around the active pane."""
     def __init__(self, parent=None):
@@ -562,24 +579,26 @@ class FaceCanvas(QLabel):
         flip_h = self.controller.flip_h
         flip_v = self.controller.flip_v
 
+        # Same order as ImageController.get_display_pixmap, whose QTransform
+        # (rotate() then scale()) maps points flip first, then rotation.
+        # 1. Flips (in original image space)
+        if flip_h:
+            nx = 1.0 - nx
+        if flip_v:
+            ny = 1.0 - ny
+
         cx, cy = nx, ny
         cw, ch = nw, nh
 
-        # 1. Rotation (applied to normalized center coordinates 0.5, 0.5)
+        # 2. Rotation (applied to normalized center coordinates 0.5, 0.5)
         if rot == 90:
-            cx, cy = 1.0 - cy, cx
+            cx, cy = 1.0 - ny, nx
             cw, ch = nh, nw
         elif rot == 180:
-            cx, cy = 1.0 - cx, 1.0 - cy
+            cx, cy = 1.0 - nx, 1.0 - ny
         elif rot == 270:
-            cx, cy = cy, 1.0 - cx
+            cx, cy = ny, 1.0 - nx
             cw, ch = nh, nw
-
-        # 2. Flips
-        if flip_h:
-            cx = 1.0 - cx
-        if flip_v:
-            cy = 1.0 - cy
 
         w = self.width()
         h = self.height()
@@ -609,13 +628,7 @@ class FaceCanvas(QLabel):
         flip_h = self.controller.flip_h
         flip_v = self.controller.flip_v
 
-        # Inverse Flips
-        if flip_h:
-            cx = 1.0 - cx
-        if flip_v:
-            cy = 1.0 - cy
-
-        # Inverse Rotation
+        # Inverse of map_from_source: undo the rotation first, then flips.
         nx, ny = cx, cy
         nw, nh = cw, ch
 
@@ -629,6 +642,12 @@ class FaceCanvas(QLabel):
             # Inverse of 270 is 90: (1-y, x)
             nx, ny = 1.0 - cy, cx
             nw, nh = ch, cw
+
+        # Inverse Flips
+        if flip_h:
+            nx = 1.0 - nx
+        if flip_v:
+            ny = 1.0 - ny
 
         return nx, ny, nw, nh
 
@@ -1349,7 +1368,14 @@ class ZoomManager(QObject):
             # 2. Map focus point to canvas coordinates before zoom
             c_point = self.viewer.canvas.mapFrom(viewport, v_point)
 
-            self.viewer.controller.zoom_factor *= factor
+            controller = self.viewer.controller
+            old_zoom = controller.zoom_factor
+            controller.zoom_factor = _clamp_zoom(
+                old_zoom * factor, controller.pixmap_original)
+            if old_zoom > 0 and controller.zoom_factor == old_zoom:
+                return  # already at a zoom limit
+            # Use the applied ratio, which differs from `factor` when clamped
+            factor = controller.zoom_factor / old_zoom if old_zoom > 0 else factor
             # Apply update (this resizes the canvas)
             self.viewer.update_view(resize_win=(not self.viewer.isFullScreen()))
 
@@ -1394,11 +1420,8 @@ class ZoomManager(QObject):
         w_avail = viewport.width()
         h_avail = viewport.height()
 
-        transform = QTransform().rotate(self.viewer.controller.rotation)
-        transformed_pixmap = self.viewer.controller.pixmap_original.transformed(
-            transform, Qt.SmoothTransformation)
-        img_w = transformed_pixmap.width()
-        img_h = transformed_pixmap.height()
+        # Rotated size without transforming the full-resolution pixmap
+        img_w, img_h = self._rotated_size()
 
         if img_w == 0 or img_h == 0:
             return
@@ -1407,10 +1430,18 @@ class ZoomManager(QObject):
         self.zoomed.emit(self.viewer.controller.zoom_factor)
         self.viewer.update_view(resize_win=False)
 
+    def _rotated_size(self):
+        """Size of the original pixmap once the current rotation is applied."""
+        pixmap = self.viewer.controller.pixmap_original
+        if pixmap.isNull():
+            return 0, 0
+        rect = QTransform().rotate(self.viewer.controller.rotation).mapRect(
+            QRectF(0, 0, pixmap.width(), pixmap.height()))
+        return round(rect.width()), round(rect.height())
+
     def calculate_initial_zoom(self, available_w, available_h, is_fullscreen):
         """Calculates and sets the initial zoom factor when loading an image."""
-        orig_w = self.viewer.controller.pixmap_original.width()
-        orig_h = self.viewer.controller.pixmap_original.height()
+        orig_w, orig_h = self._rotated_size()
 
         if orig_w > 0 and orig_h > 0:
             factor = min(available_w / orig_w, available_h / orig_h)
@@ -1432,12 +1463,8 @@ class ZoomManager(QObject):
         vp_w = viewport.width()
         vp_h = viewport.height()
 
-        # Use the original pixmap dimensions for zoom calculation
-        transform = QTransform().rotate(self.viewer.controller.rotation)
-        transformed_pixmap = self.viewer.controller.pixmap_original.transformed(
-            transform, Qt.SmoothTransformation)
-        img_w = transformed_pixmap.width()
-        img_h = transformed_pixmap.height()
+        # Rotated size without transforming the full-resolution pixmap
+        img_w, img_h = self._rotated_size()
 
         if img_w == 0 or img_h == 0:
             return

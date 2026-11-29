@@ -150,8 +150,11 @@ def build_search_request(parser, args, unknown_args):
     if args.month is not None and args.year is None:
         parser.error(HelpTexts.ERR_MISSING_YEAR)
 
+    # With HAVING (or subqueries) results are filtered in Python, so limit
+    # and offset must be applied after the filter, not by Baloo.
+    paginate_after_filter = bool(subqueries or having)
     main_options = {}
-    if not subqueries:
+    if not paginate_after_filter:
         if args.limit is not None:
             main_options["limit"] = args.limit
         if args.offset is not None:
@@ -173,8 +176,10 @@ def build_search_request(parser, args, unknown_args):
         "having": having,
         "id": getattr(args, "id", False),
         "konsole": getattr(args, "konsole", False),
-        "limit": args.limit if subqueries and args.limit is not None else 99999999999,
-        "offset": args.offset if subqueries and args.offset is not None else 0,
+        "limit": args.limit if paginate_after_filter and args.limit is not None
+        else 99999999999,
+        "offset": args.offset if paginate_after_filter and args.offset is not None
+        else 0,
         "subquery": None,
         "subquery_indent": getattr(args, "subquery_indent", None) or "",
         "subquery_having": None,

@@ -52,9 +52,9 @@ extern "C" {
         }
         if (options.contains("sort")) {
             if (options["sort"].toString() == QStringLiteral("auto")) {
-                 q.setSortingOption(Baloo::Query::SortNone);
-            } else if (options["sort"].toString() == QStringLiteral("none")) {
                  q.setSortingOption(Baloo::Query::SortAuto);
+            } else if (options["sort"].toString() == QStringLiteral("none")) {
+                 q.setSortingOption(Baloo::Query::SortNone);
             }
         }
 

@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     QThread, QTimer, Qt, QUrl, Signal, Slot
 )
 from PySide6.QtGui import (
-    QDesktopServices, QIcon, QImage, QKeySequence, QPixmap, QShortcut
+    QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPixmap, QShortcut
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QCompleter, QFileDialog,
@@ -445,10 +445,12 @@ class SearchWorker(QThread):
     """
     results_found = Signal(list)
     search_failed = Signal(str)
-    finished = Signal()
+    # Not named `finished`, which would shadow QThread.finished.
+    search_done = Signal()
 
     def __init__(self, query, main_opts, other_opts, thumb_size, hide_icons):
         super().__init__()
+        self._cancelled = False
         self.query = query
         self.main_opts = main_opts
         self.other_opts = other_opts
@@ -464,14 +466,19 @@ class SearchWorker(QThread):
             return
         try:
             searcher = BagheeraSearcher()
-            results = list(
-                searcher.search(self.query, self.main_opts, self.other_opts)
-            )
+            results = []
+            for result in searcher.search(
+                    self.query, self.main_opts, self.other_opts):
+                if self._cancelled:
+                    return
+                results.append(result)
 
             mime_db = QMimeDatabase()
             bt = BalooTools() if HAVE_BALOO_TOOLS else None
 
             for item in results:
+                if self._cancelled:
+                    return
                 # 1. Enriquecemos los resultados con el tipo si falta
                 if bt:
                     item_type = item.get("type")
@@ -489,20 +496,28 @@ class SearchWorker(QThread):
                     if path and os.path.exists(path):
                         m_type = mime_db.mimeTypeForFile(path)
                         if m_type.name().startswith("image/"):
-                            img = QImage(path)
+                            # Decode at thumbnail size instead of full size
+                            reader = QImageReader(path)
+                            reader.setAutoTransform(True)
+                            src = reader.size()
+                            if src.isValid():
+                                reader.setScaledSize(src.scaled(
+                                    self.thumb_size, Qt.KeepAspectRatio))
+                            img = reader.read()
                             if not img.isNull():
-                                # Escalado pesado fuera del hilo principal
-                                item["thumbnail"] = img.scaled(
-                                    self.thumb_size,
-                                    Qt.KeepAspectRatio,
-                                    Qt.SmoothTransformation
-                                )
+                                item["thumbnail"] = img
 
-            self.results_found.emit(results)
+            if not self._cancelled:
+                self.results_found.emit(results)
         except Exception as e:
-            self.search_failed.emit(str(e))
+            if not self._cancelled:
+                self.search_failed.emit(str(e))
         finally:
-            self.finished.emit()
+            self.search_done.emit()
+
+    def cancel(self):
+        """Requests a cooperative stop; results are then discarded."""
+        self._cancelled = True
 
 
 class SubqueryRow(QWidget):
@@ -589,6 +604,7 @@ class BagheeraSearchWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.worker = None
+        self._cancelled_workers = set()
         self.config = load_app_config()
         self.setWindowTitle(f"{PROG_NAME} v{PROG_VERSION}")
         self.resize(1000, 700)
@@ -1037,6 +1053,9 @@ class BagheeraSearchWindow(QMainWindow):
     def closeEvent(self, event):
         """Save current field values to configuration before closing."""
         self._save_current_state()
+        if self.worker and self.worker.isRunning():
+            self.worker.cancel()
+            self.worker.wait(5000)
         super().closeEvent(event)
 
     def _browse_directory(self):
@@ -1217,15 +1236,20 @@ class BagheeraSearchWindow(QMainWindow):
             except ValueError:
                 pass
 
+        # With HAVING (or subqueries) results are filtered in Python, so
+        # limit/offset are applied after the filter instead of by Baloo.
+        paginate_after_filter = bool(subqueries or having)
         other_opts = {
             "having": having,
             "subquery": None,
             "subquery_having": None,
-            "limit": main_opts.get("limit"),
-            "offset": main_opts.get("offset", 0),
+            "limit": main_opts.get("limit") if paginate_after_filter
+            else 99999999999,
+            "offset": main_opts.get("offset", 0) if paginate_after_filter else 0,
         }
         if subqueries:
             other_opts["subqueries"] = subqueries
+        if paginate_after_filter:
             main_opts.pop("limit")
             main_opts.pop("offset")
 
@@ -1254,7 +1278,8 @@ class BagheeraSearchWindow(QMainWindow):
         )
         self.worker.results_found.connect(self._display_results)
         self.worker.search_failed.connect(self._on_search_error)
-        self.worker.finished.connect(self._on_search_finished)
+        self.worker.search_done.connect(self._on_search_finished)
+        self.worker.finished.connect(self.worker.deleteLater)
         self.worker.start()
 
     def _update_date_visibility(self):
@@ -1562,9 +1587,19 @@ class BagheeraSearchWindow(QMainWindow):
     def cancel_search(self):
         """Stops the current search worker."""
         if self.worker and self.worker.isRunning():
-            # Forcing termination as search library calls can be blocking
-            self.worker.terminate()
-            self.worker.wait()
+            # Cooperative cancel: terminate() could leave Baloo/LMDB in a
+            # broken state. The worker stops at the next result and its
+            # results are discarded.
+            worker = self.worker
+            worker.cancel()
+            worker.search_done.disconnect(self._on_search_finished)
+            # Keep a reference until the thread really ends: destroying a
+            # running QThread aborts the process.
+            self._cancelled_workers.add(worker)
+            worker.finished.connect(
+                lambda w=worker: self._cancelled_workers.discard(w))
+            self.worker = None
+            self._on_search_finished()
             self.status_label.setText(_("Search Canceled"))
             self.btn_prev_page.setEnabled(False)
             self.btn_next_page.setEnabled(False)

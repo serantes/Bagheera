@@ -18,7 +18,7 @@ from ...tools.baloo_tools import (get_dates, get_info, get_mime_type, get_xattr_
 from ..query_parser_lib import parse_date
 
 from pyparsing import (
-    alphanums, one_of, infix_notation, Group, OneOrMore, opAssoc,
+    pyparsing_unicode, one_of, infix_notation, Group, OneOrMore, opAssoc,
     ParserElement, QuotedString, Word, Optional as pyOptional, Forward,
     Suppress
 )
@@ -113,6 +113,11 @@ class EvaluateExpression:
                 return not l_is_empty
             return False
 
+        # A missing property only satisfies negative operators; otherwise
+        # str(None) == "none" would match e.g. `author:one` or `width>0`.
+        if l_val is None:
+            return op in ("!=", "!:")
+
         if op == "==":
             return str(l_val) == str(r_val)
 
@@ -199,7 +204,8 @@ class EvaluateExpression:
         an Implicit AND sequence of expressions.
         """
         operators = one_of(["==", ">=", "<=", "!=", "!:", "=", ">", "<", ":"])
-        identifier = Word(alphanums + "_./\\-")
+        # Unicode letters too, so `tags=ñandú` or `album:Música` parse.
+        identifier = Word(pyparsing_unicode.alphanums + "_./\\-")
         quoted_string = QuotedString("'") | QuotedString('"')
         operand = quoted_string | identifier
 
@@ -621,7 +627,11 @@ class BagheeraSearcher:
                         subquery_having_evaluator, subquery_having_sources
                     )
                 else:
-                    yield item
+                    # limit/offset are applied here (after HAVING) when the
+                    # caller kept them out of the Baloo query options.
+                    if files_count >= search_opts.get("offset", 0):
+                        search_opts["limit"] = search_opts.get("limit", 0) - 1
+                        yield item
                     files_count += 1
 
     def reset_state(self) -> None:

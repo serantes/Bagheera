@@ -358,12 +358,12 @@ class TagRenameDialog(QDialog):
             model = self.main_win.proxy_model
             if model and hasattr(model, '_name_filter_active'):
                 if model._name_filter_active:
-                    for path in model._name_matching_paths if hasattr(model, '_al_name_matching_pathsl_paths') else []:
+                    for path in model._name_matching_paths if hasattr(model, '_name_matching_paths') else []:
                         files.append(path)
 
             if model and hasattr(model, '_tag_filter_active'):
                 if model._tag_filter_active:
-                    for path in model._tag_matching_paths if hasattr(model, '_name_matching_paths') else []:
+                    for path in model._tag_matching_paths if hasattr(model, '_tag_matching_paths') else []:
                         files.append(path)
 
             if len(files) == 0:

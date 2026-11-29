@@ -189,7 +189,42 @@ def extract_face_encoding(image_path, face_region):
     """
     if not image_path or not face_region or not isinstance(face_region, dict):
         return None
+    if not os.path.isfile(image_path):
+        return None
+    try:
+        with Image.open(image_path) as img:
+            return _encode_face_region(img, face_region)
+    except (OSError, ValueError) as exc:
+        logger.error("Error extracting face encoding for %s: %s", image_path, exc)
+        return None
 
+
+def extract_face_encodings(image_path, face_regions):
+    """Like :func:`extract_face_encoding` for several regions of one image.
+
+    The image is opened and decoded once for all regions.
+
+    Returns:
+        list: One encoding (or ``None``) per region, in the same order.
+    """
+    regions = list(face_regions or [])
+    if not regions:
+        return []
+    if not image_path or not os.path.isfile(image_path):
+        return [None] * len(regions)
+    try:
+        with Image.open(image_path) as img:
+            img.load()
+            return [_encode_face_region(img, region)
+                    if isinstance(region, dict) else None
+                    for region in regions]
+    except (OSError, ValueError) as exc:
+        logger.error("Error extracting face encodings for %s: %s", image_path, exc)
+        return [None] * len(regions)
+
+
+def _encode_face_region(img, face_region):
+    """Encodes one normalized face region of an open PIL image."""
     try:
         x = float(face_region.get("x"))
         y = float(face_region.get("y"))
@@ -204,54 +239,50 @@ def extract_face_encoding(image_path, face_region):
         logger.debug("Non-positive or non-finite face_region in %s", face_region)
         return None
 
-    if not os.path.isfile(image_path):
-        return None
-
     try:
-        with Image.open(image_path) as img:
-            img_w, img_h = img.size
-            if img_w <= 0 or img_h <= 0:
-                return None
+        img_w, img_h = img.size
+        if img_w <= 0 or img_h <= 0:
+            return None
 
-            cx = x * img_w
-            cy = y * img_h
-            bw = w * img_w
-            bh = h * img_h
+        cx = x * img_w
+        cy = y * img_h
+        bw = w * img_w
+        bh = h * img_h
 
-            left = int(max(0, min(img_w - 1, cx - bw / 2)))
-            top = int(max(0, min(img_h - 1, cy - bh / 2)))
-            right = int(max(left + 1, min(img_w, cx + bw / 2)))
-            bottom = int(max(top + 1, min(img_h, cy + bh / 2)))
+        left = int(max(0, min(img_w - 1, cx - bw / 2)))
+        top = int(max(0, min(img_h - 1, cy - bh / 2)))
+        right = int(max(left + 1, min(img_w, cx + bw / 2)))
+        bottom = int(max(top + 1, min(img_h, cy + bh / 2)))
 
-            # Try face_recognition (dlib 128-D vectors) when available.
-            if _load_face_recognition() is not None:
-                try:
-                    # Cropping to the region is equivalent to passing the full
-                    # image with the same box: face_recognition only reads the
-                    # box crop for landmark alignment, so encodings match.
-                    crop = img.crop((left, top, right, bottom)).convert("RGB")
-                    rgb_img = np.array(crop)
-                    box = (0, right - left, bottom - top, 0)  # top,right,bottom,left
-                    encodings = _face_recognition_module.face_encodings(
-                        rgb_img, [box])
-                    if encodings:
-                        return encodings[0].tolist()
-                except Exception as exc:
-                    logger.debug("face_recognition encoding failed: %s", exc)
+        # Try face_recognition (dlib 128-D vectors) when available.
+        if _load_face_recognition() is not None:
+            try:
+                # Cropping to the region is equivalent to passing the full
+                # image with the same box: face_recognition only reads the
+                # box crop for landmark alignment, so encodings match.
+                crop = img.crop((left, top, right, bottom)).convert("RGB")
+                rgb_img = np.array(crop)
+                box = (0, right - left, bottom - top, 0)  # top,right,bottom,left
+                encodings = _face_recognition_module.face_encodings(
+                    rgb_img, [box])
+                if encodings:
+                    return encodings[0].tolist()
+            except Exception as exc:
+                logger.debug("face_recognition encoding failed: %s", exc)
 
-            # Fallback: mean-centred, unit-norm 32x32 grayscale descriptor.
-            crop = img.crop((left, top, right, bottom))
-            crop = crop.convert("L").resize(
-                (FALLBACK_FEATURE_SIZE, FALLBACK_FEATURE_SIZE))
-            arr = np.asarray(crop, dtype=np.float32).flatten()
-            arr -= arr.mean()
-            norm = float(np.linalg.norm(arr))
-            if norm > 0:
-                arr /= norm
-            return arr.tolist()
+        # Fallback: mean-centred, unit-norm 32x32 grayscale descriptor.
+        crop = img.crop((left, top, right, bottom))
+        crop = crop.convert("L").resize(
+            (FALLBACK_FEATURE_SIZE, FALLBACK_FEATURE_SIZE))
+        arr = np.asarray(crop, dtype=np.float32).flatten()
+        arr -= arr.mean()
+        norm = float(np.linalg.norm(arr))
+        if norm > 0:
+            arr /= norm
+        return arr.tolist()
 
     except (OSError, ValueError) as exc:
-        logger.error("Error extracting face encoding for %s: %s", image_path, exc)
+        logger.error("Error encoding face region: %s", exc)
         return None
 
 
@@ -424,7 +455,8 @@ class PersonRecognitionDB:
         """
         cached = self._stacked_encodings.get(dim)
         if cached is not None:
-            return cached
+            face_ids, buffer = cached
+            return face_ids, buffer[:len(face_ids)]
 
         stored = self._encodings.get(dim)
         if not stored:
@@ -434,6 +466,26 @@ class PersonRecognitionDB:
         matrix = np.vstack([stored[fid] for fid in face_ids])
         self._stacked_encodings[dim] = (face_ids, matrix)
         return face_ids, matrix
+
+    def _append_to_stack_locked(self, face_id, arr):
+        """Appends one encoding to the cached matrix in amortized O(1).
+
+        Only used when the face_id is new, so rows stay aligned with ids.
+        The buffer grows geometrically; rows past len(face_ids) are unused.
+        """
+        cached = self._stacked_encodings.get(arr.size)
+        if cached is None:
+            return  # built lazily on the next query
+        face_ids, buffer = cached
+        n = len(face_ids)
+        if n >= buffer.shape[0]:
+            grown = np.empty((max(16, buffer.shape[0] * 2), buffer.shape[1]),
+                             dtype=buffer.dtype)
+            grown[:n] = buffer[:n]
+            buffer = grown
+        buffer[n] = arr
+        face_ids.append(face_id)
+        self._stacked_encodings[arr.size] = (face_ids, buffer)
 
     # ------------------------------------------------------------------
     # Public query API
@@ -649,12 +701,18 @@ class PersonRecognitionDB:
                 self._records.pop(fid, None)
                 for dim_map in self._encodings.values():
                     dim_map.pop(fid, None)
+            replaced = bool(deleted_ids) or face_id in self._records
             for dim_map in self._encodings.values():
                 dim_map.pop(face_id, None)
             self._records.pop(face_id, None)
             self._records[face_id] = record
             self._encodings.setdefault(arr.size, {})[face_id] = arr
-            self._invalidate_stack_locked()
+            if replaced:
+                self._invalidate_stack_locked()
+            else:
+                # Common case (batch region processing): a brand new face.
+                # Append instead of re-stacking every encoding on next query.
+                self._append_to_stack_locked(face_id, arr)
             logger.info("Stored person face record %s -> %r", face_id, tag)
             return True
 

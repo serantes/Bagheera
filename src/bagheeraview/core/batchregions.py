@@ -18,7 +18,7 @@ from .imageviewer import FaceNameDialog
 from .metadatamanager import load_common_metadata
 from .personrecognition import (
     FACE_REGION_IOU_THRESHOLD, PersonRecognitionDB, _regions_iou,
-    extract_face_encoding,
+    extract_face_encodings,
 )
 from .widgets import TagSelectorDialog
 from .xmpmanager import XmpManager
@@ -43,9 +43,8 @@ class RegionDetectionThread(QThread):
             if self.region_type == "Face":
                 self.regions = self.controller.detect_faces(strict=True)
                 if self.recognition_enabled:
-                    self.encodings = [
-                        extract_face_encoding(path, region) for region in self.regions
-                    ]
+                    # One image decode for all the faces of this image
+                    self.encodings = extract_face_encodings(path, self.regions)
             else:
                 self.regions = self.controller.detect_pets(strict=True)
         except Exception as error:

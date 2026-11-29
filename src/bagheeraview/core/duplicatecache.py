@@ -12,6 +12,7 @@ Classes:
     DuplicateDetector: Background thread that performs the duplicate analysis.
 """
 import os
+import threading
 import logging
 import hashlib
 import json
@@ -56,6 +57,10 @@ _SCAN_AI_NEIGHBORS_KEY = b"__scan_completed_ai_neighbors__"
 # Paths rechecked only within a smaller scan than the retained one:
 # path digest -> scope digest of that smaller scan.
 _SCAN_PARTIAL_KEY = b"__scan_partial_paths__"
+# Path digest -> digest of the content stamp (device, inode, mtime, size),
+# i.e. the file state without ctime. When only ctime changed (tags, rating,
+# chmod...), the cached hash and AI embedding are still valid.
+_SCAN_CONTENT_STATES_KEY = b"__scan_completed_content_states__"
 # Files that could not be hashed: path digest -> file-state digest.
 _HASH_FAILURES_KEY = b"__hash_failures__"
 _KEEP_AI_NEIGHBORS = object()
@@ -461,6 +466,9 @@ class DuplicateCache(QObject):
         self._exceptions_db = None
         self._pending_db = None
         self._bktree_db = None
+        # In-memory copy of the BK-tree node hashes as uint64, for vectorized
+        # Hamming queries; None means stale (rebuilt on the next query).
+        self._bk_index = None
         self._hash_to_files_db = None
         self._db_lock = QMutex()  # Protects LMDB transactions
         # In-memory cache for hashes: (dev, inode) -> (hash_value, mtime, path)
@@ -500,6 +508,7 @@ class DuplicateCache(QObject):
                                 db=self._pending_db)
                     for key in (b"__scan_completed_threshold__",
                                 _SCAN_PATHS_KEY, _SCAN_STATES_KEY,
+                                _SCAN_CONTENT_STATES_KEY,
                                 _SCAN_AI_NEIGHBORS_KEY):
                         txn.delete(key, db=self._pending_db)
                     txn.put(_PENDING_SCHEMA_KEY, _PENDING_SCHEMA_VERSION)
@@ -538,6 +547,7 @@ class DuplicateCache(QObject):
             self._exceptions_db = None
             self._pending_db = None
             self._bktree_db = None
+            self._bk_index = None
             self._hash_to_files_db = None
 
     def get_hash_stats(self):
@@ -602,6 +612,7 @@ class DuplicateCache(QObject):
                 txn.delete(b"__scan_completed_threshold__", db=self._pending_db)
                 txn.delete(_SCAN_PATHS_KEY, db=self._pending_db)
                 txn.delete(_SCAN_STATES_KEY, db=self._pending_db)
+                txn.delete(_SCAN_CONTENT_STATES_KEY, db=self._pending_db)
                 txn.delete(_SCAN_PARTIAL_KEY, db=self._pending_db)
         return True
 
@@ -638,7 +649,8 @@ class DuplicateCache(QObject):
     def set_pending_scan_metadata(self, threshold, ai_threshold=None,
                                   scan_scope=None, path_hashes=None,
                                   file_states=None, previous_marker=None,
-                                  ai_neighbors=None, partial_paths=None):
+                                  ai_neighbors=None, partial_paths=None,
+                                  content_states=None):
         """
         Stores scan completion metadata for pending duplicates database.
 
@@ -655,6 +667,8 @@ class DuplicateCache(QObject):
             previous_marker (bytes, optional): Marker for a retained larger scope.
             partial_paths (dict, optional): Path digests mapped to the digest
                 of the smaller scope they were last rechecked in.
+            content_states (dict, optional): Path digests mapped to the
+                digest of the file state without ctime.
         """
         if not self._lmdb_env or self._pending_db is None:
             return False
@@ -676,6 +690,13 @@ class DuplicateCache(QObject):
                     txn.put(_SCAN_STATES_KEY, b''.join(
                         key + file_states[key] for key in sorted(file_states)),
                         db=self._pending_db)
+                if content_states is None or file_states is None:
+                    txn.delete(_SCAN_CONTENT_STATES_KEY, db=self._pending_db)
+                else:
+                    txn.put(_SCAN_CONTENT_STATES_KEY, b''.join(
+                        key + content_states[key]
+                        for key in sorted(content_states)),
+                        db=self._pending_db)
                 if partial_paths:
                     txn.put(_SCAN_PARTIAL_KEY, b''.join(
                         key + partial_paths[key] for key in sorted(partial_paths)),
@@ -693,6 +714,22 @@ class DuplicateCache(QObject):
         logger.info(f"Duplicate scan metadata saved for threshold {threshold} "
                     f"(AI threshold {ai_threshold}).")
         return True
+
+    def get_completed_content_states(self):
+        """Returns the ``content_states`` stored with the completed scan.
+
+        Empty for records written before content states existed; callers
+        then treat every state change as a content change.
+        """
+        if not self._lmdb_env or self._pending_db is None:
+            return {}
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                value = txn.get(_SCAN_CONTENT_STATES_KEY, db=self._pending_db)
+        if not value or len(value) % 64:
+            return {}
+        return {value[i:i + 32]: value[i + 32:i + 64]
+                for i in range(0, len(value), 64)}
 
     def get_partial_scan_paths(self):
         """Returns the ``partial_paths`` stored with the completed scan."""
@@ -1018,6 +1055,7 @@ class DuplicateCache(QObject):
                     self._hash_cache[(dev_id, inode_key_bytes)] = (hash_value, mtime, norm_p)
 
     def _persistent_bktree_add(self, txn, hash_bytes):
+        self._bk_index = None
         root_hash = txn.get(b'__root__', db=self._bktree_db)
         if root_hash is None:
             txn.put(b'__root__', hash_bytes, db=self._bktree_db)
@@ -1038,8 +1076,50 @@ class DuplicateCache(QObject):
                 break
 
     def persistent_bktree_query(self, hash_str, max_dist):
-        """Searches the disk tree for similar hashes."""
+        """Searches the tree's hashes for those within ``max_dist`` bits.
+
+        Returns the same (hash_bytes, distance) pairs as walking the BK-tree,
+        but compares against an in-memory uint64 copy of its nodes with
+        vectorized XOR + popcount: one C pass instead of visiting a large
+        share of the tree node by node (one LMDB read each) in Python.
+        """
         hash_bytes = self._hash_str_to_bytes(hash_str)
+        with QMutexLocker(self._db_lock):
+            index = self._bk_index
+            if index is None:
+                index = self._bk_index = self._build_bk_index()
+        if index is None:
+            return self._persistent_bktree_walk(hash_bytes, max_dist)
+        values, node_hashes = index
+        if not node_hashes:
+            return []
+        query = np.uint64(struct.unpack('>Q', hash_bytes)[0])
+        distances = np.bitwise_count(np.bitwise_xor(values, query))
+        matches = np.flatnonzero(distances <= max_dist)
+        return [(node_hashes[i], int(distances[i])) for i in matches]
+
+    def _build_bk_index(self):
+        """Loads every BK-tree node hash; caller holds ``_db_lock``."""
+        if not hasattr(np, "bitwise_count") or not self._lmdb_env:
+            return None  # numpy < 2.0: keep the tree walk
+        nodes = []
+        with self._lmdb_env.begin(write=False) as txn:
+            root = txn.get(b'__root__', db=self._bktree_db)
+            if root:
+                nodes.append(bytes(root))
+            cursor = txn.cursor(db=self._bktree_db)
+            for key, value in cursor:
+                if key == b'__root__':
+                    continue
+                nodes.extend(bytes(h) for h in
+                             self._decode_children(value).values())
+        nodes = list(dict.fromkeys(nodes))
+        values = np.fromiter((struct.unpack('>Q', h)[0] for h in nodes),
+                             dtype=np.uint64, count=len(nodes))
+        return values, nodes
+
+    def _persistent_bktree_walk(self, hash_bytes, max_dist):
+        """Classic BK-tree search (fallback without numpy.bitwise_count)."""
         results = []
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=False) as txn:
@@ -1070,6 +1150,7 @@ class DuplicateCache(QObject):
             with self._lmdb_env.begin(write=True) as txn:
                 # 1. Clear existing indices (keeps handles valid)
                 txn.drop(self._bktree_db, delete=False)
+                self._bk_index = None
                 txn.drop(self._hash_to_files_db, delete=False)
 
                 # 2. Iterate hashes and rebuild
@@ -1358,8 +1439,29 @@ class DuplicateCache(QObject):
         return (f"{stat_info.st_dev},{stat_info.st_ino},{stat_info.st_mtime_ns},"
                 f"{stat_info.st_ctime_ns},{stat_info.st_size}")
 
+    # (path, file stamp) -> content digest. The stamp includes mtime, ctime
+    # and size, so an entry is only reused for an unchanged file; it saves
+    # re-reading a file that appears in many ignored pairs (Keep All).
+    _content_digest_cache = {}
+    _content_digest_cache_max = 4096
+    _content_digest_lock = threading.Lock()
+
     @classmethod
     def _exception_content_digest(cls, path, expected_stat):
+        key = (path, cls._exception_file_stamp(expected_stat))
+        with cls._content_digest_lock:
+            cached = cls._content_digest_cache.get(key)
+        if cached is not None:
+            return cached
+        result = cls._compute_content_digest(path, expected_stat)
+        with cls._content_digest_lock:
+            if len(cls._content_digest_cache) >= cls._content_digest_cache_max:
+                cls._content_digest_cache.pop(next(iter(cls._content_digest_cache)))
+            cls._content_digest_cache[key] = result
+        return result
+
+    @classmethod
+    def _compute_content_digest(cls, path, expected_stat):
         digest = hashlib.sha256()
         with open(path, "rb") as file:
             for block in iter(lambda: file.read(1024 * 1024), b""):
@@ -2016,8 +2118,8 @@ class DuplicateCache(QObject):
                             key_str = key_bytes.decode('utf-8')  # noqa: E501
                             kp = key_str.split('-')
                             if len(kp) == 4:
-                                k1, k2 = f"{kp[0]}-{kp[1]}".encode(),
-                                f"{kp[2]}-{kp[3]}".encode()
+                                k1 = f"{kp[0]}-{kp[1]}".encode()
+                                k2 = f"{kp[2]}-{kp[3]}".encode()
                                 v1, v2 = txn.get(k1, db=self._hash_db), \
                                     txn.get(k2, db=self._hash_db)
                                 if v1 and v2:
@@ -2432,7 +2534,7 @@ class DuplicateDetector(QThread):
     def run(self):
         try:
             self._run_detection()
-        except (sqlite3.Error, lmdb.Error, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 - always report to the GUI
             logger.exception("Duplicate detection failed")
             self.detection_failed.emit(str(exc))
             self.detection_finished.emit()
@@ -2484,6 +2586,9 @@ class DuplicateDetector(QThread):
         # They are rechecked again only when another scope is scanned.
         partial_paths = (self.duplicate_cache.get_partial_scan_paths()
                          if retained_paths is not None else {})
+        retained_content_states = (
+            self.duplicate_cache.get_completed_content_states()
+            if retained_states is not None else {})
         if not self.force_full:
             completed_paths, completed_states = retained_paths, retained_states
             if completed_paths is None and self.duplicate_cache.is_pending_scan_completed(
@@ -2564,6 +2669,7 @@ class DuplicateDetector(QThread):
         dirty_file_ids = set()
         paths_to_hash_parallel = []
         current_states = {}
+        current_content_states = {}
         changed_state_paths = set()
         unavailable_paths = set()
         new_file_ids = set()
@@ -2582,7 +2688,7 @@ class DuplicateDetector(QThread):
         for chunk_start in range(0, total_unique, lookup_chunk):
             if not self._is_running:
                 break
-            lookups = []  # (index, path, mtime, dev, inode, state_changed)
+            lookups = []  # (index, path, mtime, dev, inode, content_changed)
             for i in range(chunk_start,
                            min(chunk_start + lookup_chunk, total_unique)):
                 path = unique_paths_to_scan[i]
@@ -2600,6 +2706,10 @@ class DuplicateDetector(QThread):
                 state = (f"{stat_info.st_dev}|{stat_info.st_ino}|{stat_info.st_mtime_ns}|"
                          f"{stat_info.st_ctime_ns}|{stat_info.st_size}")
                 current_states[path_digest] = hashlib.sha256(state.encode('ascii')).digest()
+                content_state = (f"{stat_info.st_dev}|{stat_info.st_ino}|"
+                                 f"{stat_info.st_mtime_ns}|{stat_info.st_size}")
+                current_content_states[path_digest] = hashlib.sha256(
+                    content_state.encode('ascii')).digest()
                 if known_failures.get(path_digest) == current_states[path_digest]:
                     known_failed_paths.add(path)
                     unavailable_paths.add(path)
@@ -2608,11 +2718,18 @@ class DuplicateDetector(QThread):
                                  and path_digest in retained_states
                                  and retained_states[path_digest]
                                  != current_states[path_digest])
+                # Only ctime changed (tags, rating, chmod...): the pixels did
+                # not, so the cached hash and embedding stay valid; the file
+                # is still marked dirty so its pairs are compared again.
+                content_changed = state_changed and (
+                    retained_content_states.get(path_digest)
+                    != current_content_states[path_digest])
                 if state_changed:
                     dirty_paths.add(path)
                     dirty_file_ids.add((dev, inode))
+                if content_changed:
                     changed_state_paths.add(path)
-                lookups.append((i, path, mtime, dev, inode, state_changed))
+                lookups.append((i, path, mtime, dev, inode, content_changed))
 
             if not lookups:
                 continue
@@ -2620,11 +2737,11 @@ class DuplicateDetector(QThread):
                 [(mtime, dev, inode)
                  for _i, _path, mtime, dev, inode, _changed in lookups])
 
-            for (i, path, mtime, dev, inode, state_changed), (
+            for (i, path, mtime, dev, inode, content_changed), (
                     cached_h, _, cached_path) in zip(lookups, cached_infos):
                 # Update UI during initial cache check (Phase 1 part A)
                 processed_initial += 1
-                if state_changed:
+                if content_changed:
                     cached_h = None
 
                 if cached_h:
@@ -2833,8 +2950,14 @@ class DuplicateDetector(QThread):
                 set(current_states) - unavailable_digests)
             saved_states = retained_states.copy()
             saved_states.update(current_states)
+            saved_content_states = dict(retained_content_states)
+            saved_content_states.update(current_content_states)
             for digest in unavailable_digests:
                 saved_states.pop(digest, None)
+                saved_content_states.pop(digest, None)
+            saved_content_states = {
+                digest: value for digest, value in saved_content_states.items()
+                if digest in saved_states}
             saved_partial = {digest: scope for digest, scope in partial_paths.items()
                              if digest in saved_states}
             for path in dirty_paths | new_paths:
@@ -2846,6 +2969,7 @@ class DuplicateDetector(QThread):
             saved_paths = {digest for path, digest in path_hashes.items()
                            if path not in unavailable_paths}
             saved_states = current_states
+            saved_content_states = current_content_states
             saved_partial = None
             saved_marker = None
         completed_metadata = {
@@ -2853,6 +2977,7 @@ class DuplicateDetector(QThread):
             "scan_scope": scan_scope,
             "path_hashes": saved_paths,
             "file_states": saved_states,
+            "content_states": saved_content_states,
             "previous_marker": saved_marker,
             "partial_paths": saved_partial,
             "ai_neighbors": _KEEP_AI_NEIGHBORS if (
@@ -2972,7 +3097,9 @@ class DuplicateDetector(QThread):
 
                         # 3. Absolute physical identity (pointers to the same object)
                         try:
-                            if (dev1, ino1) == (dev2, ino2) or os.path.samefile(p1, p2):
+                            # dev/ino come from os.stat (follows symlinks), so this is
+                            # already what os.path.samefile would check.
+                            if (dev1, ino1) == (dev2, ino2):
                                 # Silent identity (symlinks): mark and skip
                                 self.duplicate_cache.mark_as_exception(
                                     p1, p2, True, similarity=100)

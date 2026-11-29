@@ -1,3 +1,4 @@
+from PySide6.QtTest import QTest
 import base64
 
 from PySide6.QtWidgets import QMessageBox
@@ -130,8 +131,14 @@ def test_wikimedia_image_is_loaded_in_view_but_not_editor(
         return image
 
     monkeypatch.setattr(md_editor, "fetch_image", fetch)
+    monkeypatch.setattr(md_editor, "_IMAGE_CACHE", {})
     editor = md_editor.MarkdownEditorWidget(template_text=markdown)
 
+    # Downloaded in the background, then the view is re-rendered
+    for _ in range(200):
+        if "data:image/png;base64," in editor.text_area.viewer.toHtml():
+            break
+        QTest.qWait(10)
     assert calls == ["https://upload.wikimedia.org/example.png"]
     assert "data:image/png;base64," in editor.text_area.viewer.toHtml()
     assert editor.get_markdown_text() == markdown
@@ -139,6 +146,11 @@ def test_wikimedia_image_is_loaded_in_view_but_not_editor(
     editor.toggle_mode()
     assert editor.text_area.editor.toPlainText() == markdown
     assert "data:image/png" not in editor.text_area.editor.toPlainText()
+
+    # Back to the view: served from the cache, not downloaded again
+    editor.toggle_mode()
+    assert "data:image/png;base64," in editor.text_area.viewer.toHtml()
+    assert calls == ["https://upload.wikimedia.org/example.png"]
 
 
 @pytest.mark.parametrize("language", ["en", "es", "gl"])

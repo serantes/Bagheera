@@ -245,17 +245,12 @@ def _http_get(url: str, accept: str = "application/json",
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT, context=context) as response:
             data = response.read(max_bytes + 1) if max_bytes else response.read()
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ssl.SSLError):
-        try:
-            insecure_context = ssl._create_unverified_context()
-            with urllib.request.urlopen(request, timeout=TIMEOUT, context=insecure_context) as response:
-                data = response.read(max_bytes + 1) if max_bytes else response.read()
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                raise WikipediaNotFound(url) from exc
-            raise WikipediaNetworkError(f"HTTP {exc.code} for {url}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise WikipediaNetworkError(f"{exc} ({url})") from exc
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise WikipediaNotFound(url) from exc
+        raise WikipediaNetworkError(f"HTTP {exc.code} for {url}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise WikipediaNetworkError(f"{exc} ({url})") from exc
 
     if max_bytes and len(data) > max_bytes:
         raise WikipediaError(f"Response larger than {max_bytes} bytes: {url}")
@@ -394,7 +389,7 @@ def fetch_html(url: str, lang: str, max_bytes: int = MAX_HTML_BYTES) -> str:
 # --- GUI (PySide6) ----------------------------------------------------------
 
 try:
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import Qt, QThread, QTimer, Signal
     from PySide6.QtWidgets import (
         QApplication,
         QDialog,
@@ -412,6 +407,51 @@ try:
     HAS_PYSIDE6 = True
 except ImportError:
     HAS_PYSIDE6 = False
+
+
+# Background tasks kept alive until they finish: a dialog closed while a
+# request is pending must not destroy the running thread.
+_running_tasks = set()
+
+
+class _NetworkTask(QThread):
+    """Runs one blocking network call off the GUI thread."""
+    done = Signal(object, object, object)  # token, result, error
+
+    def __init__(self, token, func, *args, **kwargs):
+        super().__init__()
+        self._token = token
+        self._call = (func, args, kwargs)
+        _running_tasks.add(self)
+        self.finished.connect(lambda: _running_tasks.discard(self))
+        self.finished.connect(self.deleteLater)
+
+    def run(self):
+        func, args, kwargs = self._call
+        try:
+            result, error = func(*args, **kwargs), None
+        except Exception as exc:  # noqa: BLE001 - reported to the GUI
+            result, error = None, exc
+        self.done.emit(self._token, result, error)
+
+
+def _load_preview(title, lang):
+    """Summary plus its thumbnail as a data: URI (runs in a worker)."""
+    summary = get_summary(title, lang=lang)
+    local_image_src = None
+    if summary.thumbnail_url:
+        try:
+            img_bytes = fetch_image(summary.thumbnail_url)
+            encoded = base64.b64encode(img_bytes).decode("utf-8")
+            mime = "image/png"
+            if summary.thumbnail_url.lower().endswith((".jpg", ".jpeg")):
+                mime = "image/jpeg"
+            elif summary.thumbnail_url.lower().endswith(".webp"):
+                mime = "image/webp"
+            local_image_src = f"data:{mime};base64,{encoded}"
+        except Exception:
+            pass
+    return summary, local_image_src
 
 
 class SearchLineEdit(QLineEdit):
@@ -442,6 +482,16 @@ class WikipediaSelectorDialog(QDialog):
         self._selected_markdown: Optional[str] = None
         self._search_results: List[Tuple[str, str]] = []  # List of (lang, title)
         self._last_searched_query: str = ""
+        # Network calls run in _NetworkTask threads. Each kind has a token so
+        # results of superseded requests (fast typing/arrow keys) are dropped.
+        self._search_token = 0
+        self._preview_token = 0
+        self._summaries = {}  # (lang, title) -> WikipediaSummary
+        self._accept_pending = False
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(250)
+        self._preview_timer.timeout.connect(self._load_selected_preview)
 
         self._init_ui(initial_query, languages)
 
@@ -544,11 +594,21 @@ class WikipediaSelectorDialog(QDialog):
 
         self._last_searched_query = query
         langs = self._get_active_languages()
-        try:
-            self._search_results = search_with_lang(query, langs, limit=10)
-        except Exception as exc:
-            print(f"GUI Search error: {exc}", file=sys.stderr)
-            self._search_results = []
+        self._search_token += 1
+        self.search_button.setEnabled(False)
+        self.viewer.setPlainText(UITexts.WIKIPEDIA_SEARCHING)
+        task = _NetworkTask(self._search_token, search_with_lang,
+                            query, langs, limit=10)
+        task.done.connect(self._on_search_done)
+        task.start()
+
+    def _on_search_done(self, token, results, error) -> None:
+        if token != self._search_token:
+            return
+        self.search_button.setEnabled(True)
+        if error is not None:
+            print(f"GUI Search error: {error}", file=sys.stderr)
+        self._search_results = results or []
 
         self.table.setRowCount(0)
         for row_idx, (lang, title) in enumerate(self._search_results):
@@ -566,43 +626,53 @@ class WikipediaSelectorDialog(QDialog):
         else:
             self.viewer.clear()
 
-    def _on_selection_changed(self) -> None:
-        """Fetch and render the Wikipedia summary for the currently selected table row."""
+    def _selected_article(self):
+        """(lang, title) of the selected row, or None."""
         selected_rows = self.table.selectionModel().selectedRows()
         if not selected_rows:
-            return
-
+            return None
         row = selected_rows[0].row()
         if row < 0 or row >= len(self._search_results):
-            return
-
+            return None
         lang, title = self._search_results[row]
         if not title.strip():
+            return None
+        return lang, title
+
+    def _on_selection_changed(self) -> None:
+        """Debounces the preview load (arrow keys move quickly)."""
+        if self._selected_article() is not None:
+            self._preview_timer.start()
+
+    def _load_selected_preview(self) -> None:
+        """Fetches and renders the summary of the selected row in a worker."""
+        article = self._selected_article()
+        if article is None:
             return
+        lang, title = article
+        self._preview_token += 1
+        # Bound-method slot: PySide disconnects it if the dialog is deleted
+        task = _NetworkTask((self._preview_token, article), _load_preview,
+                            title, lang)
+        task.done.connect(self._on_preview_done)
+        task.start()
 
-        try:
-            summary = get_summary(title, lang=lang)
-
-            local_image_src = None
-            if summary.thumbnail_url:
-                try:
-                    img_bytes = fetch_image(summary.thumbnail_url)
-                    encoded = base64.b64encode(img_bytes).decode("utf-8")
-                    mime = "image/png"
-                    if summary.thumbnail_url.lower().endswith((".jpg", ".jpeg")):
-                        mime = "image/jpeg"
-                    elif summary.thumbnail_url.lower().endswith(".webp"):
-                        mime = "image/webp"
-                    local_image_src = f"data:{mime};base64,{encoded}"
-                except Exception:
-                    pass
-
-            md_text = summary.to_markdown(image_src=local_image_src)
-            self.viewer.setMarkdown(md_text)
-        except Exception as exc:
+    def _on_preview_done(self, token_key, result, error) -> None:
+        token, key = token_key
+        if result is not None:
+            self._summaries[key] = result[0]
+        if self._accept_pending:
+            self._accept_pending = False
+            self._finish_accept()
+            return
+        if token != self._preview_token:
+            return
+        if error is not None:
             self.viewer.setPlainText(
-                UITexts.WIKIPEDIA_ERROR_LOADING.format(exc)
-            )
+                UITexts.WIKIPEDIA_ERROR_LOADING.format(error))
+            return
+        summary, local_image_src = result
+        self.viewer.setMarkdown(summary.to_markdown(image_src=local_image_src))
 
     def _on_accept(self) -> None:
         """Store the selected markdown text and accept the dialog."""
@@ -614,19 +684,27 @@ class WikipediaSelectorDialog(QDialog):
             else:
                 return
 
-        row = selected_rows[0].row()
-        if 0 <= row < len(self._search_results):
-            lang, title = self._search_results[row]
-            if not title.strip():
-                return
-            try:
-                summary = get_summary(title, lang=lang)
-                self._selected_markdown = summary.to_markdown()
-                self.accept()
-                return
-            except Exception:
-                pass
-        self.reject()
+        article = self._selected_article()
+        if article is None:
+            self.reject()
+            return
+        if article in self._summaries:
+            self._finish_accept()
+            return
+        # Not loaded yet: fetch it now and accept when it arrives
+        self._accept_pending = True
+        self.accept_button.setEnabled(False)
+        self._preview_timer.stop()
+        self._load_selected_preview()
+
+    def _finish_accept(self) -> None:
+        article = self._selected_article()
+        summary = self._summaries.get(article) if article else None
+        if summary is None:
+            self.reject()
+            return
+        self._selected_markdown = summary.to_markdown()
+        self.accept()
 
     def get_selected_markdown(self) -> Optional[str]:
         """Return the markdown text of the accepted article."""

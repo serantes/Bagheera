@@ -1118,7 +1118,10 @@ class DuplicateManagerDialog(QDialog):
         """Fills the table widget with the list of duplicate results."""
         self.table_widget.setSortingEnabled(False)
         self.table_widget.blockSignals(True)
+        # No repaint per inserted row, and all rows allocated at once
+        self.table_widget.setUpdatesEnabled(False)
         self.table_widget.setRowCount(0)
+        self.table_widget.setRowCount(len(self.duplicates))
         if self.review_mode:
             self._group_ids, self._group_info = [], {}
         else:
@@ -1129,8 +1132,7 @@ class DuplicateManagerDialog(QDialog):
             name1 = os.path.basename(dup.path1)
             name2 = os.path.basename(dup.path2)
 
-            row = self.table_widget.rowCount()
-            self.table_widget.insertRow(row)
+            row = i
 
             if self.review_mode:
                 # Column 0: Ignored Date
@@ -1205,6 +1207,7 @@ class DuplicateManagerDialog(QDialog):
         self._apply_filter_row_visibility()
         self.table_widget.blockSignals(False)
         self.table_widget.setSortingEnabled(True)
+        self.table_widget.setUpdatesEnabled(True)
         self.table_widget.sortItems(0, Qt.DescendingOrder)
 
         # Keep a visible row selected (matches the previous startup behavior).
@@ -1965,9 +1968,10 @@ class DuplicateManagerDialog(QDialog):
         try:
             self.main_win.overwrite_image_file(source, target)
         except Exception as e:
-            # Restore the pending marks so the pair can be resolved later.
+            # Restore the pending marks (with their scores) so the pair can
+            # be resolved later.
             for p in affected:
-                self.cache.mark_as_pending(p.path1, p.path2, True)
+                self._restore_pending(p)
             QMessageBox.critical(
                 self, UITexts.ERROR,
                 UITexts.DUPLICATE_OVERWRITE_ERROR.format(error=e))
@@ -1975,6 +1979,15 @@ class DuplicateManagerDialog(QDialog):
 
         self.duplicates = [d for d in self.duplicates if d not in affected]
         self._reselect_after_change(current_row)
+
+    def _restore_pending(self, dup):
+        """Marks a pair as pending again, keeping its stored scores."""
+        self.cache.mark_as_pending(
+            dup.path1, dup.path2, True,
+            similarity=dup.similarity,
+            timestamp=getattr(dup, "timestamp", None) or None,
+            method=getattr(dup, "method", None),
+            ai_similarity=getattr(dup, "ai_similarity", None))
 
     def _on_file_deleted_externally(self, path):
         """
@@ -2077,12 +2090,7 @@ class DuplicateManagerDialog(QDialog):
                 continue
             self.cache.mark_as_exception(dup.path1, dup.path2, False)
             self._ignored_scores.pop(pair_key(dup.path1, dup.path2), None)
-            self.cache.mark_as_pending(
-                dup.path1, dup.path2, True,
-                similarity=dup.similarity,
-                timestamp=getattr(dup, "timestamp", None) or None,
-                method=getattr(dup, "method", None),
-                ai_similarity=getattr(dup, "ai_similarity", None))
+            self._restore_pending(dup)
             index = min(index, len(self.duplicates))
             self.duplicates.insert(index, dup)
             restored.append(dup)
@@ -2356,17 +2364,18 @@ class DuplicateManagerDialog(QDialog):
 
             # Remove all pairs containing this path from the persistent pending DB
             # because the file will be gone.
-            pairs_to_unmark = [d for d in self.duplicates
-                               if d.path1 == delete_path or d.path2 == delete_path]
-            for p in pairs_to_unmark:
-                self.cache.mark_as_pending(p.path1, p.path2, False)
-
             self.main_win.delete_file_by_path(delete_path, permanent=permanent)
             if os.path.exists(delete_path):
                 QMessageBox.warning(
                     self, UITexts.ERROR,
                     UITexts.ERROR_DELETING_FILE.format(delete_path))
                 return
+
+            # Only unmark once the file is really gone.
+            pairs_to_unmark = [d for d in self.duplicates
+                               if d.path1 == delete_path or d.path2 == delete_path]
+            for p in pairs_to_unmark:
+                self.cache.mark_as_pending(p.path1, p.path2, False)
 
             # Remove all pairs containing this path because it no longer exists
             self.duplicates = [d for d in self.duplicates

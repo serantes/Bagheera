@@ -222,8 +222,8 @@ def test_batch_runs_detection_and_completes(window, monkeypatch):
                         lambda _path, strict=False: [])
     monkeypatch.setattr(batchregions.ImageController, "detect_faces",
                         lambda self, strict=False: [face()])
-    monkeypatch.setattr(batchregions, "extract_face_encoding",
-                        lambda _path, _region: [42])
+    monkeypatch.setattr(batchregions, "extract_face_encodings",
+                        lambda _path, regions: [[42] for _ in regions])
     saved = []
     monkeypatch.setattr(dialog, "save_detections",
                         lambda path, regions, encodings: saved.append(

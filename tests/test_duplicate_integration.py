@@ -1211,10 +1211,17 @@ def test_failed_incremental_scan_does_not_leave_completed_marker(tmp_path):
             cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
         DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False).run()
         detector = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+        errors = []
+        finished = []
+        detector.detection_failed.connect(errors.append)
+        detector.detection_finished.connect(lambda: finished.append(True))
         with patch.object(cache, "persistent_bktree_query",
                           side_effect=RuntimeError("comparison failed")):
-            with pytest.raises(RuntimeError, match="comparison failed"):
-                detector.run()
+            # Unexpected errors must reach the GUI instead of killing the
+            # thread silently.
+            detector.run()
+        assert errors == ["comparison failed"]
+        assert finished == [True]
         # Only the previous, smaller scan remains recorded as completed.
         assert len(cache.get_completed_scan_snapshot(90)[0]) == 2
         retry = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
@@ -2132,5 +2139,75 @@ def test_scan_covering_all_existing_files_refreshes_record(tmp_path):
         DuplicateDetector(paths[:2], cache, MagicMock(), color_check=False).run()
         assert len(cache.get_completed_scan_snapshot(90)[0]) == 2
         assert cache.get_partial_scan_paths() == {}
+    finally:
+        cache.lmdb_close()
+
+
+def test_ctime_only_change_reuses_hash_but_rechecks_pairs(
+        tmp_path, monkeypatch, _hash_counter):
+    """Tag/rating/chmod edits change ctime only: no rehash, pairs rechecked."""
+    from bagheeraview.core import duplicatecache
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    paths = [str(tmp_path / f"{index}.png") for index in range(3)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+    with sqlite3.connect(embedding_db) as conn:
+        conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, "
+                     "embedding BLOB)")
+        conn.executemany("INSERT INTO embeddings VALUES (?, x'00')",
+                         [(path,) for path in paths])
+    cache = _make_cache(tmp_path)
+    try:
+        assert _scan_query_count(cache, paths) == (3, 3)
+        # Metadata-only change: ctime changes, mtime and size do not.
+        os.chmod(paths[0], os.stat(paths[0]).st_mode ^ 0o100)
+        queries, hashed = _scan_query_count(cache, paths)
+        assert hashed == 0
+        assert queries == 1
+        with sqlite3.connect(embedding_db) as conn:
+            kept = {row[0] for row in conn.execute("SELECT path FROM embeddings")}
+        assert kept == set(paths)
+
+        # Content change that preserves mtime (size differs): rehashed.
+        stat = os.stat(paths[1])
+        Image.new("RGB", (18, 16), "blue").save(paths[1])
+        os.utime(paths[1], ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        queries, hashed = _scan_query_count(cache, paths)
+        assert hashed == 1
+        with sqlite3.connect(embedding_db) as conn:
+            kept = {row[0] for row in conn.execute("SELECT path FROM embeddings")}
+        assert kept == set(paths) - {paths[1]}
+    finally:
+        cache.lmdb_close()
+
+
+def test_vectorized_bktree_query_matches_tree_walk(tmp_path):
+    import random
+    rng = random.Random(1)
+    cache = _make_cache(tmp_path)
+    try:
+        hashes = [f"{rng.getrandbits(64):016x}" for _ in range(300)]
+        base = int(hashes[0], 16)
+        # Near neighbours of one hash, so small radii also have matches
+        hashes += [f"{base ^ (1 << bit):016x}" for bit in range(0, 64, 7)]
+        for index, hash_str in enumerate(hashes):
+            path = tmp_path / f"{index}.png"
+            path.write_bytes(b"x")
+            cache.add_hash_for_path(str(path), hash_str, os.path.getmtime(path))
+        for query in hashes[:20] + ["0" * 16]:
+            for radius in (0, 1, 6, 20):
+                fast = cache.persistent_bktree_query(query, radius)
+                walk = cache._persistent_bktree_walk(
+                    cache._hash_str_to_bytes(query), radius)
+                assert sorted(fast) == sorted(walk)
+        # The index follows later additions
+        extra = tmp_path / "extra.png"
+        extra.write_bytes(b"x")
+        cache.add_hash_for_path(str(extra), "f" * 16, os.path.getmtime(extra))
+        assert (cache._hash_str_to_bytes("f" * 16), 0) in \
+            cache.persistent_bktree_query("f" * 16, 0)
     finally:
         cache.lmdb_close()

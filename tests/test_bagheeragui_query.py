@@ -31,6 +31,10 @@ def searches(monkeypatch):
             self.results_found = FakeSignal()
             self.search_failed = FakeSignal()
             self.finished = FakeSignal()
+            self.search_done = FakeSignal()
+
+        def deleteLater(self):
+            pass
 
         def start(self):
             pass

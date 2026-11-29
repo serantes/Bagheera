@@ -74,6 +74,9 @@ LEGACY_THUMBNAIL_CACHE_HEADER = b"PTH\0"
 ORIENTATION_SENSITIVE_EXTENSIONS = RAW_IMAGE_EXTENSIONS | {".png", ".webp"}
 
 
+_THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache PNG encoding
+
+
 class SearchArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
@@ -201,6 +204,7 @@ class ScannerWorker(QRunnable):
         self.force_thumbnail_refresh = force_thumbnail_refresh
         self._is_cancelled = False
         self.thumbnail_generated = False
+        self.done = False  # set just before the semaphore is released
         # Result will be (path, thumb, mtime, tags, rating, inode, dev) or None
         self.result = None
 
@@ -229,8 +233,11 @@ class ScannerWorker(QRunnable):
             tags, rating = [], 0
 
             # Attempt to get metadata from cache first to avoid xattr reads
+            # Metadata lives in xattrs, whose writes change ctime but not
+            # mtime, so the metadata cache is validated by ctime.
+            curr_ctime = stat_res.st_ctime
             cached_tags, cached_rating, _ = self.cache.get_metadata(
-                curr_dev, curr_inode, curr_mtime
+                curr_dev, curr_inode, curr_ctime
             )
             metadata_cached = cached_tags is not None
             if metadata_cached:
@@ -239,7 +246,10 @@ class ScannerWorker(QRunnable):
             smallest_thumb_for_signal = None
             min_size = min(sizes_to_check) if sizes_to_check else 0
 
-            # Ensure required thumbnails exist
+            # Ensure required thumbnails exist. A forced refresh invalidates
+            # every tier, so do it once and not per size: otherwise each size
+            # would wipe the thumbnails just generated for the previous ones.
+            force_refresh = self.force_thumbnail_refresh
             for size in sizes_to_check:
                 if self._is_cancelled:
                     return
@@ -248,7 +258,8 @@ class ScannerWorker(QRunnable):
                 res = self.cache.get_thumbnail(
                     self.path, size, curr_mtime=curr_mtime,
                     inode=curr_inode, device_id=curr_dev,
-                    force_refresh=self.force_thumbnail_refresh)
+                    force_refresh=force_refresh)
+                force_refresh = False
                 if not res.image or res.mtime != curr_mtime or res.tier != size:
                     # Use generation lock to prevent multiple threads generating
                     with self.cache.generation_lock(
@@ -286,7 +297,7 @@ class ScannerWorker(QRunnable):
                 res_meta = load_common_metadata(fd)
                 tags, rating = res_meta.tags, res_meta.rating
                 # Update metadata cache for fast future rescans
-                self.cache.set_metadata(curr_dev, curr_inode, curr_mtime,
+                self.cache.set_metadata(curr_dev, curr_inode, curr_ctime,
                                         tags, rating, self.path)
 
             self.result = (self.path, smallest_thumb_for_signal,
@@ -305,6 +316,7 @@ class ScannerWorker(QRunnable):
                     pass
             if self.emitter:
                 self.emitter.emit_progress()
+            self.done = True
             if self.semaphore:
                 self.semaphore.release()
 
@@ -772,6 +784,9 @@ class ThumbnailCache(QObject):
         self._futures_lock = QMutex()
         self._cache_lock = QReadWriteLock()
         self._disk_cache_lock = QMutex()
+        # Bumped by invalidate_path; lets disk lookups decode outside the
+        # lock and still avoid caching an entry invalidated meanwhile.
+        self._invalidation_gen = 0
         self._db_lock = QMutex()  # Lock specifically for _db_handles access
         self._db_handles = {}  # Cache for LMDB database handles (dbi)
         self._cancel_loading = False
@@ -906,7 +921,11 @@ class ThumbnailCache(QObject):
             self._db_lock.unlock()
 
     def get_metadata(self, dev_id, inode, mtime):
-        """Retrieves cached metadata (tags, rating) using dev/inode."""
+        """Retrieves cached metadata (tags, rating) using dev/inode.
+
+        `mtime` is the validation stamp; callers pass the file's st_ctime,
+        which (unlike st_mtime) changes when tags or rating xattrs change.
+        """
         if not self._lmdb_env or not self._metadata_db:
             return None, 0, None
 
@@ -1203,16 +1222,37 @@ class ThumbnailCache(QObject):
 
     def _check_disk_cache(self, path, search_order, mtime, dev_id, inode_key):
         """Helper to check LMDB synchronously."""
+        # Only the LMDB read is serialized with invalidate_path; the PNG
+        # decode, the slow part, runs outside the lock.
         self._disk_cache_lock.lock()
         try:
-            return self._check_disk_cache_locked(
+            found = self._read_disk_cache_locked(
                 path, search_order, mtime, dev_id, inode_key)
+            gen = self._invalidation_gen
         finally:
             self._disk_cache_lock.unlock()
-
-    def _check_disk_cache_locked(self, path, search_order, mtime, dev_id, inode_key):
-        if not self._lmdb_env or not inode_key or dev_id == 0:
+        if found is None:
             return EMPTY_THUMBNAIL
+
+        size, img_data = found
+        img = QImage()
+        if not img.loadFromData(img_data, "PNG"):
+            return EMPTY_THUMBNAIL
+        with self._write_lock():
+            if gen == self._invalidation_gen:
+                if path not in self._thumbnail_cache:
+                    self._ensure_cache_limit()
+                    self._thumbnail_cache[path] = {}
+                self._thumbnail_cache[path][size] = (img, mtime)
+                self._cache_bytes_size += img.sizeInBytes()
+                self._path_to_inode[path] = (dev_id, inode_key)
+        return ThumbnailResult(img, mtime, size)
+
+    def _read_disk_cache_locked(self, path, search_order, mtime, dev_id,
+                                inode_key):
+        """Returns (size, png_bytes) of the first valid tier, or None."""
+        if not self._lmdb_env or not inode_key or dev_id == 0:
+            return None
 
         txn = None
         try:
@@ -1240,24 +1280,15 @@ class ThumbnailCache(QObject):
                         img_data = payload[8 + path_len:]
                     else:
                         img_data = payload
-
-                    img = QImage()
-                    if img.loadFromData(img_data, "PNG"):
-                        with self._write_lock():
-                            if path not in self._thumbnail_cache:
-                                self._ensure_cache_limit()
-                                self._thumbnail_cache[path] = {}
-                            self._thumbnail_cache[path][size] = (img, mtime)
-                            self._cache_bytes_size += img.sizeInBytes()
-                            self._path_to_inode[path] = (dev_id, inode_key)
-                        return ThumbnailResult(img, mtime, size)
+                    # bytes() copies out of the LMDB page before txn ends
+                    return size, bytes(img_data)
         except Exception as e:
             logger.debug(f"Cache lookup error for {path}: {e}")
         finally:
             if txn:
                 txn.abort()
 
-        return EMPTY_THUMBNAIL
+        return None
 
     def get_available_tier(self, path, requested_size, mtime):
         """Returns the best available tier in memory for the given path."""
@@ -1393,6 +1424,7 @@ class ThumbnailCache(QObject):
             device_id = self._get_device_id(path)
             inode_key = self._get_inode_key(path)
             with self._write_lock():
+                self._invalidation_gen += 1
                 cached_sizes = self._thumbnail_cache.pop(path, {})
                 for img, _ in cached_sizes.values():
                     if img:
@@ -1544,7 +1576,11 @@ class ThumbnailCache(QObject):
                 lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
                 tags_str = "\0".join(tags)
                 path_bytes = path.encode('utf-8')
-                val = struct.pack('d', mtime) + bytes([int(rating)]) + \
+                try:
+                    rating_byte = min(max(int(rating or 0), 0), 255)
+                except (TypeError, ValueError):
+                    rating_byte = 0
+                val = struct.pack('d', mtime) + bytes([rating_byte]) + \
                     struct.pack('I', len(path_bytes)) + path_bytes + tags_str.encode('utf-8')
                 meta_to_write.append((lmdb_key, val))
                 continue
@@ -1554,9 +1590,6 @@ class ThumbnailCache(QObject):
                 val = struct.pack('d', mtime) + paths_str.encode('utf-8')
                 dirs_to_write.append((path_key, val))
                 continue
-
-            # Small sleep to yield GIL/CPU to UI thread during heavy batch encoding
-            QThread.msleep(1)
 
             if len(item) >= 6:
                 device_id, inode_key, img, mtime, size, path = item[:6]
@@ -1690,14 +1723,17 @@ class ThumbnailCache(QObject):
                 logger.error("Failed to open buffer for image conversion")
                 return None
 
-            if not img.save(buf, "PNG"):
+            # For PNG, Qt maps quality to zlib level (100 = none, -1 = 6).
+            # 80 gives level ~1: much faster encoding, slightly bigger files.
+            if not img.save(buf, "PNG", _THUMBNAIL_PNG_QUALITY):
                 logger.warning(f"Failed to save QImage to buffer for {img.size()} (first attempt). Retrying with ARGB32.")
                 # libpng errors (like "Incorrect data in iCCP") can cause save() topi
                 # fail.
                 # Converting to a standard format strips problematic metadata/profiles.
                 ba.clear()
                 buf.seek(0)
-                if not img.convertToFormat(QImage.Format_ARGB32).save(buf, "PNG"):
+                if not img.convertToFormat(QImage.Format_ARGB32).save(
+                        buf, "PNG", _THUMBNAIL_PNG_QUALITY):
                     logger.error(f"Failed to save QImage to buffer for {img.size()} (second attempt).")
                     logger.error("Failed to save image to buffer")
                     return None
@@ -1902,7 +1938,7 @@ class ThumbnailGenerator(QThread):
         finally:
             self._queue_mutex.unlock()
 
-    def _take_batch(self, size):
+    def _take_batch(self, size, close_if_empty=True):
         self._queue_mutex.lock()
         try:
             paths = []
@@ -1912,7 +1948,7 @@ class ThumbnailGenerator(QThread):
                     if path in self._pending:
                         self._pending.remove(path)
                         paths.append(path)
-            if not paths:
+            if not paths and close_if_empty:
                 self._accepting = False
             return paths
         finally:
@@ -1940,56 +1976,56 @@ class ThumbnailGenerator(QThread):
         processed_count = 0
         sem = QSemaphore(0)
 
-        def on_tick():
-            nonlocal processed_count
-            processed_count += 1
+        # Note: the emitter lives in this thread, which has no event loop,
+        # so a queued slot connected to it would never run. Progress is
+        # emitted from this loop instead, as each worker releases `sem`.
+        def report_progress():
             total = self._total
             if processed_count % 5 == 0 or processed_count == total:
                 # Signal remains int, format in receiver
                 self.progress.emit(processed_count, total)
 
-        # Use a direct connection or queued connection depending on context,
-        # but since we are in QThread.run, we can connect local slot.
-        # However, runnables run in pool threads. We need thread-safe update.
-        # The signal/slot mechanism handles thread safety automatically.
-        emitter.progress_tick.connect(on_tick, Qt.QueuedConnection)
-
-        # Process in batches to avoid saturating the global thread pool queue.
-        # This allows the application to respond to stop() signals almost
-        # immediately.
+        # Keep a bounded window of in-flight workers (one per pool thread)
+        # and start the next path as soon as any worker finishes, instead of
+        # waiting for the slowest one of each chunk. The bound keeps the pool
+        # queue short, so stop() and prioritize() take effect quickly.
+        window = max(1, pool.maxThreadCount())
+        in_flight = 0
         while True:
-            if self._abort:
+            if not self._abort and in_flight < window:
+                # Only close the queue when nothing is running anymore, so
+                # paths added meanwhile are still accepted.
+                batch_slice = self._take_batch(
+                    window - in_flight, close_if_empty=(in_flight == 0))
+                for path in batch_slice:
+                    if self._abort:
+                        break
+                    runnable = ScannerWorker(
+                        self.cache, path, target_sizes=[self.size],
+                        load_metadata=False, signal_emitter=emitter,
+                        semaphore=sem,
+                        force_thumbnail_refresh=self.force_thumbnail_refresh)
+                    runnable.setAutoDelete(False)
+
+                    self._workers_mutex.lock()
+                    self._workers.append(runnable)
+                    self._workers_mutex.unlock()
+
+                    pool.start(runnable)
+                    in_flight += 1
+            if in_flight == 0:
                 break
 
-            batch_slice = self._take_batch(max(1, pool.maxThreadCount()))
-            if not batch_slice:
-                break
-            started_in_batch = 0
-
-            for path in batch_slice:
-                if self._abort:
-                    break
-                runnable = ScannerWorker(self.cache, path, target_sizes=[self.size],
-                                         load_metadata=False, signal_emitter=emitter,
-                                         semaphore=sem,
-                                         force_thumbnail_refresh=self.force_thumbnail_refresh)
-                runnable.setAutoDelete(False)
-
-                self._workers_mutex.lock()
-                self._workers.append(runnable)
-                self._workers_mutex.unlock()
-
-                pool.start(runnable)
-                started_in_batch += 1
-
-            if started_in_batch > 0:
-                # Wait for the current batch to finish before queuing more
-                sem.acquire(started_in_batch)
-                self.generated_count += sum(
-                    worker.thumbnail_generated for worker in self._workers)
-                self._workers_mutex.lock()
-                self._workers.clear()
-                self._workers_mutex.unlock()
+            sem.acquire()
+            in_flight -= 1
+            processed_count += 1
+            report_progress()
+            # Collect finished workers (at most `window` are tracked)
+            self._workers_mutex.lock()
+            finished = [w for w in self._workers if w.done]
+            self._workers = [w for w in self._workers if not w.done]
+            self._workers_mutex.unlock()
+            self.generated_count += sum(w.thumbnail_generated for w in finished)
 
         self._workers_mutex.lock()
         self._workers.clear()
@@ -2232,7 +2268,7 @@ class ImageScanner(QThread):
             if cached_mtime > 0 and abs(cached_mtime - dir_stat.st_mtime) < 0.001:
                 for p in cached_files:
                     if (p and (self._scan_hidden_files
-                               or not Path(p).name.startswith("."))
+                               or not os.path.basename(p).startswith("."))
                             and p not in self._seen_files):
                         self.all_files.append(p)
                         self._seen_files.add(p)
@@ -2241,11 +2277,16 @@ class ImageScanner(QThread):
                 # subdirectories must be explored if max depth isn't reached.
                 if current_depth < max_level:
                     try:
-                        for item in dir_path.iterdir():
-                            if not self._is_running:
-                                return
-                            if item.is_dir() and (self._scan_hidden_dirs or not item.name.startswith(".")):
-                                self._scan_directory(item, current_depth + 1)
+                        # os.scandir: DirEntry knows the entry type, no stat
+                        with os.scandir(dir_path) as entries:
+                            for item in entries:
+                                if not self._is_running:
+                                    return
+                                if item.is_dir() and (
+                                        self._scan_hidden_dirs
+                                        or not item.name.startswith(".")):
+                                    self._scan_directory(
+                                        Path(item.path), current_depth + 1)
                     except (PermissionError, OSError):
                         pass
                 return  # FIX: There is a severe problem here because new files not cached are not found
@@ -2254,11 +2295,14 @@ class ImageScanner(QThread):
 
         files_in_dir = []
         try:
-            for item in dir_path.iterdir():
+            with os.scandir(dir_path) as entries:
+                items = list(entries)
+            for item in items:
                 if not self._is_running:
                     return
-                if item.is_file() and item.suffix.lower() in IMAGE_EXTENSIONS:
-                    p = os.path.abspath(str(item))
+                if os.path.splitext(item.name)[1].lower() in IMAGE_EXTENSIONS \
+                        and item.is_file():
+                    p = os.path.abspath(item.path)
                     if (self._scan_hidden_files
                             or not item.name.startswith(".")) \
                             and p not in self._seen_files:
@@ -2270,7 +2314,7 @@ class ImageScanner(QThread):
                     files_in_dir.append(p)
                 elif item.is_dir() and (
                         self._scan_hidden_dirs or not item.name.startswith(".")):
-                    self._scan_directory(item, current_depth + 1)
+                    self._scan_directory(Path(item.path), current_depth + 1)
 
             # Cache findings for this directory
             if dir_stat:
