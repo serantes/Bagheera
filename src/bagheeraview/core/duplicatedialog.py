@@ -1118,7 +1118,10 @@ class DuplicateManagerDialog(QDialog):
         """Fills the table widget with the list of duplicate results."""
         self.table_widget.setSortingEnabled(False)
         self.table_widget.blockSignals(True)
+        # No repaint per inserted row, and all rows allocated at once
+        self.table_widget.setUpdatesEnabled(False)
         self.table_widget.setRowCount(0)
+        self.table_widget.setRowCount(len(self.duplicates))
         if self.review_mode:
             self._group_ids, self._group_info = [], {}
         else:
@@ -1129,8 +1132,7 @@ class DuplicateManagerDialog(QDialog):
             name1 = os.path.basename(dup.path1)
             name2 = os.path.basename(dup.path2)
 
-            row = self.table_widget.rowCount()
-            self.table_widget.insertRow(row)
+            row = i
 
             if self.review_mode:
                 # Column 0: Ignored Date
@@ -1205,6 +1207,7 @@ class DuplicateManagerDialog(QDialog):
         self._apply_filter_row_visibility()
         self.table_widget.blockSignals(False)
         self.table_widget.setSortingEnabled(True)
+        self.table_widget.setUpdatesEnabled(True)
         self.table_widget.sortItems(0, Qt.DescendingOrder)
 
         # Keep a visible row selected (matches the previous startup behavior).

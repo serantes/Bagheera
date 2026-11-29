@@ -2182,3 +2182,32 @@ def test_ctime_only_change_reuses_hash_but_rechecks_pairs(
         assert kept == set(paths) - {paths[1]}
     finally:
         cache.lmdb_close()
+
+
+def test_vectorized_bktree_query_matches_tree_walk(tmp_path):
+    import random
+    rng = random.Random(1)
+    cache = _make_cache(tmp_path)
+    try:
+        hashes = [f"{rng.getrandbits(64):016x}" for _ in range(300)]
+        base = int(hashes[0], 16)
+        # Near neighbours of one hash, so small radii also have matches
+        hashes += [f"{base ^ (1 << bit):016x}" for bit in range(0, 64, 7)]
+        for index, hash_str in enumerate(hashes):
+            path = tmp_path / f"{index}.png"
+            path.write_bytes(b"x")
+            cache.add_hash_for_path(str(path), hash_str, os.path.getmtime(path))
+        for query in hashes[:20] + ["0" * 16]:
+            for radius in (0, 1, 6, 20):
+                fast = cache.persistent_bktree_query(query, radius)
+                walk = cache._persistent_bktree_walk(
+                    cache._hash_str_to_bytes(query), radius)
+                assert sorted(fast) == sorted(walk)
+        # The index follows later additions
+        extra = tmp_path / "extra.png"
+        extra.write_bytes(b"x")
+        cache.add_hash_for_path(str(extra), "f" * 16, os.path.getmtime(extra))
+        assert (cache._hash_str_to_bytes("f" * 16), 0) in \
+            cache.persistent_bktree_query("f" * 16, 0)
+    finally:
+        cache.lmdb_close()

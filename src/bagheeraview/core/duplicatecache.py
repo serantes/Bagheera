@@ -466,6 +466,9 @@ class DuplicateCache(QObject):
         self._exceptions_db = None
         self._pending_db = None
         self._bktree_db = None
+        # In-memory copy of the BK-tree node hashes as uint64, for vectorized
+        # Hamming queries; None means stale (rebuilt on the next query).
+        self._bk_index = None
         self._hash_to_files_db = None
         self._db_lock = QMutex()  # Protects LMDB transactions
         # In-memory cache for hashes: (dev, inode) -> (hash_value, mtime, path)
@@ -544,6 +547,7 @@ class DuplicateCache(QObject):
             self._exceptions_db = None
             self._pending_db = None
             self._bktree_db = None
+            self._bk_index = None
             self._hash_to_files_db = None
 
     def get_hash_stats(self):
@@ -1051,6 +1055,7 @@ class DuplicateCache(QObject):
                     self._hash_cache[(dev_id, inode_key_bytes)] = (hash_value, mtime, norm_p)
 
     def _persistent_bktree_add(self, txn, hash_bytes):
+        self._bk_index = None
         root_hash = txn.get(b'__root__', db=self._bktree_db)
         if root_hash is None:
             txn.put(b'__root__', hash_bytes, db=self._bktree_db)
@@ -1071,8 +1076,50 @@ class DuplicateCache(QObject):
                 break
 
     def persistent_bktree_query(self, hash_str, max_dist):
-        """Searches the disk tree for similar hashes."""
+        """Searches the tree's hashes for those within ``max_dist`` bits.
+
+        Returns the same (hash_bytes, distance) pairs as walking the BK-tree,
+        but compares against an in-memory uint64 copy of its nodes with
+        vectorized XOR + popcount: one C pass instead of visiting a large
+        share of the tree node by node (one LMDB read each) in Python.
+        """
         hash_bytes = self._hash_str_to_bytes(hash_str)
+        with QMutexLocker(self._db_lock):
+            index = self._bk_index
+            if index is None:
+                index = self._bk_index = self._build_bk_index()
+        if index is None:
+            return self._persistent_bktree_walk(hash_bytes, max_dist)
+        values, node_hashes = index
+        if not node_hashes:
+            return []
+        query = np.uint64(struct.unpack('>Q', hash_bytes)[0])
+        distances = np.bitwise_count(np.bitwise_xor(values, query))
+        matches = np.flatnonzero(distances <= max_dist)
+        return [(node_hashes[i], int(distances[i])) for i in matches]
+
+    def _build_bk_index(self):
+        """Loads every BK-tree node hash; caller holds ``_db_lock``."""
+        if not hasattr(np, "bitwise_count") or not self._lmdb_env:
+            return None  # numpy < 2.0: keep the tree walk
+        nodes = []
+        with self._lmdb_env.begin(write=False) as txn:
+            root = txn.get(b'__root__', db=self._bktree_db)
+            if root:
+                nodes.append(bytes(root))
+            cursor = txn.cursor(db=self._bktree_db)
+            for key, value in cursor:
+                if key == b'__root__':
+                    continue
+                nodes.extend(bytes(h) for h in
+                             self._decode_children(value).values())
+        nodes = list(dict.fromkeys(nodes))
+        values = np.fromiter((struct.unpack('>Q', h)[0] for h in nodes),
+                             dtype=np.uint64, count=len(nodes))
+        return values, nodes
+
+    def _persistent_bktree_walk(self, hash_bytes, max_dist):
+        """Classic BK-tree search (fallback without numpy.bitwise_count)."""
         results = []
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=False) as txn:
@@ -1103,6 +1150,7 @@ class DuplicateCache(QObject):
             with self._lmdb_env.begin(write=True) as txn:
                 # 1. Clear existing indices (keeps handles valid)
                 txn.drop(self._bktree_db, delete=False)
+                self._bk_index = None
                 txn.drop(self._hash_to_files_db, delete=False)
 
                 # 2. Iterate hashes and rebuild
