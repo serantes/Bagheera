@@ -596,7 +596,7 @@ class BalooTools:
             return {}
 
         tags = []
-        rating = 0
+        rating = None  # None: the file has no rating term
         user_comment = []
 
         text = value.decode('utf-8', errors='replace')
@@ -624,7 +624,7 @@ class BalooTools:
         result = {}
         if tags:
             result['tags'] = self._expand_tags(tags)
-        if rating >= 0:
+        if rating is not None:
             result['rating'] = rating
         if user_comment:
             result['userComment'] = user_comment

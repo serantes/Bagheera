@@ -5492,7 +5492,7 @@ class MainWindow(QMainWindow):
                 try:
                     st = os.stat(path)
                     rating = item.data(RATING_ROLE) or 0
-                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_mtime,
+                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_ctime,
                                             tags, rating, path)
                 except OSError:
                     pass
@@ -5533,7 +5533,7 @@ class MainWindow(QMainWindow):
                     st = os.stat(path)
                     tags = item.data(TAGS_ROLE) or []
                     self.cache.set_metadata(
-                        st.st_dev, st.st_ino, st.st_mtime,
+                        st.st_dev, st.st_ino, st.st_ctime,
                         tags, new_rating, path)
                 except OSError:
                     pass
@@ -6182,7 +6182,7 @@ class MainWindow(QMainWindow):
                 # Update LMDB metadata cache
                 try:
                     st = os.stat(path)
-                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_mtime, tags, rating, path)
+                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_ctime, tags, rating, path)
                 except OSError:
                     pass
 

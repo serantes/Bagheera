@@ -214,6 +214,8 @@ class OverlayCanvas(QWidget):
 
         ref_w = ref_pixmap.width()
         for pixmap, state in self._layers():
+            if pixmap.isNull() or pixmap.width() == 0:
+                continue
             state.zoom = (ref_w / float(pixmap.width())) / self._fit_scale(pixmap)
             state.offset = QPointF(0.0, 0.0)
         self.update()
@@ -579,6 +581,9 @@ class OverlayCanvas(QWidget):
         target = self._targets_for(event.modifiers())
         self.zoom_layers(factor, target, event.position())
         self._begin_interaction()
+        # Wheel zoom has no release event: go back to full quality once
+        # the wheel has been idle for a moment.
+        self._full_quality_timer.start()
         self._schedule_update()
         event.accept()
 
@@ -777,6 +782,8 @@ class OverlayCanvas(QWidget):
 
     def _finish_interaction(self):
         """Repaints at full quality after an interaction has finished."""
+        if self._last_pos is None:  # no drag in progress
+            self._interacting = False
         self.update()
 
     def _schedule_update(self):

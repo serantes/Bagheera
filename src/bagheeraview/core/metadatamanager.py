@@ -21,6 +21,14 @@ except ImportError:
     HAVE_EXIV2 = False
 
 
+def _is_jpeg_segment_too_large(error):
+    """True if an exiv2 error is the JPEG metadata segment size limit."""
+    if exiv2 is None:
+        return False
+    code = getattr(error, "code", None)
+    return code == exiv2.ErrorCode.kerTooLargeJpegSegment
+
+
 from .utils import preserve_mtime
 from .constants import RATING_XATTR_NAME, XATTR_NAME, UITexts
 
@@ -239,8 +247,7 @@ class MetadataManager:
             notify_baloo(path)
             mark_app_modified(path)
         except Exception as e:
-            error_msg = str(e)
-            if "kerTooLargeJpegSegment" in error_msg or "38" in error_msg:
+            if _is_jpeg_segment_too_large(e):
                 msg = UITexts.ERROR_JPEG_METADATA_LIMIT.format(os.path.basename(path))
                 logger.error(msg)
                 raise IOError(msg) from e
@@ -525,7 +532,7 @@ class XattrManager:
             notify_baloo(file_path)
         except Exception as e:
             raise IOError(f"Could not save xattr '{attr_name}' "
-                          "for {file_path}: {e}") from e
+                          f"for {file_path}: {e}") from e
 
     @staticmethod
     def get_all_attributes(path):

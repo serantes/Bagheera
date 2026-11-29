@@ -19,7 +19,8 @@ import os
 import re
 import logging
 from .utils import preserve_mtime
-from .metadatamanager import notify_baloo, mark_app_modified
+from .metadatamanager import (
+    notify_baloo, mark_app_modified, _is_jpeg_segment_too_large)
 from .constants import UITexts
 try:
     import exiv2
@@ -177,8 +178,7 @@ class XmpManager:
             mark_app_modified(path)
             return True
         except Exception as e:
-            error_msg = str(e)
-            if "kerTooLargeJpegSegment" in error_msg or "38" in error_msg:
+            if _is_jpeg_segment_too_large(e):
                 msg = UITexts.ERROR_JPEG_METADATA_LIMIT.format(os.path.basename(path))
                 logger.error(msg)
                 raise IOError(msg) from e

@@ -229,8 +229,11 @@ class ScannerWorker(QRunnable):
             tags, rating = [], 0
 
             # Attempt to get metadata from cache first to avoid xattr reads
+            # Metadata lives in xattrs, whose writes change ctime but not
+            # mtime, so the metadata cache is validated by ctime.
+            curr_ctime = stat_res.st_ctime
             cached_tags, cached_rating, _ = self.cache.get_metadata(
-                curr_dev, curr_inode, curr_mtime
+                curr_dev, curr_inode, curr_ctime
             )
             metadata_cached = cached_tags is not None
             if metadata_cached:
@@ -239,7 +242,10 @@ class ScannerWorker(QRunnable):
             smallest_thumb_for_signal = None
             min_size = min(sizes_to_check) if sizes_to_check else 0
 
-            # Ensure required thumbnails exist
+            # Ensure required thumbnails exist. A forced refresh invalidates
+            # every tier, so do it once and not per size: otherwise each size
+            # would wipe the thumbnails just generated for the previous ones.
+            force_refresh = self.force_thumbnail_refresh
             for size in sizes_to_check:
                 if self._is_cancelled:
                     return
@@ -248,7 +254,8 @@ class ScannerWorker(QRunnable):
                 res = self.cache.get_thumbnail(
                     self.path, size, curr_mtime=curr_mtime,
                     inode=curr_inode, device_id=curr_dev,
-                    force_refresh=self.force_thumbnail_refresh)
+                    force_refresh=force_refresh)
+                force_refresh = False
                 if not res.image or res.mtime != curr_mtime or res.tier != size:
                     # Use generation lock to prevent multiple threads generating
                     with self.cache.generation_lock(
@@ -286,7 +293,7 @@ class ScannerWorker(QRunnable):
                 res_meta = load_common_metadata(fd)
                 tags, rating = res_meta.tags, res_meta.rating
                 # Update metadata cache for fast future rescans
-                self.cache.set_metadata(curr_dev, curr_inode, curr_mtime,
+                self.cache.set_metadata(curr_dev, curr_inode, curr_ctime,
                                         tags, rating, self.path)
 
             self.result = (self.path, smallest_thumb_for_signal,
@@ -906,7 +913,11 @@ class ThumbnailCache(QObject):
             self._db_lock.unlock()
 
     def get_metadata(self, dev_id, inode, mtime):
-        """Retrieves cached metadata (tags, rating) using dev/inode."""
+        """Retrieves cached metadata (tags, rating) using dev/inode.
+
+        `mtime` is the validation stamp; callers pass the file's st_ctime,
+        which (unlike st_mtime) changes when tags or rating xattrs change.
+        """
         if not self._lmdb_env or not self._metadata_db:
             return None, 0, None
 
@@ -1544,7 +1555,11 @@ class ThumbnailCache(QObject):
                 lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
                 tags_str = "\0".join(tags)
                 path_bytes = path.encode('utf-8')
-                val = struct.pack('d', mtime) + bytes([int(rating)]) + \
+                try:
+                    rating_byte = min(max(int(rating or 0), 0), 255)
+                except (TypeError, ValueError):
+                    rating_byte = 0
+                val = struct.pack('d', mtime) + bytes([rating_byte]) + \
                     struct.pack('I', len(path_bytes)) + path_bytes + tags_str.encode('utf-8')
                 meta_to_write.append((lmdb_key, val))
                 continue
@@ -1940,19 +1955,14 @@ class ThumbnailGenerator(QThread):
         processed_count = 0
         sem = QSemaphore(0)
 
-        def on_tick():
-            nonlocal processed_count
-            processed_count += 1
+        # Note: the emitter lives in this thread, which has no event loop,
+        # so a queued slot connected to it would never run. Progress is
+        # emitted from this loop instead, as each worker releases `sem`.
+        def report_progress():
             total = self._total
             if processed_count % 5 == 0 or processed_count == total:
                 # Signal remains int, format in receiver
                 self.progress.emit(processed_count, total)
-
-        # Use a direct connection or queued connection depending on context,
-        # but since we are in QThread.run, we can connect local slot.
-        # However, runnables run in pool threads. We need thread-safe update.
-        # The signal/slot mechanism handles thread safety automatically.
-        emitter.progress_tick.connect(on_tick, Qt.QueuedConnection)
 
         # Process in batches to avoid saturating the global thread pool queue.
         # This allows the application to respond to stop() signals almost
@@ -1984,7 +1994,10 @@ class ThumbnailGenerator(QThread):
 
             if started_in_batch > 0:
                 # Wait for the current batch to finish before queuing more
-                sem.acquire(started_in_batch)
+                for _ in range(started_in_batch):
+                    sem.acquire()
+                    processed_count += 1
+                    report_progress()
                 self.generated_count += sum(
                     worker.thumbnail_generated for worker in self._workers)
                 self._workers_mutex.lock()
