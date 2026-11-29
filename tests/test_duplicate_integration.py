@@ -2141,3 +2141,44 @@ def test_scan_covering_all_existing_files_refreshes_record(tmp_path):
         assert cache.get_partial_scan_paths() == {}
     finally:
         cache.lmdb_close()
+
+
+def test_ctime_only_change_reuses_hash_but_rechecks_pairs(
+        tmp_path, monkeypatch, _hash_counter):
+    """Tag/rating/chmod edits change ctime only: no rehash, pairs rechecked."""
+    from bagheeraview.core import duplicatecache
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    paths = [str(tmp_path / f"{index}.png") for index in range(3)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+    with sqlite3.connect(embedding_db) as conn:
+        conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, "
+                     "embedding BLOB)")
+        conn.executemany("INSERT INTO embeddings VALUES (?, x'00')",
+                         [(path,) for path in paths])
+    cache = _make_cache(tmp_path)
+    try:
+        assert _scan_query_count(cache, paths) == (3, 3)
+        # Metadata-only change: ctime changes, mtime and size do not.
+        os.chmod(paths[0], os.stat(paths[0]).st_mode ^ 0o100)
+        queries, hashed = _scan_query_count(cache, paths)
+        assert hashed == 0
+        assert queries == 1
+        with sqlite3.connect(embedding_db) as conn:
+            kept = {row[0] for row in conn.execute("SELECT path FROM embeddings")}
+        assert kept == set(paths)
+
+        # Content change that preserves mtime (size differs): rehashed.
+        stat = os.stat(paths[1])
+        Image.new("RGB", (18, 16), "blue").save(paths[1])
+        os.utime(paths[1], ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        queries, hashed = _scan_query_count(cache, paths)
+        assert hashed == 1
+        with sqlite3.connect(embedding_db) as conn:
+            kept = {row[0] for row in conn.execute("SELECT path FROM embeddings")}
+        assert kept == set(paths) - {paths[1]}
+    finally:
+        cache.lmdb_close()
