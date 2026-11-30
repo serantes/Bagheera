@@ -21,6 +21,7 @@ import os
 import subprocess
 import json
 import glob
+import logging
 import shutil
 import tempfile
 import time
@@ -108,6 +109,8 @@ from .metadatamanager import (
 from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
 from .utils import filter_hidden_entries
+
+logger = logging.getLogger(__name__)
 
 # Files trashed by a single `gio trash` process (keeps argv short).
 _TRASH_CHUNK_SIZE = 200
@@ -1686,6 +1689,15 @@ class MainWindow(QMainWindow):
         self.history = []
         self._navigation_history = []
         self._navigation_index = -1
+        # View state (grouping, sort order and filters) of each navigation
+        # entry, saved when leaving the entry and restored when returning.
+        self._navigation_states = []
+        self._leaving_navigation_state = None
+        # Filters restored by navigation whose tag rows or extension
+        # checkboxes do not exist yet; they apply until those are created.
+        self._pending_include_tags = set()
+        self._pending_exclude_tags = set()
+        self._pending_excluded_extensions = set()
         self.current_thumb_size = THUMBNAILS_DEFAULT_SIZE
         self.face_names_history = []
         self.pet_names_history = []
@@ -4738,6 +4750,7 @@ class MainWindow(QMainWindow):
             self.update_tag_list()
             if self.tag_edit_widget.isVisible():
                 self.update_tag_edit_widget()
+        self._prune_pending_filters()
 
         # Select a specific path if requested (e.g., after layout restore)
         if select_paths:
@@ -5650,7 +5663,8 @@ class MainWindow(QMainWindow):
                 continue
             label = extension or UITexts.FILTER_NO_EXTENSION
             checkbox = QCheckBox(label, self.extension_filter_widget)
-            checkbox.setChecked(True)
+            checkbox.setChecked(
+                extension not in self._pending_excluded_extensions)
             checkbox.toggled.connect(lambda _checked: self.apply_filters())
             self._extension_checkboxes[extension] = checkbox
 
@@ -5682,7 +5696,8 @@ class MainWindow(QMainWindow):
         for checkbox in self._extension_checkboxes.values():
             checkbox.deleteLater()
         self._extension_checkboxes.clear()
-        self.proxy_model.excluded_extensions.clear()
+        self.proxy_model.excluded_extensions = set(
+            self._pending_excluded_extensions)
         self.extension_filter_scroll.setFixedHeight(0)
         self.extension_filter_group.hide()
 
@@ -5850,9 +5865,10 @@ class MainWindow(QMainWindow):
             return
         if self._suppress_updates:
             return
-        checked_tags = set()
-        not_tags = set()
-        # Preserve current filter state
+        checked_tags = set(self._pending_include_tags)
+        not_tags = set(self._pending_exclude_tags)
+        # Preserve current filter state; existing rows win over the
+        # filters pending from navigation.
         for i in range(self.tags_list.rowCount()):
             item_tag = self.tags_list.item(i, 0)
             item_not = self.tags_list.item(i, 1)
@@ -5860,6 +5876,8 @@ class MainWindow(QMainWindow):
             tag_name = item_tag.data(Qt.UserRole) if item_tag else None
             if not tag_name and item_tag:
                 tag_name = item_tag.text()
+            checked_tags.discard(tag_name)
+            not_tags.discard(tag_name)
 
             if item_tag and item_tag.checkState() == Qt.Checked:
                 checked_tags.add(tag_name)
@@ -6150,14 +6168,16 @@ class MainWindow(QMainWindow):
         selected_paths = self.get_selected_paths()
 
         # Gather filter criteria from the UI
-        include_tags = set()
-        exclude_tags = set()
+        include_tags = set(self._pending_include_tags)
+        exclude_tags = set(self._pending_exclude_tags)
         if has_controls:
             for i in range(self.tags_list.rowCount()):
                 item_tag = self.tags_list.item(i, 0)
                 item_not = self.tags_list.item(i, 1)
 
                 tag_name = item_tag.data(Qt.UserRole)
+                include_tags.discard(tag_name)
+                exclude_tags.discard(tag_name)
 
                 if item_tag.checkState() == Qt.Checked:
                     include_tags.add(tag_name)
@@ -6168,16 +6188,20 @@ class MainWindow(QMainWindow):
         self.proxy_model.include_tags = include_tags
         self.proxy_model.exclude_tags = exclude_tags
         name_filter = self.filter_name_input.text().strip().lower() \
-            if has_controls else ""
+            if has_controls else self.proxy_model.name_filter
         self.proxy_model.name_filter = name_filter
         self.proxy_model.excluded_extensions = {
+            extension for extension in self._pending_excluded_extensions
+            if extension not in self._extension_checkboxes
+        } | {
             extension for extension, checkbox
             in self._extension_checkboxes.items()
             if not checkbox.isChecked()
         }
-        self.proxy_model.match_mode = (
-            "AND" if not has_controls or self.filter_mode_group.buttons()[0].isChecked()
-            else "OR")
+        if has_controls:
+            self.proxy_model.match_mode = (
+                "AND" if self.filter_mode_group.buttons()[0].isChecked()
+                else "OR")
 
         # Optimization: Warm the filter cache before invalidating.
         # This ensures filterAcceptsRow uses O(1) lookups for all items.
@@ -6549,12 +6573,127 @@ class MainWindow(QMainWindow):
         self.save_config()
         self.setFocus()
 
-    def _set_flat_for_new_path(self):
-        index = self.view_mode_combo.findData("flat")
+    def _set_view_mode(self, mode):
+        """Select a view mode by its data without rescanning the old content."""
+        index = self.view_mode_combo.findData(mode)
+        if index < 0:
+            logger.warning("Unknown view mode: %r", mode)
+            return
         if self.view_mode_combo.currentIndex() != index:
             with QSignalBlocker(self.view_mode_combo):
                 self.view_mode_combo.setCurrentIndex(index)
             self.on_view_mode_changed(index, rescan=False)
+
+    def _set_sort_mode(self, mode):
+        """Select a sort order by its data without rebuilding the old content."""
+        index = self.sort_combo.findData(mode)
+        if index < 0:
+            logger.warning("Unknown sort mode: %r", mode)
+            return
+        if self.sort_combo.currentIndex() != index:
+            with QSignalBlocker(self.sort_combo):
+                self.sort_combo.setCurrentIndex(index)
+            self.save_config()
+
+    def _set_flat_for_new_path(self):
+        self._remember_navigation_state()
+        self._set_view_mode("flat")
+
+    def _capture_navigation_state(self):
+        """Return the grouping, sort order and filters of the current view."""
+        proxy = self.proxy_model
+        name_input = getattr(self, "filter_name_input", None)
+        return {
+            "group": self.view_mode_combo.currentData(),
+            "sort": self.sort_combo.currentData(),
+            "include_tags": set(proxy.include_tags),
+            "exclude_tags": set(proxy.exclude_tags),
+            "name_filter": (name_input.text() if name_input is not None
+                            else proxy.name_filter),
+            "excluded_extensions": set(proxy.excluded_extensions),
+            "match_mode": proxy.match_mode,
+        }
+
+    def _remember_navigation_state(self):
+        """Save the current entry's view state before a new search changes it.
+
+        Callers that adjust the grouping or sort order for a new search call
+        this first, so the entry being left keeps the state it was shown with.
+        """
+        if self._leaving_navigation_state is None and \
+                0 <= self._navigation_index < len(self._navigation_history):
+            self._leaving_navigation_state = (
+                self._navigation_index, self._capture_navigation_state())
+
+    def _store_navigation_state(self):
+        """Store the view state of the current navigation entry."""
+        index = self._navigation_index
+        leaving = self._leaving_navigation_state
+        self._leaving_navigation_state = None
+        if not 0 <= index < len(self._navigation_history):
+            return
+        state = leaving[1] if leaving and leaving[0] == index else \
+            self._capture_navigation_state()
+        del self._navigation_states[len(self._navigation_history):]
+        self._navigation_states.extend(
+            [None] * (len(self._navigation_history) -
+                      len(self._navigation_states)))
+        self._navigation_states[index] = state
+
+    def _clear_pending_filters(self):
+        self._pending_include_tags = set()
+        self._pending_exclude_tags = set()
+        self._pending_excluded_extensions = set()
+
+    def _restore_navigation_state(self, state):
+        """Restore the grouping, sort order and filters saved for an entry.
+
+        Tag and extension filters stay pending until the scan creates their
+        rows and checkboxes, so they apply to the new content as it arrives.
+        """
+        if not state:
+            return
+        self._set_view_mode(state["group"])
+        self._set_sort_mode(state["sort"])
+
+        self._pending_include_tags = set(state["include_tags"])
+        self._pending_exclude_tags = set(state["exclude_tags"])
+        self._pending_excluded_extensions = set(state["excluded_extensions"])
+        proxy = self.proxy_model
+        proxy.include_tags = set(state["include_tags"])
+        proxy.exclude_tags = set(state["exclude_tags"])
+        proxy.excluded_extensions = set(state["excluded_extensions"])
+        proxy.name_filter = state["name_filter"].strip().lower()
+        proxy.match_mode = state["match_mode"]
+
+        tags_list = getattr(self, "tags_list", None)
+        if tags_list is not None:
+            # Rows of the previous content would override the pending tags.
+            with QSignalBlocker(tags_list):
+                tags_list.setRowCount(0)
+        name_input = getattr(self, "filter_name_input", None)
+        if name_input is not None:
+            with QSignalBlocker(name_input):
+                name_input.setText(state["name_filter"])
+        mode_group = getattr(self, "filter_mode_group", None)
+        buttons = mode_group.buttons() if mode_group is not None else []
+        if len(buttons) > 1:
+            buttons[0 if state["match_mode"] == "AND" else 1].setChecked(True)
+
+    def _prune_pending_filters(self):
+        """Drop pending filters the scanned content cannot match and apply."""
+        if not (self._pending_include_tags or self._pending_exclude_tags or
+                self._pending_excluded_extensions):
+            return
+        tags = set()
+        extensions = set()
+        for item in self.found_items_data:
+            tags.update(item[3] or ())
+            extensions.add(os.path.splitext(item[0])[1].lower())
+        self._pending_include_tags &= tags
+        self._pending_exclude_tags &= tags
+        self._pending_excluded_extensions &= extensions
+        self.apply_filters()
 
     def on_sort_changed(self):
         """Callback for when the sort order dropdown changes."""
@@ -6679,6 +6818,9 @@ class MainWindow(QMainWindow):
 
         current_selection = self.get_selected_paths()
         term = self._navigation_history[self._navigation_index]
+        # The rescan recreates the extension checkboxes: keep their filter.
+        self._pending_excluded_extensions = set(
+            self.proxy_model.excluded_extensions)
         if term.startswith("file:/"):
             path = term[6:]
             if os.path.isfile(path):
@@ -6711,9 +6853,12 @@ class MainWindow(QMainWindow):
         self.btn_search_refresh.setEnabled(self._navigation_index >= 0)
 
     def _record_search_navigation(self, term):
+        self._store_navigation_state()
         del self._navigation_history[self._navigation_index + 1:]
+        del self._navigation_states[self._navigation_index + 1:]
         if not self._navigation_history or self._navigation_history[-1] != term:
             self._navigation_history.append(term)
+            self._navigation_states.append(None)
         self._navigation_index = len(self._navigation_history) - 1
         self._update_search_navigation_buttons()
 
@@ -6721,11 +6866,15 @@ class MainWindow(QMainWindow):
         index = self._navigation_index + direction
         if not 0 <= index < len(self._navigation_history):
             return
+        self._store_navigation_state()
         previous_index = self._navigation_index
+        previous_state = self._navigation_states[previous_index]
         self._navigation_index = index
         self._update_search_navigation_buttons()
+        self._restore_navigation_state(self._navigation_states[index])
         if not self.process_term(self._navigation_history[index], record_history=False):
             self._navigation_index = previous_index
+            self._restore_navigation_state(previous_state)
             self._update_search_navigation_buttons()
 
     def _show_search_term(self, term):
@@ -6755,6 +6904,7 @@ class MainWindow(QMainWindow):
         if record_history:
             self.add_to_history(term)
             self._record_search_navigation(term)
+            self._clear_pending_filters()
             self.update_search_input()
         else:
             self._show_search_term(term)

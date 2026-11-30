@@ -26,6 +26,8 @@ def test_extension_filter_list_adds_checked_boxes_for_discovered_extensions(
         extension_filter_group=group,
         extension_filter_scroll=scroll,
         _extension_checkboxes={},
+        _pending_include_tags=set(), _pending_exclude_tags=set(),
+        _pending_excluded_extensions=set(),
         found_items_data=[],
         apply_filters=lambda: None,
         _resize_extension_filter_list=lambda: (
@@ -67,6 +69,8 @@ def test_extension_filter_area_fits_single_checkbox(app):
         extension_filter_group=group,
         extension_filter_scroll=scroll,
         _extension_checkboxes={},
+        _pending_include_tags=set(), _pending_exclude_tags=set(),
+        _pending_excluded_extensions=set(),
         found_items_data=[],
         apply_filters=lambda: None,
         _resize_extension_filter_list=lambda: (
@@ -91,6 +95,8 @@ def test_extension_filter_reset_clears_checkboxes_and_excluded_extensions(app):
         extension_filter_group=group,
         extension_filter_scroll=scroll,
         _extension_checkboxes={},
+        _pending_include_tags=set(), _pending_exclude_tags=set(),
+        _pending_excluded_extensions=set(),
         proxy_model=SimpleNamespace(excluded_extensions={".png"}),
         apply_filters=lambda: None,
         _resize_extension_filter_list=lambda: (
@@ -185,3 +191,30 @@ def test_extension_filter_is_applied_to_visible_image_paths():
     window._is_grouped_view = MethodType(MainWindow._is_grouped_view, window)
 
     assert MainWindow.get_visible_image_paths(window) == ["/photos/keep.jpg"]
+
+
+def test_pending_extension_filter_survives_reset_and_unchecks_new_box(app):
+    widget = QWidget()
+    group = QGroupBox(widget)
+    scroll = QScrollArea(group)
+    extension_filter = SimpleNamespace(
+        extension_filter_layout=QGridLayout(widget),
+        extension_filter_widget=widget,
+        extension_filter_group=group,
+        extension_filter_scroll=scroll,
+        _extension_checkboxes={},
+        _pending_excluded_extensions={".png"},
+        proxy_model=SimpleNamespace(excluded_extensions=set()),
+        found_items_data=[],
+        apply_filters=lambda: None,
+        _resize_extension_filter_list=lambda: None,
+    )
+
+    MainWindow._reset_extension_filter_list(extension_filter)
+    assert extension_filter.proxy_model.excluded_extensions == {".png"}
+
+    MainWindow._update_extension_filter_list(
+        extension_filter, ["/a/first.jpg", "/a/second.png"])
+    boxes = extension_filter._extension_checkboxes
+    assert boxes[".jpg"].isChecked()
+    assert not boxes[".png"].isChecked()

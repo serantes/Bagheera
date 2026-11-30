@@ -19,6 +19,8 @@ def test_tag_filter_items_show_their_full_label_in_tooltip(qapp):
     class FilterState:
         tags_list = table
         _suppress_updates = False
+        _pending_include_tags = set()
+        _pending_exclude_tags = set()
         found_items_data = [("path", None, None, ["a/long/tag"], None, None, None)]
         tag_search_input = SimpleNamespace(text=lambda: "")
 
@@ -61,3 +63,44 @@ def test_bookmark_comment_and_query_cells_have_tooltips(qapp, tmp_path,
     assert bookmarks_widget.table.item(0, 0).toolTip() == "A long bookmark comment"
     assert bookmarks_widget.table.item(0, 1).toolTip() == (
         "tag:landscape AND name:mountain")
+
+
+def test_pending_tag_filters_apply_only_to_new_rows(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QTableWidgetItem
+
+    table = QTableWidget(1, 2)
+    existing = QTableWidgetItem("kept (1)")
+    existing.setData(Qt.UserRole, "kept")
+    existing.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+    existing.setCheckState(Qt.Unchecked)
+    existing_not = QTableWidgetItem()
+    existing_not.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+    existing_not.setCheckState(Qt.Unchecked)
+    table.setItem(0, 0, existing)
+    table.setItem(0, 1, existing_not)
+
+    class FilterState:
+        tags_list = table
+        _suppress_updates = False
+        _pending_include_tags = {"kept", "new"}
+        _pending_exclude_tags = {"other"}
+        found_items_data = [
+            ("path", None, None, ["kept", "new", "other"], None, None, None)]
+        tag_search_input = SimpleNamespace(text=lambda: "")
+
+        @staticmethod
+        def filter_tags_list(_text):
+            pass
+
+    MainWindow.update_tag_list(FilterState())
+
+    states = {
+        table.item(row, 0).data(Qt.UserRole): (
+            table.item(row, 0).checkState(), table.item(row, 1).checkState())
+        for row in range(table.rowCount())}
+    assert states == {
+        "kept": (Qt.Unchecked, Qt.Unchecked),
+        "new": (Qt.Checked, Qt.Unchecked),
+        "other": (Qt.Unchecked, Qt.Checked),
+    }

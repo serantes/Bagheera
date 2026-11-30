@@ -34,6 +34,7 @@ def bookmarks_fixture(qapp, tmp_path, monkeypatch):
         view_mode_combo=group, sort_combo=sort,
         search_input=SimpleNamespace(currentText=lambda: "new query"),
         process_term=lambda term: None,
+        _remember_navigation_state=lambda: None,
         viewer_shortcuts={})
     return widgets.BookmarksWidget(main_win), bookmarks_path
 

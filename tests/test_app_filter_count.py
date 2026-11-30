@@ -143,6 +143,8 @@ def test_filter_counts_only_visible_and_total_images():
         ),
         filter_name_input=SimpleNamespace(text=lambda: "sun"),
         _extension_checkboxes={},
+        _pending_include_tags=set(), _pending_exclude_tags=set(),
+        _pending_excluded_extensions=set(),
         _visible_paths_cache=None,
         get_visible_image_paths=lambda: ["/photos/sun1.jpg", "/photos/sun2.jpg",
                                          "/photos/sun3.jpg"],

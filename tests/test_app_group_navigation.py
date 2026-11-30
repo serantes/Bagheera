@@ -289,6 +289,8 @@ def test_metadata_edits_preserve_selection_after_filter_refresh(
             buttons=lambda: [SimpleNamespace(isChecked=lambda: True)]),
         filter_name_input=SimpleNamespace(text=lambda: ""),
         _extension_checkboxes={},
+        _pending_include_tags=set(), _pending_exclude_tags=set(),
+        _pending_excluded_extensions=set(),
         is_cleaning=False,
         _suppress_updates=False,
         _visible_paths_cache=None,

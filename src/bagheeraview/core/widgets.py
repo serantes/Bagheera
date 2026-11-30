@@ -1785,6 +1785,8 @@ def run_bookmark(main_win, bookmark):
 
     query = bookmark.get("query", "")
     if not query.startswith("layout:/"):
+        # Keep the grouping and sort order of the entry being left.
+        main_win._remember_navigation_state()
         apply_options()
     main_win.process_term(query)
     if query.startswith("layout:/"):

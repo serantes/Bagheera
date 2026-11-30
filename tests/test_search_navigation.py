@@ -118,6 +118,13 @@ def navigation():
     app = QApplication.instance() or QApplication([])
     window = SimpleNamespace(
         history=[], full_history=[], _navigation_history=[], _navigation_index=-1,
+        _navigation_states=[], _leaving_navigation_state=None,
+        _pending_include_tags=set(), _pending_exclude_tags=set(),
+        _pending_excluded_extensions=set(),
+        view_mode_combo=QComboBox(), sort_combo=QComboBox(),
+        proxy_model=SimpleNamespace(
+            include_tags=set(), exclude_tags=set(), name_filter="",
+            excluded_extensions=set(), match_mode="AND"),
         btn_search_previous=QPushButton(), btn_search_next=QPushButton(),
         btn_search_refresh=QPushButton(), search_input=QComboBox(),
         status_lbl=SimpleNamespace(setText=lambda *args: None),
@@ -130,13 +137,23 @@ def navigation():
         get_selected_paths=lambda: ["selected"],
     )
     window.search_input.setEditable(True)
+    for text, data in (("Flat", "flat"), ("Folder", "folder")):
+        window.view_mode_combo.addItem(text, data)
+    for text, data in (("Name", "name_asc"), ("Date", "date_desc")):
+        window.sort_combo.addItem(text, data)
     window.scans = []
+    window.mode_changes = []
+    window.on_view_mode_changed = lambda index, rescan=True: \
+        window.mode_changes.append((index, rescan))
     window.start_scan = lambda paths, **kwargs: window.scans.append((paths, kwargs))
     for name in (
             "add_to_history", "update_search_input", "_show_search_term",
             "_update_search_navigation_buttons", "_record_search_navigation",
             "_navigate_search", "process_term", "refresh_content",
-            "hard_refresh_content"):
+            "hard_refresh_content", "_store_navigation_state",
+            "_capture_navigation_state", "_remember_navigation_state",
+            "_restore_navigation_state", "_clear_pending_filters",
+            "_set_view_mode", "_set_sort_mode"):
         setattr(window, name, MethodType(getattr(app_module.MainWindow, name), window))
     window.btn_search_previous.clicked.connect(lambda: window._navigate_search(-1))
     window.btn_search_next.clicked.connect(lambda: window._navigate_search(1))
@@ -255,6 +272,70 @@ def test_hard_refresh_uses_navigated_directory(navigation, tmp_path):
     assert invalidated == [str(first)]
     assert window.scans[-1][0] == [str(first)]
     assert window.history == [f"file:/{second}", f"file:/{first}"]
+
+
+def _set_filters(window, include=(), exclude=(), name="", extensions=(),
+                 mode="AND"):
+    proxy = window.proxy_model
+    proxy.include_tags = set(include)
+    proxy.exclude_tags = set(exclude)
+    proxy.name_filter = name
+    proxy.excluded_extensions = set(extensions)
+    proxy.match_mode = mode
+
+
+def test_navigation_restores_grouping_sort_and_filters(navigation):
+    window = navigation
+    window.process_term("search:/first")
+    window.view_mode_combo.setCurrentIndex(1)
+    window.sort_combo.setCurrentIndex(1)
+    _set_filters(window, include={"a"}, exclude={"b"}, name="cat",
+                 extensions={".png"}, mode="OR")
+    window.process_term("search:/second")
+    window.view_mode_combo.setCurrentIndex(0)
+    window.sort_combo.setCurrentIndex(0)
+    _set_filters(window)
+
+    window.btn_search_previous.click()
+    assert window.scans[-1][0] == ["first"]
+    assert window.view_mode_combo.currentData() == "folder"
+    assert window.sort_combo.currentData() == "date_desc"
+    assert window.mode_changes[-1] == (1, False)
+    proxy = window.proxy_model
+    assert proxy.include_tags == {"a"}
+    assert proxy.exclude_tags == {"b"}
+    assert proxy.name_filter == "cat"
+    assert proxy.excluded_extensions == {".png"}
+    assert proxy.match_mode == "OR"
+    assert window._pending_include_tags == {"a"}
+    assert window._pending_excluded_extensions == {".png"}
+
+    # Changes made while on an entry are kept when leaving it.
+    window.sort_combo.setCurrentIndex(0)
+    window.btn_search_next.click()
+    assert window.scans[-1][0] == ["second"]
+    assert window.view_mode_combo.currentData() == "flat"
+    assert window.sort_combo.currentData() == "name_asc"
+    assert proxy.include_tags == set()
+    assert proxy.excluded_extensions == set()
+    window.btn_search_previous.click()
+    assert window.view_mode_combo.currentData() == "folder"
+    assert window.sort_combo.currentData() == "name_asc"
+
+
+def test_new_search_keeps_state_of_entry_left(navigation):
+    window = navigation
+    window.process_term("search:/first")
+    window.view_mode_combo.setCurrentIndex(1)
+    window._pending_include_tags = {"stale"}
+    # A new search may change the grouping before it is recorded.
+    window._remember_navigation_state()
+    window.view_mode_combo.setCurrentIndex(0)
+    window.process_term("search:/second")
+    assert window._pending_include_tags == set()
+    assert window._navigation_states[0]["group"] == "folder"
+    window.btn_search_previous.click()
+    assert window.view_mode_combo.currentData() == "folder"
 
 
 @pytest.fixture
