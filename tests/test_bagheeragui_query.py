@@ -245,8 +245,8 @@ def test_dynamic_subqueries_scroll_and_directory_has_space(window):
 
 
 @pytest.mark.parametrize("language", ["en", "es", "gl"])
-def test_directory_and_subquery_fields_fit_at_default_width(window, monkeypatch, language):
-    monkeypatch.setattr(gui, "_", lambda text: gui.TRANSLATIONS.get(language, {}).get(text, text))
+def test_directory_and_subquery_fields_fit_at_default_width(window, ui_language, language):
+    ui_language(language)
     localized = gui.BagheeraSearchWindow()
     try:
         localized.resize(1000, 700)
@@ -268,13 +268,13 @@ def test_filter_order_navigation_icons_and_tooltips(window):
     window.show()
     QApplication.processEvents()
     groups = {group.title(): group for group in window.findChildren(gui.QGroupBox)}
-    assert groups[gui._("Advanced")].x() < groups[gui._("Limits and Dates")].x()
+    assert groups["Advanced"].x() < groups["Limits and Dates"].x()
     for button, label in ((window.btn_prev_page, "Previous"),
                           (window.btn_next_page, "Next")):
         assert button.text() == ""
         assert not button.icon().isNull()
-        assert button.toolTip() == gui._(label)
-    assert window.hide_icons_check.toolTip() == gui._("Hide Icons help")
+        assert button.toolTip() == label
+    assert window.hide_icons_check.toolTip().startswith("Hiding icons skips thumbnail generation")
     assert "Having:" in [label.text() for label in window.subquery_rows[0].findChildren(gui.QLabel)]
 
 
@@ -287,7 +287,7 @@ def test_having_help_buttons_follow_the_label(window, monkeypatch):
     window.show()
     QApplication.processEvents()
     for combo, label_text in (
-        (window.having_input, gui._("Having:")),
+        (window.having_input, "Having:"),
         (window.subquery_having_input, "Having:"),
         (extra.having_input, "Having:"),
     ):
@@ -295,16 +295,17 @@ def test_having_help_buttons_follow_the_label(window, monkeypatch):
         labels = parent.findChildren(gui.QLabel, options=gui.Qt.FindDirectChildrenOnly)
         label = next(item for item in labels if item.text() == label_text)
         buttons = parent.findChildren(gui.QPushButton, options=gui.Qt.FindDirectChildrenOnly)
-        help_button = next(button for button in buttons if button.toolTip() == gui._("Syntax Help"))
+        help_button = next(button for button in buttons if button.toolTip() == "Syntax Help")
         assert label.geometry().right() < help_button.geometry().left()
         assert help_button.geometry().right() < combo.geometry().left()
         assert help_button.focusPolicy() == gui.Qt.NoFocus
         help_button.click()
-    assert shown == [gui._("HAVING_EXAMPLES")] * 3
+    assert len(shown) == 3
+    assert all(text.startswith("Syntax examples for 'Having':") for text in shown)
     assert window.btn_help_query.geometry().right() < window.query_input.geometry().left()
     assert window.btn_help_query.focusPolicy() == gui.Qt.NoFocus
     window.btn_help_query.click()
-    assert shown[-1] == gui._("QUERY_EXAMPLES")
+    assert shown[-1].startswith("Search and natural language examples:")
 
 
 def test_text_clear_buttons_preserve_history(window):
@@ -357,7 +358,7 @@ def test_history_buttons_use_history_icon_with_fallback(window, monkeypatch):
         other._add_subquery_row()
         history_buttons = [
             button for button in other.findChildren(gui.QPushButton)
-            if button.toolTip() == gui._("Clear History")
+            if button.toolTip() == "Clear History"
         ]
         assert len(history_buttons) == 7
         assert calls.count("edit-clear-history") == len(history_buttons)
@@ -394,7 +395,7 @@ def test_list_clear_buttons_reset_values_and_date_dependencies(window):
     assert window.day_combo.currentIndex() == 0
     assert not window.day_combo.clear_value_button.isEnabled()
     window.year_combo.clear_value_button.click()
-    assert window.year_combo.currentText() == gui._("Any")
+    assert window.year_combo.currentText() == "Any"
     assert not window.month_combo.isEnabled()
     assert not window.month_combo.clear_value_button.isEnabled()
 

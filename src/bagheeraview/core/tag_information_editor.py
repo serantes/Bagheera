@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
     QStyle,
 )
 
-from .constants import UITexts
 from .md_editor import MarkdownEditorWidget
+from .i18n import i18nc
 
 
 class TagInfoSearchDialog(QDialog):
@@ -30,13 +30,13 @@ class TagInfoSearchDialog(QDialog):
     def __init__(self, store, parent=None):
         super().__init__(parent)
         self.store = store
-        self.setWindowTitle(UITexts.TAG_INFO_FIND)
+        self.setWindowTitle(i18nc("@title:window", "Find"))
         self.resize(450, 500)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(UITexts.TAG_INFO_SELECT_TAG, self))
+        layout.addWidget(QLabel(i18nc("@label", "Select a tag with information"), self))
         self.filter_edit = QLineEdit(self)
-        self.filter_edit.setPlaceholderText(UITexts.TAG_INFO_FILTER)
+        self.filter_edit.setPlaceholderText(i18nc("@info:placeholder", "Filter tags..."))
         layout.addWidget(self.filter_edit)
         self.tag_list = QListWidget(self)
         layout.addWidget(self.tag_list)
@@ -47,10 +47,10 @@ class TagInfoSearchDialog(QDialog):
             parent=self,
         )
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
-            UITexts.TAG_INFO_SELECT
+            i18nc("@label", "Select")
         )
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(
-            UITexts.CANCEL
+            i18nc("@label", "Cancel")
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -93,9 +93,9 @@ class TemplateNameDialog(QDialog):
 
     def __init__(self, names, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(UITexts.TAG_INFO_SAVE_AS_TEMPLATE)
+        self.setWindowTitle(i18nc("@title:window", "Save as template"))
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(UITexts.TAG_INFO_TEMPLATE_NAME, self))
+        layout.addWidget(QLabel(i18nc("@label", "Template name:"), self))
         self.name_combo = QComboBox(self)
         self.name_combo.setEditable(True)
         self.name_combo.addItems(names)
@@ -106,10 +106,10 @@ class TemplateNameDialog(QDialog):
             parent=self,
         )
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
-            UITexts.TAG_INFO_SAVE
+            i18nc("@label", "Save")
         )
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(
-            UITexts.CANCEL
+            i18nc("@label", "Cancel")
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -128,7 +128,7 @@ class TagInformationEditor(QDialog):
         super().__init__(parent)
         self.tag = tag
         self.store = store
-        self.setWindowTitle(UITexts.TAG_INFO_TITLE.format(tag))
+        self.setWindowTitle(i18nc("@title:window", "Tag Information - %1", tag))
         self.resize(800, 600)
 
         layout = QVBoxLayout(self)
@@ -165,7 +165,7 @@ class TagInformationEditor(QDialog):
         self._refresh_menus()
 
     def _create_actions(self):
-        self.new_action = QAction(UITexts.TAG_INFO_NEW, self)
+        self.new_action = QAction(i18nc("@action:inmenu", "New"), self)
         self.new_action.setIcon(self._icon(
             "document-new", QStyle.StandardPixmap.SP_FileIcon
         ))
@@ -174,7 +174,7 @@ class TagInformationEditor(QDialog):
         self.new_button.setMenu(self._new_menu())
         self.toolbar.addWidget(self.new_button)
 
-        self.save_action = QAction(UITexts.TAG_INFO_SAVE, self)
+        self.save_action = QAction(i18nc("@action:inmenu", "Save"), self)
         self.save_action.setIcon(self._icon(
             "document-save", QStyle.StandardPixmap.SP_DialogSaveButton
         ))
@@ -183,12 +183,12 @@ class TagInformationEditor(QDialog):
         self.save_menu = QMenu(self.save_button)
         self.save_button.setMenu(self.save_menu)
         self.save_menu.addAction(
-            UITexts.TAG_INFO_SAVE_AS_TEMPLATE,
+            i18nc("@action:inmenu", "Save as template"),
             self._save_as_template,
         )
         self.toolbar.addWidget(self.save_button)
 
-        self.delete_action = QAction(UITexts.TAG_INFO_DELETE, self)
+        self.delete_action = QAction(i18nc("@action:inmenu", "Delete"), self)
         self.delete_action.setIcon(self._icon(
             "edit-delete", QStyle.StandardPixmap.SP_TrashIcon
         ))
@@ -197,7 +197,7 @@ class TagInformationEditor(QDialog):
         self.delete_button.setMenu(self._delete_menu())
         self.toolbar.addWidget(self.delete_button)
 
-        self.search_action = QAction(UITexts.TAG_INFO_FIND, self)
+        self.search_action = QAction(i18nc("@action:inmenu", "Find"), self)
         self.search_action.setIcon(self._icon(
             "edit-find", QStyle.StandardPixmap.SP_FileDialogContentsView
         ))
@@ -205,11 +205,11 @@ class TagInformationEditor(QDialog):
         self.toolbar.addAction(self.search_action)
         self.toolbar.addSeparator()
 
-        self.edit_action = QAction(UITexts.TAG_INFO_EDIT, self)
+        self.edit_action = QAction(i18nc("@action:inmenu", "Edit"), self)
         self.edit_action.setIcon(self._icon(
             "document-edit", QStyle.StandardPixmap.SP_FileDialogDetailedView
         ))
-        self.edit_action.setToolTip(UITexts.TAG_INFO_EDIT)
+        self.edit_action.setToolTip(i18nc("@info:tooltip", "Edit"))
         self.edit_action.setCheckable(True)
         self.edit_action.triggered.connect(
             lambda _checked=False: self.editor.toggle_mode()
@@ -218,7 +218,7 @@ class TagInformationEditor(QDialog):
         self.toolbar.addAction(self.edit_action)
         self.toolbar.addSeparator()
 
-        self.web_search_action = QAction(UITexts.TAG_INFO_WEB_SEARCH, self)
+        self.web_search_action = QAction(i18nc("@action:inmenu", "Web Search"), self)
         self.web_search_action.triggered.connect(
             lambda _checked=False: self._search_web("DuckDuckGo")
         )
@@ -257,11 +257,11 @@ class TagInformationEditor(QDialog):
         menu.clear()
         templates = self.store.templates()
         if not templates:
-            action = menu.addAction(UITexts.TAG_INFO_NO_TEMPLATES)
+            action = menu.addAction(i18nc("@action:inmenu", "No templates available"))
             action.setEnabled(False)
             return
         if callback == self._delete_template:
-            title = menu.addAction(UITexts.TAG_INFO_DELETE_TEMPLATE)
+            title = menu.addAction(i18nc("@action:inmenu", "Delete template"))
             title.setEnabled(False)
             menu.addSeparator()
         for name in templates:
@@ -271,11 +271,11 @@ class TagInformationEditor(QDialog):
             )
 
     def _refresh_menus(self):
-        self.new_button.setToolTip(UITexts.TAG_INFO_NEW)
-        self.save_button.setToolTip(UITexts.TAG_INFO_SAVE)
-        self.delete_button.setToolTip(UITexts.TAG_INFO_DELETE)
-        self.search_action.setToolTip(UITexts.TAG_INFO_FIND)
-        self.web_search_action.setToolTip(UITexts.TAG_INFO_WEB_SEARCH)
+        self.new_button.setToolTip(i18nc("@info:tooltip", "New"))
+        self.save_button.setToolTip(i18nc("@info:tooltip", "Save"))
+        self.delete_button.setToolTip(i18nc("@info:tooltip", "Delete"))
+        self.search_action.setToolTip(i18nc("@info:tooltip", "Find"))
+        self.web_search_action.setToolTip(i18nc("@info:tooltip", "Web Search"))
 
     def _web_search_menu(self):
         menu = QMenu(self.web_search_button)
@@ -310,14 +310,14 @@ class TagInformationEditor(QDialog):
         name = dialog.template_name()
         if not name:
             QMessageBox.warning(
-                self, UITexts.TAG_INFO_SAVE_AS_TEMPLATE,
-                UITexts.TAG_INFO_TEMPLATE_NAME_REQUIRED
+                self, i18nc("@title:window", "Save as template"),
+                i18nc("@info", "Enter a template name.")
             )
             return
         if name in self.store.templates():
             if not self._confirm(
-                UITexts.TAG_INFO_SAVE_AS_TEMPLATE,
-                UITexts.TAG_INFO_CONFIRM_OVERWRITE_TEMPLATE.format(name),
+                i18nc("@label", "Save as template"),
+                i18nc("@info", "Overwrite the existing template '%1'?", name),
             ):
                 return
         try:
@@ -329,8 +329,8 @@ class TagInformationEditor(QDialog):
         if not self.store.has_info(self.tag):
             return
         if not self._confirm(
-            UITexts.TAG_INFO_DELETE,
-            UITexts.TAG_INFO_CONFIRM_DELETE_TAG.format(self.tag),
+            i18nc("@label", "Delete"),
+            i18nc("@info", "Delete information associated with '%1'?", self.tag),
         ):
             return
         try:
@@ -344,8 +344,8 @@ class TagInformationEditor(QDialog):
 
     def _delete_template(self, name):
         if self._confirm(
-            UITexts.TAG_INFO_DELETE_TEMPLATE,
-            UITexts.TAG_INFO_CONFIRM_DELETE_TEMPLATE.format(name),
+            i18nc("@label", "Delete template"),
+            i18nc("@info", "Delete template '%1'?", name),
         ):
             try:
                 self.store.delete_template(name)
@@ -367,8 +367,8 @@ class TagInformationEditor(QDialog):
             != self.store.get_info_key(source_tag)
         ):
             if not self._confirm(
-                UITexts.TAG_INFO_FIND,
-                UITexts.TAG_INFO_CONFIRM_REASSOCIATE.format(self.tag),
+                i18nc("@label", "Find"),
+                i18nc("@info", "Replace the information currently associated with '%1'?", self.tag),
             ):
                 return
         try:
@@ -388,15 +388,15 @@ class TagInformationEditor(QDialog):
             return True
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(UITexts.TAG_INFO_FIND)
-        box.setText(UITexts.TAG_INFO_UNSAVED_CHANGES)
+        box.setWindowTitle(i18nc("@title:window", "Find"))
+        box.setText(i18nc("@label", "There are unsaved changes. Save them before changing the association?"))
         save_button = box.addButton(
-            UITexts.TAG_INFO_SAVE, QMessageBox.ButtonRole.AcceptRole
+            i18nc("@label", "Save"), QMessageBox.ButtonRole.AcceptRole
         )
         discard_button = box.addButton(
-            UITexts.TAG_INFO_DISCARD, QMessageBox.ButtonRole.DestructiveRole
+            i18nc("@label", "Discard"), QMessageBox.ButtonRole.DestructiveRole
         )
-        box.addButton(UITexts.CANCEL, QMessageBox.ButtonRole.RejectRole)
+        box.addButton(i18nc("@label", "Cancel"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(save_button)
         box.exec()
         clicked = box.clickedButton()
@@ -422,7 +422,7 @@ class TagInformationEditor(QDialog):
             raise ValueError(f"Unsupported web search engine: {engine}") from None
         if not QDesktopServices.openUrl(url):
             QMessageBox.warning(
-                self, UITexts.ERROR, UITexts.TAG_INFO_BROWSER_ERROR
+                self, i18nc("@title:window", "Error"), i18nc("@info", "Could not open the web browser.")
             )
 
     def _confirm(self, title, text):
@@ -431,30 +431,30 @@ class TagInformationEditor(QDialog):
         box.setWindowTitle(title)
         box.setText(text)
         yes_button = box.addButton(
-            UITexts.TAG_INFO_YES, QMessageBox.ButtonRole.AcceptRole
+            i18nc("@label", "Yes"), QMessageBox.ButtonRole.AcceptRole
         )
-        box.addButton(UITexts.TAG_INFO_NO, QMessageBox.ButtonRole.RejectRole)
+        box.addButton(i18nc("@label", "No"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(box.buttons()[-1])
         box.exec()
         return box.clickedButton() is yes_button
 
     def _show_error(self, error):
-        QMessageBox.critical(self, UITexts.ERROR, str(error))
+        QMessageBox.critical(self, i18nc("@title:window", "Error"), str(error))
 
     def closeEvent(self, event):
         if self.editor.get_markdown_text() != self._saved_text:
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Question)
-            box.setWindowTitle(UITexts.TAG_INFO_TITLE.format(self.tag))
-            box.setText(UITexts.TAG_INFO_CONFIRM_CLOSE)
+            box.setWindowTitle(i18nc("@title:window", "Tag Information - %1", self.tag))
+            box.setText(i18nc("@info", "The tag information has unsaved changes. Save before closing?"))
             save_button = box.addButton(
-                UITexts.TAG_INFO_SAVE, QMessageBox.ButtonRole.AcceptRole
+                i18nc("@label", "Save"), QMessageBox.ButtonRole.AcceptRole
             )
             discard_button = box.addButton(
-                UITexts.TAG_INFO_DISCARD,
+                i18nc("@label", "Discard"),
                 QMessageBox.ButtonRole.DestructiveRole,
             )
-            box.addButton(UITexts.CANCEL, QMessageBox.ButtonRole.RejectRole)
+            box.addButton(i18nc("@label", "Cancel"), QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(save_button)
             box.exec()
             clicked = box.clickedButton()

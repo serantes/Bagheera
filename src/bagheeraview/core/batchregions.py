@@ -11,8 +11,9 @@ from PySide6.QtWidgets import (
 
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, ITEM_TYPE_ROLE,
-    MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_PATH, PATH_ROLE, UITexts,
+    MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_PATH, PATH_ROLE,
 )
+from .i18n import i18nc
 from .imagecontroller import ImageController
 from .imageviewer import FaceNameDialog
 from .metadatamanager import load_common_metadata
@@ -64,16 +65,16 @@ class BatchRegionsDialog(QDialog):
         self.cancelled = False
         self.position = 0
 
-        self.setWindowTitle(UITexts.BATCH_REGIONS_TITLE)
+        self.setWindowTitle(i18nc("@title:window", "Regions"))
         self.setMinimumWidth(500)
         layout = QVBoxLayout(self)
         row = QHBoxLayout()
-        row.addWidget(QLabel(UITexts.BATCH_REGION_LABEL))
+        row.addWidget(QLabel(i18nc("@label", "Region:")))
         self.region_combo = QComboBox()
-        self.region_combo.addItem(UITexts.BATCH_FACES, "Face")
-        self.region_combo.addItem(UITexts.BATCH_PETS, "Pet")
+        self.region_combo.addItem(i18nc("@item:inlistbox", "Faces"), "Face")
+        self.region_combo.addItem(i18nc("@item:inlistbox", "Pets"), "Pet")
         row.addWidget(self.region_combo)
-        self.displayed_check = QCheckBox(UITexts.BATCH_DISPLAYED_ONLY)
+        self.displayed_check = QCheckBox(i18nc("@option:check", "Search only in displayed images"))
         self.displayed_check.setChecked(True)
         row.addWidget(self.displayed_check)
         layout.addLayout(row)
@@ -83,7 +84,7 @@ class BatchRegionsDialog(QDialog):
         layout.addWidget(self.progress_bar)
 
         tag_row = QHBoxLayout()
-        tag_row.addWidget(QLabel(UITexts.BATCH_FORCE_TAG))
+        tag_row.addWidget(QLabel(i18nc("@label", "Forced tag:")))
         self.tag_edit = QLineEdit()
         self.tag_edit.setClearButtonEnabled(True)
         tag_row.addWidget(self.tag_edit)
@@ -94,8 +95,8 @@ class BatchRegionsDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch()
-        self.accept_button = QPushButton(UITexts.ACCEPT)
-        self.cancel_button = QPushButton(UITexts.CANCEL)
+        self.accept_button = QPushButton(i18nc("@action:button", "Accept"))
+        self.cancel_button = QPushButton(i18nc("@action:button", "Cancel"))
         buttons.addWidget(self.accept_button)
         buttons.addWidget(self.cancel_button)
         layout.addLayout(buttons)
@@ -125,7 +126,7 @@ class BatchRegionsDialog(QDialog):
             paths = self.main_win._gather_files_for_duplicates()
         self.paths = list(dict.fromkeys(paths)) if paths is not None else None
         count = len(self.paths) if self.paths is not None else 0
-        self.count_label.setText(UITexts.BATCH_ITEMS_COUNT.format(count))
+        self.count_label.setText(i18nc("@label", "Number of images to search: %1", count))
         self.progress_bar.setRange(0, max(count, 1))
         self.progress_bar.setValue(0)
 
@@ -134,15 +135,17 @@ class BatchRegionsDialog(QDialog):
             return
         self.update_paths()
         if self.paths is None:
-            QMessageBox.warning(self, UITexts.WARNING, UITexts.DUPLICATE_WHITELIST_EMPTY)
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Warning"),
+                i18nc("@info", "Whitelist is empty. Please configure it in Settings."))
             return
         if not self.paths:
-            QMessageBox.information(self, UITexts.BATCH_REGIONS_TITLE, UITexts.BATCH_NO_IMAGES)
+            QMessageBox.information(self, i18nc("@title:window", "Regions"), i18nc("@info", "There are no images to search."))
             return
         region_type = self.region_combo.currentData()
         forced_tag = self.tag_edit.text().strip()
         if region_type == "Pet" and not forced_tag:
-            QMessageBox.warning(self, UITexts.WARNING, UITexts.BATCH_PET_TAG_REQUIRED)
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"), i18nc("@info", "A forced tag is required for pets."))
             return
         if region_type == "Pet":
             usable = bool(AVAILABLE_PET_ENGINES) and os.path.exists(MEDIAPIPE_OBJECT_MODEL_PATH)
@@ -151,10 +154,14 @@ class BatchRegionsDialog(QDialog):
                       ("mediapipe" in AVAILABLE_FACE_ENGINES and
                        os.path.exists(MEDIAPIPE_FACE_MODEL_PATH)))
         if not usable:
-            QMessageBox.warning(self, UITexts.WARNING, UITexts.BATCH_NO_ENGINE)
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"), i18nc(
+                "@info",
+                "No usable detection engine or model is available for this region type."))
             return
         if not xmpmanager.exiv2:
-            QMessageBox.critical(self, UITexts.ERROR, UITexts.BATCH_EXIV2_REQUIRED)
+            QMessageBox.critical(
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "The exiv2 library is required to save regions."))
             return
 
         self.region_type = region_type
@@ -179,7 +186,7 @@ class BatchRegionsDialog(QDialog):
             existing = XmpManager.load_regions(path, strict=True)
         except Exception as error:
             logger.exception("Could not check existing regions for %s", path)
-            QMessageBox.critical(self, UITexts.ERROR, f"{path}\n{error}")
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), f"{path}\n{error}")
             self.finish()
             return
         if any(region.get("type", "Face") == self.region_type
@@ -210,7 +217,7 @@ class BatchRegionsDialog(QDialog):
             self.save_detections(path, worker.regions, worker.encodings)
         except Exception as error:
             logger.exception("Batch region processing failed for %s", path)
-            QMessageBox.critical(self, UITexts.ERROR, f"{path}\n{error}")
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), f"{path}\n{error}")
             self.finish()
             return
         self.position += 1
@@ -273,7 +280,7 @@ class BatchRegionsDialog(QDialog):
             for region in existing + additions
         ]
         if not XmpManager.save_regions(path, saved):
-            raise IOError(UITexts.BATCH_WRITE_ERROR.format(path))
+            raise IOError(i18nc("@info", "Could not save regions for %1.", path))
         for tag in {region["name"] for region in additions}:
             self.controller.toggle_tag(tag, True)
         for region, encoding, tag in manual_faces:
@@ -293,7 +300,7 @@ class BatchRegionsDialog(QDialog):
 
     def ask_face_name(self, path, region, history, suggested):
         dialog = FaceNameDialog(self, history, suggested, self.main_win)
-        dialog.setWindowTitle(f"{UITexts.ADD_FACE_TITLE} - {os.path.basename(path)}")
+        dialog.setWindowTitle(f"{i18nc("@title:window", "Add Face")} - {os.path.basename(path)}")
         reader = QImageReader(path)
         image = reader.read()
         if image.isNull():

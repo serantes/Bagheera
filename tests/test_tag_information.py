@@ -3,13 +3,13 @@ from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
-from bagheeraview.core import constants
 from bagheeraview.core.tag_information import get_tag_information_store
 from bagheeraview.core.tag_information_editor import (
     TagInfoSearchDialog,
     TagInformationEditor,
     TemplateNameDialog,
 )
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture
@@ -132,7 +132,7 @@ def test_escape_closes_after_unsaved_changes_confirmation(
     editor = TagInformationEditor("Travel/Tokyo", store)
     editor.show()
     editor.editor.set_markdown_text("Unsaved text")
-    response = [constants.UITexts.CANCEL]
+    response = [i18nc("@label", "Cancel")]
 
     def answer_confirmation(box):
         next(button for button in box.buttons()
@@ -151,7 +151,7 @@ def test_escape_closes_after_unsaved_changes_confirmation(
         Qt.Key.Key_Escape
     )
 
-    response[0] = constants.UITexts.TAG_INFO_DISCARD
+    response[0] = i18nc("@label", "Discard")
     editor.escape_action.trigger()
     qapp.processEvents()
 
@@ -169,8 +169,8 @@ def test_web_search_defaults_to_duckduckgo_and_uses_tag_leaf(
 
     editor.web_search_action.trigger()
 
-    assert editor.edit_action.text() == constants.UITexts.TAG_INFO_EDIT
-    assert editor.web_search_button.text() == constants.UITexts.TAG_INFO_WEB_SEARCH
+    assert editor.edit_action.text() == i18nc("@label", "Edit")
+    assert editor.web_search_button.text() == i18nc("@label", "Web Search")
     assert opened_urls == [QUrl("https://duckduckgo.com/?q=c")]
 
 
@@ -262,7 +262,7 @@ def test_search_reassociates_current_tag_with_confirmed_target(
         QMessageBox, "exec",
         lambda box: (
             next(button for button in box.buttons()
-                 if button.text() == constants.UITexts.TAG_INFO_YES).click(),
+                 if button.text() == i18nc("@label", "Yes")).click(),
             0,
         )[1],
     )
@@ -276,12 +276,15 @@ def test_search_reassociates_current_tag_with_confirmed_target(
 
 
 @pytest.mark.parametrize("language", ["en", "es", "gl"])
-def test_tag_information_texts_are_translated(language):
-    strings = constants._UI_TEXTS[language]
-    assert strings["TAG_INFO_NEW"]
-    assert strings["TAG_INFO_SAVE"]
-    assert strings["TAG_INFO_SAVE_AS_TEMPLATE"]
-    assert strings["TAG_INFO_DELETE"]
-    assert strings["TAG_INFO_FIND"]
-    assert strings["TAG_INFO_WEB_SEARCH"]
-    assert strings["WIKIPEDIA_TAG_TOOLTIP"]
+def test_tag_information_texts_are_translated(language, ui_language):
+    ui_language(language)
+    texts = [
+        ("@action:inmenu", "New"),
+        ("@action:inmenu", "Save as template"),
+        ("@action:inmenu", "Web Search"),
+        ("@info:tooltip", "Search Wikipedia for the current tag"),
+    ]
+    for context, english in texts:
+        translated = i18nc(context, english)
+        assert translated
+        assert (translated == english) == (language == "en"), english

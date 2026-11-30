@@ -11,6 +11,7 @@ from bagheeraview.core.app import MainWindow
 from bagheeraview.core import imagecontroller, widgets
 from bagheeraview.core import xmpmanager
 from bagheeraview.core.constants import ITEM_TYPE_ROLE, PATH_ROLE
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture
@@ -72,11 +73,11 @@ def test_pets_require_tag_and_missing_whitelist_warn(window, monkeypatch):
     dialog = batchregions.BatchRegionsDialog(window)
     dialog.region_combo.setCurrentIndex(1)
     dialog.start()
-    assert warnings[-1] == batchregions.UITexts.BATCH_PET_TAG_REQUIRED
+    assert warnings[-1] == i18nc("@label", "A forced tag is required for pets.")
     window._gather_files_for_duplicates = lambda: None
     dialog.displayed_check.setChecked(False)
     dialog.start()
-    assert warnings[-1] == batchregions.UITexts.DUPLICATE_WHITELIST_EMPTY
+    assert warnings[-1] == i18nc("@label", "Whitelist is empty. Please configure it in Settings.")
 
 
 def prepare_save(dialog, monkeypatch, existing):

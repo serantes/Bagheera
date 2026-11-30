@@ -25,8 +25,9 @@ from PySide6.QtCore import (
     QThread, Signal, Qt, QFileInfo, QLocale, QDateTime
 )
 from .constants import (
-    RATING_XATTR_NAME, XATTR_NAME, UITexts
+    RATING_XATTR_NAME, XATTR_NAME
 )
+from .i18n import i18nc
 from .metadatamanager import (
     MetadataManager, HAVE_EXIV2, XattrManager, mark_app_modified, notify_baloo
 )
@@ -81,7 +82,7 @@ class PropertiesDialog(QDialog):
         """
         super().__init__(parent)
         self.path = path
-        self.setWindowTitle(UITexts.PROPERTIES_TITLE)
+        self.setWindowTitle(i18nc("@title:window", "Properties"))
         self._initial_tags = initial_tags if initial_tags is not None else []
         self._initial_rating = initial_rating
         self.original_xattrs = {}
@@ -107,13 +108,13 @@ class PropertiesDialog(QDialog):
         reader.setAutoTransform(True)
 
         # Basic info
-        form_layout.addRow(UITexts.PROPERTIES_FILENAME, QLabel(info.fileName()))
-        form_layout.addRow(UITexts.PROPERTIES_LOCATION, QLabel(info.path()))
-        form_layout.addRow(UITexts.PROPERTIES_SIZE,
+        form_layout.addRow(i18nc("@label", "File Name:"), QLabel(info.fileName()))
+        form_layout.addRow(i18nc("@label", "Location:"), QLabel(info.path()))
+        form_layout.addRow(i18nc("@label", "Size:"),
                            QLabel(self.format_size(info.size())))
 
         # Dates
-        form_layout.addRow(UITexts.PROPERTIES_CREATED,
+        form_layout.addRow(i18nc("@label", "Created:"),
                            QLabel(QLocale.system().toString(info.birthTime(),
                                                             QLocale.ShortFormat)))
         self.modified_date_row = QWidget()
@@ -126,36 +127,36 @@ class PropertiesDialog(QDialog):
         self.exiv_datetime_edit.setDisplayFormat(
             QLocale.system().dateTimeFormat(QLocale.LongFormat))
         self.assign_exiv_date_button = QPushButton(
-            UITexts.PROPERTIES_ASSIGN_EXIV_DATE)
+            i18nc("@action:button", "Assign exiv date"))
         self.assign_exiv_date_button.clicked.connect(self.assign_exiv_date)
         self.exiv_datetime_edit.hide()
         self.assign_exiv_date_button.hide()
         modified_date_layout.addWidget(self.modified_date_label)
         modified_date_layout.addWidget(self.exiv_datetime_edit)
         modified_date_layout.addWidget(self.assign_exiv_date_button)
-        form_layout.addRow(UITexts.PROPERTIES_MODIFIED, self.modified_date_row)
+        form_layout.addRow(i18nc("@label", "Modified:"), self.modified_date_row)
 
         # Image info
         size = reader.size()
         fmt = reader.format().data().decode('utf-8').upper()
         if size.isValid():
-            form_layout.addRow(UITexts.PROPERTIES_DIMENSIONS,
+            form_layout.addRow(i18nc("@label", "Dimensions:"),
                                QLabel(f"{size.width()} x {size.height()} px"))
             megapixels = (size.width() * size.height()) / 1_000_000
-            form_layout.addRow(UITexts.PROPERTIES_MEGAPIXELS,
+            form_layout.addRow(i18nc("@label", "Megapixels:"),
                                QLabel(f"{megapixels:.2f} MP"))
 
             # Read image to get depth
             img = reader.read()
             if not img.isNull():
-                form_layout.addRow(UITexts.PROPERTIES_COLOR_DEPTH,
-                                   QLabel(f"{img.depth()} {UITexts.BITS}"))
+                form_layout.addRow(i18nc("@label", "Color Depth:"),
+                                   QLabel(f"{img.depth()} {i18nc("@label", "bits")}"))
 
         if fmt:
-            form_layout.addRow(UITexts.PROPERTIES_FORMAT, QLabel(fmt))
+            form_layout.addRow(i18nc("@label", "Format:"), QLabel(fmt))
 
         tabs.addTab(general_widget, QIcon.fromTheme("dialog-information"),
-                    UITexts.PROPERTIES_GENERAL_TAB)
+                    i18nc("@title:tab", "General"))
 
         # --- Metadata Tab ---
         meta_widget = QWidget()
@@ -169,7 +170,7 @@ class PropertiesDialog(QDialog):
 
         self.table = QTableWidget()
         self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels(UITexts.PROPERTIES_TABLE_HEADER)
+        self.table.setHorizontalHeaderLabels([i18nc("@title:column", "Property"), i18nc("@title:column", "Value")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.verticalHeader().setVisible(False)
@@ -187,7 +188,7 @@ class PropertiesDialog(QDialog):
         self.update_metadata_table({}, initial_only=True)
         meta_layout.addWidget(self.table)
         tabs.addTab(meta_widget, QIcon.fromTheme("document-properties"),
-                    UITexts.PROPERTIES_METADATA_TAB)
+                    i18nc("@title:tab", "Metadata"))
 
         # --- EXIF Tab ---
         exif_widget = QWidget()
@@ -208,7 +209,7 @@ class PropertiesDialog(QDialog):
         # Therefore, this disk read is considered necessary and not easily optimizable
         # without a significant architectural change (e.g., a dedicated metadata DB).
         self.exif_table.setColumnCount(2)
-        self.exif_table.setHorizontalHeaderLabels(UITexts.PROPERTIES_TABLE_HEADER)
+        self.exif_table.setHorizontalHeaderLabels([i18nc("@title:column", "Property"), i18nc("@title:column", "Value")])
         self.exif_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.exif_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.exif_table.verticalHeader().setVisible(False)
@@ -227,7 +228,7 @@ class PropertiesDialog(QDialog):
 
         exif_layout.addWidget(self.exif_table)
         tabs.addTab(exif_widget, QIcon.fromTheme("view-details"),
-                    UITexts.PROPERTIES_EXIF_TAB)
+                    i18nc("@title:tab", "EXIF"))
 
         # Buttons
         btn_box = QDialogButtonBox(QDialogButtonBox.Close)
@@ -243,18 +244,18 @@ class PropertiesDialog(QDialog):
     def _setup_table_toolbar(self, toolbar, add_slot, del_slot, del_all_slot, save_slot,
                              cancel_slot):
         """Helper to populate toolbars with buttons."""
-        toolbar.addAction(QIcon.fromTheme("list-add"), UITexts.CREATE, add_slot)
-        toolbar.addAction(QIcon.fromTheme("list-remove"), UITexts.DELETE, del_slot)
+        toolbar.addAction(QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Create"), add_slot)
+        toolbar.addAction(QIcon.fromTheme("list-remove"), i18nc("@action:inmenu", "Delete"), del_slot)
         toolbar.addAction(
-            QIcon.fromTheme("edit-clear-all"), UITexts.PROPERTIES_DELETE_ALL,
+            QIcon.fromTheme("edit-clear-all"), i18nc("@action:inmenu", "Delete All"),
             del_all_slot)
         toolbar.addSeparator()
-        toolbar.addAction(QIcon.fromTheme("document-save"), UITexts.SAVE, save_slot)
-        toolbar.addAction(QIcon.fromTheme("edit-undo"), UITexts.CANCEL, cancel_slot)
+        toolbar.addAction(QIcon.fromTheme("document-save"), i18nc("@action:inmenu", "Save"), save_slot)
+        toolbar.addAction(QIcon.fromTheme("edit-undo"), i18nc("@action:inmenu", "Cancel"), cancel_slot)
 
     def on_add_meta(self):
         key, ok = QInputDialog.getText(
-            self, UITexts.PROPERTIES_ADD_ATTR, UITexts.PROPERTIES_ADD_ATTR_NAME)
+            self, i18nc("@title:window", "Add Attribute"), i18nc("@label:textbox", "Attribute Name (e.g. user.comment):"))
         if ok and key:
             row = self.table.rowCount()
             self.table.insertRow(row)
@@ -287,14 +288,14 @@ class PropertiesDialog(QDialog):
                 XattrManager.set_attribute(self.path, k, v)
             self.reload_metadata()
         except Exception as e:
-            QMessageBox.critical(self, UITexts.ERROR, str(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def on_cancel_meta(self):
         self.update_metadata_table(self.original_xattrs)
 
     def on_add_exif(self):
         key, ok = QInputDialog.getText(
-            self, UITexts.PROPERTIES_ADD_ATTR, UITexts.PROPERTIES_ADD_ATTR_NAME)
+            self, i18nc("@title:window", "Add Attribute"), i18nc("@label:textbox", "Attribute Name (e.g. user.comment):"))
         if ok and key:
             row = self.exif_table.rowCount()
             self.exif_table.insertRow(row)
@@ -324,7 +325,7 @@ class PropertiesDialog(QDialog):
             MetadataManager.write_metadata(self.path, new_exif)
             self.reload_metadata()
         except Exception as e:
-            QMessageBox.critical(self, UITexts.ERROR, str(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def on_cancel_exif(self):
         self.update_exif_table(self.original_exif)
@@ -425,7 +426,7 @@ class PropertiesDialog(QDialog):
                 self.path,
                 ns=(stat_result.st_atime_ns, modified_time_ns))
         except OSError as error:
-            QMessageBox.critical(self, UITexts.ERROR, str(error))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(error))
             return
 
         mark_app_modified(self.path)
@@ -444,7 +445,7 @@ class PropertiesDialog(QDialog):
         if exif_data is None:
             # Loading state
             self.exif_table.setRowCount(1)
-            item = QTableWidgetItem(UITexts.LOADING_DATA)
+            item = QTableWidgetItem(i18nc("@info:status", "Loading data..."))
             item.setFlags(Qt.ItemIsEnabled)
             self.exif_table.setItem(0, 0, item)
             self.exif_table.blockSignals(False)
@@ -453,11 +454,11 @@ class PropertiesDialog(QDialog):
         if not HAVE_EXIV2:
             self.exif_table.setRowCount(1)
             error_color = QColor("red")
-            item = QTableWidgetItem(UITexts.ERROR)
+            item = QTableWidgetItem(i18nc("@info", "Error"))
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             item.setForeground(error_color)
             self.exif_table.setItem(0, 0, item)
-            msg_item = QTableWidgetItem(UITexts.EXIV2_NOT_INSTALLED)
+            msg_item = QTableWidgetItem(i18nc("@info", "exiv2 library not installed. Install python exiv2."))
             msg_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             msg_item.setForeground(error_color)
             self.exif_table.setItem(0, 1, msg_item)
@@ -466,10 +467,10 @@ class PropertiesDialog(QDialog):
 
         if not exif_data:
             self.exif_table.setRowCount(1)
-            item = QTableWidgetItem(UITexts.INFO)
+            item = QTableWidgetItem(i18nc("@label", "Info"))
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.exif_table.setItem(0, 0, item)
-            msg_item = QTableWidgetItem(UITexts.NO_METADATA_FOUND)
+            msg_item = QTableWidgetItem(i18nc("@label", "No metadata found (EXIF/XMP/IPTC)."))
             msg_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.exif_table.setItem(0, 1, msg_item)
             self.exif_table.blockSignals(False)
@@ -478,8 +479,8 @@ class PropertiesDialog(QDialog):
         self.original_exif = exif_data.copy()
         self.exif_table.setRowCount(len(exif_data))
         error_color = QColor("red")
-        error_text_lower = UITexts.ERROR.lower()
-        warning_text_lower = UITexts.WARNING.lower()
+        error_text_lower = i18nc("@info", "Error").lower()
+        warning_text_lower = i18nc("@info", "Warning").lower()
 
         for row, (key, value) in enumerate(sorted(exif_data.items())):
             k_item = QTableWidgetItem(str(key))
@@ -510,7 +511,7 @@ class PropertiesDialog(QDialog):
         """
         menu = QMenu()
         add_action = menu.addAction(QIcon.fromTheme("list-add"),
-                                    UITexts.PROPERTIES_ADD_ATTR)
+                                    i18nc("@action:inmenu", "Add Attribute"))
 
         item = self.table.itemAt(pos)
         copy_action = None
@@ -518,11 +519,11 @@ class PropertiesDialog(QDialog):
 
         if item:
             copy_action = menu.addAction(QIcon.fromTheme("edit-copy"),
-                                         UITexts.COPY)
+                                         i18nc("@action:inmenu", "Copy"))
             val_item = self.table.item(item.row(), 1)
             if val_item.flags() & Qt.ItemIsEditable:
                 delete_action = menu.addAction(QIcon.fromTheme("list-remove"),
-                                               UITexts.PROPERTIES_DELETE_ATTR)
+                                               i18nc("@action:inmenu", "Delete Attribute"))
 
         action = menu.exec(self.table.mapToGlobal(pos))
         if action == add_action:
@@ -538,7 +539,7 @@ class PropertiesDialog(QDialog):
         menu = QMenu()
         item = self.exif_table.itemAt(pos)
         if item:
-            copy_action = menu.addAction(QIcon.fromTheme("edit-copy"), UITexts.COPY)
+            copy_action = menu.addAction(QIcon.fromTheme("edit-copy"), i18nc("@action:inmenu", "Copy"))
             action = menu.exec(self.exif_table.mapToGlobal(pos))
             if action == copy_action:
                 val = self.exif_table.item(item.row(), 1).text()
@@ -549,19 +550,18 @@ class PropertiesDialog(QDialog):
         Opens dialogs to get a key and value for a new extended attribute and applies
         it.
         """
-        key, ok = QInputDialog.getText(self, UITexts.PROPERTIES_ADD_ATTR,
-                                       UITexts.PROPERTIES_ADD_ATTR_NAME)
+        key, ok = QInputDialog.getText(self, i18nc("@title:window", "Add Attribute"),
+                                       i18nc("@label:textbox", "Attribute Name (e.g. user.comment):"))
         if ok and key:
-            val, ok2 = QInputDialog.getText(self, UITexts.PROPERTIES_ADD_ATTR,
-                                            UITexts.PROPERTIES_ADD_ATTR_VALUE.format(
-                                                key))
+            val, ok2 = QInputDialog.getText(self, i18nc("@title:window", "Add Attribute"),
+                                            i18nc("@label:textbox", "Value for %1:", key))
             if ok2:
                 try:
                     XattrManager.set_attribute(self.path, key, val)
                     self.reload_metadata()
                 except Exception as e:
-                    QMessageBox.warning(self, UITexts.ERROR,
-                                        UITexts.PROPERTIES_ERROR_ADD_ATTR.format(e))
+                    QMessageBox.warning(self, i18nc("@title:window", "Error"),
+                                        i18nc("@info", "Failed to add xattr: %1", e))
 
     def delete_attribute(self, row):
         """
@@ -575,8 +575,8 @@ class PropertiesDialog(QDialog):
             XattrManager.set_attribute(self.path, key, None)
             self.table.removeRow(row)
         except Exception as e:
-            QMessageBox.warning(self, UITexts.ERROR,
-                                UITexts.PROPERTIES_ERROR_DELETE_ATTR.format(e))
+            QMessageBox.warning(self, i18nc("@title:window", "Error"),
+                                i18nc("@info", "Failed to remove xattr: %1", e))
 
     def format_size(self, size):
         """

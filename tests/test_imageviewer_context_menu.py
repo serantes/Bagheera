@@ -8,8 +8,8 @@ from PySide6.QtWidgets import QApplication
 from bagheeraview.core import imageviewer as imageviewer_module
 from bagheeraview.core import app as app_module
 from bagheeraview.core.app import MainWindow
-from bagheeraview.core.constants import UITexts
 from bagheeraview.core.imageviewer import ImageViewer
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.mark.parametrize("slideshow_running", [False, True])
@@ -47,12 +47,12 @@ def test_viewer_context_menu_starts_with_view_and_omits_comparison(
 
     ImageViewer._create_viewer_context_menu(viewer)
 
-    assert menu_structure[0]["text"] == UITexts.CONTEXT_MENU_VIEW
+    assert menu_structure[0]["text"] == i18nc("@action:inmenu", "View")
     assert menu_structure[1] == "separator"
 
     def contains_comparison_mode(items):
         return any(
-            item.get("text") == UITexts.VIEWER_MENU_COMPARE
+            item.get("text") == i18nc("@action:inmenu", "Comparison Mode")
             or contains_comparison_mode(item.get("submenu", []))
             for item in items if isinstance(item, dict))
 
@@ -125,6 +125,6 @@ def test_face_context_menu_offers_person_recognition_removal(
     event.globalPos.return_value = object()
 
     assert ImageViewer._show_face_context_menu(viewer, event) is True
-    assert menu_actions[-1].text == UITexts.REMOVE_PERSON_RECOGNITION_DATA
+    assert menu_actions[-1].text == i18nc("@label", "Delete person recognition data")
     viewer.remove_person_recognition_data.assert_called_once_with(region)
     app.processEvents()

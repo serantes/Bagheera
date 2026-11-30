@@ -14,6 +14,7 @@ import collections
 import logging
 from datetime import datetime
 from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBus, QDBusInterface
+from .i18n import i18nc
 try:
     import exiv2
     HAVE_EXIV2 = True
@@ -31,7 +32,7 @@ def _is_jpeg_segment_too_large(error):
 
 
 from .utils import preserve_mtime
-from .constants import RATING_XATTR_NAME, XATTR_NAME, UITexts
+from .constants import RATING_XATTR_NAME, XATTR_NAME
 
 
 logger = logging.getLogger(__name__)
@@ -266,7 +267,10 @@ class MetadataManager:
             mark_app_modified(path)
         except Exception as e:
             if _is_jpeg_segment_too_large(e):
-                msg = UITexts.ERROR_JPEG_METADATA_LIMIT.format(os.path.basename(path))
+                msg = i18nc(
+                    "@info",
+                    "Metadata size limit exceeded for '%1'. This JPEG file has too much existing metadata (XMP) to save more.",
+                    os.path.basename(path))
                 logger.error(msg)
                 raise IOError(msg) from e
             logger.error(f"Error writing metadata for {path}: {e}")

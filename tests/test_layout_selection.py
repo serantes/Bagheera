@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QApplication, QToolBar
 
 from bagheeraview.core import app as app_module
 from bagheeraview.core.widgets import LayoutSelectionDialog, LayoutsWidget
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture
@@ -83,10 +84,8 @@ def test_missing_layout_reports_error_and_returns_without_quitting(
     app_module.MainWindow.process_term(main, "layout:/Missing")
 
     assert len(errors) == 1
-    assert errors[0][1] == app_module.UITexts.ERROR_LOADING_LAYOUT_TITLE.format(
-        app_module.PROG_NAME)
-    assert errors[0][2] == app_module.UITexts.ERROR_LOADING_LAYOUT_TEXT.format(
-        "Missing")
+    assert errors[0][1] == i18nc("@title:window", "%1: Error", app_module.PROG_NAME)
+    assert errors[0][2] == i18nc("@info:status", "Failed to load layout file:\n\"%1\"", "Missing")
     assert not hasattr(main, "history")
 
 
@@ -118,7 +117,7 @@ def test_save_layout_starts_empty_offers_existing_names_and_rejects_empty(
         (["", "Another", "Existing"], 0, True),
     ]
     assert len(warnings) == 1
-    assert warnings[0][2] == app_module.UITexts.LAYOUT_NAME_REQUIRED
+    assert warnings[0][2] == i18nc("@label", "A layout name is required.")
 
 
 class _LayoutState:
@@ -326,7 +325,7 @@ def test_layouts_widget_shows_save_and_edit_actions_on_wayland(qapp):
 
     assert toolbar is not None
     assert len(toolbar.actions()) == 6
-    assert toolbar.actions()[0].text() == app_module.UITexts.LOAD
+    assert toolbar.actions()[0].text() == i18nc("@label", "Load")
 
 
 def test_deleted_qt_viewers_are_skipped_when_checking_visibility(

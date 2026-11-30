@@ -71,15 +71,46 @@ def compile_wrapper():
         sys.exit(1)
 
 
+def compile_translations():
+    """Compile po/<lang>/<domain>.po into src/<domain>/locale (KDE layout).
+
+    Each catalog becomes src/<domain>/locale/<lang>/LC_MESSAGES/<domain>.mo,
+    which is shipped as package data and found by the i18n modules.
+    """
+    base_path = os.path.abspath(os.path.dirname(__file__))
+    po_dir = os.path.join(base_path, 'po')
+    if not os.path.isdir(po_dir):
+        return
+    for lang in sorted(os.listdir(po_dir)):
+        lang_dir = os.path.join(po_dir, lang)
+        if not os.path.isdir(lang_dir):
+            continue
+        for po_name in sorted(os.listdir(lang_dir)):
+            if not po_name.endswith('.po'):
+                continue
+            domain = po_name[:-3]
+            out_dir = os.path.join(base_path, 'src', domain, 'locale', lang, 'LC_MESSAGES')
+            os.makedirs(out_dir, exist_ok=True)
+            cmd = ['msgfmt', '--check', '-o', os.path.join(out_dir, domain + '.mo'),
+                   os.path.join(lang_dir, po_name)]
+            try:
+                subprocess.check_call(cmd)
+            except (OSError, subprocess.CalledProcessError) as e:
+                print(f"✘ Error compiling translations ({' '.join(cmd)}): {e}")
+                sys.exit(1)
+
+
 class CustomInstall(install):
     def run(self):
         compile_wrapper()
+        compile_translations()
         super().run()
 
 
 class CustomDevelop(develop):
     def run(self):
         compile_wrapper()
+        compile_translations()
         super().run()
 
 
@@ -92,6 +123,7 @@ class CustomBuildExt(build_ext):
 class CustomBuildPy(build_py):
     def run(self):
         compile_wrapper()
+        compile_translations()
         super().run()
 
 

@@ -403,7 +403,7 @@ try:
         QTextBrowser,
         QVBoxLayout,
     )
-    from .constants import UITexts
+    from .i18n import i18nc
     HAS_PYSIDE6 = True
 except ImportError:
     HAS_PYSIDE6 = False
@@ -476,7 +476,7 @@ class WikipediaSelectorDialog(QDialog):
 
     def __init__(self, parent=None, initial_query: str = "", languages: str = "en,es,gl,ja,ko,zh"):
         super().__init__(parent)
-        self.setWindowTitle(UITexts.WIKIPEDIA_TITLE)
+        self.setWindowTitle(i18nc("@title:window", "Wikipedia Article Selector"))
         self.resize(950, 600)
 
         self._selected_markdown: Optional[str] = None
@@ -505,19 +505,19 @@ class WikipediaSelectorDialog(QDialog):
         self.query_input = SearchLineEdit(parent=self, dialog=self)
         self.query_input.setText(initial_query)
         self.query_input.setPlaceholderText(
-            UITexts.WIKIPEDIA_SEARCH_PLACEHOLDER
+            i18nc("@info:placeholder", "Enter search query...")
         )
         toolbar_layout.addWidget(self.query_input, stretch=2)
 
         # Languages text input (comma-separated, default: en,es,gl,ja,ko,zh)
         self.lang_input = QLineEdit(languages)
         self.lang_input.setPlaceholderText(
-            UITexts.WIKIPEDIA_LANGUAGES_PLACEHOLDER
+            i18nc("@info:placeholder", "Languages (e.g., en,es,gl,ja,ko,zh)")
         )
         self.lang_input.setMaximumWidth(180)
         toolbar_layout.addWidget(self.lang_input)
 
-        self.search_button = QPushButton(UITexts.WIKIPEDIA_SEARCH)
+        self.search_button = QPushButton(i18nc("@action:button", "Search"))
         self.search_button.clicked.connect(self._on_search)
         toolbar_layout.addWidget(self.search_button)
 
@@ -530,8 +530,8 @@ class WikipediaSelectorDialog(QDialog):
         self.table = QTableWidget()
         self.table.setColumnCount(2)
         self.table.setHorizontalHeaderLabels([
-            UITexts.WIKIPEDIA_LANGUAGE_COLUMN,
-            UITexts.WIKIPEDIA_ARTICLE_COLUMN,
+            i18nc("@title:column", "Language"),
+            i18nc("@title:column", "Title"),
         ])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
@@ -552,12 +552,12 @@ class WikipediaSelectorDialog(QDialog):
         bottom_layout = QHBoxLayout()
         bottom_layout.addStretch()
 
-        self.accept_button = QPushButton(UITexts.WIKIPEDIA_ACCEPT)
+        self.accept_button = QPushButton(i18nc("@action:button", "Accept"))
         self.accept_button.clicked.connect(self._on_accept)
         self.accept_button.setDefault(False)
         bottom_layout.addWidget(self.accept_button)
 
-        self.cancel_button = QPushButton(UITexts.CANCEL)
+        self.cancel_button = QPushButton(i18nc("@action:button", "Cancel"))
         self.cancel_button.clicked.connect(self.reject)
         bottom_layout.addWidget(self.cancel_button)
 
@@ -596,7 +596,7 @@ class WikipediaSelectorDialog(QDialog):
         langs = self._get_active_languages()
         self._search_token += 1
         self.search_button.setEnabled(False)
-        self.viewer.setPlainText(UITexts.WIKIPEDIA_SEARCHING)
+        self.viewer.setPlainText(i18nc("@label", "Searching…"))
         task = _NetworkTask(self._search_token, search_with_lang,
                             query, langs, limit=10)
         task.done.connect(self._on_search_done)
@@ -669,7 +669,7 @@ class WikipediaSelectorDialog(QDialog):
             return
         if error is not None:
             self.viewer.setPlainText(
-                UITexts.WIKIPEDIA_ERROR_LOADING.format(error))
+                i18nc("@info:status", "Error loading article summary: %1", error))
             return
         summary, local_image_src = result
         self.viewer.setMarkdown(summary.to_markdown(image_src=local_image_src))

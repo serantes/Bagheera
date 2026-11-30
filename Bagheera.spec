@@ -55,6 +55,9 @@ Requires:       python313-watchdog
 #Requires:       python313-imagehash
 #Requires:       python313-mediapipe
 
+# Compiles the translation catalogs (po/*/*.po -> .mo)
+BuildRequires:  gettext-tools
+
 # System and desktop integration utilities
 BuildRequires:  fdupes
 BuildRequires:  update-desktop-files

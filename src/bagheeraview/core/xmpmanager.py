@@ -21,7 +21,7 @@ import logging
 from .utils import preserve_mtime
 from .metadatamanager import (
     notify_baloo, mark_app_modified, _is_jpeg_segment_too_large)
-from .constants import UITexts
+from .i18n import i18nc
 try:
     import exiv2
 except ImportError:
@@ -179,7 +179,10 @@ class XmpManager:
             return True
         except Exception as e:
             if _is_jpeg_segment_too_large(e):
-                msg = UITexts.ERROR_JPEG_METADATA_LIMIT.format(os.path.basename(path))
+                msg = i18nc(
+                    "@info",
+                    "Metadata size limit exceeded for '%1'. This JPEG file has too much existing metadata (XMP) to save more.",
+                    os.path.basename(path))
                 logger.error(msg)
                 raise IOError(msg) from e
             logger.error(f"Error saving regions to XMP: {e}")

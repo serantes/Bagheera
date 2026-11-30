@@ -27,9 +27,10 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from .imageviewer import ImagePane
 from .overlaycanvas import OverlayCanvas
 from .constants import (
-    APP_CONFIG, UITexts, DEFAULT_DIALOG_SHORTCUTS,
+    APP_CONFIG, DEFAULT_DIALOG_SHORTCUTS,
     DUPLICATE_METHOD_HASH, DUPLICATE_METHOD_AI, DUPLICATE_METHOD_BOTH
 )
+from .i18n import i18nc
 from .duplicatecache import duplicate_sort_key
 from .duplicategroups import (
     DEFAULT_MAX_GROUP_SIZE, find_transitive_ignores, group_pairs, pair_key,
@@ -130,7 +131,7 @@ class DuplicateManagerDialog(QDialog):
         self._dirty = {"side": True, "overlay": True}  # Lazy update flags
         self._tab_shortcut = None  # Tab shortcut for the Overlay toggle mode
 
-        self.setWindowTitle(UITexts.DUPLICATE_MANAGER_TITLE)
+        self.setWindowTitle(i18nc("@title:window", "Manage Duplicate Images"))
         self.resize(1000, 700)
 
         self._setup_ui()
@@ -156,16 +157,16 @@ class DuplicateManagerDialog(QDialog):
         left_layout = QVBoxLayout(left_panel)
 
         header_layout = QHBoxLayout()
-        header_layout.addWidget(QLabel(UITexts.DUPLICATE_LIST_HEADER))
+        header_layout.addWidget(QLabel(i18nc("@label", "Duplicate Pairs")))
         self.counter_lbl = QLabel()
         self.counter_lbl.setStyleSheet("color: #3498db; font-weight: bold;")
         # Filter combo (hidden in review mode, where the list is static).
         self.filter_combo = QComboBox()
         self.filter_combo.addItems([
-            UITexts.DUPLICATE_FILTER_ALL,
-            UITexts.DUPLICATE_FILTER_DUPLICATES,
-            UITexts.DUPLICATE_FILTER_SIMILAR,
-            UITexts.DUPLICATE_FILTER_BOTH,
+            i18nc("@item:inlistbox", "Show all"),
+            i18nc("@item:inlistbox", "Duplicates only"),
+            i18nc("@item:inlistbox", "Similar only"),
+            i18nc("@item:inlistbox", "Confirmed by both"),
         ])
         self.filter_combo.currentIndexChanged.connect(
             self._on_filter_changed)
@@ -182,7 +183,7 @@ class DuplicateManagerDialog(QDialog):
             columns = 3
             self.table_widget.setColumnCount(columns)
             self.table_widget.setHorizontalHeaderLabels(
-                [UITexts.IGNORED_DATE, "%", UITexts.CONTEXT_MENU_OPEN])
+                [i18nc("@title:column", "Ignored Date"), "%", i18nc("@title:column", "Open")])
             self.table_widget.horizontalHeader().setSectionResizeMode(
                 0, QHeaderView.ResizeToContents)
             self.table_widget.horizontalHeader().setSectionResizeMode(
@@ -193,9 +194,9 @@ class DuplicateManagerDialog(QDialog):
             columns = 5
             self.table_widget.setColumnCount(columns)
             self.table_widget.setHorizontalHeaderLabels([
-                UITexts.DUPLICATE_COL_TYPE, UITexts.DUPLICATE_COL_HASH,
-                UITexts.DUPLICATE_COL_AI, UITexts.DUPLICATE_COL_GROUP,
-                UITexts.CONTEXT_MENU_OPEN])
+                i18nc("@title:column", "Type"), i18nc("@title:column", "Hash %"),
+                i18nc("@title:column", "AI %"), i18nc("@title:column", "Group"),
+                i18nc("@title:column", "Open")])
             header = self.table_widget.horizontalHeader()
             for col in range(columns - 1):
                 header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
@@ -229,63 +230,71 @@ class DuplicateManagerDialog(QDialog):
         self.right_pane_widget = self._create_comparison_pane_widget()
         comp_layout.addWidget(self.right_pane_widget)
         self.main_tabs.addTab(self.comparison_widget,
-                              UITexts.DUPLICATE_TAB_SIDE_BY_SIDE)
+                              i18nc("@title:tab", "Side by Side"))
 
         # Tab 2: Overlay comparison modes
         self.main_tabs.addTab(self._create_overlay_page(),
-                              UITexts.DUPLICATE_TAB_OVERLAY)
+                              i18nc("@title:tab", "Overlay"))
         self.main_tabs.currentChanged.connect(self._on_main_tab_changed)
 
         # Right side: Comparison area
         # Bottom action bar: fixed, independent of the active tab
         self.btn_link_panes = QPushButton(
-            QIcon.fromTheme("object-link"), UITexts.VIEWER_MENU_LINK_PANES)
+            QIcon.fromTheme("object-link"), i18nc("@action:button", "Link Panes"))
         self.btn_link_panes.setCheckable(True)
         self.btn_link_panes.setChecked(self.panes_linked)
         self.btn_link_panes.clicked.connect(self._toggle_link_panes)
         self._set_button_shortcut_tooltip(self.btn_link_panes,
-                                          UITexts.DUPLICATE_LINK_PANES_TOOLTIP,
+                                          i18nc("@info:tooltip", "Synchronize zoom and scroll (Side by Side only)"),
                                           "dup_link_panes")
 
         self.btn_del_left = QPushButton(
-            QIcon.fromTheme("user-trash"), UITexts.DUPLICATE_DELETE_LEFT)
+            QIcon.fromTheme("user-trash"), i18nc("@action:button", "Trash Left"))
         self.btn_del_left.clicked.connect(self._delete_left)
         self._set_button_shortcut_tooltip(self.btn_del_left,
-                                          UITexts.DUPLICATE_DELETE_LEFT,
+                                          i18nc("@label", "Trash Left"),
                                           "dup_delete_left")
 
         self.btn_del_right = QPushButton(
-            QIcon.fromTheme("user-trash"), UITexts.DUPLICATE_DELETE_RIGHT)
+            QIcon.fromTheme("user-trash"), i18nc("@action:button", "Trash Right"))
         self.btn_del_right.clicked.connect(self._delete_right)
         self._set_button_shortcut_tooltip(self.btn_del_right,
-                                          UITexts.DUPLICATE_DELETE_RIGHT,
+                                          i18nc("@label", "Trash Right"),
                                           "dup_delete_right")
 
         self.btn_overwrite = QPushButton(
-            QIcon.fromTheme("document-save-as"), UITexts.DUPLICATE_OVERWRITE)
+            QIcon.fromTheme("document-save-as"), i18nc("@action:button", "Overwrite"))
         self.btn_overwrite.clicked.connect(self._overwrite_selected)
         self._set_button_shortcut_tooltip(self.btn_overwrite,
-                                          UITexts.DUPLICATE_OVERWRITE_TOOLTIP,
+                                          i18nc(
+                                              "@info:tooltip",
+                                              "Rename the selected image to the name of the other one, replacing it"),
                                           "dup_overwrite")
 
         self.btn_keep_both = QPushButton(
-            QIcon.fromTheme("emblem-important"), UITexts.DUPLICATE_KEEP_BOTH)
+            QIcon.fromTheme("emblem-important"), i18nc("@action:button", "Keep Both (Ignore)"))
         self.btn_keep_both.clicked.connect(self._keep_both_button_clicked)
         self._set_button_shortcut_tooltip(self.btn_keep_both,
-                                          UITexts.DUPLICATE_KEEP_BOTH_TOOLTIP,
+                                          i18nc(
+                                              "@info:tooltip",
+                                              "Keep Both (Ignore). Ctrl+click: ignore every listed pair. Shift+click: undo "
+                                              "the last ignore"),
                                           "dup_keep_both")
 
         self.btn_keep_group = QPushButton(
-            QIcon.fromTheme("emblem-important"), UITexts.DUPLICATE_KEEP_GROUP)
+            QIcon.fromTheme("emblem-important"), i18nc("@action:button", "Keep Group"))
         self.btn_keep_group.clicked.connect(self._keep_group)
         self._set_button_shortcut_tooltip(self.btn_keep_group,
-                                          UITexts.DUPLICATE_KEEP_GROUP_TOOLTIP,
+                                          i18nc(
+                                              "@info:tooltip",
+                                              "Keep every image of the current group (ignore all its pairs). Shift+click on "
+                                              "Keep Both undoes it"),
                                           "dup_keep_group")
 
-        self.btn_skip = QPushButton(UITexts.DUPLICATE_SKIP)
+        self.btn_skip = QPushButton(i18nc("@action:button", "Skip"))
         self.btn_skip.clicked.connect(self._skip)
         self._set_button_shortcut_tooltip(self.btn_skip,
-                                          UITexts.DUPLICATE_SKIP,
+                                          i18nc("@label", "Skip"),
                                           "dup_skip")
 
         bottom_bar = QWidget()
@@ -304,10 +313,10 @@ class DuplicateManagerDialog(QDialog):
         if self.review_mode:
             self.btn_keep_both.hide()
             self.btn_keep_group.hide()
-            self.btn_skip.setText(UITexts.DUPLICATE_REMOVE_IGNORED)
+            self.btn_skip.setText(i18nc("@label", "Remove from ignored"))
             self.btn_skip.setIcon(QIcon.fromTheme("list-remove"))
             self._set_button_shortcut_tooltip(self.btn_skip,
-                                              UITexts.DUPLICATE_REMOVE_IGNORED,
+                                              i18nc("@label", "Remove from ignored"),
                                               "dup_skip")
 
         main_right_layout = QVBoxLayout()
@@ -644,10 +653,12 @@ class DuplicateManagerDialog(QDialog):
             if pw.pane.controller.get_current_path() == path:
                 size_str = self._format_size(os.path.getsize(path))
                 pw.size_lbl.setText(
-                    UITexts.DUPLICATE_SIZE_LABEL.format(size=size_str))
-                pw.res_lbl.setText(UITexts.DUPLICATE_RESOLUTION_LABEL.format(
-                    width=pw.pane.controller.pixmap_original.width(),
-                    height=pw.pane.controller.pixmap_original.height()))
+                    i18nc("@label", "Size: %1", size_str))
+                pw.res_lbl.setText(i18nc(
+                    "@label",
+                    "Resolution: %1x%2",
+                    pw.pane.controller.pixmap_original.width(),
+                    pw.pane.controller.pixmap_original.height()))
 
         if self.main_win:
             self.main_win.update_metadata_for_path(path, metadata)
@@ -845,18 +856,18 @@ class DuplicateManagerDialog(QDialog):
 
         self.btn_overlay_swap = QPushButton(
             QIcon.fromTheme("object-flip-horizontal"),
-            UITexts.DUPLICATE_OVERLAY_SWAP)
+            i18nc("@action:button", "Swap Layers"))
         self.btn_overlay_swap.clicked.connect(self._swap_overlay_layers)
         self._set_button_shortcut_tooltip(self.btn_overlay_swap,
-                                          UITexts.DUPLICATE_OVERLAY_SWAP_TOOLTIP,
+                                          i18nc("@info:tooltip", "Swap which image acts as top and bottom layer"),
                                           "dup_swap_layers")
         controls_layout.addWidget(self.btn_overlay_swap)
 
         self.btn_overlay_reset = QPushButton(
-            QIcon.fromTheme("view-restore"), UITexts.DUPLICATE_OVERLAY_RESET)
+            QIcon.fromTheme("view-restore"), i18nc("@action:button", "Reset View / Alignment"))
         self.btn_overlay_reset.clicked.connect(self._on_overlay_reset)
         self._set_button_shortcut_tooltip(self.btn_overlay_reset,
-                                          UITexts.DUPLICATE_OVERLAY_RESET_TOOLTIP,
+                                          i18nc("@info:tooltip", "Reset zoom and position of the top layer"),
                                           "dup_reset_zoom")
         controls_layout.addWidget(self.btn_overlay_reset)
 
@@ -869,7 +880,7 @@ class DuplicateManagerDialog(QDialog):
         self.opacity_lbl = QLabel()
         self.opacity_lbl.setStyleSheet("color: #bbbbbb;")
         self.opacity_lbl.setText(
-            UITexts.DUPLICATE_OVERLAY_OPACITY_LABEL.format(value=50))
+            i18nc("@label", "Top layer opacity: %1%", 50))
         controls_layout.addWidget(self.opacity_lbl)
 
         controls_layout.addStretch()
@@ -878,16 +889,18 @@ class DuplicateManagerDialog(QDialog):
         # canvas below is shared by all sub-modes.
         self.overlay_tabs = QTabWidget()
         self.overlay_tabs.setDocumentMode(True)
-        self.overlay_tabs.addTab(QWidget(), UITexts.DUPLICATE_OVERLAY_TOGGLE)
-        self.overlay_tabs.addTab(QWidget(), UITexts.DUPLICATE_OVERLAY_SPLIT)
+        self.overlay_tabs.addTab(QWidget(), i18nc("@title:tab", "Toggle"))
+        self.overlay_tabs.addTab(QWidget(), i18nc("@title:tab", "Split"))
         self.overlay_tabs.addTab(QWidget(),
-                                 UITexts.DUPLICATE_OVERLAY_DIFFERENCE)
-        self.overlay_tabs.addTab(QWidget(), UITexts.DUPLICATE_OVERLAY_OPACITY)
+                                 i18nc("@title:tab", "Difference"))
+        self.overlay_tabs.addTab(QWidget(), i18nc("@title:tab", "Opacity"))
         tab_bar_height = self.overlay_tabs.tabBar().sizeHint().height()
         self.overlay_tabs.setMaximumHeight(tab_bar_height + 2)
 
         self.overlay_canvas = OverlayCanvas()
-        self.overlay_canvas.setToolTip(UITexts.DUPLICATE_OVERLAY_MOUSE_HINT)
+        self.overlay_canvas.setToolTip(i18nc(
+            "@info:tooltip",
+            "Wheel/drag: both layers · Shift: top layer only · Ctrl: bottom layer only · Double click: fit / 1:1"))
 
         legend_layout = QHBoxLayout()
         self.overlay_legend_lbl = MiddleElidedLabel()
@@ -958,11 +971,11 @@ class DuplicateManagerDialog(QDialog):
         self.opacity_lbl.setVisible(is_opacity)
 
         if index == OverlayCanvas.MODE_SPLIT:
-            tooltip = UITexts.DUPLICATE_OVERLAY_RESET_SPLIT_TOOLTIP
+            tooltip = i18nc("@info:tooltip", "Reset zoom/position and center the splitter")
         elif index == OverlayCanvas.MODE_OPACITY:
-            tooltip = UITexts.DUPLICATE_OVERLAY_RESET_OPACITY_TOOLTIP
+            tooltip = i18nc("@info:tooltip", "Reset zoom/position and set opacity to 50%")
         else:
-            tooltip = UITexts.DUPLICATE_OVERLAY_RESET_TOOLTIP
+            tooltip = i18nc("@info:tooltip", "Reset zoom and position of the top layer")
         self._set_button_shortcut_tooltip(self.btn_overlay_reset, tooltip,
                                           "dup_reset_zoom")
 
@@ -990,7 +1003,7 @@ class DuplicateManagerDialog(QDialog):
         self.opacity_slider.setValue(50)
         self.opacity_slider.blockSignals(False)
         self.opacity_lbl.setText(
-            UITexts.DUPLICATE_OVERLAY_OPACITY_LABEL.format(value=50))
+            i18nc("@label", "Top layer opacity: %1%", 50))
 
     def _refresh_active_view(self):
         """
@@ -1073,7 +1086,7 @@ class DuplicateManagerDialog(QDialog):
             value (int): The new opacity value in the 0-100 range.
         """
         self.opacity_lbl.setText(
-            UITexts.DUPLICATE_OVERLAY_OPACITY_LABEL.format(value=value))
+            i18nc("@label", "Top layer opacity: %1%", value))
         self.overlay_canvas.set_opacity(value)
 
     def _update_overlay_legend(self):
@@ -1105,11 +1118,11 @@ class DuplicateManagerDialog(QDialog):
         marker = "▶ " if is_toggle else ""
 
         self.overlay_legend_lbl.setText(
-            marker + UITexts.DUPLICATE_OVERLAY_TOP_LEGEND.format(name=top_name))
+            marker + i18nc("@label", "Top: %1", top_name))
         self.overlay_legend_lbl.setStyleSheet(f"font-size: 10px; {top_style}")
         self.overlay_legend_lbl.setToolTip(top_name)
         self.overlay_bottom_legend_lbl.setText(
-            marker + UITexts.DUPLICATE_OVERLAY_BOTTOM_LEGEND.format(name=bottom_name))
+            marker + i18nc("@label", "Bottom: %1", bottom_name))
         self.overlay_bottom_legend_lbl.setStyleSheet(
             f"font-size: 10px; {bottom_style}")
         self.overlay_bottom_legend_lbl.setToolTip(bottom_name)
@@ -1187,7 +1200,7 @@ class DuplicateManagerDialog(QDialog):
                     dup.ai_similarity if dup.ai_similarity is not None else -1)
                 ai_item.setText(
                     str(dup.ai_similarity) if dup.ai_similarity is not None
-                    else UITexts.DUPLICATE_TYPE_MISSING)
+                    else i18nc("@label", "—"))
                 ai_item.setTextAlignment(Qt.AlignCenter)
                 ai_color = self._ai_similarity_color(dup.ai_similarity)
                 if ai_color:
@@ -1228,10 +1241,10 @@ class DuplicateManagerDialog(QDialog):
         """
         method = getattr(dup, 'method', DUPLICATE_METHOD_HASH)
         if method == DUPLICATE_METHOD_BOTH:
-            return UITexts.DUPLICATE_TYPE_BOTH
+            return i18nc("@label", "Both")
         if method == DUPLICATE_METHOD_AI:
-            return UITexts.DUPLICATE_TYPE_AI
-        return UITexts.DUPLICATE_TYPE_HASH
+            return i18nc("@label", "Similar")
+        return i18nc("@label", "Duplicate")
 
     def _type_color(self, dup):
         """
@@ -1364,11 +1377,15 @@ class DuplicateManagerDialog(QDialog):
         #     if method == DUPLICATE_METHOD_AI:
         #         self.btn_overwrite.setEnabled(False)
         #         self.btn_overwrite.setToolTip(
-        #             UITexts.DUPLICATE_AI_OVERWRITE_DISABLED_TOOLTIP)
+        #             i18nc("@info:tooltip",
+        #                   "Overwrite is only available for duplicates (hash % is present). "
+        #                   "Similar images may differ."))
         #     else:
         #         self.btn_overwrite.setEnabled(True)
         #         self._set_button_shortcut_tooltip(
-        #             self.btn_overwrite, UITexts.DUPLICATE_OVERWRITE_TOOLTIP,
+        #             self.btn_overwrite,
+        #             i18nc("@info:tooltip",
+        #                   "Rename the selected image to the name of the other one, replacing it"),
         #             "dup_overwrite")
 
         # Reset all overlay controls before loading the new pair.
@@ -1448,7 +1465,7 @@ class DuplicateManagerDialog(QDialog):
         dir_lbl = pane_widget.dir_lbl
 
         if not os.path.exists(path):
-            size_lbl.setText(UITexts.FILE_NOT_FOUND)
+            size_lbl.setText(i18nc("@info", "File not found"))
             res_lbl.setText("N/A")
             pane.controller.update_list([], 0)  # Clear pane
             pane.controller.load_image()
@@ -1473,11 +1490,10 @@ class DuplicateManagerDialog(QDialog):
         disable_linking = is_animated or is_invalid
 
         # Update size and resolution labels independently
-        size_lbl.setText(UITexts.DUPLICATE_SIZE_LABEL.format(size=size_str))
+        size_lbl.setText(i18nc("@label", "Size: %1", size_str))
         pixmap = pane.controller.pixmap_original
         if not pixmap.isNull():
-            res_lbl.setText(UITexts.DUPLICATE_RESOLUTION_LABEL.format(
-                width=pixmap.width(), height=pixmap.height()))
+            res_lbl.setText(i18nc("@label", "Resolution: %1x%2", pixmap.width(), pixmap.height()))
         else:
             res_lbl.setText("N/A")
 
@@ -1504,27 +1520,27 @@ class DuplicateManagerDialog(QDialog):
         menu = QMenu(self)
 
         action_view = menu.addAction(
-            QIcon.fromTheme("image-x-generic"), UITexts.CONTEXT_MENU_VIEW)
+            QIcon.fromTheme("image-x-generic"), i18nc("@action:inmenu", "View"))
         action_view.triggered.connect(
             lambda: self.main_win.open_viewer_for_path(path))
         menu.addSeparator()
 
         # Open with...
         open_menu = menu.addMenu(
-            QIcon.fromTheme("document-open"), UITexts.CONTEXT_MENU_OPEN)
+            QIcon.fromTheme("document-open"), i18nc("@title:menu", "Open"))
         self.main_win.populate_open_with_submenu(open_menu, path)
 
         # Open location with the main application
         action_open_bagheeraview = menu.addAction(
             QIcon.fromTheme("system-run"),
-            UITexts.CONTEXT_MENU_OPEN_BAGHEERAVIEW)
+            i18nc("@action:inmenu", "Open location with BagheeraView"))
         action_open_bagheeraview.triggered.connect(
             lambda: self._open_location_in_bagheeraview(path))
 
         # Open location with Dolphin
         action_open_default_app = menu.addAction(
             QIcon.fromTheme("system-run"),
-            UITexts.CONTEXT_MENU_OPEN_DEFAULT_APP)
+            i18nc("@action:inmenu", "Open location with Dolphin"))
         # action_open_default_app.triggered.connect(
         #     lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path))))
         action_open_default_app.triggered.connect(
@@ -1541,15 +1557,15 @@ class DuplicateManagerDialog(QDialog):
 
         # Clipboard
         clip_menu = menu.addMenu(
-            QIcon.fromTheme("edit-copy"), UITexts.CONTEXT_MENU_CLIPBOARD)
+            QIcon.fromTheme("edit-copy"), i18nc("@title:menu", "Clipboard"))
 
         action_copy_image = clip_menu.addAction(
-            QIcon.fromTheme("image-x-generic"), UITexts.VIEWER_MENU_COPY_IMAGE)
+            QIcon.fromTheme("image-x-generic"), i18nc("@action:inmenu", "Copy Image to Clipboard"))
         action_copy_image.triggered.connect(
             lambda: QApplication.clipboard().setImage(QImage(path)))
 
         action_copy_path = clip_menu.addAction(
-            QIcon.fromTheme("document-properties"), UITexts.VIEWER_MENU_COPY_PATH)
+            QIcon.fromTheme("document-properties"), i18nc("@action:inmenu", "Copy File Path"))
         action_copy_path.triggered.connect(
             lambda: QApplication.clipboard().setText(path))
 
@@ -1558,13 +1574,13 @@ class DuplicateManagerDialog(QDialog):
         # Trash / Delete
         action_trash = menu.addAction(
             QIcon.fromTheme("user-trash"),
-            self._menu_text(UITexts.CONTEXT_MENU_TRASH, "move_to_trash"))
+            self._menu_text(i18nc("@action:inmenu", "Move to Trash"), "move_to_trash"))
         action_trash.triggered.connect(
             lambda: self._handle_action(delete_path=path, permanent=False))
 
         action_delete = menu.addAction(
             QIcon.fromTheme("edit-delete"),
-            self._menu_text(UITexts.CONTEXT_MENU_DELETE, "delete_permanently"))
+            self._menu_text(i18nc("@action:inmenu", "Delete"), "delete_permanently"))
         action_delete.triggered.connect(
             lambda: self._handle_permanent_delete(path))
 
@@ -1573,7 +1589,7 @@ class DuplicateManagerDialog(QDialog):
         # Properties
         action_props = menu.addAction(
             QIcon.fromTheme("document-properties"),
-            UITexts.CONTEXT_MENU_PROPERTIES)
+            i18nc("@action:inmenu", "Properties"))
         action_props.triggered.connect(
             lambda: self._show_properties(path, pane))
 
@@ -1757,9 +1773,9 @@ class DuplicateManagerDialog(QDialog):
         """
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Warning)
-        confirm.setText(UITexts.CONFIRM_DELETE_TEXT)
+        confirm.setText(i18nc("@info", "Do you want to permanently delete this image?"))
         confirm.setInformativeText(
-            UITexts.CONFIRM_DELETE_INFO.format(os.path.basename(path)))
+            i18nc("@info", "File: %1\n\nThis action CANNOT be undone.", os.path.basename(path)))
         confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         confirm.setDefaultButton(QMessageBox.No)
         if confirm.exec() == QMessageBox.Yes:
@@ -1937,7 +1953,7 @@ class DuplicateManagerDialog(QDialog):
         if not source or not target or not os.path.exists(source) \
                 or not os.path.exists(target):
             QMessageBox.warning(
-                self, UITexts.WARNING, UITexts.DUPLICATE_OVERWRITE_NO_SELECTION)
+                self, i18nc("@title:window", "Warning"), i18nc("@info", "Both images must exist to overwrite."))
             return
 
         try:
@@ -1947,14 +1963,22 @@ class DuplicateManagerDialog(QDialog):
             # expose the helper (tests or partial environments).
             final = target
 
-        text = UITexts.DUPLICATE_OVERWRITE_CONFIRM_TEXT.format(
-            source=source, target=target)
+        text = i18nc(
+            "@info",
+            "The image:\n"
+            "%1\n"
+            "will be renamed to:\n"
+            "%2\n"
+            "replacing the existing file, which will be moved to the trash first.\n"
+            "\n"
+            "Continue?",
+            source,
+            target)
         if os.path.splitext(source)[1].lower() != os.path.splitext(target)[1].lower():
-            text += "\n\n" + UITexts.DUPLICATE_OVERWRITE_CONFIRM_EXT_NOTE.format(
-                final=final, target=target)
+            text += "\n\n" + i18nc("@info", "Note: the extensions differ. The final file will be:\n%1", final)
 
         reply = QMessageBox.question(
-            self, UITexts.DUPLICATE_OVERWRITE_CONFIRM_TITLE, text,
+            self, i18nc("@title:window", "Confirm overwrite"), text,
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if reply != QMessageBox.Yes:
             return
@@ -1973,8 +1997,8 @@ class DuplicateManagerDialog(QDialog):
             for p in affected:
                 self._restore_pending(p)
             QMessageBox.critical(
-                self, UITexts.ERROR,
-                UITexts.DUPLICATE_OVERWRITE_ERROR.format(error=e))
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "Could not overwrite the image: %1", e))
             return
 
         self.duplicates = [d for d in self.duplicates if d not in affected]
@@ -2077,8 +2101,8 @@ class DuplicateManagerDialog(QDialog):
         reinserted in the list at their original positions.
         """
         if not self._ignore_history:
-            QMessageBox.information(self, UITexts.INFO,
-                                    UITexts.DUPLICATE_UNDO_IGNORE_NOTHING)
+            QMessageBox.information(self, i18nc("@title:window", "Info"),
+                                    i18nc("@info", "There is no ignore action to undo."))
             return
 
         entry = self._ignore_history.pop()
@@ -2096,8 +2120,8 @@ class DuplicateManagerDialog(QDialog):
             restored.append(dup)
 
         if failed:
-            QMessageBox.warning(self, UITexts.WARNING,
-                                UITexts.DUPLICATE_UNDO_IGNORE_MISSING)
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"),
+                                i18nc("@info", "Some pairs could not be restored because one of their files no longer exists."))
         if not restored:
             return
 
@@ -2193,8 +2217,8 @@ class DuplicateManagerDialog(QDialog):
             inferred = self._ignore_deduced(set(ignored), new_keys)
 
         if failed:
-            QMessageBox.warning(self, UITexts.ERROR,
-                                UITexts.DUPLICATE_IGNORE_ERROR)
+            QMessageBox.warning(self, i18nc("@title:window", "Error"),
+                                i18nc("@info", "Could not save the ignored pair. Check that both files are accessible."))
         if not ignored:
             return False
 
@@ -2206,7 +2230,7 @@ class DuplicateManagerDialog(QDialog):
         self._reselect_after_change(current_row)
         if inferred:
             self._show_notice(
-                UITexts.DUPLICATE_INFERRED_IGNORES.format(count=len(inferred)))
+                i18nc("@label", "%1 more pairs ignored by deduction", len(inferred)))
         return True
 
     def _store_ignored(self, dup):
@@ -2296,8 +2320,7 @@ class DuplicateManagerDialog(QDialog):
         item = SortKeyItem(str(group_id) if pairs > 1 else "-")
         item.setData(SORT_KEY_ROLE, group_id)
         item.setTextAlignment(Qt.AlignCenter)
-        item.setToolTip(UITexts.DUPLICATE_GROUP_TOOLTIP.format(
-            group=group_id, files=files, pairs=pairs))
+        item.setToolTip(i18nc("@info:tooltip", "Group %1: %2 images, %3 pairs", group_id, files, pairs))
         return item
 
     def _update_keep_group_button(self):
@@ -2356,8 +2379,8 @@ class DuplicateManagerDialog(QDialog):
             if permanent is not True:
                 if APP_CONFIG.get("duplicate_confirm_delete", True):
                     reply = QMessageBox.question(
-                        self, UITexts.CONFIRM_TRASH_TITLE,
-                        UITexts.CONFIRM_TRASH_TEXT,
+                        self, i18nc("@title:window", "Move to Trash"),
+                        i18nc("@info", "Do you want to move this image to the trash?"),
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if reply != QMessageBox.Yes:
                         return
@@ -2367,8 +2390,8 @@ class DuplicateManagerDialog(QDialog):
             self.main_win.delete_file_by_path(delete_path, permanent=permanent)
             if os.path.exists(delete_path):
                 QMessageBox.warning(
-                    self, UITexts.ERROR,
-                    UITexts.ERROR_DELETING_FILE.format(delete_path))
+                    self, i18nc("@title:window", "Error"),
+                    i18nc("@info", "Error trying to delete file:\n%1", delete_path))
                 return
 
             # Only unmark once the file is really gone.

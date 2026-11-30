@@ -363,6 +363,15 @@ support. Initial supported languages include:
 > **Note:** Following development consistency standards, all source code labels
 > and developer logs are maintained in English.
 
+Translations follow the KDE (KI18n) conventions: user-visible strings are
+written in English in the code and wrapped in `i18nc("@context", "Text %1",
+value)` (or `i18n`, `i18np`, `i18ncp`), and each application has its own
+gettext catalog in `po/<lang>/<app>.po`. `Messages.sh` extracts the messages
+(KDE *scripty* style) and `po/update_translations.sh` merges them into the
+`.po` files and compiles the `.mo` catalogs for running from the source tree
+(`--compile-only` just compiles). Package builds compile them automatically
+(requires `msgfmt` from gettext).
+
 ### ⚙️ Configuration & Persistence
 
 BagheeraView is built for workflow continuity. The application stores the

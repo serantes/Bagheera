@@ -4,8 +4,8 @@ from unittest.mock import Mock
 from PySide6.QtWidgets import QApplication, QMenu
 
 from bagheeraview.core.app import MainWindow
-from bagheeraview.core.constants import UITexts
 from bagheeraview.core.imageviewer import ImageViewer
+from bagheeraview.core.i18n import i18nc
 
 
 def test_reverse_image_search_menu_actions_select_expected_engines():
@@ -19,12 +19,12 @@ def test_reverse_image_search_menu_actions_select_expected_engines():
 
     actions = menu.actions()
     assert [action.text() for action in actions] == [
-        UITexts.REVERSE_IMAGE_SEARCH_ALL,
+        i18nc("@label", "All available"),
         "",
-        UITexts.REVERSE_IMAGE_SEARCH_BING,
-        UITexts.REVERSE_IMAGE_SEARCH_GOOGLE,
-        UITexts.REVERSE_IMAGE_SEARCH_TINEYE,
-        UITexts.REVERSE_IMAGE_SEARCH_YANDEX,
+        i18nc("@label", "Bing"),
+        i18nc("@label", "Google"),
+        i18nc("@label", "TinEye"),
+        i18nc("@label", "Yandex"),
     ]
 
     actions[0].trigger()

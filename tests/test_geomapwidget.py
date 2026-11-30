@@ -14,7 +14,8 @@ from PySide6.QtWidgets import (
 )
 
 from bagheeraview.core.app import AppShortcutController
-from bagheeraview.core import geolocation, geomapwidget, widgets
+from bagheeraview.core import geolocation, geomapwidget
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture
@@ -535,7 +536,7 @@ def test_copy_location_dialog_lists_searched_coordinate_without_photo_name(
         ungeolocated_count=1)
 
     assert displayed_choices == [
-        widgets.UITexts.MAP_SEARCH_COORDINATE.format(5.0, 6.0),
+        i18nc("@label", "Searched coordinates — %1, %2", format(5.0, ".6f"), format(6.0, ".6f")),
         "first.jpg — 10.000000, 20.000000",
     ]
     assert choice == ((5.0, 6.0), True)
@@ -587,7 +588,7 @@ def test_google_maps_lists_manual_placeholder_first(app, monkeypatch):
     map_widget._open_google_maps()
 
     assert prompts == [
-        geomapwidget.UITexts.MAP_SEARCH_COORDINATE.format(50.0, 60.0),
+        i18nc("@label", "Searched coordinates — %1, %2", format(50.0, ".6f"), format(60.0, ".6f")),
         "first.jpg — 10.000000, 20.000000",
         "second.jpg — 30.000000, 40.000000",
     ]
@@ -695,7 +696,7 @@ def test_coordinate_button_shows_search_marker_and_falls_back_to_nominatim(
     map_widget.btn_go_to_coordinates.click()
     QTimer.singleShot(1000, loop.quit)
     loop.exec()
-    assert map_widget.status_lbl.text() == widgets.UITexts.MAP_SEARCH_NOT_FOUND
+    assert map_widget.status_lbl.text() == i18nc("@info", "No matching location found.")
     assert len(scripts) == 2
 
 

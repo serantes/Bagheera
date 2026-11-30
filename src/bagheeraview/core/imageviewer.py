@@ -35,9 +35,10 @@ from .constants import (
     DEFAULT_OBJECT_BOX_COLOR, DEFAULT_LANDMARK_BOX_COLOR, ICON_THEME_VIEWER,
     ICON_THEME_VIEWER_FALLBACK, KWINOUTPUTCONFIG_PATH,
     VIEWER_AUTO_RESIZE_WINDOW_DEFAULT, VIEWER_FORM_MARGIN, VIEWER_LABEL,
-    VIEWER_WHEEL_SPEED_DEFAULT, XATTR_NAME, ZOOM_DESKTOP_RATIO, UITexts,
+    VIEWER_WHEEL_SPEED_DEFAULT, XATTR_NAME, ZOOM_DESKTOP_RATIO,
     AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, HAVE_IMAGEHASH
 )
+from .i18n import i18nc
 from .imagecontroller import ImageController
 from .widgets import FaceNameInputWidget, TagSelectorDialog
 from .utils import PowerManager
@@ -103,6 +104,18 @@ def _kscreen_primary_screen(screens):
     raise ValueError("KDE did not report a primary screen")
 
 
+def region_type_label(region_type):
+    """Return the translated name of a region type such as "Face" or "Pet"."""
+    labels = {
+        "face": i18nc("@item:intext region type", "Face"),
+        "pet": i18nc("@item:intext region type", "Pet"),
+        "body": i18nc("@item:intext region type", "Body"),
+        "object": i18nc("@item:intext region type", "Object"),
+        "landmark": i18nc("@item:intext region type", "Landmark"),
+    }
+    return labels.get(str(region_type).lower(), str(region_type))
+
+
 def rating_menu_label(rating, font=None):
     """Return a star representation when the current font supports it."""
     metrics = QFontMetrics(font or QApplication.font())
@@ -145,20 +158,20 @@ class FaceNameDialog(QDialog):
                  region_type="Face"):
         super().__init__(parent)
         if region_type == "Pet":
-            self.setWindowTitle(UITexts.ADD_PET_TITLE)
-            layout_label = UITexts.ADD_PET_LABEL
+            self.setWindowTitle(i18nc("@title:window", "Add Pet"))
+            layout_label = i18nc("@label", "Name:")
         elif region_type == "Body":
-            self.setWindowTitle(UITexts.ADD_BODY_TITLE)
-            layout_label = UITexts.ADD_BODY_LABEL
+            self.setWindowTitle(i18nc("@title:window", "Add Body"))
+            layout_label = i18nc("@label", "Name:")
         elif region_type == "Object":
-            self.setWindowTitle(UITexts.ADD_OBJECT_TITLE)
-            layout_label = UITexts.ADD_OBJECT_LABEL
+            self.setWindowTitle(i18nc("@title:window", "Add Object"))
+            layout_label = i18nc("@label", "Name:")
         elif region_type == "Landmark":
-            self.setWindowTitle(UITexts.ADD_LANDMARK_TITLE)
-            layout_label = UITexts.ADD_LANDMARK_LABEL
+            self.setWindowTitle(i18nc("@title:window", "Add Landmark"))
+            layout_label = i18nc("@label", "Name:")
         else:
-            self.setWindowTitle(UITexts.ADD_FACE_TITLE)
-            layout_label = UITexts.ADD_FACE_LABEL
+            self.setWindowTitle(i18nc("@title:window", "Add Face"))
+            layout_label = i18nc("@label", "Name:")
         self.setMinimumWidth(350)
         self.main_win = main_win
 
@@ -298,7 +311,7 @@ class FastTagManager:
         if mru_tags_to_show and current_tags:
             menu.addSeparator()
 
-        menu.addAction(UITexts.QUICK_TAG_ADD_TAG).triggered.connect(
+        menu.addAction(i18nc("@action:inmenu", "Add tag")).triggered.connect(
             lambda: self.show_quick_tag_add_tag_dialog() if self else None)
 
         menu.addSeparator()
@@ -335,7 +348,7 @@ class FastTagManager:
         try:
             controller.toggle_tag(tag_name, is_checked)
         except Exception as e:
-            QMessageBox.critical(self.viewer, UITexts.ERROR, str(e))
+            QMessageBox.critical(self.viewer, i18nc("@title:window", "Error"), str(e))
         self.viewer.update_status_bar()
         if self.main_win:
             if is_checked:
@@ -484,23 +497,23 @@ class FilmStripWidget(QListWidget):
 
         # Clipboard Submenu
         clipboard_menu = menu.addMenu(
-            QIcon.fromTheme("edit-copy"), UITexts.CONTEXT_MENU_CLIPBOARD)
+            QIcon.fromTheme("edit-copy"), i18nc("@title:menu", "Clipboard"))
 
         # Copy Image
         action_copy_image = clipboard_menu.addAction(
-            QIcon.fromTheme("image-x-generic"), UITexts.VIEWER_MENU_COPY_IMAGE)
+            QIcon.fromTheme("image-x-generic"), i18nc("@action:inmenu", "Copy Image to Clipboard"))
         action_copy_image.triggered.connect(self._copy_image_to_clipboard)
         if len(selected_items) > 1:
             action_copy_image.setEnabled(False)
 
         # Copy Path
         action_copy_path = clipboard_menu.addAction(
-            QIcon.fromTheme("document-properties"), UITexts.VIEWER_MENU_COPY_PATH)
+            QIcon.fromTheme("document-properties"), i18nc("@action:inmenu", "Copy File Path"))
         action_copy_path.triggered.connect(self._copy_path_to_clipboard)
 
         # Copy Directory Path
         action_copy_dir = clipboard_menu.addAction(
-            QIcon.fromTheme("folder"), UITexts.CONTEXT_MENU_COPY_DIR)
+            QIcon.fromTheme("folder"), i18nc("@action:inmenu", "Copy Directory Path"))
         action_copy_dir.triggered.connect(self._copy_dir_to_clipboard)
 
         menu.exec(event.globalPos())
@@ -1128,11 +1141,11 @@ class FaceCanvas(QLabel):
                 if (event.modifiers() & Qt.ControlModifier) or is_middle:
                     APP_CONFIG["last_region_name"] = ""
                     menu = QMenu(self)
-                    action_face = menu.addAction(UITexts.TYPE_FACE)
-                    action_pet = menu.addAction(UITexts.TYPE_PET)
-                    action_body = menu.addAction(UITexts.TYPE_BODY)
-                    action_object = menu.addAction(UITexts.TYPE_OBJECT)
-                    action_landmark = menu.addAction(UITexts.TYPE_LANDMARK)
+                    action_face = menu.addAction(i18nc("@action:inmenu", "Face"))
+                    action_pet = menu.addAction(i18nc("@action:inmenu", "Pet"))
+                    action_body = menu.addAction(i18nc("@action:inmenu", "Body"))
+                    action_object = menu.addAction(i18nc("@action:inmenu", "Object"))
+                    action_landmark = menu.addAction(i18nc("@action:inmenu", "Landmark"))
                     # Show menu at mouse release position
                     res = menu.exec(event.globalPosition().toPoint())
                     if res == action_pet:
@@ -2629,8 +2642,8 @@ class ImageViewer(QWidget):
         base_name, extension = os.path.splitext(old_filename)
 
         new_base, ok = QInputDialog.getText(
-            self, UITexts.RENAME_VIEWER_TITLE,
-            UITexts.RENAME_VIEWER_TEXT.format(old_filename),
+            self, i18nc("@title:window", "Rename File"),
+            i18nc("@label:textbox", "New name for '%1':", old_filename),
             QLineEdit.Normal, base_name
         )
 
@@ -2652,9 +2665,8 @@ class ImageViewer(QWidget):
                 self.movie = None
 
             if os.path.exists(new_path):
-                QMessageBox.warning(self, UITexts.ERROR,
-                                    UITexts.RENAME_VIEWER_ERROR_EXISTS.format(
-                                        new_filename))
+                QMessageBox.warning(self, i18nc("@title:window", "Error"),
+                                    i18nc("@info", "File '%1' already exists.", new_filename))
                 return
 
             try:
@@ -2667,8 +2679,8 @@ class ImageViewer(QWidget):
                 self.update_title()
             except Exception as e:
                 QMessageBox.critical(self,
-                                     UITexts.RENAME_VIEWER_ERROR_SYSTEM,
-                                     UITexts.RENAME_VIEWER_ERROR_TEXT.format(str(e)))
+                                     i18nc("@title:window", "System Error"),
+                                     i18nc("@info", "Could not rename file: %1", str(e)))
 
     def toggle_crop_mode(self):
         """Toggles the crop selection mode."""
@@ -2680,7 +2692,7 @@ class ImageViewer(QWidget):
             if self.active_pane.crop_mode:
                 self.active_pane.canvas.setCursor(Qt.CrossCursor)
                 self.sb_info_label.setText(
-                    f"{self.sb_info_label.text()}{UITexts.CROP_INDICATOR}")
+                    f"{self.sb_info_label.text()}{i18nc("@label", " [CROP]")}")
             else:
                 self.active_pane.canvas.setCursor(Qt.ArrowCursor)
                 self.update_status_bar()
@@ -2688,12 +2700,12 @@ class ImageViewer(QWidget):
     def show_crop_menu(self, global_pos):
         """Shows a context menu for the crop selection."""
         menu = QMenu(self)
-        save_action = menu.addAction(UITexts.VIEWER_MENU_SAVE_CROP)
+        save_action = menu.addAction(i18nc("@action:inmenu", "Save Selection..."))
         similar_action = None
         if HAVE_IMAGEHASH and self.main_win:
             similar_action = menu.addAction(
-                QIcon.fromTheme("edit-find"), UITexts.MENU_FIND_SIMILAR)
-        cancel_action = menu.addAction(UITexts.CLOSE)
+                QIcon.fromTheme("edit-find"), i18nc("@action:inmenu", "Find similar images"))
+        cancel_action = menu.addAction(i18nc("@action:inmenu", "Close"))
 
         res = menu.exec(global_pos)
         if res == save_action:
@@ -2703,8 +2715,8 @@ class ImageViewer(QWidget):
             path = (self.active_pane.controller.get_current_path()
                     if self.active_pane else None)
             if cropped is None or not path:
-                QMessageBox.warning(self, UITexts.ERROR,
-                                    UITexts.SIMILAR_SEARCH_INVALID_SELECTION)
+                QMessageBox.warning(self, i18nc("@title:window", "Error"),
+                                    i18nc("@info", "The selected area contains no image."))
                 return
             self.main_win.find_similar_images(path, query_image=cropped)
         elif res == cancel_action:
@@ -2742,7 +2754,8 @@ class ImageViewer(QWidget):
 
         default_dir = os.path.dirname(self.controller.get_current_path())
         file_name, _ = QFileDialog.getSaveFileName(
-            self, UITexts.SAVE_CROP_TITLE, default_dir, UITexts.SAVE_CROP_FILTER)
+            self, i18nc("@title:window", "Save Cropped Image"), default_dir,
+            i18nc("@item:inlistbox", "Images (*.jpg *.jpeg *.png *.bmp *.webp)"))
 
         if file_name:
             cropped.save(file_name)
@@ -2755,9 +2768,9 @@ class ImageViewer(QWidget):
         title = f"{VIEWER_LABEL} - {os.path.basename(
             self.controller.get_current_path())}"
         if self.slideshow_manager.is_running():
-            title += UITexts.VIEWER_TITLE_SLIDESHOW
+            title += i18nc("@title:window", " [Slideshow]")
         if self.movie and self.movie.state() == QMovie.Paused:
-            title += UITexts.VIEWER_TITLE_PAUSED
+            title += i18nc("@title:window", " [Paused]")
         self.setWindowTitle(title)
 
     def update_status_bar(self, metadata=None, index=None):
@@ -2783,13 +2796,13 @@ class ImageViewer(QWidget):
         info_text = f"{w} x {h} px  |  {zoom}%"
 
         if len(self.panes) > 1:
-            info_text += UITexts.COMPARE_LINKED \
-                if self.panes_linked else UITexts.COMPARE_UNLINKED
+            info_text += i18nc("@label", " [Linked]") \
+                if self.panes_linked else i18nc("@label", " [Unlinked]")
 
         if self.controller.show_regions and hasattr(self, '_next_region_type') \
            and self._next_region_type:
-            type_text = getattr(UITexts, f"TYPE_{self._next_region_type.upper()}")
-            info_text += f"  |  {UITexts.NEXT_AREA.format(type_text)}"
+            type_text = region_type_label(self._next_region_type)
+            info_text += f"  |  {i18nc("@label", "Next region: %1", type_text)}"
 
         self.sb_info_label.setText(info_text)
 
@@ -2986,8 +2999,8 @@ class ImageViewer(QWidget):
     def set_slideshow_interval(self):
         """Opens a dialog to set the slideshow interval in seconds."""
         val, ok = QInputDialog.getInt(self,
-                                      UITexts.SLIDESHOW_INTERVAL_TITLE,
-                                      UITexts.SLIDESHOW_INTERVAL_TEXT,
+                                      i18nc("@title:window", "Slideshow Interval"),
+                                      i18nc("@label:spinbox", "Seconds:"),
                                       self.slideshow_manager.get_interval() // 1000,
                                       1, 3600)
         if ok:
@@ -3036,12 +3049,12 @@ class ImageViewer(QWidget):
             return False
 
         menu = QMenu(self)
-        action_del = menu.addAction(UITexts.DELETE_AREA_TITLE)
-        action_ren = menu.addAction(UITexts.RENAME_REGION_TITLE)
+        action_del = menu.addAction(i18nc("@action:inmenu", "Delete region"))
+        action_ren = menu.addAction(i18nc("@action:inmenu", "Rename region"))
         action_remove_recognition = None
         if clicked_face.get("type", "Face") == "Face":
             action_remove_recognition = menu.addAction(
-                UITexts.REMOVE_PERSON_RECOGNITION_DATA)
+                i18nc("@action:inmenu", "Delete person recognition data"))
         res = menu.exec(event.globalPos())
 
         if res == action_del:
@@ -3090,9 +3103,9 @@ class ImageViewer(QWidget):
         current_path = self.controller.get_current_path()
         removed = bool(current_path) and PersonRecognitionDB.get_instance(
         ).remove_face_for_region(current_path, face_region)
-        message = (UITexts.PERSON_RECOGNITION_DATA_REMOVED if removed else
-                   UITexts.PERSON_RECOGNITION_DATA_NOT_FOUND)
-        QMessageBox.information(self, UITexts.PERSON_RECOGNITION_TITLE, message)
+        message = (i18nc("@label", "Person recognition data deleted.") if removed else
+                   i18nc("@info", "No person recognition data was found for this region."))
+        QMessageBox.information(self, i18nc("@title:window", "Person recognition"), message)
 
     def rename_face(self, face_to_rename):
         """Opens a dialog to rename a specific face/area."""
@@ -3118,7 +3131,7 @@ class ImageViewer(QWidget):
 
         new_full_tag, updated_history, ok = FaceNameDialog.get_name(
             self, history, current_name, main_win=self.main_win,
-            region_type=region_type, title=UITexts.RENAME_REGION)
+            region_type=region_type, title=i18nc("@label", "Rename"))
 
         if ok and new_full_tag and new_full_tag != current_name:
             # Remove old tag if it's not used by other faces
@@ -3151,7 +3164,7 @@ class ImageViewer(QWidget):
                     self._update_person_recognition_for_face(
                         face_to_rename, new_full_tag)
             except Exception as e:
-                QMessageBox.critical(self, UITexts.ERROR, str(e))
+                QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
             if self.canvas:
                 self.canvas.update()
 
@@ -3219,7 +3232,7 @@ class ImageViewer(QWidget):
         menu = QMenu(self)
 
         view_action = {
-            "text": UITexts.CONTEXT_MENU_VIEW,
+            "text": i18nc("@action:inmenu", "View"),
             "slot": self._open_current_image_in_viewer,
             "icon": "image-x-generic",
             "enabled": bool(
@@ -3233,14 +3246,14 @@ class ImageViewer(QWidget):
             menu_structure = [
                 view_action,
                 "separator",
-                {"text": UITexts.VIEWER_MENU_STOP_SLIDESHOW if is_fwd
-                 else UITexts.VIEWER_MENU_START_SLIDESHOW, "action": "slideshow",
+                {"text": i18nc("@action:inmenu", "Stop Slideshow") if is_fwd
+                 else i18nc("@action:inmenu", "Start Slideshow"), "action": "slideshow",
                  "icon": "media-playback-stop" if is_fwd else "media-playback-start"},
-                {"text": UITexts.VIEWER_MENU_STOP_REVERSE_SLIDESHOW if is_rev
-                 else UITexts.VIEWER_MENU_START_REVERSE_SLIDESHOW,
+                {"text": i18nc("@action:inmenu", "Stop Reverse Slideshow") if is_rev
+                 else i18nc("@action:inmenu", "Start Reverse Slideshow"),
                  "action": "slideshow_reverse",
                  "icon": "media-playback-stop" if is_rev else "media-seek-backward"},
-                {"text": UITexts.VIEWER_MENU_SET_INTERVAL,
+                {"text": i18nc("@action:inmenu", "Set Interval..."),
                  "slot": self.set_slideshow_interval, "icon": "preferences-system-time"}
             ]
 
@@ -3250,30 +3263,30 @@ class ImageViewer(QWidget):
             is_rev = self.slideshow_manager.is_reverse()
 
             slideshow_submenu = [
-                {"text": UITexts.VIEWER_MENU_STOP_SLIDESHOW if is_fwd
-                 else UITexts.VIEWER_MENU_START_SLIDESHOW, "action": "slideshow",
+                {"text": i18nc("@action:inmenu", "Stop Slideshow") if is_fwd
+                 else i18nc("@action:inmenu", "Start Slideshow"), "action": "slideshow",
                  "icon": "media-playback-stop" if is_fwd else "media-playback-start"},
-                {"text": UITexts.VIEWER_MENU_STOP_REVERSE_SLIDESHOW if is_rev
-                 else UITexts.VIEWER_MENU_START_REVERSE_SLIDESHOW,
+                {"text": i18nc("@action:inmenu", "Stop Reverse Slideshow") if is_rev
+                 else i18nc("@action:inmenu", "Start Reverse Slideshow"),
                  "action": "slideshow_reverse",
                  "icon": "media-playback-stop" if is_rev else "media-seek-backward"},
-                {"text": UITexts.VIEWER_MENU_SET_INTERVAL,
+                {"text": i18nc("@action:inmenu", "Set Interval..."),
                  "slot": self.set_slideshow_interval, "icon": "preferences-system-time"}
             ]
 
             menu_structure = [
                 view_action,
                 "separator",
-                {"text": UITexts.CONTEXT_MENU_OPEN, "icon": "document-open",
+                {"text": i18nc("@action:inmenu", "Open"), "icon": "document-open",
                  "dynamic_submenu": self._populate_open_with_menu},
-                {"text": UITexts.CONTEXT_MENU_OPEN_SEARCH_LOCATION,
+                {"text": i18nc("@action:inmenu", "Open and search location"),
                  "action": "open_folder", "icon": "folder-search"},
-                {"text": UITexts.REVERSE_IMAGE_SEARCH, "icon": "edit-find",
+                {"text": i18nc("@label", "Reverse Image Search"), "icon": "edit-find",
                  "dynamic_submenu": self._populate_reverse_image_search_menu},
                 "separator",
-                {"text": UITexts.VIEWER_MENU_TAGS,
+                {"text": i18nc("@action:inmenu", "Quick tags"),
                  "action": "fast_tag", "icon": "document-properties"},
-                {"text": UITexts.VIEWER_MENU_RATING, "icon": "rating",
+                {"text": i18nc("@action:inmenu", "Rating"), "icon": "rating",
                  "submenu": [
                     {"text": rating_menu_label(rating),
                      "action": f"rating_{rating}",
@@ -3281,87 +3294,91 @@ class ImageViewer(QWidget):
                     for rating in range(1, 11)
                  ] + [
                     "separator",
-                    {"text": UITexts.DELETE_RATING,
+                    {"text": i18nc("@label", "Delete rating"),
                      "action": "delete_rating"}
                  ]},
-                {"text": UITexts.VIEWER_MENU_DETECT_AREAS,
+                {"text": i18nc("@action:inmenu", "Regions management"),
                  "icon": "edit-image-face-recognize", "submenu": [
-                    {"text": UITexts.VIEWER_MENU_DETECT_FACES,
+                    {"text": i18nc("@action:inmenu", "Detect faces"),
                      "action": "detect_faces",
                      "enabled": bool(AVAILABLE_FACE_ENGINES),
-                     "tooltip": "" if AVAILABLE_FACE_ENGINES else UITexts.NO_FACE_LIBS},
-                    {"text": UITexts.VIEWER_MENU_DETECT_PETS,
+                     "tooltip": "" if AVAILABLE_FACE_ENGINES else i18nc(
+                         "@label",
+                         "No face detection libraries found. Install 'mediapipe' or 'face_recognition'.")},
+                    {"text": i18nc("@action:inmenu", "Detect pets"),
                      "action": "detect_pets",
                      "enabled": bool(AVAILABLE_PET_ENGINES),
-                     "tooltip": "" if AVAILABLE_PET_ENGINES else UITexts.NO_FACE_LIBS},
+                     "tooltip": "" if AVAILABLE_PET_ENGINES else i18nc(
+                         "@label",
+                         "No face detection libraries found. Install 'mediapipe' or 'face_recognition'.")},
                     "separator",
                     {
-                        "text": UITexts.VIEWER_MENU_ADD_FACE,
+                        "text": i18nc("@action:inmenu", "Add face"),
                         "action": "add_face_mode",
                         "icon": "list-add"
                     },
                     {
-                        "text": UITexts.VIEWER_MENU_ADD_PET,
+                        "text": i18nc("@action:inmenu", "Add pet"),
                         "action": "add_pet_mode",
                         "icon": "list-add"
                     },
                     {
-                        "text": UITexts.VIEWER_MENU_ADD_BODY,
+                        "text": i18nc("@action:inmenu", "Add body"),
                         "action": "add_body_mode",
                         "icon": "list-add"
                     },
                     {
-                        "text": UITexts.VIEWER_MENU_ADD_OBJECT,
+                        "text": i18nc("@action:inmenu", "Add object"),
                         "action": "add_object_mode",
                         "icon": "list-add"
                     },
                     {
-                        "text": UITexts.VIEWER_MENU_ADD_LANDMARK,
+                        "text": i18nc("@action:inmenu", "Add landmark"),
                         "action": "add_landmark_mode",
                         "icon": "list-add"
                     },
                     ]},
                 "separator",
-                {"text": UITexts.VIEWER_MENU_MANIPULATE,
+                {"text": i18nc("@action:inmenu", "Manipulate view"),
                  "icon": "transform", "submenu": [
-                    {"text": UITexts.VIEWER_MENU_ROTATE,
+                    {"text": i18nc("@action:inmenu", "Rotate"),
                      "icon": "transform-rotate", "submenu": [
-                        {"text": UITexts.VIEWER_MENU_ROTATE_LEFT,
+                        {"text": i18nc("@action:inmenu", "Left"),
                          "action": "rotate_left", "icon": "object-rotate-left"},
-                        {"text": UITexts.VIEWER_MENU_ROTATE_RIGHT,
+                        {"text": i18nc("@action:inmenu", "Right"),
                          "action": "rotate_right", "icon": "object-rotate-right"}
                         ]},
-                    {"text": UITexts.VIEWER_MENU_FLIP,
+                    {"text": i18nc("@action:inmenu", "Flip"),
                      "icon": "transform-flip", "submenu": [
-                        {"text": UITexts.VIEWER_MENU_FLIP_H,
+                        {"text": i18nc("@action:inmenu", "Horizontal"),
                          "action": "flip_horizontal", "icon": "object-flip-horizontal"},
-                        {"text": UITexts.VIEWER_MENU_FLIP_V,
+                        {"text": i18nc("@action:inmenu", "Vertical"),
                          "action": "flip_vertical", "icon": "object-flip-vertical"}
                         ]}
                     ]},
-                {"text": UITexts.VIEWER_MENU_ZOOM, "icon": "zoom", "submenu": [
-                    {"text": UITexts.VIEWER_MENU_ZOOM_IN,
+                {"text": i18nc("@action:inmenu", "Zoom"), "icon": "zoom", "submenu": [
+                    {"text": i18nc("@action:inmenu", "Zoom In"),
                      "action": "zoom_in", "icon": "zoom-in"},
-                    {"text": UITexts.VIEWER_MENU_ZOOM_OUT,
+                    {"text": i18nc("@action:inmenu", "Zoom Out"),
                      "action": "zoom_out", "icon": "zoom-out"},
                     "separator",
-                    {"text": UITexts.VIEWER_MENU_FIT_SCREEN,
+                    {"text": i18nc("@action:inmenu", "Fit to Screen / Actual Size"),
                      "slot": self.zoom_manager.toggle_fit_to_screen,
                      "icon": "zoom-fit-best"},
                 ]},
                 "separator",
-                {"text": UITexts.VIEWER_MENU_RENAME,
+                {"text": i18nc("@action:inmenu", "Rename"),
                  "action": "rename", "icon": "edit-rename"},
-                {"text": UITexts.CONTEXT_MENU_CLIPBOARD,
+                {"text": i18nc("@action:inmenu", "Clipboard"),
                  "icon": "edit-copy", "submenu": [
-                    {"text": UITexts.VIEWER_MENU_COPY_IMAGE,
+                    {"text": i18nc("@action:inmenu", "Copy Image to Clipboard"),
                      "action": "copy_image", "icon": "image-x-generic"},
-                    {"text": UITexts.VIEWER_MENU_COPY_PATH,
+                    {"text": i18nc("@action:inmenu", "Copy File Path"),
                      "action": "copy_path", "icon": "document-properties"},
-                    {"text": UITexts.CONTEXT_MENU_COPY_DIR,
+                    {"text": i18nc("@action:inmenu", "Copy Directory Path"),
                      "action": "copy_dir_path", "icon": "folder"},
                  ]},
-                {"text": UITexts.VIEWER_MENU_CROP,
+                {"text": i18nc("@action:inmenu", "Crop Mode"),
                  "action": "toggle_crop", "icon": "transform-crop", "checkable": True,
                  "checked": self.crop_mode},
                 "separator",
@@ -3369,8 +3386,8 @@ class ImageViewer(QWidget):
 
             if self.movie:
                 is_paused = self.movie.state() == QMovie.Paused
-                pause_text = UITexts.VIEWER_MENU_RESUME_ANIMATION \
-                    if is_paused else UITexts.VIEWER_MENU_PAUSE_ANIMATION
+                pause_text = i18nc("@action:inmenu", "Resume Animation") \
+                    if is_paused else i18nc("@action:inmenu", "Pause Animation")
                 pause_icon = "media-playback-start" \
                     if is_paused else "media-playback-pause"
                 menu_structure.append(
@@ -3378,29 +3395,29 @@ class ImageViewer(QWidget):
                      "icon": pause_icon})
 
             menu_structure.extend([
-                {"text": UITexts.VIEWER_MENU_SLIDESHOW,
+                {"text": i18nc("@action:inmenu", "Slideshow"),
                  "icon": "view-presentation", "submenu": slideshow_submenu},
                 "separator",
-                {"text": UITexts.SHOW_FACES,
+                {"text": i18nc("@label", "Show Faces && other regions"),
                  "action": "toggle_faces", "icon": "edit-image-face-show",
                  "checkable": True,
                  "checked": self.controller.show_regions if self.controller else False},
-                {"text": UITexts.VIEWER_MENU_SHOW_FILMSTRIP,
+                {"text": i18nc("@action:inmenu", "Show Filmstrip"),
                  "action": "toggle_filmstrip", "icon": "view-filmstrip",
                  "checkable": True, "checked": self.filmstrip.isVisible()},
-                {"text": UITexts.VIEWER_MENU_SHOW_STATUSBAR,
+                {"text": i18nc("@action:inmenu", "Show Status Bar"),
                  "action": "toggle_statusbar", "icon": "view-bottom-panel",
                  "checkable": True, "checked": self.status_bar_container.isVisible()},
                 "separator",
-                {"text": UITexts.VIEWER_MENU_EXIT_FULLSCREEN
-                 if self.isFullScreen() else UITexts.VIEWER_MENU_ENTER_FULLSCREEN,
+                {"text": i18nc("@action:inmenu", "Exit Fullscreen ")
+                 if self.isFullScreen() else i18nc("@action:inmenu", "Fullscreen"),
                  "action": "fullscreen", "icon": "view-fullscreen"
                  if not self.isFullScreen() else "view-restore"},
                 "separator",
-                {"text": UITexts.MENU_TOGGLE_MAIN_WINDOW,
+                {"text": i18nc("@action:inmenu", "Show/Hide Main Window"),
                  "action": "toggle_visibility", "icon": "view-restore"},
                 "separator",
-                {"text": UITexts.CONTEXT_MENU_PROPERTIES,
+                {"text": i18nc("@action:inmenu", "Properties"),
                  "action": "properties", "icon": "document-properties"}
             ])
 
@@ -3588,7 +3605,7 @@ class ImageViewer(QWidget):
             try:
                 self.controller.save_regions()
             except Exception as e:
-                QMessageBox.critical(self, UITexts.ERROR, str(e))
+                QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def run_pet_detection(self):
         """Runs pet detection on the current image."""
@@ -3650,7 +3667,7 @@ class ImageViewer(QWidget):
             try:
                 self.controller.save_regions()
             except Exception as e:
-                QMessageBox.critical(self, UITexts.ERROR, str(e))
+                QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def run_body_detection(self):
         """Runs body detection on the current image."""
@@ -3714,7 +3731,7 @@ class ImageViewer(QWidget):
             try:
                 self.controller.save_regions()
             except Exception as e:
-                QMessageBox.critical(self, UITexts.ERROR, str(e))
+                QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def toggle_filmstrip(self):
         """Shows or hides the filmstrip widget."""

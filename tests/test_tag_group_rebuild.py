@@ -6,6 +6,7 @@ from PySide6.QtCore import QItemSelectionModel
 
 from bagheeraview.core import constants
 from bagheeraview.core.constants import DIR_ROLE, ITEM_TYPE_ROLE, PATH_ROLE
+from bagheeraview.core.i18n import i18nc
 from test_sidebar_tabs import sidebar_window_factory  # noqa: F401
 
 INITIAL_TAGS = (
@@ -63,7 +64,7 @@ def test_tag_edit_moves_image_to_its_new_group(window, tmp_path):
     window.view_mode_combo.setCurrentIndex(
         window.view_mode_combo.findData("tags_person"))
 
-    unclassified = constants.UITexts.GROUP_BY_TAG_UNCLASSIFIED
+    unclassified = i18nc("@label", "Unclassified")
     cases = [
         (["Person/Ana"], [
             ("H", "Person/Ana"), ("T", "a.jpg"),

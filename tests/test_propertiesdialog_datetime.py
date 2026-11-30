@@ -6,8 +6,8 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from bagheeraview.core import propertiesdialog
-from bagheeraview.core.constants import UITexts
 from bagheeraview.core.propertiesdialog import PropertiesDialog
+from bagheeraview.core.i18n import i18nc
 
 
 def _make_dialog(path, monkeypatch):
@@ -35,7 +35,7 @@ def test_modified_date_controls_only_appear_when_exif_time_differs(
     os.utime(path, (exiv_time, exiv_time))
     dialog = _make_dialog(path, monkeypatch)
 
-    assert dialog.assign_exiv_date_button.text() == UITexts.PROPERTIES_ASSIGN_EXIV_DATE
+    assert dialog.assign_exiv_date_button.text() == i18nc("@label", "Assign exiv date")
     assert not dialog.exiv_datetime_edit.isVisible()
     assert not dialog.assign_exiv_date_button.isVisible()
     dialog.close()

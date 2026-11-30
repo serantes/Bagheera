@@ -24,8 +24,8 @@ from PySide6.QtCore import (
     Signal, Slot, Qt, QTimer, QObject, QUrl, QFile, QIODevice, QEvent, QThread
 )
 
-from .constants import UITexts
 from .metadatamanager import MetadataManager, HAVE_EXIV2
+from .i18n import i18nc
 
 
 class CoordinateSearchInput(QLineEdit):
@@ -356,32 +356,32 @@ class GeoMapWidget(QWidget):
         tb = QHBoxLayout()
         tb.setSpacing(4)
 
-        self.btn_googlemaps = QPushButton(UITexts.MAP_OPEN_GOOGLEMAPS)
+        self.btn_googlemaps = QPushButton()
         self.btn_googlemaps.setIcon(QIcon.fromTheme("internet-web-browser"))
-        self.btn_googlemaps.setToolTip(UITexts.MAP_OPEN_GOOGLEMAPS_TOOLTIP)
+        self.btn_googlemaps.setToolTip(i18nc("@info:tooltip", "Open in Google Maps"))
         self.btn_googlemaps.setEnabled(False)
         self.btn_googlemaps.clicked.connect(self._open_google_maps)
         tb.addWidget(self.btn_googlemaps)
 
-        self.btn_edit = QPushButton(UITexts.MAP_SET_LOCATION)
+        self.btn_edit = QPushButton()
         self.btn_edit.setIcon(QIcon.fromTheme("document-edit"))
-        self.btn_edit.setToolTip(UITexts.MAP_SET_LOCATION_TOOLTIP)
+        self.btn_edit.setToolTip(i18nc("@info:tooltip", "Set / edit location"))
         self.btn_edit.setEnabled(False)
         self.btn_edit.clicked.connect(self._start_editing)
         tb.addWidget(self.btn_edit)
 
-        self.btn_copy_location = QPushButton(UITexts.MAP_COPY_LOCATION)
+        self.btn_copy_location = QPushButton()
         self.btn_copy_location.setIcon(QIcon.fromTheme("edit-copy"))
         self.btn_copy_location.setToolTip(
-            UITexts.MAP_COPY_LOCATION_TOOLTIP)
+            i18nc("@info:tooltip", "Copy a selected location to other photos"))
         self.btn_copy_location.setEnabled(False)
         self.btn_copy_location.clicked.connect(
             self._copy_location_to_selected)
         tb.addWidget(self.btn_copy_location)
 
-        self.btn_clear = QPushButton(UITexts.MAP_CLEAR_LOCATION)
+        self.btn_clear = QPushButton()
         self.btn_clear.setIcon(QIcon.fromTheme("edit-delete"))
-        self.btn_clear.setToolTip(UITexts.MAP_CLEAR_LOCATION_TOOLTIP)
+        self.btn_clear.setToolTip(i18nc("@info:tooltip", "Clear GPS location"))
         self.btn_clear.setEnabled(False)
         self.btn_clear.clicked.connect(self._clear_gps_location)
         tb.addWidget(self.btn_clear)
@@ -391,7 +391,7 @@ class GeoMapWidget(QWidget):
         coordinate_row = QHBoxLayout()
         self.coordinate_input = CoordinateSearchInput(self)
         self.coordinate_input.setPlaceholderText(
-            UITexts.MAP_COORDINATES_PLACEHOLDER)
+            i18nc("@info:placeholder", "Coordinates, Plus Code, or place name"))
         self.coordinate_input.search_requested.connect(
             self._go_to_coordinates)
         coordinate_row.addWidget(self.coordinate_input, stretch=1)
@@ -400,13 +400,13 @@ class GeoMapWidget(QWidget):
         self.btn_go_to_coordinates.setIcon(
             QIcon.fromTheme("mark-location", QIcon.fromTheme("map-marker")))
         self.btn_go_to_coordinates.setToolTip(
-            UITexts.MAP_GO_TO_COORDINATES_TOOLTIP)
+            i18nc("@info:tooltip", "Center the map on these coordinates"))
         self.btn_go_to_coordinates.clicked.connect(self._go_to_coordinates)
         coordinate_row.addWidget(self.btn_go_to_coordinates)
         layout.addLayout(coordinate_row)
 
         # ---- Status label ----
-        self.status_lbl = QLabel(UITexts.MAP_NO_SELECTION)
+        self.status_lbl = QLabel(i18nc("@label", "No photo selected."))
         self.status_lbl.setWordWrap(True)
         self.status_lbl.setStyleSheet("color: gray; font-style: italic; font-size: 11px;")
         layout.addWidget(self.status_lbl)
@@ -433,11 +433,11 @@ class GeoMapWidget(QWidget):
         coordinates = parse_coordinates(query)
         if coordinates is None:
             if not query:
-                self._show_geocoding_error(UITexts.MAP_INVALID_COORDINATES)
+                self._show_geocoding_error(i18nc("@label", "No coordinates or place name found."))
                 return
             if self._geocoding_thread is not None:
                 return
-            self.status_lbl.setText(UITexts.MAP_SEARCHING)
+            self.status_lbl.setText(i18nc("@label", "Searching for location…"))
             self.status_lbl.setStyleSheet(
                 "color: gray; font-style: italic;")
             self.btn_go_to_coordinates.setEnabled(False)
@@ -466,10 +466,10 @@ class GeoMapWidget(QWidget):
 
         if error:
             self._show_geocoding_error(
-                UITexts.MAP_SEARCH_ERROR.format(error))
+                i18nc("@info", "Location search failed: %1", error))
             return
         if coordinates is None:
-            self._show_geocoding_error(UITexts.MAP_SEARCH_NOT_FOUND)
+            self._show_geocoding_error(i18nc("@info", "No matching location found."))
             return
         if self.web_view is None:
             return
@@ -522,7 +522,9 @@ class GeoMapWidget(QWidget):
             html = _MAP_HTML.replace(
                 webchannel_tag, f"<script>{_webchannel_script()}</script>")
             html = html.replace(
-                "__MAP_LOAD_FAILED__", json.dumps(UITexts.MAP_LOAD_FAILED))
+                "__MAP_LOAD_FAILED__", json.dumps(i18nc(
+                    "@info",
+                    "Map library could not be loaded. Check your internet connection.")))
             self.web_view.loadFinished.connect(self._on_map_load_finished)
             self.web_view.setHtml(html)
             self._map_layout.addWidget(self.web_view)
@@ -540,7 +542,7 @@ class GeoMapWidget(QWidget):
             self._bridge.placeholder_cleared.connect(
                 self._on_placeholder_cleared)
         else:
-            fallback = QLabel(UITexts.MAP_WEBENGINE_MISSING)
+            fallback = QLabel(i18nc("@label", "Map requires PySide6-WebEngine (QtWebEngineWidgets)."))
             fallback.setAlignment(Qt.AlignCenter)
             fallback.setWordWrap(True)
             fallback.setStyleSheet("color: #cc8800; font-size: 13px; padding: 20px;")
@@ -629,7 +631,7 @@ class GeoMapWidget(QWidget):
         """Actually performs the map refresh (reads GPS, updates JS markers)."""
         paths = self._current_paths
         if not paths:
-            self.status_lbl.setText(UITexts.MAP_NO_SELECTION)
+            self.status_lbl.setText(i18nc("@label", "No photo selected."))
             self._update_buttons(geolocated_count=0, total=0)
             self.ungeo_lbl.hide()
             if self.web_view is not None and self._map_loaded:
@@ -660,7 +662,7 @@ class GeoMapWidget(QWidget):
             reader.finished.connect(
                 lambda reader=reader: self._gps_readers.discard(reader))
             reader.finished.connect(reader.deleteLater)
-            self.status_lbl.setText(UITexts.MAP_READING_GPS)
+            self.status_lbl.setText(i18nc("@label", "Reading GPS data…"))
             reader.start()
             return
         self._render_markers(paths, preserve_map_view)
@@ -711,7 +713,7 @@ class GeoMapWidget(QWidget):
         self._update_buttons(geolocated_count, len(paths))
 
         if geolocated_count == 0:
-            self.status_lbl.setText(UITexts.MAP_NO_GPS)
+            self.status_lbl.setText(i18nc("@label", "No selected photo has GPS data."))
         else:
             self.status_lbl.setText(
                 f"{geolocated_count}/{len(paths)} photo(s) with GPS data.")
@@ -719,7 +721,7 @@ class GeoMapWidget(QWidget):
         # Show ungeolocated names
         if ungeolocated:
             self.ungeo_lbl.setText(
-                UITexts.MAP_UNGEOLOCATED.format(len(ungeolocated)) +
+                i18nc("@label", "Photos without GPS (%1):", len(ungeolocated)) +
                 " " + ", ".join(ungeolocated[:8]) +
                 (" …" if len(ungeolocated) > 8 else ""))
             self.ungeo_lbl.show()
@@ -768,14 +770,14 @@ class GeoMapWidget(QWidget):
             choices = []
             for path, (lat, lon) in locations:
                 if path is None:
-                    label = UITexts.MAP_SEARCH_COORDINATE.format(lat, lon)
+                    label = i18nc("@label", "Searched coordinates — %1, %2", format(lat, ".6f"), format(lon, ".6f"))
                 else:
                     label = (
                         f"{os.path.basename(path)} — {lat:.6f}, {lon:.6f}")
                 choices.append(label)
             selected, accepted = QInputDialog.getItem(
-                self, UITexts.MAP_SELECT_GOOGLE_LOCATION_TITLE,
-                UITexts.MAP_SELECT_GOOGLE_LOCATION_PROMPT, choices,
+                self, i18nc("@title:window", "Choose location"),
+                i18nc("@label:listbox", "Choose the photo location to open in Google Maps:"), choices,
                 0, False)
             if not accepted:
                 return
@@ -799,9 +801,9 @@ class GeoMapWidget(QWidget):
     def _choose_copy_location(self, locations, ungeolocated_count):
         """Shows source-location and target-scope choices before copying."""
         dialog = QDialog(self)
-        dialog.setWindowTitle(UITexts.MAP_COPY_LOCATION_TITLE)
+        dialog.setWindowTitle(i18nc("@title:window", "Copy location"))
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel(UITexts.MAP_COPY_LOCATION_PROMPT, dialog))
+        layout.addWidget(QLabel(i18nc("@label", "Choose the location to copy:"), dialog))
 
         distinct_coordinates = {tuple(coords) for _path, coords in locations}
         location_list = None
@@ -809,7 +811,7 @@ class GeoMapWidget(QWidget):
             location_list = QListWidget(dialog)
             for path, (lat, lon) in locations:
                 if path is None:
-                    label = UITexts.MAP_SEARCH_COORDINATE.format(lat, lon)
+                    label = i18nc("@label", "Searched coordinates — %1, %2", format(lat, ".6f"), format(lon, ".6f"))
                 else:
                     label = (
                         f"{os.path.basename(path)} — {lat:.6f}, {lon:.6f}")
@@ -818,11 +820,10 @@ class GeoMapWidget(QWidget):
             layout.addWidget(location_list)
 
         all_radio = QRadioButton(
-            UITexts.MAP_COPY_LOCATION_ALL.format(len(self._current_paths)),
+            i18nc("@option:radio", "All selected photos (%1)", len(self._current_paths)),
             dialog)
         ungeolocated_radio = QRadioButton(
-            UITexts.MAP_COPY_LOCATION_UNGEOLOCATED.format(
-                ungeolocated_count), dialog)
+            i18nc("@option:radio", "Only photos without a location (%1)", ungeolocated_count), dialog)
         ungeolocated_radio.setEnabled(ungeolocated_count > 0)
         if ungeolocated_count:
             ungeolocated_radio.setChecked(True)
@@ -883,13 +884,12 @@ class GeoMapWidget(QWidget):
         if errors:
             path, error = errors[0]
             self.status_lbl.setText(
-                UITexts.MAP_GPS_WRITE_ERROR.format(
-                    f"{os.path.basename(path)}: {error}"))
+                i18nc("@info", "Could not write GPS data: %1", f"{os.path.basename(path)}: {error}"))
             self.status_lbl.setStyleSheet(
                 "color: #cc4444; font-style: italic;")
         else:
             self.status_lbl.setText(
-                UITexts.MAP_COPY_LOCATION_DONE.format(copied_count))
+                i18nc("@info:status", "Location copied to %1 photo(s).", copied_count))
             self.status_lbl.setStyleSheet(
                 "color: gray; font-style: italic; font-size: 11px;")
 
@@ -914,7 +914,7 @@ class GeoMapWidget(QWidget):
         if not self._current_paths:
             return
         self._edit_paths = list(self._current_paths)
-        self.status_lbl.setText(UITexts.MAP_EDITING_LOCATION)
+        self.status_lbl.setText(i18nc("@label", "Editing location — click to confirm, right-click to cancel."))
         self.btn_edit.setEnabled(False)
         if self.web_view is not None:
             self.web_view.page().runJavaScript("setEditMode(true);")
@@ -954,13 +954,11 @@ class GeoMapWidget(QWidget):
         self._do_refresh(preserve_map_view=True)
         if errors:
             path, error = errors[0]
-            self.status_lbl.setText(UITexts.MAP_GPS_WRITE_ERROR.format(
-                f"{os.path.basename(path)}: {error}"))
+            self.status_lbl.setText(i18nc("@info", "Could not write GPS data: %1", f"{os.path.basename(path)}: {error}"))
             self.status_lbl.setStyleSheet("color: #cc4444; font-style: italic;")
         else:
             self.status_lbl.setText(
-                UITexts.MAP_LOCATION_ASSIGNED.format(
-                    len(paths) - len(errors)))
+                i18nc("@label", "Location assigned to %1 photo(s).", len(paths) - len(errors)))
             self.status_lbl.setStyleSheet(
                 "color: gray; font-style: italic; font-size: 11px;")
 
@@ -975,4 +973,4 @@ class GeoMapWidget(QWidget):
             self.geolocation_changed.emit([path])
             self._do_refresh(preserve_map_view=True)
         except Exception as e:
-            self.status_lbl.setText(UITexts.MAP_GPS_WRITE_ERROR.format(str(e)))
+            self.status_lbl.setText(i18nc("@info", "Could not write GPS data: %1", str(e)))

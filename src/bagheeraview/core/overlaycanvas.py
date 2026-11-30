@@ -20,8 +20,8 @@ from PySide6.QtGui import (
     QColor, QIcon, QPainter, QPen, QPixmap, QTransform
 )
 from PySide6.QtWidgets import QMenu, QWidget
+from .i18n import i18nc
 
-from .constants import UITexts
 
 # Maximum width of the cached reduced-size version of a layer.
 _MAX_CACHE_SIZE = 2048
@@ -504,7 +504,7 @@ class OverlayCanvas(QWidget):
         if self._bottom.isNull():
             painter.setPen(QColor("#bbbbbb"))
             painter.drawText(self.rect(), Qt.AlignCenter,
-                             UITexts.FILE_NOT_FOUND)
+                             i18nc("@info", "File not found"))
             return
 
         if self._mode == self.MODE_TOGGLE:
@@ -708,26 +708,26 @@ class OverlayCanvas(QWidget):
         """
         menu = QMenu(self)
         rotate_menu = menu.addMenu(QIcon.fromTheme("transform-rotate"),
-                                   UITexts.VIEWER_MENU_ROTATE)
+                                   i18nc("@title:menu", "Rotate"))
         rotate_left = rotate_menu.addAction(QIcon.fromTheme("object-rotate-left"),
-                                            UITexts.VIEWER_MENU_ROTATE_LEFT)
+                                            i18nc("@action:inmenu", "Left"))
         rotate_right = rotate_menu.addAction(QIcon.fromTheme("object-rotate-right"),
-                                             UITexts.VIEWER_MENU_ROTATE_RIGHT)
+                                             i18nc("@action:inmenu", "Right"))
         rotate_left.triggered.connect(
             lambda: self.rotate_top(clockwise=False))
         rotate_right.triggered.connect(
             lambda: self.rotate_top(clockwise=True))
 
-        flip_menu = menu.addMenu(QIcon.fromTheme("transform-flip"), UITexts.VIEWER_MENU_FLIP)
-        flip_h = flip_menu.addAction(QIcon.fromTheme("object-flip-horizontal"), UITexts.VIEWER_MENU_FLIP_H)
-        flip_v = flip_menu.addAction(QIcon.fromTheme("object-flip-vertical"), UITexts.VIEWER_MENU_FLIP_V)
+        flip_menu = menu.addMenu(QIcon.fromTheme("transform-flip"), i18nc("@title:menu", "Flip"))
+        flip_h = flip_menu.addAction(QIcon.fromTheme("object-flip-horizontal"), i18nc("@action:inmenu", "Horizontal"))
+        flip_v = flip_menu.addAction(QIcon.fromTheme("object-flip-vertical"), i18nc("@action:inmenu", "Vertical"))
         flip_h.triggered.connect(
             lambda: self.flip_top(horizontal=True))
         flip_v.triggered.connect(
             lambda: self.flip_top(horizontal=False))
 
         menu.addSeparator()
-        fit_action = menu.addAction(UITexts.DUPLICATE_OVERLAY_FIT_1_1)
+        fit_action = menu.addAction(i18nc("@action:inmenu", "Fit 1:1"))
         fit_action.triggered.connect(self.toggle_fit_actual)
         return menu
 

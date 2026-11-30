@@ -23,9 +23,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtCore import Qt, QUrl
 from .constants import (
-    UITexts, APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES,
+    APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES,
     DEFAULT_DIALOG_SHORTCUTS
 )
+from .i18n import i18nc
 from .faiss_worker import FAISSSimilarSearchWorker
 from .imageviewer import ImagePane, rating_menu_label
 from .personrecognition import PersonRecognitionDB
@@ -67,8 +68,7 @@ class SimilarImagesDialog(QDialog):
         self.active_pane = None
         self.show_tags = True
 
-        title = UITexts.SIMILAR_SEARCH_TITLE.format(
-            os.path.basename(target_path))
+        title = i18nc("@title:window", "Similar images to '%1'", os.path.basename(target_path))
         self.setWindowTitle(title)
         self.resize(1000, 700)
 
@@ -85,22 +85,24 @@ class SimilarImagesDialog(QDialog):
 
         # Controls (Spinner and Search button)
         ctrl_layout = QHBoxLayout()
-        ctrl_layout.addWidget(QLabel(UITexts.SETTINGS_SIMILAR_THRESHOLD_LABEL))
+        ctrl_layout.addWidget(QLabel(i18nc("@label", "Similarity Threshold:")))
         self.threshold_spin = QSpinBox()
         self.threshold_spin.setRange(40, 100)
         self.threshold_spin.setValue(APP_CONFIG.get("similar_threshold", 65))
         self.threshold_spin.setSuffix("%")
         ctrl_layout.addWidget(self.threshold_spin)
 
-        self.btn_search = QPushButton(UITexts.RESCAN)
+        self.btn_search = QPushButton(i18nc("@action:button", "Rescan"))
         self.btn_search.setIcon(QIcon.fromTheme("system-search"))
         self.btn_search.clicked.connect(self.start_search)
         ctrl_layout.addWidget(self.btn_search)
         left_layout.addLayout(ctrl_layout)
 
-        self.visible_only_check = QCheckBox(UITexts.SIMILAR_SEARCH_VISIBLE_ONLY)
+        self.visible_only_check = QCheckBox(i18nc("@option:check", "Search only in displayed images"))
         self.visible_only_check.setToolTip(
-            UITexts.SIMILAR_SEARCH_VISIBLE_ONLY_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "When checked, the search is restricted to the images currently shown in the thumbnail grid."))
         self.visible_only_check.setChecked(True)
         left_layout.addWidget(self.visible_only_check)
 
@@ -115,7 +117,7 @@ class SimilarImagesDialog(QDialog):
         self.table = QTableWidget()
         self.table.setTextElideMode(Qt.ElideMiddle)
         self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels(["%", UITexts.CONTEXT_MENU_OPEN])
+        self.table.setHorizontalHeaderLabels(["%", i18nc("@title:column", "Open")])
         self.table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
@@ -272,7 +274,7 @@ class SimilarImagesDialog(QDialog):
     def on_search_error(self, message):
         """Shows a failed search instead of an empty results list."""
         self._search_failed = True
-        self.status_lbl.setText(UITexts.SIMILAR_SEARCH_ERROR.format(message))
+        self.status_lbl.setText(i18nc("@info", "Similar image search failed: %1", message))
         self.status_lbl.show()
 
     def _on_cell_changed(self, row, col, prev_row, prev_col):
@@ -302,7 +304,7 @@ class SimilarImagesDialog(QDialog):
             if not os.path.exists(path):
                 self.preview_pane.controller.update_list([], 0)
                 self.preview_pane.controller.load_image()
-                self.right_pane_widget.info_lbl.setText(UITexts.FILE_NOT_FOUND)
+                self.right_pane_widget.info_lbl.setText(i18nc("@info", "File not found"))
                 self.right_pane_widget.filename_lbl.setText("N/A")
                 self.right_pane_widget.filename_lbl.setToolTip("")
                 self.right_pane_widget.dir_lbl.setText("N/A")
@@ -363,19 +365,23 @@ class SimilarImagesDialog(QDialog):
         menu = QMenu(self)
 
         action_view = menu.addAction(
-            QIcon.fromTheme("image-x-generic"), UITexts.CONTEXT_MENU_VIEW)
+            QIcon.fromTheme("image-x-generic"), i18nc("@action:inmenu", "View"))
         action_view.triggered.connect(
             lambda: self.main_win.open_viewer_for_path(path))
         menu.addSeparator()
 
         # 1. Open Submenu
-        open_menu = menu.addMenu(QIcon.fromTheme("document-open"), UITexts.CONTEXT_MENU_OPEN)
+        open_menu = menu.addMenu(QIcon.fromTheme("document-open"), i18nc("@title:menu", "Open"))
         self.main_win.populate_open_with_submenu(open_menu, path)
 
-        action_open_bagheeraview = menu.addAction(QIcon.fromTheme("system-run"), UITexts.CONTEXT_MENU_OPEN_BAGHEERAVIEW)
+        action_open_bagheeraview = menu.addAction(QIcon.fromTheme("system-run"), i18nc(
+            "@action:inmenu",
+            "Open location with BagheeraView"))
         action_open_bagheeraview.triggered.connect(lambda: self._open_location_in_bagheeraview(path))
 
-        action_open_default_app = menu.addAction(QIcon.fromTheme("system-run"), UITexts.CONTEXT_MENU_OPEN_DEFAULT_APP)
+        action_open_default_app = menu.addAction(QIcon.fromTheme("system-run"), i18nc(
+            "@action:inmenu",
+            "Open location with Dolphin"))
         # action_open_default_app.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path))))
         action_open_default_app.triggered.connect(
             lambda: subprocess.Popen(['dolphin', '--select', path])
@@ -392,11 +398,11 @@ class SimilarImagesDialog(QDialog):
         # 2. Quick tags
         action_fast_tag = menu.addAction(
             QIcon.fromTheme("document-properties"),
-            self._menu_text(UITexts.VIEWER_MENU_TAGS, "fast_tag"))
+            self._menu_text(i18nc("@action:inmenu", "Quick tags"), "fast_tag"))
         action_fast_tag.triggered.connect(self._show_fast_tags)
 
         rating_menu = menu.addMenu(
-            QIcon.fromTheme("rating"), UITexts.VIEWER_MENU_RATING)
+            QIcon.fromTheme("rating"), i18nc("@title:menu", "Rating"))
         for rating in range(1, 11):
             action_name = f"rating_{rating}"
             action = rating_menu.addAction(
@@ -407,56 +413,60 @@ class SimilarImagesDialog(QDialog):
                     self.preview_pane.controller.set_rating(value))
         rating_menu.addSeparator()
         delete_rating = rating_menu.addAction(
-            self._menu_text(UITexts.DELETE_RATING, "delete_rating"))
+            self._menu_text(i18nc("@label", "Delete rating"), "delete_rating"))
         delete_rating.triggered.connect(
             lambda: self.preview_pane.controller.set_rating(None))
 
         # 3. Region management
         region_menu = menu.addMenu(
             QIcon.fromTheme("edit-image-face-recognize"),
-            UITexts.VIEWER_MENU_DETECT_AREAS)
+            i18nc("@title:menu", "Regions management"))
 
         action_detect_faces = region_menu.addAction(
-            self._menu_text(UITexts.VIEWER_MENU_DETECT_FACES, "detect_faces"))
+            self._menu_text(i18nc("@action:inmenu", "Detect faces"), "detect_faces"))
         action_detect_faces.setEnabled(bool(AVAILABLE_FACE_ENGINES))
         action_detect_faces.triggered.connect(
             lambda: self._run_region_detection("faces"))
 
         action_detect_pets = region_menu.addAction(
-            self._menu_text(UITexts.VIEWER_MENU_DETECT_PETS, "detect_pets"))
+            self._menu_text(i18nc("@action:inmenu", "Detect pets"), "detect_pets"))
         action_detect_pets.setEnabled(bool(AVAILABLE_PET_ENGINES))
         action_detect_pets.triggered.connect(
             lambda: self._run_region_detection("pets"))
 
         region_menu.addSeparator()
 
-        action_add_face = region_menu.addAction(QIcon.fromTheme("list-add"), UITexts.VIEWER_MENU_ADD_FACE)
+        action_add_face = region_menu.addAction(QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Add face"))
         action_add_face.triggered.connect(lambda: self.set_next_region_type("Face"))
 
-        action_add_pet = region_menu.addAction(QIcon.fromTheme("list-add"), UITexts.VIEWER_MENU_ADD_PET)
+        action_add_pet = region_menu.addAction(QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Add pet"))
         action_add_pet.triggered.connect(lambda: self.set_next_region_type("Pet"))
 
-        action_add_body = region_menu.addAction(QIcon.fromTheme("list-add"), UITexts.VIEWER_MENU_ADD_BODY)
+        action_add_body = region_menu.addAction(QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Add body"))
         action_add_body.triggered.connect(lambda: self.set_next_region_type("Body"))
 
-        action_add_object = region_menu.addAction(QIcon.fromTheme("list-add"), UITexts.VIEWER_MENU_ADD_OBJECT)
+        action_add_object = region_menu.addAction(QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Add object"))
         action_add_object.triggered.connect(lambda: self.set_next_region_type("Object"))
 
-        action_add_landmark = region_menu.addAction(QIcon.fromTheme("list-add"), UITexts.VIEWER_MENU_ADD_LANDMARK)
+        action_add_landmark = region_menu.addAction(QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Add landmark"))
         action_add_landmark.triggered.connect(lambda: self.set_next_region_type("Landmark"))
 
         menu.addSeparator()
 
         # 4. Clipboard
-        clip_menu = menu.addMenu(QIcon.fromTheme("edit-copy"), UITexts.CONTEXT_MENU_CLIPBOARD)
+        clip_menu = menu.addMenu(QIcon.fromTheme("edit-copy"), i18nc("@title:menu", "Clipboard"))
 
-        action_copy_image = clip_menu.addAction(QIcon.fromTheme("image-x-generic"), UITexts.VIEWER_MENU_COPY_IMAGE)
+        action_copy_image = clip_menu.addAction(QIcon.fromTheme("image-x-generic"), i18nc(
+            "@action:inmenu",
+            "Copy Image to Clipboard"))
         action_copy_image.triggered.connect(lambda: QApplication.clipboard().setImage(QImage(path)))
 
-        action_copy_path = clip_menu.addAction(QIcon.fromTheme("document-properties"), UITexts.VIEWER_MENU_COPY_PATH)
+        action_copy_path = clip_menu.addAction(QIcon.fromTheme("document-properties"), i18nc(
+            "@action:inmenu",
+            "Copy File Path"))
         action_copy_path.triggered.connect(lambda: QApplication.clipboard().setText(f"'{path}'"))
 
-        action_copy_dir = clip_menu.addAction(QIcon.fromTheme("folder"), UITexts.CONTEXT_MENU_COPY_DIR)
+        action_copy_dir = clip_menu.addAction(QIcon.fromTheme("folder"), i18nc("@action:inmenu", "Copy Directory Path"))
         action_copy_dir.triggered.connect(lambda: QApplication.clipboard().setText(f"'{os.path.dirname(path)}'"))
 
         menu.addSeparator()
@@ -464,13 +474,13 @@ class SimilarImagesDialog(QDialog):
         # 5. Show faces & other regions
         action_show_faces = menu.addAction(
             QIcon.fromTheme("edit-image-face-show"),
-            self._menu_text(UITexts.SHOW_FACES, "toggle_faces"))
+            self._menu_text(i18nc("@label", "Show Faces && other regions"), "toggle_faces"))
         action_show_faces.setCheckable(True)
         action_show_faces.setChecked(self.preview_pane.controller.show_regions)
         action_show_faces.triggered.connect(self.toggle_faces)
 
         action_show_tags = menu.addAction(
-            QIcon.fromTheme("document-properties"), UITexts.MENU_SHOW_TAGS)
+            QIcon.fromTheme("document-properties"), i18nc("@action:inmenu", "Show Tags"))
         action_show_tags.setCheckable(True)
         action_show_tags.setChecked(self.show_tags)
         action_show_tags.triggered.connect(self.toggle_tags)
@@ -480,13 +490,13 @@ class SimilarImagesDialog(QDialog):
         # 6. Trash & Delete
         action_trash = menu.addAction(
             QIcon.fromTheme("user-trash"),
-            self._menu_text(UITexts.CONTEXT_MENU_TRASH, "move_to_trash"))
+            self._menu_text(i18nc("@action:inmenu", "Move to Trash"), "move_to_trash"))
         action_trash.triggered.connect(
             lambda: self._handle_deletion(path, permanent=False))
 
         action_delete = menu.addAction(
             QIcon.fromTheme("edit-delete"),
-            self._menu_text(UITexts.CONTEXT_MENU_DELETE, "delete_permanently"))
+            self._menu_text(i18nc("@action:inmenu", "Delete"), "delete_permanently"))
         action_delete.triggered.connect(
             lambda: self._handle_permanent_delete(path))
 
@@ -495,7 +505,7 @@ class SimilarImagesDialog(QDialog):
         # 7. Properties
         action_props = menu.addAction(
             QIcon.fromTheme("document-properties"),
-            self._menu_text(UITexts.CONTEXT_MENU_PROPERTIES, "properties"))
+            self._menu_text(i18nc("@action:inmenu", "Properties"), "properties"))
         action_props.triggered.connect(lambda: self._show_properties(path))
 
         menu.exec(global_pos)
@@ -527,13 +537,13 @@ class SimilarImagesDialog(QDialog):
 
         menu = QMenu(self)
         action_delete = menu.addAction(QIcon.fromTheme("edit-delete"),
-                                       UITexts.DELETE_AREA_TITLE)
+                                       i18nc("@action:inmenu", "Delete region"))
         action_rename = menu.addAction(QIcon.fromTheme("edit-rename"),
-                                       UITexts.RENAME_REGION_TITLE)
+                                       i18nc("@action:inmenu", "Rename region"))
         action_remove_recognition = None
         if clicked_face.get("type", "Face") == "Face":
             action_remove_recognition = menu.addAction(
-                UITexts.REMOVE_PERSON_RECOGNITION_DATA)
+                i18nc("@action:inmenu", "Delete person recognition data"))
         res = menu.exec(global_pos)
 
         if res == action_delete:
@@ -551,10 +561,10 @@ class SimilarImagesDialog(QDialog):
             path = controller.get_current_path()
             removed = bool(path) and PersonRecognitionDB.get_instance(
             ).remove_face_for_region(path, clicked_face)
-            message = (UITexts.PERSON_RECOGNITION_DATA_REMOVED if removed else
-                       UITexts.PERSON_RECOGNITION_DATA_NOT_FOUND)
+            message = (i18nc("@label", "Person recognition data deleted.") if removed else
+                       i18nc("@info", "No person recognition data was found for this region."))
             QMessageBox.information(
-                self, UITexts.PERSON_RECOGNITION_TITLE, message)
+                self, i18nc("@title:window", "Person recognition"), message)
         return True
 
     def _handle_permanent_delete(self, path):
@@ -566,8 +576,8 @@ class SimilarImagesDialog(QDialog):
         """
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Warning)
-        confirm.setText(UITexts.CONFIRM_DELETE_TEXT)
-        confirm.setInformativeText(UITexts.CONFIRM_DELETE_INFO.format(os.path.basename(path)))
+        confirm.setText(i18nc("@info", "Do you want to permanently delete this image?"))
+        confirm.setInformativeText(i18nc("@info", "File: %1\n\nThis action CANNOT be undone.", os.path.basename(path)))
         confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         confirm.setDefaultButton(QMessageBox.No)
         if confirm.exec() == QMessageBox.Yes:
@@ -587,7 +597,7 @@ class SimilarImagesDialog(QDialog):
         _permanent = permanent if permanent is not None else not APP_CONFIG.get("default_delete_to_trash", True)
         if not _permanent and APP_CONFIG.get("duplicate_confirm_delete", True):
             reply = QMessageBox.question(
-                self, UITexts.CONFIRM_TRASH_TITLE, UITexts.CONFIRM_TRASH_TEXT,
+                self, i18nc("@title:window", "Move to Trash"), i18nc("@info", "Do you want to move this image to the trash?"),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if reply != QMessageBox.Yes:
                 return
@@ -858,7 +868,7 @@ class SimilarImagesDialog(QDialog):
             try:
                 controller.save_regions()
             except Exception as e:
-                QMessageBox.critical(self, UITexts.ERROR, str(e))
+                QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def _calculate_iou(self, boxA, boxB):
         """
@@ -1029,7 +1039,7 @@ class SimilarImagesDialog(QDialog):
 
         new_full_tag, updated_history, ok = FaceNameDialog.get_name(
             self, history, current_name, main_win=self.main_win,
-            region_type=region_type, title=UITexts.RENAME_REGION)
+            region_type=region_type, title=i18nc("@label", "Rename"))
 
         if not (ok and new_full_tag) or new_full_tag == current_name:
             return
@@ -1060,7 +1070,7 @@ class SimilarImagesDialog(QDialog):
             if region_type == "Face":
                 self._update_person_recognition_for_face(face, new_full_tag)
         except Exception as e:
-            QMessageBox.critical(self, UITexts.ERROR, str(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
         if canvas:
             canvas.update()

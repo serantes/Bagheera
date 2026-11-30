@@ -5,8 +5,8 @@ from PySide6.QtWidgets import QMessageBox
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core import constants, md_editor, wikipedia_summary
-from bagheeraview.core.constants import UITexts, _UI_TEXTS
+from bagheeraview.core import md_editor, wikipedia_summary
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_wikipedia_action_appends_when_user_selects_append(
         QMessageBox, "exec",
         lambda dialog: (
             next(button for button in dialog.buttons()
-                 if button.text() == UITexts.WIKIPEDIA_APPEND).click(),
+                 if button.text() == i18nc("@label", "Append")).click(),
             0,
         )[1],
     )
@@ -73,7 +73,7 @@ def test_wikipedia_action_cancel_keeps_existing_text(qapp, monkeypatch):
         QMessageBox, "exec",
         lambda dialog: (
             next(button for button in dialog.buttons()
-                 if button.text() == UITexts.CANCEL).click(),
+                 if button.text() == i18nc("@label", "Cancel")).click(),
             0,
         )[1],
     )
@@ -154,33 +154,22 @@ def test_wikimedia_image_is_loaded_in_view_but_not_editor(
 
 
 @pytest.mark.parametrize("language", ["en", "es", "gl"])
-def test_wikipedia_overwrite_prompt_is_translated(language):
-    texts = _UI_TEXTS[language]
-    assert texts["WIKIPEDIA_EXISTING_TEXT"]
-    assert texts["WIKIPEDIA_APPEND"]
-    assert texts["OVERWRITE"]
-    assert texts["CANCEL"]
-
-
-@pytest.mark.parametrize("language", ["en", "es", "gl"])
-def test_wikipedia_selector_ui_is_translated(language, monkeypatch, qapp):
-    monkeypatch.setattr(constants, "CURRENT_LANGUAGE", language)
+def test_wikipedia_selector_ui_is_translated(language, ui_language, qapp):
+    ui_language(language)
     dialog = wikipedia_summary.WikipediaSelectorDialog()
-    texts = constants._UI_TEXTS[language]
 
-    assert dialog.windowTitle() == texts["WIKIPEDIA_TITLE"]
-    assert dialog.query_input.placeholderText() == (
-        texts["WIKIPEDIA_SEARCH_PLACEHOLDER"]
-    )
-    assert dialog.lang_input.placeholderText() == (
-        texts["WIKIPEDIA_LANGUAGES_PLACEHOLDER"]
-    )
-    assert dialog.search_button.text() == texts["WIKIPEDIA_SEARCH"]
+    expected = {
+        "en": ("Wikipedia Article Selector", "Search", "Cancel"),
+        "es": ("Selector de artículos de Wikipedia", "Buscar", "Cancelar"),
+        "gl": ("Selector de artigos da Wikipedia", "Buscar", "Cancelar"),
+    }[language]
+    assert (dialog.windowTitle(), dialog.search_button.text(),
+            dialog.cancel_button.text()) == expected
+    assert dialog.query_input.placeholderText() == i18nc(
+        "@info:placeholder", "Enter search query...")
     assert [
         dialog.table.horizontalHeaderItem(i).text() for i in range(2)
     ] == [
-        texts["WIKIPEDIA_LANGUAGE_COLUMN"],
-        texts["WIKIPEDIA_ARTICLE_COLUMN"],
+        i18nc("@title:column", "Language"),
+        i18nc("@title:column", "Title"),
     ]
-    assert dialog.accept_button.text() == texts["WIKIPEDIA_ACCEPT"]
-    assert dialog.cancel_button.text() == texts["CANCEL"]

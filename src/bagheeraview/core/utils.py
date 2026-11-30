@@ -10,7 +10,7 @@ from PySide6.QtDBus import (
     QDBusConnection, QDBusInterface, QDBusMessage
 )
 from PySide6.QtCore import QProcess
-from .constants import UITexts
+from .i18n import i18nc
 
 
 SS_SERVICE = "org.freedesktop.ScreenSaver"
@@ -40,7 +40,7 @@ class PowerManager:
             iface = QDBusInterface(SS_SERVICE, SS_PATH, SS_IFACE,
                                    QDBusConnection.sessionBus())
             if not iface.isValid():
-                print(f"{UITexts.ERROR} inhibiting: Invalid DBus interface")
+                print(f"{i18nc("@info", "Error")} inhibiting: Invalid DBus interface")
                 return
 
             reply = iface.call("Inhibit", application_name, reason)
@@ -50,9 +50,9 @@ class PowerManager:
                     cls._inhibit_cookie = int(args[0]) & 0xFFFFFFFF
                     cls._inhibit_counter = 1
             else:
-                print(f"{UITexts.ERROR} inhibiting: {reply.errorMessage()}")
+                print(f"{i18nc("@info", "Error")} inhibiting: {reply.errorMessage()}")
         except Exception as e:
-            print(f"{UITexts.ERROR} inhibiting: {e}")
+            print(f"{i18nc("@info", "Error")} inhibiting: {e}")
 
     @classmethod
     def uninhibit(cls):
@@ -75,9 +75,9 @@ class PowerManager:
         #     if reply.type() != QDBusMessage.MessageType.ErrorMessage:
         #         cls._inhibit_cookie = None
         #         return
-        #     print(f"{UITexts.ERROR} uninhibiting: {reply.errorName()} - {reply.errorMessage()}")
+        #     print(f"{i18nc("@info", "Error")} uninhibiting: {reply.errorName()} - {reply.errorMessage()}")
         # except Exception as e:
-        #     print(f"{UITexts.ERROR} uninhibiting (QDBusArgument): {e}")
+        #     print(f"{i18nc("@info", "Error")} uninhibiting (QDBusArgument): {e}")
 
         code = QProcess.execute("dbus-send", [
             "--session", "--type=method_call",
@@ -88,7 +88,7 @@ class PowerManager:
         if code == 0:
             cls._inhibit_cookie = None
         else:
-            print(f"{UITexts.ERROR} uninhibiting: dbus-send exit code {code}")
+            print(f"{i18nc("@info", "Error")} uninhibiting: dbus-send exit code {code}")
 
 
 @contextmanager

@@ -16,6 +16,7 @@ from PySide6.QtTest import QTest
 from bagheeraview.core.duplicatedialog import DuplicateManagerDialog
 from bagheeraview.core.overlaycanvas import OverlayCanvas
 from bagheeraview.core import constants
+from bagheeraview.core.i18n import i18nc
 
 
 def _write_png(path, color):
@@ -93,16 +94,16 @@ def dialog(tmp_path, request):
 def test_tabs_exist_and_have_expected_titles(dialog):
     """The main QTabWidget exposes Side by Side and Overlay tabs."""
     titles = [dialog.main_tabs.tabText(i) for i in range(dialog.main_tabs.count())]
-    assert titles == [constants.UITexts.DUPLICATE_TAB_SIDE_BY_SIDE,
-                      constants.UITexts.DUPLICATE_TAB_OVERLAY]
+    assert titles == [i18nc("@title:tab", "Side by Side"),
+                      i18nc("@title:tab", "Overlay")]
 
     overlay_titles = [
         dialog.overlay_tabs.tabText(i) for i in range(dialog.overlay_tabs.count())]
     assert len(overlay_titles) == 4
     assert dialog.overlay_tabs.tabText(OverlayCanvas.MODE_TOGGLE) == \
-        constants.UITexts.DUPLICATE_OVERLAY_TOGGLE
+        i18nc("@label", "Toggle")
     assert dialog.overlay_tabs.tabText(OverlayCanvas.MODE_DIFFERENCE) == \
-        constants.UITexts.DUPLICATE_OVERLAY_DIFFERENCE
+        i18nc("@label", "Difference")
 
 
 def test_link_panes_enabled_only_on_side_by_side(dialog):
@@ -141,9 +142,9 @@ def test_overlay_controls_and_swap(dialog):
     """Reset/Swap buttons exist and Swap flips the canvas layers."""
     dialog.main_tabs.setCurrentIndex(1)
     assert dialog.btn_overlay_reset.text() == \
-        constants.UITexts.DUPLICATE_OVERLAY_RESET
+        i18nc("@label", "Reset View / Alignment")
     assert dialog.btn_overlay_swap.text() == \
-        constants.UITexts.DUPLICATE_OVERLAY_SWAP
+        i18nc("@label", "Swap Layers")
     assert dialog.opacity_slider.minimum() == 0
     assert dialog.opacity_slider.maximum() == 100
     # Initial top layer is the left pane image path reference.
@@ -179,33 +180,6 @@ def test_long_filenames_do_not_expand_dialog_and_have_tooltips(dialog, tmp_path)
     for label in (dialog.overlay_legend_lbl, dialog.overlay_bottom_legend_lbl):
         assert label.toolTip() in (a.name, b.name)
         assert "…" in QLabel.text(label)
-
-
-def test_i18n_keys_parity():
-    """New overlay keys must exist in every supported language dictionary."""
-    keys = [
-        "DUPLICATE_TAB_SIDE_BY_SIDE", "DUPLICATE_TAB_OVERLAY",
-        "DUPLICATE_OVERLAY_TOGGLE", "DUPLICATE_OVERLAY_SPLIT",
-        "DUPLICATE_OVERLAY_DIFFERENCE", "DUPLICATE_OVERLAY_OPACITY",
-        "DUPLICATE_OVERLAY_OPACITY_LABEL", "DUPLICATE_OVERLAY_RESET",
-        "DUPLICATE_OVERLAY_RESET_TOOLTIP",
-        "DUPLICATE_OVERLAY_RESET_SPLIT_TOOLTIP",
-        "DUPLICATE_OVERLAY_RESET_OPACITY_TOOLTIP",
-        "DUPLICATE_OVERLAY_SWAP", "DUPLICATE_OVERLAY_SWAP_TOOLTIP",
-        "DUPLICATE_OVERLAY_MOUSE_HINT", "DUPLICATE_OVERLAY_TOP_LEGEND",
-        "DUPLICATE_OVERLAY_BOTTOM_LEGEND", "DUPLICATE_OVERLAY_FIT_1_1",
-        "DUPLICATE_LINK_PANES_TOOLTIP", "DUPLICATE_SIZE_LABEL",
-        "DUPLICATE_RESOLUTION_LABEL", "DUPLICATE_OVERWRITE",
-        "DUPLICATE_OVERWRITE_TOOLTIP", "DUPLICATE_OVERWRITE_CONFIRM_TITLE",
-        "DUPLICATE_OVERWRITE_CONFIRM_TEXT",
-        "DUPLICATE_OVERWRITE_CONFIRM_EXT_NOTE",
-        "DUPLICATE_OVERWRITE_NO_SELECTION", "DUPLICATE_OVERWRITE_ERROR",
-        "DUPLICATE_KEEP_BOTH_TOOLTIP", "DUPLICATE_UNDO_IGNORE_NOTHING",
-        "DUPLICATE_UNDO_IGNORE_MISSING",
-    ]
-    for lang, texts in constants._UI_TEXTS.items():
-        for key in keys:
-            assert key in texts, f"{key} missing in language '{lang}'"
 
 
 def test_similarity_label_removed_and_column_colored(dialog):
@@ -385,7 +359,7 @@ def test_pane_context_menu_starts_with_view(dialog, monkeypatch):
     dialog.left_pane.customContextMenuRequested.emit(QPoint(1, 1))
 
     actions = FakeMenu.instances[0].actions()
-    assert actions[0].text() == constants.UITexts.CONTEXT_MENU_VIEW
+    assert actions[0].text() == i18nc("@action:inmenu", "View")
     assert actions[1].isSeparator()
     actions[0].trigger()
     dialog.main_win.open_viewer_for_path.assert_called_once_with(
@@ -664,17 +638,6 @@ def test_keep_group_button_hidden_in_review_mode(tmp_path):
         dlg.right_pane.cleanup()
         dlg.deleteLater()
         QApplication.processEvents()
-
-
-def test_group_i18n_keys_parity():
-    keys = ["DUPLICATE_KEEP_GROUP", "DUPLICATE_KEEP_GROUP_TOOLTIP",
-            "DUPLICATE_COL_GROUP", "DUPLICATE_GROUP_TOOLTIP",
-            "DUPLICATE_INFERRED_IGNORES",
-            "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_LABEL",
-            "SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_TOOLTIP"]
-    for lang, texts in constants._UI_TEXTS.items():
-        for key in keys:
-            assert key in texts, f"{key} missing in language '{lang}'"
 
 
 def test_keep_group_skips_pairs_hidden_by_the_filter(make_dialog):

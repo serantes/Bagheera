@@ -38,11 +38,12 @@ from .constants import (
     DUPLICATE_CACHE_PATH, DUPLICATE_HASH_DB_NAME,
     DUPLICATE_EXCEPTIONS_DB_NAME, DUPLICATE_PENDING_DB_NAME,
     DUPLICATE_BKTREE_DB_NAME, DUPLICATE_HASH_TO_FILES_DB_NAME,
-    MAX_DHASH_DISTANCE, UITexts,
+    MAX_DHASH_DISTANCE,
     DUPLICATE_METHOD_HASH, DUPLICATE_METHOD_AI, DUPLICATE_METHOD_BOTH,
     DUPLICATE_AI_THRESHOLD_DEFAULT, DUPLICATE_AI_TOPK_DEFAULT,
     HAVE_FAISS_LIBS, FAISS_EMBEDDINGS_DB_PATH
 )
+from .i18n import i18nc
 
 logger = logging.getLogger(__name__)
 
@@ -2449,8 +2450,7 @@ class DuplicateDetector(QThread):
                                     if total_saved else 0)
             self.progress_update.emit(
                 min(progress, self._progress_total), self._progress_total,
-                UITexts.DUPLICATE_MSG_AI_EMBEDDING.format(
-                    current=current, total=total_saved))
+                i18nc("@info:status", "Generating AI vectors %1/%2", current, total_saved))
 
         def search_progress_cb(current, total_saved):
             progress = 2 * total + total // 2 + (
@@ -2458,12 +2458,11 @@ class DuplicateDetector(QThread):
                 if total_saved else 0)
             self.progress_update.emit(
                 min(progress, self._progress_total), self._progress_total,
-                UITexts.DUPLICATE_MSG_AI_SEARCH)
+                i18nc("@info:status", "Searching similar images..."))
 
         self.progress_update.emit(
             2 * total, self._progress_total,
-            UITexts.DUPLICATE_MSG_AI_EMBEDDING.format(
-                current=0, total=total))
+            i18nc("@info:status", "Generating AI vectors %1/%2", 0, total))
 
         searcher = FaissPairSearcher(
             self.paths_to_scan, self.ai_threshold,
@@ -2480,7 +2479,7 @@ class DuplicateDetector(QThread):
 
         self.progress_update.emit(
             self._progress_total, self._progress_total,
-            UITexts.DUPLICATE_MSG_AI_SEARCH)
+            i18nc("@info:status", "Searching similar images..."))
 
         ts = int(time_module.time())
         for p1, p2, ai_sim in pairs:
@@ -2766,7 +2765,7 @@ class DuplicateDetector(QThread):
                     fname = os.path.basename(path)
                     self.progress_update.emit(
                         progress, self._progress_total,
-                        UITexts.DUPLICATE_MSG_CHECKING.format(filename=fname))
+                        i18nc("@info:status", "Checking %1", fname))
                     last_ui_update_time = current_time
 
         # Files that cannot be read (deleted or moved after the view was
@@ -2815,7 +2814,7 @@ class DuplicateDetector(QThread):
                         fname = os.path.basename(current_batch[j][0])
                         self.progress_update.emit(
                             progress, self._progress_total,
-                            UITexts.DUPLICATE_MSG_HASHING.format(filename=fname))
+                            i18nc("@info:status", "Hashing %1", fname))
                         last_ui_update_time = current_time
 
             hashes_to_batch = []
@@ -2847,7 +2846,7 @@ class DuplicateDetector(QThread):
                         fname = os.path.basename(current_path)
                         self.progress_update.emit(
                             prog, self._progress_total,
-                            UITexts.DUPLICATE_MSG_HASHING.format(filename=fname))
+                            i18nc("@info:status", "Hashing %1", fname))
                         last_ui_update_time = current_time
 
                 self.duplicate_cache.add_hashes_batch(hashes_to_batch, progress_callback=batch_progress_cb)
@@ -2858,7 +2857,7 @@ class DuplicateDetector(QThread):
             fname = os.path.basename(unique_paths_to_scan[-1]) if unique_paths_to_scan else "..."
             self.progress_update.emit(
                 total_files, self._progress_total,
-                UITexts.DUPLICATE_MSG_CHECKING.format(filename=fname))
+                i18nc("@info:status", "Checking %1", fname))
             last_ui_update_time = time_module.perf_counter()
 
         # Load existing pending duplicates (unless force_full)
@@ -2884,7 +2883,7 @@ class DuplicateDetector(QThread):
                     fname = os.path.basename(p.path1)
                     self.progress_update.emit(
                         progress, self._progress_total,
-                        UITexts.DUPLICATE_MSG_LOADING_PENDING.format(filename=fname))
+                        i18nc("@info:status", "Loading pending duplicates: %1", fname))
                     last_ui_update_time = current_time
 
                 # Normalize database paths to ensure match with scan set
@@ -2998,7 +2997,7 @@ class DuplicateDetector(QThread):
                 self.threshold, **completed_metadata)
             self.progress_update.emit(
                 self._progress_total, self._progress_total,
-                UITexts.DUPLICATE_FINISHED)
+                i18nc("@label", "Duplicate detection finished."))
             self.duplicates_found.emit(
                 sorted(merged_results.values(), key=duplicate_sort_key,
                        reverse=True))
@@ -3037,7 +3036,7 @@ class DuplicateDetector(QThread):
                     fname = os.path.basename(p1)
                     self.progress_update.emit(
                         progress, self._progress_total,
-                        UITexts.DUPLICATE_MSG_ANALYZING.format(filename=fname))
+                        i18nc("@info:status", "Analyzing %1", fname))
                     last_ui_update_time = current_time
 
                 h1_data = self.path_to_hash.get(p1)
@@ -3064,7 +3063,7 @@ class DuplicateDetector(QThread):
                             fname = os.path.basename(p1)
                             self.progress_update.emit(
                                 progress, self._progress_total,
-                                UITexts.DUPLICATE_MSG_ANALYZING.format(filename=fname))
+                                i18nc("@info:status", "Analyzing %1", fname))
                             last_ui_update_time = current_time
 
                         # Check if p2 is within the current scan scope to avoid
@@ -3177,7 +3176,7 @@ class DuplicateDetector(QThread):
         fname = os.path.basename(paths_to_query[-1]) if paths_to_query else "..."
         self.progress_update.emit(
             self._progress_total, self._progress_total,
-            UITexts.DUPLICATE_MSG_ANALYZING.format(filename=fname))
+            i18nc("@info:status", "Analyzing %1", fname))
 
         # Mark scan as completed for this threshold
         self.duplicate_cache.set_pending_scan_metadata(
@@ -3185,7 +3184,7 @@ class DuplicateDetector(QThread):
 
         self.progress_update.emit(
             self._progress_total, self._progress_total,
-            UITexts.DUPLICATE_FINISHED)
+            i18nc("@label", "Duplicate detection finished."))
         self.duplicates_found.emit(
             sorted(merged_results.values(), key=duplicate_sort_key,
                    reverse=True))
@@ -3247,7 +3246,10 @@ class SimilarSearchWorker(QThread):
                             results.append((path, sim))
 
                 processed += 1
-                self.progress_update.emit(processed, total, UITexts.SIMILAR_SEARCH_PROGRESS.format(len(results)))
+                self.progress_update.emit(processed, total, i18nc(
+                    "@info:status",
+                    "Searching similar images: %1 found...",
+                    len(results)))
 
             results.sort(key=lambda x: x[1], reverse=True)
             self.results_found.emit(results)

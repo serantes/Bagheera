@@ -7,7 +7,8 @@ from bagheeraview.core import constants
 from bagheeraview.core.app import (
     MainWindow, ThumbnailSortFilterProxyModel, VIEW_MODE_TAG_KEYS)
 from bagheeraview.core.constants import (
-    ITEM_TYPE_ROLE, PATH_ROLE, TAGS_ROLE, UITexts)
+    ITEM_TYPE_ROLE, PATH_ROLE, TAGS_ROLE)
+from bagheeraview.core.i18n import i18nc
 from bagheeraview.core.settings import SettingsDialog
 
 
@@ -23,7 +24,7 @@ def _tag_window(roots=("Person",)):
             group_by_tags="person_tags",
             group_tag_roots=tuple(roots),
         ),
-        sort_combo=SimpleNamespace(currentText=lambda: UITexts.SORT_DATE_ASC),
+        sort_combo=SimpleNamespace(currentText=lambda: i18nc("@item:inlistbox", "Date ↑")),
         _group_info_cache={},
         _tag_group_cache={},
     )
@@ -43,10 +44,10 @@ def _tag_window(roots=("Person",)):
          "Person/Family/Juan"),
         (["Person"], "Person"),
         (["Person/Juan", "Pet/Rex", "Holidays"], "Person/Juan"),
-        (["Pet/Rex"], UITexts.GROUP_BY_TAG_UNCLASSIFIED),
-        ([], UITexts.GROUP_BY_TAG_UNCLASSIFIED),
-        (None, UITexts.GROUP_BY_TAG_UNCLASSIFIED),
-        (["Personal/Juan"], UITexts.GROUP_BY_TAG_UNCLASSIFIED),
+        (["Pet/Rex"], i18nc("@label", "Unclassified")),
+        ([], i18nc("@label", "Unclassified")),
+        (None, i18nc("@label", "Unclassified")),
+        (["Personal/Juan"], i18nc("@label", "Unclassified")),
     ],
 )
 def test_tag_group_uses_deepest_tag_combination(tags, expected):
@@ -83,7 +84,7 @@ def test_tag_groups_sort_alphabetically_with_unclassified_last():
         "Person/Juan",
         "Person/Juan + Person/María",
         "Person/maría",
-        UITexts.GROUP_BY_TAG_UNCLASSIFIED,
+        i18nc("@label", "Unclassified"),
     ]
     assert window._is_reverse_group_order() is False
 
@@ -103,7 +104,7 @@ def test_tag_groups_differing_only_in_case_stay_separate():
     [
         ("Person/Family/Juan", "Juan"),
         ("Person/Juan + Person/María + Person/Ana", "Juan +2"),
-        (UITexts.GROUP_BY_TAG_UNCLASSIFIED, UITexts.GROUP_BY_TAG_UNCLASSIFIED),
+        (i18nc("@label", "Unclassified"), i18nc("@label", "Unclassified")),
     ],
 )
 def test_tag_group_timeline_label(group_name, label):

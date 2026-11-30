@@ -10,8 +10,8 @@ from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import app, faiss_worker, imageviewer, similardialog
-from bagheeraview.core.constants import UITexts
 from bagheeraview.core.imageviewer import FaceCanvas, ImageViewer
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture(scope="module")
@@ -47,7 +47,7 @@ def test_similar_dialog_import_failure_is_reported(monkeypatch):
 
     warning.assert_called_once()
     assert warning.call_args.args[0] is window
-    assert UITexts.SIMILAR_SEARCH_ERROR.split("{}")[0] in warning.call_args.args[2]
+    assert i18nc("@info", "Similar image search failed: %1").split("%1")[0] in warning.call_args.args[2]
 
 
 def test_crop_search_menu_uses_original_selected_pixels(qapp, monkeypatch):
@@ -83,8 +83,8 @@ def test_crop_search_menu_uses_original_selected_pixels(qapp, monkeypatch):
 
         def exec(self, _pos):
             assert [text for text, _action in self.actions] == [
-                UITexts.VIEWER_MENU_SAVE_CROP, UITexts.MENU_FIND_SIMILAR,
-                UITexts.CLOSE]
+                i18nc("@action:inmenu", "Save Selection..."), i18nc("@action:inmenu", "Find similar images"),
+                i18nc("@label", "Close")]
             return self.actions[1][1]
 
     monkeypatch.setattr(imageviewer, "QMenu", Menu)

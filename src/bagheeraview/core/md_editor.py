@@ -51,14 +51,14 @@ from PySide6.QtWidgets import (
 )
 
 if __package__:
-    from .constants import UITexts
+    from .i18n import i18nc
     from .wikipedia_summary import (
         WikipediaError,
         fetch_image,
         select_wikipedia_summary,
     )
 else:
-    from constants import UITexts
+    from i18n import i18nc
     from wikipedia_summary import (
         WikipediaError,
         fetch_image,
@@ -689,7 +689,7 @@ class MarkdownEditorWidget(QWidget):
             mode_button.setFixedSize(button_size)
 
         self.wikipedia_action = QAction("Wikipedia", self)
-        self.wikipedia_action.setToolTip(UITexts.WIKIPEDIA_TAG_TOOLTIP)
+        self.wikipedia_action.setToolTip(i18nc("@info:tooltip", "Search Wikipedia for the current tag"))
         self.wikipedia_action.setEnabled(bool(self.wikipedia_query))
         self.wikipedia_action.triggered.connect(
             lambda _checked=False: self._search_wikipedia()
@@ -876,15 +876,17 @@ class MarkdownEditorWidget(QWidget):
         message_box = QMessageBox(self)
         message_box.setIcon(QMessageBox.Icon.Question)
         message_box.setWindowTitle("Wikipedia")
-        message_box.setText(UITexts.WIKIPEDIA_EXISTING_TEXT)
+        message_box.setText(i18nc(
+            "@info",
+            "The editor already contains text. What would you like to do with the Wikipedia content?"))
         overwrite_button = message_box.addButton(
-            UITexts.OVERWRITE, QMessageBox.ButtonRole.AcceptRole
+            i18nc("@label", "Overwrite"), QMessageBox.ButtonRole.AcceptRole
         )
         append_button = message_box.addButton(
-            UITexts.WIKIPEDIA_APPEND, QMessageBox.ButtonRole.ActionRole
+            i18nc("@label", "Append"), QMessageBox.ButtonRole.ActionRole
         )
         message_box.addButton(
-            UITexts.CANCEL, QMessageBox.ButtonRole.RejectRole
+            i18nc("@label", "Cancel"), QMessageBox.ButtonRole.RejectRole
         )
         message_box.setDefaultButton(overwrite_button)
         message_box.exec()

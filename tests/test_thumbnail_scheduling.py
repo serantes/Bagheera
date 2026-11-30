@@ -15,8 +15,9 @@ from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import app, filesystemwatcher, imagescanner, metadatamanager
 from bagheeraview.core.constants import (
-    APP_CONFIG, IMAGE_DATA_ROLE, ITEM_TYPE_ROLE, UITexts,
+    APP_CONFIG, IMAGE_DATA_ROLE, ITEM_TYPE_ROLE,
 )
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture
@@ -296,7 +297,7 @@ def test_context_regeneration_replaces_cached_tiers_and_updates_view(
         qapp.processEvents()
         assert not window.thumbnail_generator.isRunning()
         assert window.thumbnail_generator.generated_count == 1
-        assert window.status_lbl.text() == UITexts.HIGH_RES_GENERATED
+        assert window.status_lbl.text() == i18nc("@label", "High-res thumbnails generated.")
         assert item.data(IMAGE_DATA_ROLE) is None
         assert window.found_items_data[0][1] is None
         result = cache.get_thumbnail(path, window._current_thumb_tier)

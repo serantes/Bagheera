@@ -5,7 +5,7 @@ import pytest
 
 from bagheeraview.core import app as app_module
 from bagheeraview.core.app import MainWindow
-from bagheeraview.core.constants import UITexts, _UI_TEXTS
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.mark.parametrize(
@@ -25,7 +25,7 @@ def test_date_groups_follow_ascending_date_sort(group_field):
     group_flags[group_field] = True
     window = SimpleNamespace(
         proxy_model=SimpleNamespace(**group_flags),
-        sort_combo=SimpleNamespace(currentText=lambda: UITexts.SORT_DATE_ASC),
+        sort_combo=SimpleNamespace(currentText=lambda: i18nc("@item:inlistbox", "Date ↑")),
     )
 
     assert MainWindow._is_reverse_group_order(window) is False
@@ -33,7 +33,7 @@ def test_date_groups_follow_ascending_date_sort(group_field):
 
 @pytest.mark.parametrize(
     "sort_order",
-    [UITexts.SORT_DATE_DESC, UITexts.SORT_NAME_ASC, UITexts.SORT_NAME_DESC],
+    [i18nc("@item:inlistbox", "Date ↓"), i18nc("@item:inlistbox", "Name ↑"), i18nc("@item:inlistbox", "Name ↓")],
 )
 def test_date_groups_remain_descending_for_other_sort_orders(sort_order):
     window = SimpleNamespace(
@@ -63,7 +63,7 @@ def test_folder_groups_keep_their_existing_ascending_order():
             group_by_rating=False,
             group_by_tags=None,
         ),
-        sort_combo=SimpleNamespace(currentText=lambda: UITexts.SORT_DATE_ASC),
+        sort_combo=SimpleNamespace(currentText=lambda: i18nc("@item:inlistbox", "Date ↑")),
     )
 
     assert MainWindow._is_reverse_group_order(window) is False
@@ -117,7 +117,7 @@ def test_incremental_sort_uses_language_independent_mode(
     ],
 )
 def test_month_groups_use_selected_language(
-        monkeypatch, language, expected_name):
+        ui_language, language, expected_name):
     timestamp = datetime(2024, 5, 15).timestamp()
     proxy_model = SimpleNamespace(
         group_by_folder=False,
@@ -132,16 +132,10 @@ def test_month_groups_use_selected_language(
         proxy_model=proxy_model,
         _group_info_cache={},
     )
-    monkeypatch.setattr(
-        app_module,
-        "UITexts",
-        SimpleNamespace(
-            MONTH_NAMES=_UI_TEXTS[language]["MONTH_NAMES"],
-        ),
-    )
+    ui_language(language)
 
     _, label = MainWindow._get_group_info(
         window, "/photos/image.jpg", timestamp, 0)
 
     assert label == f"{expected_name} 2024"
-    assert len(_UI_TEXTS[language]["MONTH_NAMES"]) == 12
+    assert len(app_module.month_names()) == 12

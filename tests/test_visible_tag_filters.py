@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QApplication, QTabWidget
 
 from bagheeraview.core import settings, widgets
 from bagheeraview.core.settings import SettingsDialog
-from bagheeraview.core.constants import UITexts
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture
@@ -106,14 +106,14 @@ def test_settings_places_visible_tags_next_to_quick_tags(qapp, monkeypatch):
 
     assert isinstance(outer_tabs, QTabWidget)
     labels = [outer_tabs.tabText(i) for i in range(outer_tabs.count())]
-    viewer_index = labels.index(UITexts.SETTINGS_GROUP_VIEWER)
-    tags_index = labels.index(UITexts.SETTINGS_GROUP_TAGS)
-    regions_index = labels.index(UITexts.SETTINGS_GROUP_AREAS)
+    viewer_index = labels.index(i18nc("@label", "Image Viewer"))
+    tags_index = labels.index(i18nc("@label", "Tags"))
+    regions_index = labels.index(i18nc("@label", "Regions"))
     assert viewer_index < tags_index < regions_index
     assert [
         dialog.tags_sub_tabs.tabText(i)
         for i in range(dialog.tags_sub_tabs.count())
-    ] == [UITexts.VIEWER_MENU_TAGS, UITexts.SETTINGS_VISIBLE_TAGS_TAB]
+    ] == [i18nc("@action:inmenu", "Quick tags"), i18nc("@title:tab", "Visible tags")]
     dialog.close()
 
 
@@ -128,5 +128,5 @@ def test_settings_rejects_invalid_regular_expressions(qapp, monkeypatch):
     dialog.accept()
 
     assert len(warnings) == 1
-    assert warnings[0][1] == UITexts.SETTINGS_VISIBLE_TAGS_INVALID_TITLE
+    assert warnings[0][1] == i18nc("@title:window", "Invalid regular expression")
     dialog.close()

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Extract the translatable messages of each Bagheera application.
+#
+# This follows the KDE "scripty" convention: the caller provides $XGETTEXT
+# (xgettext with the KI18n keywords) and $podir (output directory for the
+# .pot templates). Use po/update_translations.sh to run it locally.
+cd "$(dirname "$0")" || exit 1
+$XGETTEXT -L Python $(find src/bagheeraview -name '*.py' | sort) -o "$podir/bagheeraview.pot"
+$XGETTEXT -L Python $(find src/bagheeragui -name '*.py' | sort) -o "$podir/bagheeragui.pot"

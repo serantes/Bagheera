@@ -46,12 +46,13 @@ try:
 except ImportError:
     BagheeraSearcher = None
 from .constants import (
-    LAYOUTS_DIR, RATING_XATTR_NAME, XATTR_COMMENT_NAME, XATTR_NAME, UITexts,
+    LAYOUTS_DIR, RATING_XATTR_NAME, XATTR_COMMENT_NAME, XATTR_NAME,
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
     DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH, APP_DATA_DIR,
     PERSON_RECOGNITION_PATH, REGION_ROOT_TAG_KEYS, normalize_root_tags,
     remove_duplicate_region_roots, save_app_config
 )
+from .i18n import i18nc
 from .tag_information import get_tag_information_store
 from .tag_information_editor import TagInformationEditor
 
@@ -230,34 +231,34 @@ class TagTreeView(QTreeView):
             if item and item.parent():
                 menu = QMenu(self)
                 search_action = menu.addAction(
-                    QIcon.fromTheme("system-search"), UITexts.SEARCH_BY_TAG)
+                    QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag"))
                 add_and_action = menu.addAction(
-                    QIcon.fromTheme("add"), UITexts.SEARCH_ADD_AND)
+                    QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add AND this tag to search"))
                 add_or_action = menu.addAction(
-                    QIcon.fromTheme("add"), UITexts.SEARCH_ADD_OR)
+                    QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add OR this tag to search"))
 
                 menu.addSeparator()
 
                 search_on_new_session_action = menu.addAction(
-                    QIcon.fromTheme("system-search"), UITexts.SEARCH_BY_TAG_ON_NEW_SESSION)
+                    QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag on a new session"))
 
                 menu.addSeparator()
 
                 add_to_quick_tags_action = menu.addAction(
-                    QIcon.fromTheme("bookmark-new"), UITexts.ADD_TAG_TO_QUICK_TAGS)
+                    QIcon.fromTheme("bookmark-new"), i18nc("@action:inmenu", "Add tag to quick tags"))
                 remove_from_quick_tags_action = menu.addAction(
-                    QIcon.fromTheme("bookmark-remove"), UITexts.REMOVE_TAG_FROM_QUICK_TAGS)
+                    QIcon.fromTheme("bookmark-remove"), i18nc("@action:inmenu", "Remove tag from quick tags"))
 
                 menu.addSeparator()
 
                 rename_all_action = menu.addAction(
-                    QIcon.fromTheme("edit-rename"), UITexts.RENAME_TAGS_ALL)
+                    QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename tag in all files"))
                 rename_viewed_action = menu.addAction(
-                    QIcon.fromTheme("edit-rename"), UITexts.RENAME_TAGS_VIEWED)
+                    QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename tag in viewed files only"))
 
                 menu.addSeparator()
                 tag_info_action = menu.addAction(
-                    QIcon.fromTheme("tag-edit"), UITexts.EDIT_TAG_INFO)
+                    QIcon.fromTheme("tag-edit"), i18nc("@action:inmenu", "Edit tag information"))
 
                 action = menu.exec(event.globalPos())
                 if action == search_action:
@@ -293,19 +294,19 @@ class TagRenameDialog(QDialog):
         self.all_files = all_files
         self.found_files = []
 
-        self.setWindowTitle(UITexts.RENAME_TAG_TITLE)
+        self.setWindowTitle(i18nc("@title:window", "Rename Tag"))
         self.setMinimumWidth(450)
 
         layout = QVBoxLayout(self)
 
-        lbl_path = QLabel(UITexts.RENAME_TAG_LABEL, self)
+        lbl_path = QLabel(i18nc("@label", "Tag path:"), self)
         self.edit_path = QLineEdit(self.tag_path, self)
         self.edit_path.setClearButtonEnabled(True)
 
         layout.addWidget(lbl_path)
         layout.addWidget(self.edit_path)
 
-        self.lbl_count = QLabel(UITexts.RENAME_TAG_ITEMS_COUNT.format(0), self)
+        self.lbl_count = QLabel(i18nc("@label", "Number of elements with this tag: %1", 0), self)
         layout.addWidget(self.lbl_count)
 
         self.progress_bar = QProgressBar(self)
@@ -315,8 +316,8 @@ class TagRenameDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
 
-        self.btn_accept = QPushButton(UITexts.ACCEPT, self)
-        self.btn_cancel = QPushButton(UITexts.CANCEL, self)
+        self.btn_accept = QPushButton(i18nc("@action:button", "Accept"), self)
+        self.btn_cancel = QPushButton(i18nc("@action:button", "Cancel"), self)
 
         btn_layout.addWidget(self.btn_accept)
         btn_layout.addWidget(self.btn_cancel)
@@ -377,7 +378,7 @@ class TagRenameDialog(QDialog):
                         files.append(path)
 
         self.found_files = files
-        self.lbl_count.setText(UITexts.RENAME_TAG_ITEMS_COUNT.format(len(self.found_files)))
+        self.lbl_count.setText(i18nc("@label", "Number of elements with this tag: %1", len(self.found_files)))
         self.progress_bar.setRange(0, max(len(self.found_files), 1))
         self.progress_bar.setValue(0)
 
@@ -410,7 +411,7 @@ class TagRenameDialog(QDialog):
         old_tag = self.tag_path
 
         if not new_tag:
-            QMessageBox.warning(self, UITexts.WARNING, "Tag path cannot be empty.")
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"), "Tag path cannot be empty.")
             return
 
         if new_tag == old_tag:
@@ -431,14 +432,19 @@ class TagRenameDialog(QDialog):
                         matching_person_records.append(record)
         except Exception as e:
             logger.exception("Could not inspect person recognition records")
-            QMessageBox.critical(self, UITexts.ERROR, str(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
             return
 
         if matching_person_records and not self.all_files:
             answer = QMessageBox.question(
-                self, UITexts.RENAME_TAG_TITLE,
-                UITexts.RENAME_TAG_PERSON_CONFIRM_TEXT.format(
-                    len(matching_person_records), old_tag, new_tag),
+                self, i18nc("@title:window", "Rename Tag"),
+                i18nc(
+                    "@info",
+                    "This partial rename will update %1 person recognition record(s) for '%2' to '%3'. Records outside the "
+                    "selected files are also affected, which may affect person recognition. Continue?",
+                    len(matching_person_records),
+                    old_tag,
+                    new_tag),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if answer != QMessageBox.Yes:
                 self.reject()
@@ -471,7 +477,7 @@ class TagRenameDialog(QDialog):
                     save_app_config()
             except Exception as e:
                 logger.exception("Error updating data during tag rename")
-                QMessageBox.critical(self, UITexts.ERROR, str(e))
+                QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
                 self.btn_accept.setEnabled(True)
                 self.btn_cancel.setEnabled(True)
                 self.edit_path.setEnabled(True)
@@ -559,17 +565,17 @@ class TagEditWidget(QWidget):
         # Search bar and add button
         search_layout = QHBoxLayout()
         self.search_bar = QLineEdit()
-        self.search_bar.setPlaceholderText(UITexts.TAG_SEARCH_PLACEHOLDER)
+        self.search_bar.setPlaceholderText(i18nc("@info:placeholder", "Search tags..."))
         # Get the preferred height of the QLineEdit to use it for the buttons
         line_edit_height = self.search_bar.sizeHint().height()
         self.search_bar.setClearButtonEnabled(True)
         self.btn_add_tag = QPushButton("+")
         self.btn_add_tag.setFixedSize(30, line_edit_height)
-        self.btn_add_tag.setToolTip(UITexts.TAG_ADD_TOOLTIP)
+        self.btn_add_tag.setToolTip(i18nc("@info:tooltip", "Create a new tag"))
         self.btn_refresh_tags = QPushButton()
         self.btn_refresh_tags.setIcon(QIcon.fromTheme("view-refresh"))
         self.btn_refresh_tags.setFixedSize(30, line_edit_height)
-        self.btn_refresh_tags.setToolTip(UITexts.TAG_REFRESH_TOOLTIP)
+        self.btn_refresh_tags.setToolTip(i18nc("@info:tooltip", "Refresh available tags from Baloo database"))
         search_layout.addWidget(self.search_bar)
         search_layout.addWidget(self.btn_add_tag)
         search_layout.addWidget(self.btn_refresh_tags)
@@ -591,7 +597,7 @@ class TagEditWidget(QWidget):
         layout.addWidget(self.tree_view)
 
         # Apply button
-        self.btn_apply = QPushButton(UITexts.TAG_APPLY_CHANGES)
+        self.btn_apply = QPushButton(i18nc("@action:button", "Apply Changes"))
         layout.addWidget(self.btn_apply)
 
         self.load_available_tags()
@@ -740,8 +746,8 @@ class TagEditWidget(QWidget):
                 # First time loading: build the full tree structure
                 self.source_model.clear()
                 self.item_mapping = {}
-                self.root_favs = QStandardItem(UITexts.TAG_USED_TAGS)
-                self.root_all = QStandardItem(UITexts.TAG_ALL_TAGS)
+                self.root_favs = QStandardItem(i18nc("@label", "⭐ USED TAGS"))
+                self.root_all = QStandardItem(i18nc("@label", "📂 ALL TAGS"))
 
                 self.root_favs.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
                 self.root_all.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
@@ -1151,7 +1157,7 @@ class TagEditWidget(QWidget):
             return
         self.main_win.add_to_mru_tags(tag)
         if hasattr(self.main_win, 'status_lbl'):
-            self.main_win.status_lbl.setText(UITexts.QUICK_TAG_ADDED.format(tag))
+            self.main_win.status_lbl.setText(i18nc("@label", "Tag '%1' added to quick tags.", tag))
 
     @Slot(object)
     def on_remove_from_quick_tags_requested(self, proxy_index):
@@ -1165,10 +1171,10 @@ class TagEditWidget(QWidget):
             self.main_win.mru_tags.remove(tag)
             self.main_win.save_config()
             if hasattr(self.main_win, 'status_lbl'):
-                self.main_win.status_lbl.setText(UITexts.QUICK_TAG_REMOVED.format(tag))
+                self.main_win.status_lbl.setText(i18nc("@label", "Tag '%1' removed from quick tags.", tag))
         else:
             if hasattr(self.main_win, 'status_lbl'):
-                self.main_win.status_lbl.setText(UITexts.QUICK_TAG_NOT_FOUND.format(tag))
+                self.main_win.status_lbl.setText(i18nc("@info", "Tag '%1' was not in quick tags.", tag))
 
     def save_changes(self):
         """Applies the tracked tag changes to the selected files' xattrs."""
@@ -1229,7 +1235,7 @@ class TagEditWidget(QWidget):
             self.refresh_ui()
             self.tags_updated.emit(updated_files_tags)
         except Exception as e:
-            QMessageBox.critical(self, UITexts.ERROR, str(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -1245,8 +1251,8 @@ class TagEditWidget(QWidget):
 
         prefix = f"{selected_tag}/" if selected_tag else ""
         dialog = QInputDialog(self)
-        dialog.setWindowTitle(UITexts.TAG_NEW_TAG_TITLE)
-        dialog.setLabelText(UITexts.TAG_NEW_TAG_TEXT)
+        dialog.setWindowTitle(i18nc("@title:window", "New Tag"))
+        dialog.setLabelText(i18nc("@label", "Enter tag name (use / for hierarchy):"))
         dialog.setInputMode(QInputDialog.TextInput)
         dialog.setTextValue(prefix)
         dialog.findChild(QLineEdit).setCursorPosition(len(prefix))
@@ -1322,7 +1328,7 @@ class LayoutsWidget(QWidget):
         # Table to display saved layouts
         self.table = QTableWidget()
         self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels(UITexts.LAYOUTS_TABLE_HEADER)
+        self.table.setHorizontalHeaderLabels([i18nc("@title:column", "Name"), i18nc("@title:column", "Last Modified")])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -1336,33 +1342,33 @@ class LayoutsWidget(QWidget):
         toolbar = QToolBar()
         layout.addWidget(toolbar)
 
-        load_action = QAction(QIcon.fromTheme("document-open"), UITexts.LOAD, self)
+        load_action = QAction(QIcon.fromTheme("document-open"), i18nc("@action:inmenu", "Load"), self)
         load_action.triggered.connect(self.load_selected)
         toolbar.addAction(load_action)
 
         create_action = QAction(
-            QIcon.fromTheme("document-new"), UITexts.CREATE, self)
+            QIcon.fromTheme("document-new"), i18nc("@action:inmenu", "Create"), self)
         create_action.triggered.connect(self.create_layout)
         toolbar.addAction(create_action)
 
         save_action = QAction(
-            QIcon.fromTheme("document-save"), UITexts.SAVE, self)
+            QIcon.fromTheme("document-save"), i18nc("@action:inmenu", "Save"), self)
         save_action.triggered.connect(self.save_selected_layout)
         toolbar.addAction(save_action)
 
         rename_action = QAction(
             QIcon.fromTheme("edit-rename"),
-            UITexts.RENAME_LAYOUT_TOOLTIP, self)
+            i18nc("@action:inmenu", "Edit layout name"), self)
         rename_action.triggered.connect(self.rename_layout)
         toolbar.addAction(rename_action)
 
         copy_action = QAction(
-            QIcon.fromTheme("edit-copy"), UITexts.COPY, self)
+            QIcon.fromTheme("edit-copy"), i18nc("@action:inmenu", "Copy"), self)
         copy_action.triggered.connect(self.copy_layout)
         toolbar.addAction(copy_action)
 
         delete_action = QAction(
-            QIcon.fromTheme("edit-delete"), UITexts.DELETE, self)
+            QIcon.fromTheme("edit-delete"), i18nc("@action:inmenu", "Delete"), self)
         delete_action.triggered.connect(self.delete_layout)
         toolbar.addAction(delete_action)
 
@@ -1430,9 +1436,8 @@ class LayoutsWidget(QWidget):
         path = self.get_selected_path()
         if path:
             if QMessageBox.question(self,
-                                    UITexts.CONFIRM_DELETE_LAYOUT_TITLE,
-                                    UITexts.CONFIRM_DELETE_LAYOUT_TEXT.format(
-                                        os.path.basename(path)), QMessageBox.Yes
+                                    i18nc("@title:window", "Confirm Delete"),
+                                    i18nc("@info", "Delete layout '%1'?", os.path.basename(path)), QMessageBox.Yes
                                     | QMessageBox.No) == QMessageBox.Yes:
                 os.remove(path)
                 self.refresh_list()
@@ -1444,8 +1449,8 @@ class LayoutsWidget(QWidget):
             return
         old_name = os.path.basename(path).replace(".layout", "")
         new_name, ok = QInputDialog.getText(self,
-                                            UITexts.RENAME_LAYOUT_TITLE,
-                                            UITexts.RENAME_LAYOUT_TOOLTIP,
+                                            i18nc("@title:window", "Rename Layout"),
+                                            i18nc("@label:textbox", "Edit layout name"),
                                             text=old_name)
         if ok and new_name:
             new_path = os.path.join(os.path.dirname(path), new_name + ".layout")
@@ -1453,7 +1458,7 @@ class LayoutsWidget(QWidget):
                 os.rename(path, new_path)
                 self.refresh_list()
             else:
-                QMessageBox.warning(self, UITexts.ERROR, UITexts.LAYOUT_ALREADY_EXISTS)
+                QMessageBox.warning(self, i18nc("@title:window", "Error"), i18nc("@info", "Layout already exists."))
 
     def copy_layout(self):
         """Creates a copy of the selected layout with a new name."""
@@ -1462,8 +1467,8 @@ class LayoutsWidget(QWidget):
             return
         old_name = os.path.basename(path).replace(".layout", "")
         new_name, ok = QInputDialog.getText(self,
-                                            UITexts.COPY_LAYOUT_TITLE,
-                                            UITexts.COPY_LAYOUT_TEXT,
+                                            i18nc("@title:window", "Copy Layout"),
+                                            i18nc("@label:textbox", "New Name:"),
                                             text=old_name + "_copy")
         if ok and new_name:
             new_path = os.path.join(os.path.dirname(path), new_name + ".layout")
@@ -1481,12 +1486,12 @@ class LayoutsWidget(QWidget):
                         file_obj.truncate()
                 except (OSError, ValueError, TypeError) as exc:
                     QMessageBox.warning(
-                        self, UITexts.ERROR,
-                        UITexts.ERROR_SAVING_LAYOUT.format(exc))
+                        self, i18nc("@title:window", "Error"),
+                        i18nc("@info", "Could not save layout: %1", exc))
                     return
                 self.refresh_list()
             else:
-                QMessageBox.warning(self, UITexts.ERROR, UITexts.LAYOUT_ALREADY_EXISTS)
+                QMessageBox.warning(self, i18nc("@title:window", "Error"), i18nc("@info", "Layout already exists."))
 
 
 class LayoutSelectionDialog(QDialog):
@@ -1494,7 +1499,7 @@ class LayoutSelectionDialog(QDialog):
 
     def __init__(self, layout_files, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(UITexts.LOAD_LAYOUT_TITLE)
+        self.setWindowTitle(i18nc("@title:window", "Load Layout"))
         self.resize(620, 420)
 
         self._layouts = []
@@ -1519,29 +1524,31 @@ class LayoutSelectionDialog(QDialog):
             })
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(UITexts.SELECT_LAYOUT, self))
+        layout.addWidget(QLabel(i18nc("@label", "Select layout:"), self))
 
         sort_layout = QHBoxLayout()
-        sort_layout.addWidget(QLabel(UITexts.LAYOUT_SORT_BY, self))
+        sort_layout.addWidget(QLabel(i18nc("@label", "Sort by:"), self))
         self.sort_field_combo = QComboBox(self)
         self.sort_field_combo.addItem(
-            UITexts.LAYOUT_SORT_LAST_USED, "last_used_at")
-        self.sort_field_combo.addItem(UITexts.LAYOUT_SORT_NAME, "name")
+            i18nc("@item:inlistbox", "Last used"), "last_used_at")
+        self.sort_field_combo.addItem(i18nc("@item:inlistbox", "Name"), "name")
         self.sort_field_combo.addItem(
-            UITexts.LAYOUT_SORT_CREATED, "created_at")
+            i18nc("@item:inlistbox", "Creation date"), "created_at")
         sort_layout.addWidget(self.sort_field_combo)
 
-        sort_layout.addWidget(QLabel(UITexts.LAYOUT_SORT_ORDER, self))
+        sort_layout.addWidget(QLabel(i18nc("@label", "Order:"), self))
         self.sort_order_combo = QComboBox(self)
         self.sort_order_combo.addItem(
-            UITexts.LAYOUT_SORT_DESCENDING, "descending")
+            i18nc("@item:inlistbox", "Descending"), "descending")
         self.sort_order_combo.addItem(
-            UITexts.LAYOUT_SORT_ASCENDING, "ascending")
+            i18nc("@item:inlistbox", "Ascending"), "ascending")
         sort_layout.addWidget(self.sort_order_combo)
         layout.addLayout(sort_layout)
 
         self.table = QTableWidget(0, 3, self)
-        self.table.setHorizontalHeaderLabels(UITexts.LAYOUT_SELECTION_HEADERS)
+        self.table.setHorizontalHeaderLabels([
+            i18nc("@title:column", "Name"), i18nc("@title:column", "Last used"),
+            i18nc("@title:column", "Created")])
         self.table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(
@@ -1621,7 +1628,7 @@ class HistoryWidget(QWidget):
         # Table to display history entries
         self.table = QTableWidget()
         self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels(UITexts.HISTORY_TABLE_HEADER)
+        self.table.setHorizontalHeaderLabels([i18nc("@title:column", "Name"), i18nc("@title:column", "Date")])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -1638,17 +1645,17 @@ class HistoryWidget(QWidget):
         layout.addWidget(toolbar)
 
         clear_action = QAction(QIcon.fromTheme("user-trash"),
-                               UITexts.HISTORY_BTN_CLEAR_ALL_TOOLTIP, self)
+                               i18nc("@action:inmenu", "Clear All"), self)
         clear_action.triggered.connect(self.clear_all)
         toolbar.addAction(clear_action)
 
         delete_action = QAction(QIcon.fromTheme("edit-delete"),
-                                UITexts.HISTORY_BTN_DELETE_SELECTED_TOOLTIP, self)
+                                i18nc("@action:inmenu", "Delete Selected"), self)
         delete_action.triggered.connect(self.delete_selected)
         toolbar.addAction(delete_action)
 
         delete_older_action = QAction(QIcon.fromTheme("edit-clear"),
-                                      UITexts.HISTORY_BTN_DELETE_OLDER_TOOLTIP, self)
+                                      i18nc("@action:inmenu", "Delete Older"), self)
         delete_older_action.triggered.connect(self.delete_older)
         toolbar.addAction(delete_older_action)
 
@@ -1714,7 +1721,7 @@ class HistoryWidget(QWidget):
 
         menu = QMenu(self)
         delete_action = menu.addAction(QIcon.fromTheme("edit-delete"),
-                                       UITexts.DELETE)
+                                       i18nc("@action:inmenu", "Delete"))
         action = menu.exec(self.table.mapToGlobal(pos))
 
         if action == delete_action:
@@ -1724,8 +1731,8 @@ class HistoryWidget(QWidget):
     def clear_all(self):
         """Clears the entire history after confirmation."""
         if QMessageBox.question(self,
-                                UITexts.HISTORY_CLEAR_ALL_TITLE,
-                                UITexts.HISTORY_CLEAR_ALL_TEXT, QMessageBox.Yes
+                                i18nc("@title:window", "Confirm"),
+                                i18nc("@info", "Clear entire history?"), QMessageBox.Yes
                                 | QMessageBox.No) == QMessageBox.Yes:
             self.main_win.full_history = []
             self.main_win.save_full_history()
@@ -1804,14 +1811,17 @@ class BookmarksWidget(QWidget):
         layout = QVBoxLayout(self)
 
         self.search_bar = QLineEdit()
-        self.search_bar.setPlaceholderText(UITexts.BOOKMARKS_SEARCH_PLACEHOLDER)
+        self.search_bar.setPlaceholderText(i18nc("@info:placeholder", "Search bookmarks..."))
         self.search_bar.setClearButtonEnabled(True)
         self.search_bar.textChanged.connect(self.filter_bookmarks)
         layout.addWidget(self.search_bar)
 
         self.table = QTableWidget()
         self.table.setColumnCount(5)
-        self.table.setHorizontalHeaderLabels(UITexts.BOOKMARKS_TABLE_HEADER)
+        self.table.setHorizontalHeaderLabels([
+            i18nc("@title:column", "Comment"), i18nc("@title:column", "Query"),
+            i18nc("@title:column", "Shortcut"), i18nc("@title:column", "Group"),
+            i18nc("@title:column", "Sort")])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(0, 250)
@@ -1827,48 +1837,48 @@ class BookmarksWidget(QWidget):
         toolbar = QToolBar()
         layout.addWidget(toolbar)
 
-        load_action = QAction(QIcon.fromTheme("system-run"), UITexts.LOAD_BOOKMARK, self)
-        load_action.setToolTip(UITexts.LOAD_BOOKMARK_TOOLTIP)
+        load_action = QAction(QIcon.fromTheme("system-run"), i18nc("@action:inmenu", "Load Bookmark"), self)
+        load_action.setToolTip(i18nc("@info:tooltip", "Load bookmark"))
         load_action.triggered.connect(self.load_selected)
         toolbar.addAction(load_action)
 
-        add_action = QAction(QIcon.fromTheme("list-add"), UITexts.ADD_BOOKMARK, self)
-        add_action.setToolTip(UITexts.ADD_BOOKMARK_TOOLTIP)
+        add_action = QAction(QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Add Bookmark"), self)
+        add_action.setToolTip(i18nc("@info:tooltip", "Add current search to bookmarks"))
         add_action.triggered.connect(self.add_bookmark)
         toolbar.addAction(add_action)
 
-        overwrite_action = QAction(QIcon.fromTheme("document-save"), UITexts.OVERWRITE_BOOKMARK, self)
-        overwrite_action.setToolTip(UITexts.OVERWRITE_BOOKMARK_TOOLTIP)
+        overwrite_action = QAction(QIcon.fromTheme("document-save"), i18nc("@action:inmenu", "Overwrite Bookmark"), self)
+        overwrite_action.setToolTip(i18nc("@info:tooltip", "Overwrite bookmark with current search"))
         overwrite_action.triggered.connect(self.overwrite_bookmark)
         toolbar.addAction(overwrite_action)
 
         edit_action = QAction(
-            QIcon.fromTheme("edit-rename"), UITexts.EDIT_BOOKMARK_TITLE, self)
-        edit_action.setToolTip(UITexts.EDIT_BOOKMARK_TOOLTIP)
+            QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Edit Bookmark"), self)
+        edit_action.setToolTip(i18nc("@info:tooltip", "Edit bookmark comment, query, group and sort"))
         edit_action.triggered.connect(self.edit_bookmark)
         toolbar.addAction(edit_action)
 
         shortcut_action = QAction(
             QIcon.fromTheme("preferences-desktop-keyboard-shortcuts"),
-            UITexts.BOOKMARK_SHORTCUTS_KEY, self)
-        shortcut_action.setToolTip(UITexts.BOOKMARK_SHORTCUTS_KEY_TOOLTIP)
+            i18nc("@action:inmenu", "Bookmark Shortcut"), self)
+        shortcut_action.setToolTip(i18nc("@info:tooltip", "Assign a shortcut to this bookmark"))
         shortcut_action.triggered.connect(self.edit_shortcut)
         toolbar.addAction(shortcut_action)
 
-        delete_action = QAction(QIcon.fromTheme("edit-delete"), UITexts.DELETE_BOOKMARK, self)
-        delete_action.setToolTip(UITexts.DELETE_BOOKMARK_TOOLTIP)
+        delete_action = QAction(QIcon.fromTheme("edit-delete"), i18nc("@action:inmenu", "Delete Bookmark"), self)
+        delete_action.setToolTip(i18nc("@info:tooltip", "Delete bookmark"))
         delete_action.triggered.connect(self.delete_bookmark)
         toolbar.addAction(delete_action)
 
         toolbar.addSeparator()
 
-        up_action = QAction(QIcon.fromTheme("go-up"), UITexts.MOVE_BOOKMARK_UP, self)
-        up_action.setToolTip(UITexts.MOVE_BOOKMARK_UP_TOOLTIP)
+        up_action = QAction(QIcon.fromTheme("go-up"), i18nc("@action:inmenu", "Move Bookmark Up"), self)
+        up_action.setToolTip(i18nc("@info:tooltip", "Move bookmark up"))
         up_action.triggered.connect(self.move_up)
         toolbar.addAction(up_action)
 
-        down_action = QAction(QIcon.fromTheme("go-down"), UITexts.MOVE_BOOKMARK_DOWN, self)
-        down_action.setToolTip(UITexts.MOVE_BOOKMARK_DOWN_TOOLTIP)
+        down_action = QAction(QIcon.fromTheme("go-down"), i18nc("@action:inmenu", "Move Bookmark Down"), self)
+        down_action.setToolTip(i18nc("@info:tooltip", "Move bookmark down"))
         down_action.triggered.connect(self.move_down)
         toolbar.addAction(down_action)
 
@@ -1969,8 +1979,8 @@ class BookmarksWidget(QWidget):
 
         # Ask for a comment before adding the bookmark
         new_comment, ok = QInputDialog.getText(
-            self, UITexts.EDIT_COMMENT_TITLE,
-            UITexts.EDIT_COMMENT_TEXT.format(query),
+            self, i18nc("@title:window", "Edit Comment"),
+            i18nc("@label:textbox", "Comment for '%1':", query),
             QLineEdit.Normal, "")
 
         if not ok:
@@ -2002,8 +2012,8 @@ class BookmarksWidget(QWidget):
 
         # Ask for a comment before overwriting the bookmark
         new_comment, ok = QInputDialog.getText(
-            self, UITexts.EDIT_COMMENT_TITLE,
-            UITexts.EDIT_COMMENT_TEXT.format(query),
+            self, i18nc("@title:window", "Edit Comment"),
+            i18nc("@label:textbox", "Comment for '%1':", query),
             QLineEdit.Normal, self.table.item(row, 0).text())
 
         if not ok:
@@ -2032,20 +2042,20 @@ class BookmarksWidget(QWidget):
             return
 
         dialog = QDialog(self)
-        dialog.setWindowTitle(UITexts.EDIT_BOOKMARK_TITLE)
+        dialog.setWindowTitle(i18nc("@title:window", "Edit Bookmark"))
         dialog.setMinimumWidth(500)
         form = QFormLayout(dialog)
         comment_edit = QLineEdit(comment_item.text(), dialog)
         query_edit = QLineEdit(query_item.text(), dialog)
-        form.addRow(UITexts.BOOKMARK_COMMENT_LABEL, comment_edit)
-        form.addRow(UITexts.BOOKMARK_QUERY_LABEL, query_edit)
+        form.addRow(i18nc("@label", "Comment:"), comment_edit)
+        form.addRow(i18nc("@label", "Query:"), query_edit)
 
         option_edits = []
         for column, label, source in (
-                (3, UITexts.BOOKMARK_GROUP_LABEL, self.main_win.view_mode_combo),
-                (4, UITexts.BOOKMARK_SORT_LABEL, self.main_win.sort_combo)):
+                (3, i18nc("@label", "Group:"), self.main_win.view_mode_combo),
+                (4, i18nc("@label", "Sort:"), self.main_win.sort_combo)):
             combo = QComboBox(dialog)
-            combo.addItem(UITexts.BOOKMARK_UNCHANGED, None)
+            combo.addItem(i18nc("@item:inlistbox", "(Keep current)"), None)
             for index in range(source.count()):
                 combo.addItem(source.itemText(index), source.itemData(index))
             value = self.table.item(row, column).data(Qt.UserRole)
@@ -2086,9 +2096,9 @@ class BookmarksWidget(QWidget):
         current_sc = self.table.item(row, 2).text()
 
         dialog = QDialog(self)
-        dialog.setWindowTitle(UITexts.EDIT_SHORTCUT_TITLE)
+        dialog.setWindowTitle(i18nc("@title:window", "Assign Shortcut"))
         dlg_layout = QVBoxLayout(dialog)
-        dlg_layout.addWidget(QLabel(UITexts.EDIT_SHORTCUT_TEXT.format(query)))
+        dlg_layout.addWidget(QLabel(i18nc("@label", "Press keys for '%1':", query)))
 
         from PySide6.QtWidgets import QKeySequenceEdit, QDialogButtonBox
         key_edit = QKeySequenceEdit(QKeySequence(current_sc))
@@ -2113,11 +2123,14 @@ class BookmarksWidget(QWidget):
                 conflict_desc = self.main_win.shortcut_controller.check_conflict(
                     new_key, new_mods)
                 if conflict_desc and new_sc_str != current_sc:
-                    res = QMessageBox.question(self, UITexts.SHORTCUT_CONFLICT_TITLE,
-                                               UITexts.SHORTCUT_CONFLICT_TEXT.format(
-                                                   new_sc_str, conflict_desc) +
+                    res = QMessageBox.question(self, i18nc("@title:window", "Shortcut Conflict"),
+                                               i18nc(
+                                                   "@info",
+                                                   "The shortcut '%1' is already assigned to '%2'.",
+                                                   new_sc_str,
+                                                   conflict_desc) +
                                                "\n\n" +
-                                               UITexts.SHORTCUT_OVERRIDE_QUESTION,
+                                               i18nc("@info", "Do you want to override it?"),
                                                QMessageBox.Yes | QMessageBox.No)
                     if res == QMessageBox.No:
                         return
@@ -2189,7 +2202,7 @@ class RatingWidget(QWidget):
         layout.setSpacing(2)
 
         rating_layout = QHBoxLayout()
-        self.rating_label = QLabel(UITexts.INFO_RATING_LABEL)
+        self.rating_label = QLabel(i18nc("@label", "Rating:"))
         rating_layout.addWidget(self.rating_label)
         self.stars = []
         for i in range(1, 6):
@@ -2201,7 +2214,7 @@ class RatingWidget(QWidget):
 
         layout.addLayout(rating_layout)
 
-        self.btn_apply = QPushButton(UITexts.TAG_APPLY_CHANGES)
+        self.btn_apply = QPushButton(i18nc("@action:button", "Apply Changes"))
         self.btn_apply.clicked.connect(self.save_rating)
         self.btn_apply.hide()
 
@@ -2235,7 +2248,7 @@ class RatingWidget(QWidget):
         self.rating_label.setStyleSheet(
             "color: #d32f2f;" if self._mixed_rating else "")
         self.rating_label.setToolTip(
-            UITexts.INFO_VALUES_DIFFER if self._mixed_rating else "")
+            i18nc("@info:tooltip", "Selected files have different values.") if self._mixed_rating else "")
         self.update_stars()
 
     @Slot(int)
@@ -2301,7 +2314,7 @@ class RatingWidget(QWidget):
             self.btn_apply.hide()
             self.rating_updated.emit()
         except IOError as e:
-            QMessageBox.critical(self, UITexts.ERROR, str(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -2452,7 +2465,7 @@ class FaceNameInputWidget(QWidget):
         self.name_combo.setEditable(True)
         self.name_combo.setInsertPolicy(QComboBox.NoInsert)
         self.name_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.name_combo.setToolTip(UITexts.FACE_NAME_TOOLTIP)
+        self.name_combo.setToolTip(i18nc("@info:tooltip", "Type a name or select from history."))
         self.name_combo.lineEdit().setClearButtonEnabled(True)
 
         # 2. Completer for autocomplete functionality.
@@ -2490,8 +2503,8 @@ class FaceNameInputWidget(QWidget):
 
         if len(matches) == 0:
             reply = QMessageBox.question(
-                self, UITexts.CREATE_TAG_TITLE,
-                UITexts.CREATE_TAG_TEXT.format(entered_name),
+                self, i18nc("@title:window", "Create Tag"),
+                i18nc("@info", "The tag for '%1' does not exist. Do you want to create a new one?", entered_name),
                 QMessageBox.Yes | QMessageBox.No
             )
             if reply == QMessageBox.Yes:
@@ -2499,32 +2512,32 @@ class FaceNameInputWidget(QWidget):
                     parent_tags_str = APP_CONFIG.get("pet_tags", "Pet")
                     if not parent_tags_str or not parent_tags_str.strip():
                         parent_tags_str = "Pet"
-                    dialog_title = UITexts.NEW_PET_TAG_TITLE
-                    dialog_text = UITexts.NEW_PET_TAG_TEXT
+                    dialog_title = i18nc("@title:window", "New Pet Tag")
+                    dialog_text = i18nc("@info", "Enter the full path for the tag:")
                 elif self.region_type == "Body":
                     parent_tags_str = APP_CONFIG.get("body_tags", "Body")
                     if not parent_tags_str or not parent_tags_str.strip():
                         parent_tags_str = "Body"
-                    dialog_title = UITexts.NEW_BODY_TAG_TITLE
-                    dialog_text = UITexts.NEW_BODY_TAG_TEXT
+                    dialog_title = i18nc("@title:window", "New Body Tag")
+                    dialog_text = i18nc("@info", "Enter the full path for the tag:")
                 elif self.region_type == "Object":
                     parent_tags_str = APP_CONFIG.get("object_tags", "Object")
                     if not parent_tags_str or not parent_tags_str.strip():
                         parent_tags_str = "Object"
-                    dialog_title = UITexts.NEW_OBJECT_TAG_TITLE
-                    dialog_text = UITexts.NEW_OBJECT_TAG_TEXT
+                    dialog_title = i18nc("@title:window", "New Object Tag")
+                    dialog_text = i18nc("@info", "Enter the full path for the tag:")
                 elif self.region_type == "Landmark":
                     parent_tags_str = APP_CONFIG.get("landmark_tags", "Landmark")
                     if not parent_tags_str or not parent_tags_str.strip():
                         parent_tags_str = "Landmark"
-                    dialog_title = UITexts.NEW_LANDMARK_TAG_TITLE
-                    dialog_text = UITexts.NEW_LANDMARK_TAG_TEXT
+                    dialog_title = i18nc("@title:window", "New Landmark Tag")
+                    dialog_text = i18nc("@info", "Enter the full path for the tag:")
                 else:
                     parent_tags_str = APP_CONFIG.get("person_tags", "Person")
                     if not parent_tags_str or not parent_tags_str.strip():
                         parent_tags_str = "Person"
-                    dialog_title = UITexts.NEW_PERSON_TAG_TITLE
-                    dialog_text = UITexts.NEW_PERSON_TAG_TEXT
+                    dialog_title = i18nc("@title:window", "New Person Tag")
+                    dialog_text = i18nc("@info", "Enter the full path for the tag:")
 
                 default_parent = parent_tags_str.split(',')[0].strip()
                 suggested_tag = f"{default_parent}/{entered_name}"
@@ -2537,8 +2550,8 @@ class FaceNameInputWidget(QWidget):
             final_tag = matches[0]
         else:
             chosen_tag, ok = QInputDialog.getItem(
-                self, UITexts.SELECT_TAG_TITLE,
-                UITexts.SELECT_TAG_TEXT.format(entered_name),
+                self, i18nc("@title:window", "Select Tag"),
+                i18nc("@label:listbox", "Multiple tags found for '%1'. Please select the correct one:", entered_name),
                 matches, 0, False)
             if ok and chosen_tag:
                 final_tag = chosen_tag
@@ -2693,16 +2706,16 @@ class CommentWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
 
-        self.comment_label = QLabel(UITexts.INFO_COMMENT_LABEL)
+        self.comment_label = QLabel(i18nc("@label", "Comment:"))
         layout.addWidget(self.comment_label)
 
         self.comment_edit = QTextEdit()
         self.comment_edit.setAcceptRichText(False)
-        self.comment_edit.setPlaceholderText(UITexts.ENTER_COMMENT)
+        self.comment_edit.setPlaceholderText(i18nc("@info:placeholder", "Enter comment..."))
         self.comment_edit.textChanged.connect(self.on_text_changed)
         layout.addWidget(self.comment_edit)
 
-        self.btn_apply = QPushButton(UITexts.COMMENT_APPLY_CHANGES)
+        self.btn_apply = QPushButton(i18nc("@action:button", "Apply Changes"))
         self.btn_apply.clicked.connect(self.save_comment)
         self.btn_apply.hide()
 
@@ -2731,11 +2744,11 @@ class CommentWidget(QWidget):
         self.comment_edit.setStyleSheet(
             "QTextEdit { color: #d32f2f; }" if self._mixed_comment else "")
         self.comment_edit.setToolTip(
-            UITexts.INFO_VALUES_DIFFER if self._mixed_comment else "")
+            i18nc("@info:tooltip", "Selected files have different values.") if self._mixed_comment else "")
         self.comment_label.setStyleSheet(
             "color: #d32f2f;" if self._mixed_comment else "")
         self.comment_label.setToolTip(
-            UITexts.INFO_VALUES_DIFFER if self._mixed_comment else "")
+            i18nc("@info:tooltip", "Selected files have different values.") if self._mixed_comment else "")
         self.btn_apply.setVisible(self._mixed_comment)
 
     def on_text_changed(self):
@@ -2757,7 +2770,7 @@ class CommentWidget(QWidget):
             self.load_comment()
             self.btn_apply.hide()
         except IOError as e:
-            QMessageBox.critical(self, UITexts.ERROR, str(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
         finally:
             QApplication.restoreOverrideCursor()
 

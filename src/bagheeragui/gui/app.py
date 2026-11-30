@@ -10,7 +10,7 @@ import subprocess
 from datetime import datetime
 
 from PySide6.QtCore import (
-    QDir, QLocale, QMimeDatabase, QProcess, QSize, QStringListModel,
+    QDir, QMimeDatabase, QProcess, QSize, QStringListModel,
     QThread, QTimer, Qt, QUrl, Signal, Slot
 )
 from PySide6.QtGui import (
@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyle, QStyleOptionViewItem, QToolButton,
     QVBoxLayout, QWidget, QCheckBox
 )
+
+from .i18n import i18nc
 
 try:
     from bagheerasearch.core.app import Subquery, parse_query_clauses
@@ -71,281 +73,21 @@ def save_app_config(config):
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")
 
 
-# --- INTERNATIONALIZATION (i18n) ---
-TRANSLATIONS: dict = {
-    'en': {
-        'Search Placeholder': "Search... e.g. album HAVING rating=5 SUBQUERY cat",
-        'Subquery operator help': (
-            "Combines this subquery with the preceding subqueries. "
-            "For the first subquery, AND and OR are ignored, but NOT is applied."
-        ),
-        'Clear value': 'Clear value',
-        'Hide Icons help': (
-            "Hiding icons skips thumbnail generation and can speed up searches "
-            "with many results."
-        ),
-        'HAVING_EXAMPLES': (
-            "Syntax examples for 'Having':\n\n"
-            "· width > height\n"
-            "· tags=\"\" (no tags)\n"
-            "· tags!=\"\" (with tags)\n"
-            "· NOT (tags=gals)\n"
-            "· created >= \"2024-01-01\"\n"
-            "· userComment:vacations\n\n"
-            "Operators: =, ==, !=, :, !:, >, >=, <, <="
-        ),
-        'QUERY_EXAMPLES': (
-            "Search and natural language examples:\n\n"
-            "· vacations beach (search for both words)\n"
-            "· \"my document.pdf\" (exact search)\n"
-            "· type:Audio (filter by type)\n"
-            "· filename:report (filename)\n\n"
-            "Natural language patterns (in CAPS):\n"
-            "· MODIFIED TODAY / YESTERDAY\n"
-            "· MODIFIED THIS WEEK / MONTH / YEAR\n"
-            "· MODIFIED LAST 5 DAYS / 2 MONTHS\n"
-            "· MODIFIED 10 DAYS AGO\n\n"
-            "Clauses (in CAPS):\n"
-            "· album HAVING rating=5 SUBQUERY cat OR SUBQUERY dog\n"
-            "· album SUBQUERY (all items in matching folders)\n"
-            "Use the controls for directory, type, limit and other options. "
-            "The advanced HAVING applies to the main query; activated "
-            "subqueries follow the clauses in the search bar in displayed order.\n"
-            "AND / AND NOT take precedence over OR EXCLUSIVE (XOR), then OR / OR NOT. "
-            "The first subquery starts the result set; its NOT is respected."
-        ),
-    },
-    'es': {
-        'Search': 'Buscar',
-        'Search Placeholder': (
-            "Busca... p. ej. album HAVING rating=5 SUBQUERY cat"),
-        'Basic Filters': 'Filtros Básicos',
-        'Directory:': 'Directorio:',
-        'Type:': 'Tipo:',
-        'Order:': 'Orden:',
-        'Any': 'Cualquiera',
-        'Limits and Dates': 'Límites y Fechas',
-        'Max Results:': 'Máx Resultados:',
-        'Offset:': 'Desplazamiento:',
-        'Year:': 'Año:',
-        'Month:': 'Mes:',
-        'Day:': 'Día:',
-        'Advanced': 'Avanzado',
-        'Having:': 'HAVING principal:',
-        'Subquery:': 'Subconsulta:',
-        'Subquery having:': 'HAVING subconsulta:',
-        'Operator:': 'Operador:',
-        'Add subquery': 'Añadir subconsulta',
-        'Remove subquery': 'Eliminar subconsulta',
-        'Subquery operator help': (
-            'Combina esta subconsulta con las anteriores. En la primera '
-            'subconsulta se ignoran AND y OR, pero se aplica NOT.'
-        ),
-        'Options must be selected using the controls: {0}': (
-            'Las opciones deben seleccionarse mediante los controles: {0}'),
-        'Search error: {0}': 'Error de búsqueda: {0}',
-        'Clear value': 'Borrar valor',
-        'Hide Icons help': (
-            'Ocultar los iconos evita generar miniaturas y puede acelerar '
-            'las búsquedas con muchos resultados.'
-        ),
-        'Icon': 'Icono',
-        'Syntax Help': 'Ayuda de sintaxis',
-        'HAVING_EXAMPLES': (
-            "Ejemplos de sintaxis para 'Having':\n\n"
-            "· width > height\n"
-            "· tags=\"\" (sin etiquetas)\n"
-            "· tags!=\"\" (con etiquetas)\n"
-            "· NOT (tags=gals)\n"
-            "· created >= \"2024-01-01\"\n"
-            "· userComment:vacaciones\n\n"
-            "Operadores: =, ==, !=, :, !:, >, >=, <, <="
-        ),
-        'QUERY_EXAMPLES': (
-            "Ejemplos de búsqueda y lenguaje natural:\n\n"
-            "· vacaciones playa (busca ambas palabras)\n"
-            "· \"mi documento.pdf\" (búsqueda exacta)\n"
-            "· type:Audio (filtro por tipo)\n"
-            "· filename:reporte (nombre de archivo)\n\n"
-            "Patrones de lenguaje natural (en MAYÚSCULAS):\n"
-            "· MODIFIED TODAY / YESTERDAY\n"
-            "· MODIFIED THIS WEEK / MONTH / YEAR\n"
-            "· MODIFIED LAST 5 DAYS / 2 MONTHS\n"
-            "· MODIFIED 10 DAYS AGO\n\n"
-            "Cláusulas (en MAYÚSCULAS):\n"
-            "· album HAVING rating=5 SUBQUERY cat OR SUBQUERY dog\n"
-            "· album SUBQUERY (todos los elementos de las carpetas encontradas)\n"
-            "Usa los controles para el directorio, tipo, límite y demás opciones. "
-            "El HAVING avanzado se aplica a la consulta principal; las subconsultas "
-            "activadas siguen a las cláusulas de la barra en el orden mostrado.\n"
-            "AND / AND NOT tienen prioridad sobre OR EXCLUSIVE (XOR) y después "
-            "OR / OR NOT. La primera subconsulta inicia el conjunto y respeta NOT."
-        ),
-        'Path': 'Ruta',
-        'Ready': 'Listo',
-        'Searching...': 'Buscando ...',
-        'Found {0} results': 'Se encontraron {0} resultados',
-        'Select Directory': 'Seleccionar Directorio',
-        'Library Error': 'ERROR: No se encontró la librería bagheerasearch',
-        'Clear': 'Limpiar',
-        'Internal query for files in folders': (
-            'Consulta interna para ficheros en carpetas'),
-        'e.g.: width > height': 'p. ej.: width > height',
-        'Clear History': 'Limpiar historial',
-        'Are you sure you want to clear the history for this field?': (
-            '¿Estás seguro de que deseas borrar el historial de este campo?'),
-        'Export to CSV': 'Exportar a CSV',
-        'Save CSV': 'Guardar CSV',
-        'CSV Files (*.csv)': 'Archivos CSV (*.csv)',
-        'Cancel': 'Cancelar',
-        'Search Canceled': 'Búsqueda cancelada',
-        'Image': 'Imagen',
-        'Audio': 'Audio',
-        'Video': 'Vídeo',
-        'Document': 'Documento',
-        'Folder': 'Carpeta',
-        'Text': 'Texto',
-        'Archive': 'Archivo',
-        'Spreadsheet': 'Hoja de cálculo',
-        'Presentation': 'Presentación',
-        'Unknown': 'Desconocido',
-        'Open': 'Abrir',
-        'Open location': 'Abrir ubicación',
-        'Clipboard': 'Portapapeles',
-        'Copy File Path': 'Copiar ruta del archivo',
-        'Copy Directory Path': 'Copiar ruta del directorio',
-        'Copy File URL': 'Copiar URL del archivo',
-        'Hide Icons': 'Ocultar iconos',
-        'Activate Subquery': 'Activar Subconsulta',
-        'Previous': 'Anterior',
-        'Next': 'Siguiente',
-        'Showing {0}-{1} results': 'Mostrando {0}-{1} resultados',
-        'Default Application': 'Aplicación predeterminada',
-        'Open with...': 'Abrir con...',
-    },
-    'gl': {
-        'Search': 'Buscar',
-        'Search Placeholder': (
-            "Busca... p. ex. album HAVING rating=5 SUBQUERY cat"),
-        'Basic Filters': 'Filtros Básicos',
-        'Directory:': 'Directorio:',
-        'Type:': 'Tipo:',
-        'Order:': 'Orde:',
-        'Any': 'Calquera',
-        'Limits and Dates': 'Límites e Datas',
-        'Max Results:': 'Máx. Resultados:',
-        'Offset:': 'Desprazamento:',
-        'Year:': 'Ano:',
-        'Month:': 'Mes:',
-        'Day:': 'Día:',
-        'Advanced': 'Avanzado',
-        'Having:': 'HAVING principal:',
-        'Subquery:': 'Subconsulta:',
-        'Subquery having:': 'HAVING subconsulta:',
-        'Operator:': 'Operador:',
-        'Add subquery': 'Engadir subconsulta',
-        'Remove subquery': 'Eliminar subconsulta',
-        'Subquery operator help': (
-            'Combina esta subconsulta coas anteriores. Na primeira subconsulta '
-            'ignóranse AND e OR, pero aplícase NOT.'
-        ),
-        'Options must be selected using the controls: {0}': (
-            'As opcións deben seleccionarse cos controis: {0}'),
-        'Search error: {0}': 'Erro de busca: {0}',
-        'Clear value': 'Borrar valor',
-        'Hide Icons help': (
-            'Ocultar as iconas evita xerar miniaturas e pode acelerar '
-            'as buscas con moitos resultados.'
-        ),
-        'Icon': 'Icona',
-        'Syntax Help': 'Axuda de sintaxe',
-        'HAVING_EXAMPLES': (
-            "Exemplos de sintaxe para 'Having':\n\n"
-            "· width > height\n"
-            "· tags=\"\" (sen etiquetas)\n"
-            "· tags!=\"\" (con etiquetas)\n"
-            "· NOT (tags=gals)\n"
-            "· created >= \"2024-01-01\"\n"
-            "· userComment:vacacións\n\n"
-            "Operadores: =, ==, !=, :, !:, >, >=, <, <="
-        ),
-        'QUERY_EXAMPLES': (
-            "Exemplos de busca e linguaxe natural:\n\n"
-            "· vacacións praia (busca ambas as palabras)\n"
-            "· \"o meu documento.pdf\" (busca exacta)\n"
-            "· type:Audio (filtro por tipo)\n"
-            "· filename:reporte (nome de ficheiro)\n\n"
-            "Patróns de linguaxe natural (en MAYÚSCULAS):\n"
-            "· MODIFIED TODAY / YESTERDAY\n"
-            "· MODIFIED THIS WEEK / MONTH / YEAR\n"
-            "· MODIFIED LAST 5 DAYS / 2 MONTHS\n"
-            "· MODIFIED 10 DAYS AGO\n\n"
-            "Cláusulas (en MAIÚSCULAS):\n"
-            "· album HAVING rating=5 SUBQUERY cat OR SUBQUERY dog\n"
-            "· album SUBQUERY (todos os elementos dos cartafoles atopados)\n"
-            "Usa os controis para o directorio, tipo, límite e demais opcións. "
-            "O HAVING avanzado aplícase á consulta principal; as subconsultas "
-            "activadas seguen as cláusulas da barra na orde amosada.\n"
-            "AND / AND NOT teñen prioridade sobre OR EXCLUSIVE (XOR) e despois "
-            "OR / OR NOT. A primeira subconsulta inicia o conxunto e respecta NOT."
-        ),
-        'Path': 'Ruta',
-        'Ready': 'Listo',
-        'Searching...': 'Buscando ...',
-        'Found {0} results': 'Atopáronse {0} resultados',
-        'Select Directory': 'Seleccionar Directorio',
-        'Library Error': 'ERRO: Non se atopou a libraría bagheerasearch',
-        'Clear': 'Limpar',
-        'Internal query for files in folders': (
-            'Consulta interna para ficheiros en carpetas'),
-        'e.g.: width > height': 'p. ex.: width > height',
-        'Clear History': 'Limpar historial',
-        'Are you sure you want to clear the history for this field?': (
-            '¿Estás seguro de que desexas borrar o historial deste campo?'),
-        'Export to CSV': 'Exportar a CSV',
-        'Save CSV': 'Gardar CSV',
-        'CSV Files (*.csv)': 'Ficheiros CSV (*.csv)',
-        'Cancel': 'Cancelar',
-        'Search Canceled': 'Busca cancelada',
-        'Image': 'Imaxe',
-        'Audio': 'Audio',
-        'Video': 'Vídeo',
-        'Document': 'Documento',
-        'Folder': 'Cartafol',
-        'Text': 'Texto',
-        'Archive': 'Arquivo',
-        'Spreadsheet': 'Folla de cálculo',
-        'Presentation': 'Presentación',
-        'Unknown': 'Descoñecido',
-        'Open': 'Abrir',
-        'Open location': 'Abrir localización',
-        'Clipboard': 'Portapapeis',
-        'Copy File Path': 'Copiar ruta do ficheiro',
-        'Copy Directory Path': 'Copiar ruta do directorio',
-        'Copy File URL': 'Copiar URL do ficheiro',
-        'Hide Icons': 'Ocultar iconas',
-        'Activate Subquery': 'Activar Subconsulta',
-        'Previous': 'Anterior',
-        'Next': 'Seguinte',
-        'Showing {0}-{1} results': 'Amosando {0}-{1} resultados',
-        'Default Application': 'Aplicación predeterminada',
-        'Open with...': 'Abrir con...',
+def file_type_label(file_type):
+    """Return the translated name of a Baloo file type such as "Image"."""
+    labels = {
+        "Image": i18nc("@item file type", "Image"),
+        "Audio": i18nc("@item file type", "Audio"),
+        "Video": i18nc("@item file type", "Video"),
+        "Document": i18nc("@item file type", "Document"),
+        "Folder": i18nc("@item file type", "Folder"),
+        "Text": i18nc("@item file type", "Text"),
+        "Archive": i18nc("@item file type", "Archive"),
+        "Spreadsheet": i18nc("@item file type", "Spreadsheet"),
+        "Presentation": i18nc("@item file type", "Presentation"),
+        "Unknown": i18nc("@item file type", "Unknown"),
     }
-}
-
-
-def _(text: str) -> str:
-    """
-    Translates the given text based on the system locale.
-
-    Args:
-        text: The source string in English.
-
-    Returns:
-        The translated string if available, otherwise the source text.
-    """
-    lang_code = QLocale.system().name()[:2]
-    return TRANSLATIONS.get(lang_code, TRANSLATIONS['en']).get(text, text)
+    return labels.get(file_type, file_type)
 
 
 def find_query_option(query):
@@ -377,16 +119,16 @@ def clear_value_icon():
 def clear_value_button(action):
     button = QToolButton()
     button.setIcon(clear_value_icon())
-    button.setToolTip(_("Clear value"))
-    button.setAccessibleName(_("Clear value"))
+    button.setToolTip(i18nc("@info:tooltip", "Clear value"))
+    button.setAccessibleName(i18nc("@label", "Clear value"))
     button.clicked.connect(action)
     return button
 
 
 def add_inline_clear_button(line_edit):
     action = line_edit.addAction(clear_value_icon(), QLineEdit.TrailingPosition)
-    action.setText(_("Clear value"))
-    action.setToolTip(_("Clear value"))
+    action.setText(i18nc("@label", "Clear value"))
+    action.setToolTip(i18nc("@info:tooltip", "Clear value"))
     action.triggered.connect(line_edit.clear)
 
 
@@ -533,17 +275,20 @@ class SubqueryRow(QWidget):
         self.operator_combo = QComboBox()
         for operator in ("AND", "AND NOT", "OR", "OR NOT", "OR EXCLUSIVE"):
             self.operator_combo.addItem(operator, operator)
-        self.operator_combo.setToolTip(_("Subquery operator help"))
+        self.operator_combo.setToolTip(i18nc(
+            "@info:tooltip",
+            "Combines this subquery with the preceding subqueries. For the first subquery, AND and OR are ignored, but NOT "
+            "is applied."))
         operator_layout = QHBoxLayout()
         operator_layout.addLayout(clearable_list(self.operator_combo))
         if removable:
             self.remove_button = QPushButton("-")
             self.remove_button.setFixedWidth(30)
-            self.remove_button.setToolTip(_("Remove subquery"))
-            self.remove_button.setAccessibleName(_("Remove subquery"))
+            self.remove_button.setToolTip(i18nc("@info:tooltip", "Remove subquery"))
+            self.remove_button.setAccessibleName(i18nc("@label", "Remove subquery"))
             self.remove_button.clicked.connect(lambda: window._remove_subquery_row(self))
             operator_layout.addWidget(self.remove_button)
-        form.addRow(_("Operator:"), operator_layout)
+        form.addRow(i18nc("@label", "Operator:"), operator_layout)
 
         self.query_input = QComboBox()
         self.query_input.setEditable(True)
@@ -551,24 +296,24 @@ class SubqueryRow(QWidget):
         self.query_input.setInsertPolicy(QComboBox.NoInsert)
         self.query_input.addItems(window.config.get("subquery_history", []))
         self.query_input.lineEdit().setPlaceholderText(
-            _("Internal query for files in folders"))
+            i18nc("@info:placeholder", "Internal query for files in folders"))
         query_layout = QHBoxLayout()
         query_layout.addWidget(self.query_input, 1)
         clear_query = QPushButton()
         clear_query.setIcon(history_clear_icon())
         clear_query.setFixedWidth(30)
-        clear_query.setToolTip(_("Clear History"))
+        clear_query.setToolTip(i18nc("@info:tooltip", "Clear History"))
         clear_query.clicked.connect(
             lambda: window._clear_combo_history(self.query_input, "subquery_history"))
         query_layout.addWidget(clear_query)
-        form.addRow(_("Subquery:"), query_layout)
+        form.addRow(i18nc("@label", "Subquery:"), query_layout)
 
         self.having_input = QComboBox()
         self.having_input.setEditable(True)
         add_inline_clear_button(self.having_input.lineEdit())
         self.having_input.setInsertPolicy(QComboBox.NoInsert)
         self.having_input.addItems(window.config.get("subquery_having_history", []))
-        self.having_input.lineEdit().setPlaceholderText(_("e.g.: width > height"))
+        self.having_input.lineEdit().setPlaceholderText(i18nc("@info:placeholder", "e.g.: width > height"))
         having_layout = QHBoxLayout()
         help_button = QPushButton()
         help_icon = QIcon.fromTheme("help-about")
@@ -577,7 +322,7 @@ class SubqueryRow(QWidget):
         else:
             help_button.setIcon(help_icon)
         help_button.setFixedWidth(30)
-        help_button.setToolTip(_("Syntax Help"))
+        help_button.setToolTip(i18nc("@info:tooltip", "Syntax Help"))
         help_button.setFocusPolicy(Qt.NoFocus)
         help_button.clicked.connect(window._show_syntax_help)
         having_layout.addWidget(help_button)
@@ -585,11 +330,11 @@ class SubqueryRow(QWidget):
         clear_having = QPushButton()
         clear_having.setIcon(history_clear_icon())
         clear_having.setFixedWidth(30)
-        clear_having.setToolTip(_("Clear History"))
+        clear_having.setToolTip(i18nc("@info:tooltip", "Clear History"))
         clear_having.clicked.connect(
             lambda: window._clear_combo_history(self.having_input, "subquery_having_history"))
         having_layout.addWidget(clear_having)
-        form.addRow(_("Having") + ":", having_layout)
+        form.addRow(i18nc("@label", "Having:"), having_layout)
 
         self.operator_combo.currentIndexChanged.connect(window._reset_offset_on_query_change)
         self.query_input.lineEdit().textChanged.connect(window._reset_offset_on_query_change)
@@ -626,7 +371,9 @@ class BagheeraSearchWindow(QMainWindow):
         self.query_input.lineEdit().setClearButtonEnabled(True)
         self.query_input.setInsertPolicy(QComboBox.NoInsert)
         self.query_input.addItems(self.config.get("query_history", []))
-        self.query_input.lineEdit().setPlaceholderText(_("Search Placeholder"))
+        self.query_input.lineEdit().setPlaceholderText(i18nc(
+            "@info:placeholder",
+            "Search... e.g. album HAVING rating=5 SUBQUERY cat"))
         self.query_input.lineEdit().returnPressed.connect(
             self.perform_search
         )
@@ -636,7 +383,7 @@ class BagheeraSearchWindow(QMainWindow):
 
         self.btn_clear_query_history = QPushButton()
         self.btn_clear_query_history.setIcon(history_clear_icon())
-        self.btn_clear_query_history.setToolTip(_("Clear History"))
+        self.btn_clear_query_history.setToolTip(i18nc("@info:tooltip", "Clear History"))
         self.btn_clear_query_history.setFixedWidth(30)
         self.btn_clear_query_history.clicked.connect(
             lambda: self._clear_combo_history(
@@ -649,26 +396,26 @@ class BagheeraSearchWindow(QMainWindow):
         else:
             self.btn_help_query.setIcon(help_icon)
         self.btn_help_query.setFixedWidth(30)
-        self.btn_help_query.setToolTip(_("Syntax Help"))
+        self.btn_help_query.setToolTip(i18nc("@info:tooltip", "Syntax Help"))
         self.btn_help_query.setFocusPolicy(Qt.NoFocus)
         self.btn_help_query.clicked.connect(self._show_query_help)
 
-        self.btn_search = QPushButton(_("Search"))
+        self.btn_search = QPushButton(i18nc("@action:button", "Search"))
         self.btn_search.setIcon(QIcon.fromTheme("system-search"))
         self.btn_search.clicked.connect(self.perform_search)
 
-        self.btn_cancel = QPushButton(_("Cancel"))
+        self.btn_cancel = QPushButton(i18nc("@action:button", "Cancel"))
         self.btn_cancel.setIcon(QIcon.fromTheme("process-stop"))
         self.btn_cancel.clicked.connect(self.cancel_search)
         self.btn_cancel.setVisible(False)
 
-        self.btn_clear = QPushButton(_("Clear"))
+        self.btn_clear = QPushButton(i18nc("@action:button", "Clear"))
         self.btn_clear.setIcon(QIcon.fromTheme("edit-clear"))
         self.btn_clear.clicked.connect(self._clear_filters)
 
         self.btn_export = QPushButton()
         self.btn_export.setIcon(QIcon.fromTheme("document-save-as"))
-        self.btn_export.setToolTip(_("Export to CSV"))
+        self.btn_export.setToolTip(i18nc("@info:tooltip", "Export to CSV"))
         self.btn_export.clicked.connect(self._export_to_csv)
         self.btn_export.setEnabled(False)
 
@@ -685,7 +432,7 @@ class BagheeraSearchWindow(QMainWindow):
         filters_container = QHBoxLayout()
 
         # Group 1: Location and Type
-        basic_group = QGroupBox(_("Basic Filters"))
+        basic_group = QGroupBox(i18nc("@title:group", "Basic Filters"))
         basic_form = QFormLayout(basic_group)
 
         self.dir_input = QComboBox()
@@ -705,7 +452,7 @@ class BagheeraSearchWindow(QMainWindow):
 
         self.btn_clear_dir_history = QPushButton()
         self.btn_clear_dir_history.setIcon(history_clear_icon())
-        self.btn_clear_dir_history.setToolTip(_("Clear History"))
+        self.btn_clear_dir_history.setToolTip(i18nc("@info:tooltip", "Clear History"))
         self.btn_clear_dir_history.setFixedWidth(30)
         self.btn_clear_dir_history.clicked.connect(
             lambda: self._clear_combo_history(self.dir_input, "directory_history")
@@ -715,7 +462,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_browse.setFixedWidth(30)
         self.btn_browse.clicked.connect(self._browse_directory)
         dir_layout = QHBoxLayout()
-        dir_layout.addWidget(QLabel(_("Directory:")))
+        dir_layout.addWidget(QLabel(i18nc("@label", "Directory:")))
         dir_layout.addWidget(self.dir_input, 1)
         dir_layout.addWidget(self.btn_clear_dir_history)
         dir_layout.addWidget(self.btn_browse)
@@ -723,32 +470,42 @@ class BagheeraSearchWindow(QMainWindow):
 
         self.type_combo = QComboBox()
         types = [
-            (_("Any"), "any"), (_("Image"), "image"), (_("Folder"), "folder"),
-            (_("Audio"), "audio"), (_("Video"), "video"), (_("Document"), "document"), (_("Text"), "text")
+            (i18nc("@item:inlistbox", "Any"), "any"),
+            (i18nc("@item:inlistbox", "Image"), "image"),
+            (i18nc("@item:inlistbox", "Folder"), "folder"),
+            (i18nc("@item:inlistbox", "Audio"), "audio"),
+            (i18nc("@item:inlistbox", "Video"), "video"),
+            (i18nc("@item:inlistbox", "Document"), "document"),
+            (i18nc("@item:inlistbox", "Text"), "text"),
         ]
         for text, data in types:
             self.type_combo.addItem(text, data)
 
         self.sort_combo = QComboBox()
         sort_options = [
-            (_("Auto"), "auto"), (_("None"), "none"), (_("Modified"), "modified"),
-            (_("Filename"), "filename"), (_("Size"), "size")
+            (i18nc("@item:inlistbox", "Auto"), "auto"),
+            (i18nc("@item:inlistbox", "None"), "none"),
+            (i18nc("@item:inlistbox", "Modified"), "modified"),
+            (i18nc("@item:inlistbox", "Filename"), "filename"),
+            (i18nc("@item:inlistbox", "Size"), "size"),
         ]
         for text, data in sort_options:
             self.sort_combo.addItem(text, data)
 
-        basic_form.addRow(_("Type:"), clearable_list(self.type_combo))
-        basic_form.addRow(_("Order:"), clearable_list(self.sort_combo))
+        basic_form.addRow(i18nc("@label", "Type:"), clearable_list(self.type_combo))
+        basic_form.addRow(i18nc("@label", "Order:"), clearable_list(self.sort_combo))
         filters_container.addWidget(basic_group)
 
-        self.hide_icons_check = QCheckBox(_("Hide Icons"))
-        self.hide_icons_check.setToolTip(_("Hide Icons help"))
+        self.hide_icons_check = QCheckBox(i18nc("@option:check", "Hide Icons"))
+        self.hide_icons_check.setToolTip(i18nc(
+            "@info:tooltip",
+            "Hiding icons skips thumbnail generation and can speed up searches with many results."))
         self.hide_icons_check.setChecked(False)
         self.hide_icons_check.toggled.connect(self._toggle_icon_column_visibility)
         basic_form.addRow(self.hide_icons_check)
 
         # Group 2: Limits and Dates
-        limit_group = QGroupBox(_("Limits and Dates"))
+        limit_group = QGroupBox(i18nc("@title:group", "Limits and Dates"))
         limit_form = QFormLayout(limit_group)
 
         self.limit_spin = QSpinBox()
@@ -763,8 +520,8 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_prev_page = QPushButton()
         self.btn_prev_page.setIcon(QIcon.fromTheme(
             "go-previous", self.style().standardIcon(QStyle.SP_ArrowLeft)))
-        self.btn_prev_page.setToolTip(_("Previous"))
-        self.btn_prev_page.setAccessibleName(_("Previous"))
+        self.btn_prev_page.setToolTip(i18nc("@info:tooltip", "Previous"))
+        self.btn_prev_page.setAccessibleName(i18nc("@label", "Previous"))
         self.btn_prev_page.setFixedWidth(30)
         self.btn_prev_page.clicked.connect(self._go_to_previous_page)
         self.btn_prev_page.setEnabled(False)
@@ -772,8 +529,8 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_next_page = QPushButton()
         self.btn_next_page.setIcon(QIcon.fromTheme(
             "go-next", self.style().standardIcon(QStyle.SP_ArrowRight)))
-        self.btn_next_page.setToolTip(_("Next"))
-        self.btn_next_page.setAccessibleName(_("Next"))
+        self.btn_next_page.setToolTip(i18nc("@info:tooltip", "Next"))
+        self.btn_next_page.setAccessibleName(i18nc("@label", "Next"))
         self.btn_next_page.setFixedWidth(30)
         self.btn_next_page.clicked.connect(self._go_to_next_page)
         self.btn_next_page.setEnabled(False)
@@ -786,29 +543,29 @@ class BagheeraSearchWindow(QMainWindow):
         self.year_combo = QComboBox()
         self.year_combo.setEditable(True)
         current_year = datetime.now().year
-        years = [_("Any")] + [str(y) for y in range(current_year, 1999, -1)]
+        years = [i18nc("@item:inlistbox", "Any")] + [str(y) for y in range(current_year, 1999, -1)]
         self.year_combo.addItems(years)
         self.year_combo.currentTextChanged.connect(self._update_date_visibility)
         # Habilitar autocompletado para el año
         self.year_combo.setCompleter(QCompleter(years, self.year_combo))
 
         self.month_combo = QComboBox()
-        self.month_combo.addItems([_("Any")] + [str(i) for i in range(1, 13)])
+        self.month_combo.addItems([i18nc("@item:inlistbox", "Any")] + [str(i) for i in range(1, 13)])
         self.month_combo.setEnabled(False)
         self.month_combo.currentIndexChanged.connect(self._update_date_visibility)
 
         self.day_combo = QComboBox()
-        self.day_combo.addItems([_("Any")] + [str(i) for i in range(1, 32)])
+        self.day_combo.addItems([i18nc("@item:inlistbox", "Any")] + [str(i) for i in range(1, 32)])
         self.day_combo.setEnabled(False)
 
-        limit_form.addRow(_("Max Results:"), self.limit_spin)
-        limit_form.addRow(_("Offset:"), offset_layout)
-        limit_form.addRow(_("Year:"), clearable_list(self.year_combo))
-        limit_form.addRow(_("Month:"), clearable_list(self.month_combo))
-        limit_form.addRow(_("Day:"), clearable_list(self.day_combo))
+        limit_form.addRow(i18nc("@label", "Max Results:"), self.limit_spin)
+        limit_form.addRow(i18nc("@label", "Offset:"), offset_layout)
+        limit_form.addRow(i18nc("@label", "Year:"), clearable_list(self.year_combo))
+        limit_form.addRow(i18nc("@label", "Month:"), clearable_list(self.month_combo))
+        limit_form.addRow(i18nc("@label", "Day:"), clearable_list(self.day_combo))
 
         # Group 3: Advanced (HAVING / SUBQUERY)
-        adv_group = QGroupBox(_("Advanced"))
+        adv_group = QGroupBox(i18nc("@title:group", "Advanced"))
         adv_form = QFormLayout(adv_group)
 
         h_layout = QHBoxLayout()
@@ -817,11 +574,11 @@ class BagheeraSearchWindow(QMainWindow):
         add_inline_clear_button(self.having_input.lineEdit())
         self.having_input.setInsertPolicy(QComboBox.NoInsert)
         self.having_input.addItems(self.config.get("having_history", []))
-        self.having_input.lineEdit().setPlaceholderText(_("e.g.: width > height"))
+        self.having_input.lineEdit().setPlaceholderText(i18nc("@info:placeholder", "e.g.: width > height"))
         btn_clear_h = QPushButton()
         btn_clear_h.setIcon(history_clear_icon())
         btn_clear_h.setFixedWidth(30)
-        btn_clear_h.setToolTip(_("Clear History"))
+        btn_clear_h.setToolTip(i18nc("@info:tooltip", "Clear History"))
         btn_clear_h.clicked.connect(
             lambda: self._clear_combo_history(
                 self.having_input, "having_history")
@@ -833,7 +590,7 @@ class BagheeraSearchWindow(QMainWindow):
         else:
             btn_help_h.setIcon(help_icon)
         btn_help_h.setFixedWidth(30)
-        btn_help_h.setToolTip(_("Syntax Help"))
+        btn_help_h.setToolTip(i18nc("@info:tooltip", "Syntax Help"))
         btn_help_h.setFocusPolicy(Qt.NoFocus)
         btn_help_h.clicked.connect(self._show_syntax_help)
 
@@ -841,9 +598,9 @@ class BagheeraSearchWindow(QMainWindow):
         h_layout.addWidget(self.having_input, 1)
         h_layout.addWidget(btn_clear_h)
 
-        adv_form.addRow(_("Having:"), h_layout)
+        adv_form.addRow(i18nc("@label", "Having:"), h_layout)
 
-        self.subquery_active_check = QCheckBox(_("Activate Subquery"))
+        self.subquery_active_check = QCheckBox(i18nc("@option:check", "Activate Subquery"))
 
         # Visual Separator
         separator = QFrame()
@@ -853,7 +610,7 @@ class BagheeraSearchWindow(QMainWindow):
 
         subquery_header = QHBoxLayout()
         subquery_header.addWidget(self.subquery_active_check)
-        self.btn_add_subquery = QPushButton("+ " + _("Add subquery"))
+        self.btn_add_subquery = QPushButton(i18nc("@action:button", "+ Add subquery"))
         self.btn_add_subquery.clicked.connect(lambda: self._add_subquery_row())
         subquery_header.addWidget(self.btn_add_subquery)
         adv_form.addRow(subquery_header)
@@ -885,7 +642,7 @@ class BagheeraSearchWindow(QMainWindow):
         # --- RESULTS TABLE ---
         self.results_table = QTableWidget(0, 3)
         self.results_table.setHorizontalHeaderLabels(
-            [_("Icon"), _("Path"), _("Type")]
+            [i18nc("@title:column", "Icon"), i18nc("@title:column", "Path"), i18nc("@title:column", "Type")]
         )
         self.results_table.setIconSize(QSize(24, 24))
         self.results_table.horizontalHeader().setSectionResizeMode(
@@ -919,12 +676,12 @@ class BagheeraSearchWindow(QMainWindow):
         main_layout.addWidget(self.progress_bar)
 
         # --- STATUS ---
-        self.status_label = QLabel(_("Ready"))
+        self.status_label = QLabel(i18nc("@info:status", "Ready"))
         self.status_label.setFrameStyle(QFrame.StyledPanel | QFrame.Sunken)
         main_layout.addWidget(self.status_label)
 
         if not HAVE_SEARCH_LIB:
-            self.status_label.setText(_("Library Error"))
+            self.status_label.setText(i18nc("@info:status", "Library Error"))
             self.btn_search.setEnabled(False)
 
         # --- SHORTCUTS ---
@@ -1060,7 +817,7 @@ class BagheeraSearchWindow(QMainWindow):
 
     def _browse_directory(self):
         """Opens a file dialog to select the search directory."""
-        path = QFileDialog.getExistingDirectory(self, _("Select Directory"))
+        path = QFileDialog.getExistingDirectory(self, i18nc("@title:window", "Select Directory"))
         if path:
             self.dir_input.setEditText(path)
 
@@ -1074,15 +831,47 @@ class BagheeraSearchWindow(QMainWindow):
     def _show_query_help(self):
         """Displays a message box with search query syntax examples."""
         QMessageBox.information(
-            self, _("Syntax Help"), _("QUERY_EXAMPLES")
+            self, i18nc("@title:window", "Syntax Help"), i18nc(
+                "@info",
+                "Search and natural language examples:\n"
+                "\n"
+                "· vacations beach (search for both words)\n"
+                "· \"my document.pdf\" (exact search)\n"
+                "· type:Audio (filter by type)\n"
+                "· filename:report (filename)\n"
+                "\n"
+                "Natural language patterns (in CAPS):\n"
+                "· MODIFIED TODAY / YESTERDAY\n"
+                "· MODIFIED THIS WEEK / MONTH / YEAR\n"
+                "· MODIFIED LAST 5 DAYS / 2 MONTHS\n"
+                "· MODIFIED 10 DAYS AGO\n"
+                "\n"
+                "Clauses (in CAPS):\n"
+                "· album HAVING rating=5 SUBQUERY cat OR SUBQUERY dog\n"
+                "· album SUBQUERY (all items in matching folders)\n"
+                "Use the controls for directory, type, limit and other options. The advanced HAVING applies to the main "
+                "query; activated subqueries follow the clauses in the search bar in displayed order.\n"
+                "AND / AND NOT take precedence over OR EXCLUSIVE (XOR), then OR / OR NOT. The first subquery starts the "
+                "result set; its NOT is respected.")
         )
 
     def _show_syntax_help(self):
         """Displays a message box with HAVING syntax examples."""
         QMessageBox.information(
             self,
-            _("Syntax Help"),
-            _("HAVING_EXAMPLES")
+            i18nc("@title:window", "Syntax Help"),
+            i18nc(
+                "@info",
+                "Syntax examples for 'Having':\n"
+                "\n"
+                "· width > height\n"
+                "· tags=\"\" (no tags)\n"
+                "· tags!=\"\" (with tags)\n"
+                "· NOT (tags=gals)\n"
+                "· created >= \"2024-01-01\"\n"
+                "· userComment:vacations\n"
+                "\n"
+                "Operators: =, ==, !=, :, !:, >, >=, <, <=")
         )
 
     def _populate_open_menu(self, menu, path):
@@ -1091,16 +880,16 @@ class BagheeraSearchWindow(QMainWindow):
         file_url = QUrl.fromLocalFile(path)
 
         # Opción para abrir con la aplicación predeterminada del sistema
-        default_app_action = menu.addAction(_("Default Application"))
+        default_app_action = menu.addAction(i18nc("@action:inmenu", "Default Application"))
         default_app_action.triggered.connect(lambda: QDesktopServices.openUrl(file_url))
 
         # Submenú para "Abrir con..."
-        open_with_menu = menu.addMenu(_("Open with..."))
+        open_with_menu = menu.addMenu(i18nc("@title:menu", "Open with..."))
         mime_db = QMimeDatabase()
         mime_type = mime_db.mimeTypeForFile(path)
 
         # Manual application selection
-        choose_app_action = open_with_menu.addAction(_("Open with..."))
+        choose_app_action = open_with_menu.addAction(i18nc("@action:inmenu", "Open with..."))
         choose_app_action.triggered.connect(
             lambda: self._open_with_dialog(path, mime_type)
         )
@@ -1108,7 +897,7 @@ class BagheeraSearchWindow(QMainWindow):
     def _open_with_dialog(self, path, mime_type):
         """Opens a file dialog to let the user choose an application."""
         app_path, unused_filter = QFileDialog.getOpenFileName(
-            self, _("Open with..."), "/usr/bin", "Applications (*)"
+            self, i18nc("@title:window", "Open with..."), "/usr/bin", "Applications (*)"
         )
         if app_path:
             QProcess.startDetached(app_path, [path])
@@ -1127,27 +916,27 @@ class BagheeraSearchWindow(QMainWindow):
         menu = QMenu(self)
 
         # Open Submenu
-        open_menu = menu.addMenu(_("Open"))
+        open_menu = menu.addMenu(i18nc("@title:menu", "Open"))
         self._populate_open_menu(open_menu, path)
 
         # 2. Open location
-        open_loc_action = menu.addAction(_("Open location"))
+        open_loc_action = menu.addAction(i18nc("@action:inmenu", "Open location"))
         open_loc_action.triggered.connect(lambda: self._open_location(path))
 
         menu.addSeparator()
 
         # Clipboard Submenu
-        clipboard_menu = menu.addMenu(_("Clipboard"))
+        clipboard_menu = menu.addMenu(i18nc("@title:menu", "Clipboard"))
         cb = QApplication.clipboard()
 
-        copy_path_action = clipboard_menu.addAction(_("Copy File Path"))
+        copy_path_action = clipboard_menu.addAction(i18nc("@action:inmenu", "Copy File Path"))
         copy_path_action.triggered.connect(lambda: cb.setText(path))
 
-        copy_dir_action = clipboard_menu.addAction(_("Copy Directory Path"))
+        copy_dir_action = clipboard_menu.addAction(i18nc("@action:inmenu", "Copy Directory Path"))
         copy_dir_action.triggered.connect(
             lambda: cb.setText(os.path.dirname(path)))
 
-        copy_url_action = clipboard_menu.addAction(_("Copy File URL"))
+        copy_url_action = clipboard_menu.addAction(i18nc("@action:inmenu", "Copy File URL"))
         copy_url_action.triggered.connect(
             lambda: cb.setText(QUrl.fromLocalFile(path).toString()))
 
@@ -1190,7 +979,8 @@ class BagheeraSearchWindow(QMainWindow):
             option = find_query_option(expression)
             if option:
                 QMessageBox.warning(
-                    self, _("Search"), _("Options must be selected using the controls: {0}").format(option)
+                    self, i18nc("@title:window", "Search"),
+                    i18nc("@info", "Options must be selected using the controls: %1", option)
                 )
                 return
 
@@ -1224,14 +1014,14 @@ class BagheeraSearchWindow(QMainWindow):
             main_opts["sort"] = self.sort_combo.currentData()
 
         year_str = self.year_combo.currentText()
-        if year_str != _("Any") and year_str.strip():
+        if year_str != i18nc("@item:inlistbox", "Any") and year_str.strip():
             month_txt = self.month_combo.currentText()
             day_txt = self.day_combo.currentText()
             try:
                 main_opts["year"] = int(year_str)
-                if self.month_combo.isEnabled() and month_txt != _("Any"):
+                if self.month_combo.isEnabled() and month_txt != i18nc("@item:inlistbox", "Any"):
                     main_opts["month"] = int(month_txt)
-                    if self.day_combo.isEnabled() and day_txt != _("Any"):
+                    if self.day_combo.isEnabled() and day_txt != i18nc("@item:inlistbox", "Any"):
                         main_opts["day"] = int(day_txt)
             except ValueError:
                 pass
@@ -1262,7 +1052,7 @@ class BagheeraSearchWindow(QMainWindow):
             self._update_combo_history(row.having_input, "subquery_having_history", row_having)
         self._save_current_state()
 
-        self.status_label.setText(_("Searching..."))
+        self.status_label.setText(i18nc("@info:status", "Searching..."))
         self.results_table.setRowCount(0)
         self.progress_bar.setRange(0, 0)  # Indeterminate mode
         self.progress_bar.setVisible(True)
@@ -1285,7 +1075,7 @@ class BagheeraSearchWindow(QMainWindow):
     def _update_date_visibility(self):
         """Updates the enabled state of month and day combos based on selection."""
         year_str = self.year_combo.currentText()
-        has_year = year_str != _("Any") and year_str.strip() != ""
+        has_year = year_str != i18nc("@item:inlistbox", "Any") and year_str.strip() != ""
         self.month_combo.setEnabled(has_year)
         self.month_combo.clear_value_button.setEnabled(has_year)
 
@@ -1293,7 +1083,7 @@ class BagheeraSearchWindow(QMainWindow):
             self.month_combo.setCurrentIndex(0)
 
         month_str = self.month_combo.currentText()
-        has_month = self.month_combo.isEnabled() and month_str != _("Any")
+        has_month = self.month_combo.isEnabled() and month_str != i18nc("@item:inlistbox", "Any")
         self.day_combo.setEnabled(has_month)
         self.day_combo.clear_value_button.setEnabled(has_month)
 
@@ -1315,7 +1105,7 @@ class BagheeraSearchWindow(QMainWindow):
             self.day_combo.blockSignals(True)
             self.day_combo.clear()
             self.day_combo.addItems(
-                [_("Any")] + [str(i) for i in range(1, max_days + 1)]
+                [i18nc("@item:inlistbox", "Any")] + [str(i) for i in range(1, max_days + 1)]
             )
             self.day_combo.setCurrentIndex(min(current_day_idx, self.day_combo.count() - 1))
             self.day_combo.blockSignals(False)
@@ -1469,7 +1259,7 @@ class BagheeraSearchWindow(QMainWindow):
         self._toggle_icon_column_visibility(self.hide_icons_check.isChecked())
 
         # Cascading date restore
-        self.year_combo.setEditText(state.get("year", _("Any")))
+        self.year_combo.setEditText(state.get("year", i18nc("@item:inlistbox", "Any")))
         self._update_date_visibility()  # Enables month if year is valid
         self.month_combo.setCurrentIndex(state.get("month_index", 0))
         self._update_date_visibility()  # Enables day and sets range if month is valid
@@ -1514,8 +1304,8 @@ class BagheeraSearchWindow(QMainWindow):
         """Clears the history for a given combo and updates config."""
         confirm = QMessageBox.question(
             self,
-            _("Clear History"),
-            _("Are you sure you want to clear the history for this field?"),
+            i18nc("@title:window", "Clear History"),
+            i18nc("@info", "Are you sure you want to clear the history for this field?"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )
@@ -1545,7 +1335,7 @@ class BagheeraSearchWindow(QMainWindow):
 
         for i, item in enumerate(results):
             path = item.get("path", "")
-            item_type = _(item.get("type", "Unknown"))
+            item_type = file_type_label(item.get("type", "Unknown"))
             thumbnail = item.get("thumbnail")
 
             if isinstance(thumbnail, QImage):
@@ -1579,10 +1369,10 @@ class BagheeraSearchWindow(QMainWindow):
             start_range = current_offset + 1
             end_range = current_offset + count
             self.status_label.setText(
-                _("Showing {0}-{1} results").format(start_range, end_range)
+                i18nc("@info:status", "Showing %1-%2 results", start_range, end_range)
             )
         else:
-            self.status_label.setText(_("No results found."))
+            self.status_label.setText(i18nc("@info:status", "No results found."))
 
     def cancel_search(self):
         """Stops the current search worker."""
@@ -1600,7 +1390,7 @@ class BagheeraSearchWindow(QMainWindow):
                 lambda w=worker: self._cancelled_workers.discard(w))
             self.worker = None
             self._on_search_finished()
-            self.status_label.setText(_("Search Canceled"))
+            self.status_label.setText(i18nc("@info:status", "Search Canceled"))
             self.btn_prev_page.setEnabled(False)
             self.btn_next_page.setEnabled(False)
             # UI reset is handled by the 'finished' signal already connected to _on_search_finished
@@ -1612,7 +1402,7 @@ class BagheeraSearchWindow(QMainWindow):
 
         # Renamed '_' to 'unused_filter' to prevent shadowing the global translation function
         file_path, unused_filter = QFileDialog.getSaveFileName(
-            self, _("Save CSV"), "", _("CSV Files (*.csv)")
+            self, i18nc("@title:window", "Save CSV"), "", i18nc("@item:inlistbox", "CSV Files (*.csv)")
         )
         if not file_path:
             return
@@ -1648,7 +1438,7 @@ class BagheeraSearchWindow(QMainWindow):
 
     @Slot(str)
     def _on_search_error(self, message):
-        self.status_label.setText(_("Search error: {0}").format(message))
+        self.status_label.setText(i18nc("@info:status", "Search error: %1", message))
 
     def _clear_filters(self):
         """
@@ -1679,4 +1469,4 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_next_page.setEnabled(False)
         self.btn_search.setVisible(True)
         self.btn_export.setEnabled(False)
-        self.status_label.setText(_("Ready"))
+        self.status_label.setText(i18nc("@info:status", "Ready"))

@@ -38,12 +38,13 @@ from .constants import (
     THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT, THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT,
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     VIEWER_AUTO_RESIZE_WINDOW_DEFAULT, VIEWER_WHEEL_SPEED_DEFAULT,
-    UITexts, find_duplicate_region_root, normalize_root_tags,
+    find_duplicate_region_root, normalize_root_tags,
     save_app_config,
     HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,
     HAVE_FAISS_LIBS,
     DUPLICATE_CACHE_PATH, DUPLICATE_PENDING_DB_NAME
 )
+from .i18n import i18nc
 from .utils import filter_hidden_entries
 
 
@@ -163,7 +164,7 @@ class SettingsDialog(QDialog):
         """
 
         super().__init__(parent)
-        self.setWindowTitle(UITexts.MENU_SETTINGS)
+        self.setWindowTitle(i18nc("@title:window", "Settings"))
         self.setMinimumHeight(820)
         self.setMinimumWidth(670)
         self.scan_max_level_min = 0
@@ -224,174 +225,178 @@ class SettingsDialog(QDialog):
         self.thumbs_refresh_spin.setRange(50, 1000)
         self.thumbs_refresh_spin.setSingleStep(10)
         self.thumbs_refresh_spin.setSuffix(" ms")
-        thumbs_refresh_label = QLabel(UITexts.SETTINGS_THUMBS_REFRESH_LABEL)
+        thumbs_refresh_label = QLabel(i18nc("@label", "Thumbs refresh interval (ms):"))
         thumbs_refresh_layout.addWidget(thumbs_refresh_label)
         thumbs_refresh_layout.addWidget(self.thumbs_refresh_spin)
-        thumbs_refresh_label.setToolTip(UITexts.SETTINGS_THUMBS_REFRESH_TOOLTIP)
-        self.thumbs_refresh_spin.setToolTip(UITexts.SETTINGS_THUMBS_REFRESH_TOOLTIP)
+        thumbs_refresh_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Delay in milliseconds before refreshing thumbnails after resizing."))
+        self.thumbs_refresh_spin.setToolTip(i18nc(
+            "@info:tooltip",
+            "Delay in milliseconds before refreshing thumbnails after resizing."))
         thumbs_layout.addLayout(thumbs_refresh_layout)
 
         thumbs_bg_color_layout = QHBoxLayout()
-        thumbs_bg_color_label = QLabel(UITexts.SETTINGS_THUMBS_BG_COLOR_LABEL)
+        thumbs_bg_color_label = QLabel(i18nc("@label", "Thumbnails background color:"))
         self.thumbs_bg_color_btn = QPushButton()
         self.thumbs_bg_color_btn.clicked.connect(self.choose_thumbs_bg_color)
         thumbs_bg_color_layout.addWidget(thumbs_bg_color_label)
         thumbs_bg_color_layout.addWidget(self.thumbs_bg_color_btn)
-        thumbs_bg_color_label.setToolTip(UITexts.SETTINGS_THUMBS_BG_COLOR_TOOLTIP)
-        self.thumbs_bg_color_btn.setToolTip(UITexts.SETTINGS_THUMBS_BG_COLOR_TOOLTIP)
+        thumbs_bg_color_label.setToolTip(i18nc("@info:tooltip", "Background color of the thumbnail grid view."))
+        self.thumbs_bg_color_btn.setToolTip(i18nc("@info:tooltip", "Background color of the thumbnail grid view."))
         thumbs_layout.addLayout(thumbs_bg_color_layout)
 
         thumbs_filename_color_layout = QHBoxLayout()
         thumbs_filename_color_label = QLabel(
-            UITexts.SETTINGS_THUMBS_FILENAME_COLOR_LABEL)
+            i18nc("@label", "Thumbnails filename color:"))
         self.thumbs_filename_color_btn = QPushButton()
         self.thumbs_filename_color_btn.clicked.connect(
             self.choose_thumbs_filename_color)
         thumbs_filename_color_layout.addWidget(thumbs_filename_color_label)
         thumbs_filename_color_layout.addWidget(self.thumbs_filename_color_btn)
         thumbs_filename_color_label.setToolTip(
-            UITexts.SETTINGS_THUMBS_FILENAME_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Font color for filenames in thumbnails."))
         self.thumbs_filename_color_btn.setToolTip(
-            UITexts.SETTINGS_THUMBS_FILENAME_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Font color for filenames in thumbnails."))
         thumbs_layout.addLayout(thumbs_filename_color_layout)
 
         thumbs_tags_color_layout = QHBoxLayout()
-        thumbs_tags_color_label = QLabel(UITexts.SETTINGS_THUMBS_TAGS_COLOR_LABEL)
+        thumbs_tags_color_label = QLabel(i18nc("@label", "Thumbnails tags color:"))
         self.thumbs_tags_color_btn = QPushButton()
         self.thumbs_tags_color_btn.clicked.connect(self.choose_thumbs_tags_color)
         thumbs_tags_color_layout.addWidget(thumbs_tags_color_label)
         thumbs_tags_color_layout.addWidget(self.thumbs_tags_color_btn)
-        thumbs_tags_color_label.setToolTip(UITexts.SETTINGS_THUMBS_TAGS_COLOR_TOOLTIP)
+        thumbs_tags_color_label.setToolTip(i18nc("@info:tooltip", "Font color for tags in thumbnails."))
         self.thumbs_tags_color_btn.setToolTip(
-            UITexts.SETTINGS_THUMBS_TAGS_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Font color for tags in thumbnails."))
         thumbs_layout.addLayout(thumbs_tags_color_layout)
 
         thumbs_rating_color_layout = QHBoxLayout()
-        thumbs_rating_color_label = QLabel(UITexts.SETTINGS_THUMBS_RATING_COLOR_LABEL)
+        thumbs_rating_color_label = QLabel(i18nc("@label", "Thumbnails rating color:"))
         self.thumbs_rating_color_btn = QPushButton()
         self.thumbs_rating_color_btn.clicked.connect(self.choose_thumbs_rating_color)
         thumbs_rating_color_layout.addWidget(thumbs_rating_color_label)
         thumbs_rating_color_layout.addWidget(self.thumbs_rating_color_btn)
         thumbs_rating_color_label.setToolTip(
-            UITexts.SETTINGS_THUMBS_RATING_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Color for rating stars in thumbnails."))
         self.thumbs_rating_color_btn.setToolTip(
-            UITexts.SETTINGS_THUMBS_RATING_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Color for rating stars in thumbnails."))
         thumbs_layout.addLayout(thumbs_rating_color_layout)
 
         filename_font_size_layout = QHBoxLayout()
         self.filename_font_size_spin = QSpinBox()
         self.filename_font_size_spin.setRange(6, 16)
         self.filename_font_size_spin.setSuffix(" pt")
-        filename_font_label = QLabel(UITexts.SETTINGS_THUMBS_FILENAME_FONT_SIZE_LABEL)
+        filename_font_label = QLabel(i18nc("@label", "Thumbnails filename font size:"))
         filename_font_size_layout.addWidget(filename_font_label)
         filename_font_size_layout.addWidget(self.filename_font_size_spin)
         filename_font_label.setToolTip(
-            UITexts.SETTINGS_THUMBS_FILENAME_FONT_SIZE_TOOLTIP)
+            i18nc("@info:tooltip", "Font size for filenames in thumbnails."))
         self.filename_font_size_spin.setToolTip(
-            UITexts.SETTINGS_THUMBS_FILENAME_FONT_SIZE_TOOLTIP)
+            i18nc("@info:tooltip", "Font size for filenames in thumbnails."))
         thumbs_layout.addLayout(filename_font_size_layout)
 
         tags_font_size_layout = QHBoxLayout()
         self.tags_font_size_spin = QSpinBox()
         self.tags_font_size_spin.setRange(6, 16)
         self.tags_font_size_spin.setSuffix(" pt")
-        tags_font_label = QLabel(UITexts.SETTINGS_THUMBS_TAGS_FONT_SIZE_LABEL)
+        tags_font_label = QLabel(i18nc("@label", "Thumbnails tags font size:"))
         tags_font_size_layout.addWidget(tags_font_label)
         tags_font_size_layout.addWidget(self.tags_font_size_spin)
-        tags_font_label.setToolTip(UITexts.SETTINGS_THUMBS_TAGS_FONT_SIZE_TOOLTIP)
+        tags_font_label.setToolTip(i18nc("@info:tooltip", "Font size for tags in thumbnails."))
         self.tags_font_size_spin.setToolTip(
-            UITexts.SETTINGS_THUMBS_TAGS_FONT_SIZE_TOOLTIP)
+            i18nc("@info:tooltip", "Font size for tags in thumbnails."))
         thumbs_layout.addLayout(tags_font_size_layout)
 
         # --- Thumbs Tooltip Background Color ---
         thumbs_tooltip_bg_color_layout = QHBoxLayout()
         thumbs_tooltip_bg_color_label = QLabel(
-            UITexts.SETTINGS_THUMBS_TOOLTIP_BG_COLOR_LABEL)
+            i18nc("@label", "Tooltip background color:"))
         self.thumbs_tooltip_bg_color_btn = QPushButton()
         self.thumbs_tooltip_bg_color_btn.clicked.connect(
             self.choose_thumbs_tooltip_bg_color)
         thumbs_tooltip_bg_color_layout.addWidget(thumbs_tooltip_bg_color_label)
         thumbs_tooltip_bg_color_layout.addWidget(self.thumbs_tooltip_bg_color_btn)
         thumbs_tooltip_bg_color_label.setToolTip(
-            UITexts.SETTINGS_THUMBS_TOOLTIP_BG_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Background color for tooltips on thumbnails."))
         self.thumbs_tooltip_bg_color_btn.setToolTip(
-            UITexts.SETTINGS_THUMBS_TOOLTIP_BG_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Background color for tooltips on thumbnails."))
         thumbs_layout.addLayout(thumbs_tooltip_bg_color_layout)
 
         # --- Thumbs Tooltip Foreground Color ---
         thumbs_tooltip_fg_color_layout = QHBoxLayout()
         thumbs_tooltip_fg_color_label = QLabel(
-            UITexts.SETTINGS_THUMBS_TOOLTIP_FG_COLOR_LABEL)
+            i18nc("@label", "Tooltip text color:"))
         self.thumbs_tooltip_fg_color_btn = QPushButton()
         self.thumbs_tooltip_fg_color_btn.clicked.connect(
             self.choose_thumbs_tooltip_fg_color)
         thumbs_tooltip_fg_color_layout.addWidget(thumbs_tooltip_fg_color_label)
         thumbs_tooltip_fg_color_layout.addWidget(self.thumbs_tooltip_fg_color_btn)
         thumbs_tooltip_fg_color_label.setToolTip(
-            UITexts.SETTINGS_THUMBS_TOOLTIP_FG_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Text color for tooltips on thumbnails."))
         self.thumbs_tooltip_fg_color_btn.setToolTip(
-            UITexts.SETTINGS_THUMBS_TOOLTIP_FG_COLOR_TOOLTIP)
+            i18nc("@info:tooltip", "Text color for tooltips on thumbnails."))
         thumbs_layout.addLayout(thumbs_tooltip_fg_color_layout)
 
         show_filename_layout = QHBoxLayout()
         self.show_filename_check = QCheckBox(
-            UITexts.SETTINGS_THUMBS_SHOW_FILENAME_LABEL)
+            i18nc("@option:check", "Show filename"))
         self.show_filename_check.setToolTip(
-            UITexts.SETTINGS_THUMBS_SHOW_FILENAME_TOOLTIP)
+            i18nc("@info:tooltip", "Show or hide the filename under the thumbnail."))
         show_filename_layout.addWidget(self.show_filename_check)
         thumbs_layout.addLayout(show_filename_layout)
 
         filename_lines_layout = QHBoxLayout()
         self.filename_lines_spin = QSpinBox()
         self.filename_lines_spin.setRange(1, 3)
-        filename_lines_label = QLabel(UITexts.SETTINGS_THUMBS_FILENAME_LINES_LABEL)
+        filename_lines_label = QLabel(i18nc("@label", "Filename lines:"))
         filename_lines_layout.addWidget(filename_lines_label)
         filename_lines_layout.addWidget(self.filename_lines_spin)
-        filename_lines_label.setToolTip(UITexts.SETTINGS_THUMBS_FILENAME_LINES_TOOLTIP)
+        filename_lines_label.setToolTip(i18nc("@info:tooltip", "Number of lines for the filename text under the thumbnail."))
         self.filename_lines_spin.setToolTip(
-            UITexts.SETTINGS_THUMBS_FILENAME_LINES_TOOLTIP)
+            i18nc("@info:tooltip", "Number of lines for the filename text under the thumbnail."))
         thumbs_layout.addLayout(filename_lines_layout)
 
         folder_name_lines_layout = QHBoxLayout()
         self.folder_name_lines_spin = QSpinBox()
         self.folder_name_lines_spin.setRange(1, 3)
         folder_name_lines_label = QLabel(
-            UITexts.SETTINGS_THUMBS_FOLDER_NAME_LINES_LABEL)
+            i18nc("@label", "Folder name lines:"))
         folder_name_lines_layout.addWidget(folder_name_lines_label)
         folder_name_lines_layout.addWidget(self.folder_name_lines_spin)
         folder_name_lines_label.setToolTip(
-            UITexts.SETTINGS_THUMBS_FOLDER_NAME_LINES_TOOLTIP)
+            i18nc("@info:tooltip", "Number of lines for the folder name under the folder thumbnails."))
         self.folder_name_lines_spin.setToolTip(
-            UITexts.SETTINGS_THUMBS_FOLDER_NAME_LINES_TOOLTIP)
+            i18nc("@info:tooltip", "Number of lines for the folder name under the folder thumbnails."))
         thumbs_layout.addLayout(folder_name_lines_layout)
 
         show_rating_layout = QHBoxLayout()
-        self.show_rating_check = QCheckBox(UITexts.SETTINGS_THUMBS_SHOW_RATING_LABEL)
-        self.show_rating_check.setToolTip(UITexts.SETTINGS_THUMBS_SHOW_RATING_TOOLTIP)
+        self.show_rating_check = QCheckBox(i18nc("@option:check", "Show rating"))
+        self.show_rating_check.setToolTip(i18nc("@info:tooltip", "Show or hide the rating stars under the thumbnail."))
         show_rating_layout.addWidget(self.show_rating_check)
         thumbs_layout.addLayout(show_rating_layout)
 
         show_tags_layout = QHBoxLayout()
-        self.show_tags_check = QCheckBox(UITexts.SETTINGS_THUMBS_SHOW_TAGS_LABEL)
-        self.show_tags_check.setToolTip(UITexts.SETTINGS_THUMBS_SHOW_TAGS_TOOLTIP)
+        self.show_tags_check = QCheckBox(i18nc("@option:check", "Show tags"))
+        self.show_tags_check.setToolTip(i18nc("@info:tooltip", "Show or hide the tags under the thumbnail."))
         show_tags_layout.addWidget(self.show_tags_check)
         thumbs_layout.addLayout(show_tags_layout)
 
         tags_lines_layout = QHBoxLayout()
         self.tags_lines_spin = QSpinBox()
         self.tags_lines_spin.setRange(1, 4)
-        tags_lines_label = QLabel(UITexts.SETTINGS_THUMBS_TAGS_LINES_LABEL)
+        tags_lines_label = QLabel(i18nc("@label", "Tag lines:"))
         tags_lines_layout.addWidget(tags_lines_label)
         tags_lines_layout.addWidget(self.tags_lines_spin)
-        tags_lines_label.setToolTip(UITexts.SETTINGS_THUMBS_TAGS_LINES_TOOLTIP)
-        self.tags_lines_spin.setToolTip(UITexts.SETTINGS_THUMBS_TAGS_LINES_TOOLTIP)
+        tags_lines_label.setToolTip(i18nc("@info:tooltip", "Number of lines for the tags text under the thumbnail."))
+        self.tags_lines_spin.setToolTip(i18nc("@info:tooltip", "Number of lines for the tags text under the thumbnail."))
         thumbs_layout.addLayout(tags_lines_layout)
 
         show_timeline_layout = QHBoxLayout()
         self.show_timeline_check = QCheckBox(
-            UITexts.SETTINGS_THUMBS_SHOW_TIMELINE_LABEL)
+            i18nc("@option:check", "Show grouping timeline"))
         self.show_timeline_check.setToolTip(
-            UITexts.SETTINGS_THUMBS_SHOW_TIMELINE_TOOLTIP)
+            i18nc("@info:tooltip", "Show or hide the thumbnail grouping timeline."))
         show_timeline_layout.addWidget(self.show_timeline_check)
         thumbs_layout.addLayout(show_timeline_layout)
 
@@ -399,93 +404,105 @@ class SettingsDialog(QDialog):
 
         # --- Scanner Tab ---
         scan_max_level_layout = QHBoxLayout()
-        scan_max_level_label = QLabel(UITexts.SETTINGS_SCAN_MAX_LEVEL_LABEL)
+        scan_max_level_label = QLabel(i18nc("@label", "Scan Max Level:"))
         self.scan_max_level_spin = QSpinBox()
         self.scan_max_level_spin.setRange(self.scan_max_level_min,
                                           self.scan_max_level_max)
         scan_max_level_layout.addWidget(scan_max_level_label)
         scan_max_level_layout.addWidget(self.scan_max_level_spin)
-        scan_max_level_label.setToolTip(UITexts.SETTINGS_SCAN_MAX_LEVEL_TOOLTIP)
-        self.scan_max_level_spin.setToolTip(UITexts.SETTINGS_SCAN_MAX_LEVEL_TOOLTIP)
+        scan_max_level_label.setToolTip(i18nc("@info:tooltip", "Maximum directory depth to scan recursively."))
+        self.scan_max_level_spin.setToolTip(i18nc("@info:tooltip", "Maximum directory depth to scan recursively."))
         scanner_layout.addLayout(scan_max_level_layout)
 
         # --- Search Engine ---
         search_engine_layout = QHBoxLayout()
-        search_engine_label = QLabel(UITexts.SETTINGS_SCANNER_SEARCH_ENGINE_LABEL)
+        search_engine_label = QLabel(i18nc("@label", "File search engine:"))
         self.search_engine_combo = QComboBox()
-        self.search_engine_combo.addItem(UITexts.SEARCH_ENGINE_NATIVE, "Bagheera")
+        self.search_engine_combo.addItem("Bagheera", "Bagheera")
         if SEARCH_CMD:
-            self.search_engine_combo.addItem(UITexts.SEARCH_ENGINE_BALOO, "Baloo")
+            self.search_engine_combo.addItem("Baloo", "Baloo")
 
         search_engine_layout.addWidget(search_engine_label)
         search_engine_layout.addWidget(self.search_engine_combo)
-        search_engine_label.setToolTip(UITexts.SETTINGS_SCANNER_SEARCH_ENGINE_TOOLTIP)
+        search_engine_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Engine to use for finding files. 'Bagheera' uses BagheeraSearch library. 'Baloo' uses 'baloosearch' command."))
         self.search_engine_combo.setToolTip(
-            UITexts.SETTINGS_SCANNER_SEARCH_ENGINE_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "Engine to use for finding files. 'Bagheera' uses BagheeraSearch library. 'Baloo' uses 'baloosearch' command."))
         scanner_layout.addLayout(search_engine_layout)
 
         scan_batch_size_layout = QHBoxLayout()
-        scan_batch_size_label = QLabel(UITexts.SETTINGS_SCAN_BATCH_SIZE_LABEL)
+        scan_batch_size_label = QLabel(i18nc("@label", "Scan Batch Size:"))
         self.scan_batch_size_spin = QSpinBox()
         self.scan_batch_size_spin.setRange(16, 128)
         scan_batch_size_layout.addWidget(scan_batch_size_label)
         scan_batch_size_layout.addWidget(self.scan_batch_size_spin)
-        scan_batch_size_label.setToolTip(UITexts.SETTINGS_SCAN_BATCH_SIZE_TOOLTIP)
-        self.scan_batch_size_spin.setToolTip(UITexts.SETTINGS_SCAN_BATCH_SIZE_TOOLTIP)
+        scan_batch_size_label.setToolTip(i18nc("@info:tooltip", "Number of images to load in each batch."))
+        self.scan_batch_size_spin.setToolTip(i18nc("@info:tooltip", "Number of images to load in each batch."))
         scanner_layout.addLayout(scan_batch_size_layout)
 
         # Threads
         threads_layout = QHBoxLayout()
-        threads_label = QLabel(UITexts.SETTINGS_SCAN_THREADS_LABEL)
+        threads_label = QLabel(i18nc("@label", "Generation threads:"))
         self.threads_spin = QSpinBox()
         self.threads_spin.setRange(1, 32)
         threads_layout.addWidget(threads_label)
         threads_layout.addWidget(self.threads_spin)
-        threads_label.setToolTip(UITexts.SETTINGS_SCAN_THREADS_TOOLTIP)
-        self.threads_spin.setToolTip(UITexts.SETTINGS_SCAN_THREADS_TOOLTIP)
+        threads_label.setToolTip(i18nc("@info:tooltip", "Maximum number of simultaneous threads to generate thumbnails."))
+        self.threads_spin.setToolTip(i18nc("@info:tooltip", "Maximum number of simultaneous threads to generate thumbnails."))
         scanner_layout.addLayout(threads_layout)
 
         # --- Show Hidden Directories ---
         scan_hidden_dirs_layout = QHBoxLayout()
-        scan_hidden_dirs_label = QLabel(UITexts.SETTINGS_SCAN_HIDDEN_DIRS_LABEL)
+        scan_hidden_dirs_label = QLabel(i18nc("@label", "Scan hidden directories"))
         self.scan_hidden_dirs_checkbox = QCheckBox()
         self.scan_hidden_dirs_checkbox.setText("")
         scan_hidden_dirs_layout.addWidget(scan_hidden_dirs_label)
         scan_hidden_dirs_layout.addStretch()
         scan_hidden_dirs_layout.addWidget(self.scan_hidden_dirs_checkbox)
-        scan_hidden_dirs_label.setToolTip(UITexts.SETTINGS_SCAN_HIDDEN_DIRS_TOOLTIP)
+        scan_hidden_dirs_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "If enabled, directories whose name starts with '.' will be entered and shown during scanning."))
         self.scan_hidden_dirs_checkbox.setToolTip(
-            UITexts.SETTINGS_SCAN_HIDDEN_DIRS_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "If enabled, directories whose name starts with '.' will be entered and shown during scanning."))
         scanner_layout.addLayout(scan_hidden_dirs_layout)
 
         # --- Show Hidden Files ---
         scan_hidden_files_layout = QHBoxLayout()
-        scan_hidden_files_label = QLabel(UITexts.SETTINGS_SCAN_HIDDEN_FILES_LABEL)
+        scan_hidden_files_label = QLabel(i18nc("@label", "Scan hidden files"))
         self.scan_hidden_files_checkbox = QCheckBox()
         self.scan_hidden_files_checkbox.setText("")
         scan_hidden_files_layout.addWidget(scan_hidden_files_label)
         scan_hidden_files_layout.addStretch()
         scan_hidden_files_layout.addWidget(self.scan_hidden_files_checkbox)
-        scan_hidden_files_label.setToolTip(UITexts.SETTINGS_SCAN_HIDDEN_FILES_TOOLTIP)
+        scan_hidden_files_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "If enabled, files whose name starts with '.' will be included in the scan results."))
         self.scan_hidden_files_checkbox.setToolTip(
-            UITexts.SETTINGS_SCAN_HIDDEN_FILES_TOOLTIP)
+            i18nc("@info:tooltip", "If enabled, files whose name starts with '.' will be included in the scan results."))
         scanner_layout.addLayout(scan_hidden_files_layout)
 
         scanner_layout.addStretch()
 
         # --- Duplicates Tab ---
         if not HAVE_IMAGEHASH:
-            warning_lbl = QLabel(UITexts.SETTINGS_DUPLICATE_MISSING_LIBS)
+            warning_lbl = QLabel(i18nc(
+                "@label",
+                "The 'imagehash' library is required for duplicate detection but was not found. This feature is disabled."))
             warning_lbl.setStyleSheet("color: #e74c3c; font-weight: bold;")
             warning_lbl.setWordWrap(True)
             duplicates_layout.addWidget(warning_lbl)
 
         method_layout = QHBoxLayout()
-        method_label = QLabel(UITexts.SETTINGS_DUPLICATE_METHOD_LABEL)
+        method_label = QLabel(i18nc("@label", "Method:"))
         self.duplicate_method_combo = QComboBox()
         self.duplicate_method_combo.addItem(
-            UITexts.METHOD_HISTOGRAM_HASHING, "histogram_hashing")
-        self.duplicate_method_combo.addItem(UITexts.METHOD_RESNET, "resnet")
+            i18nc("@item:inlistbox", "Histogram + Hashing"), "histogram_hashing")
+        self.duplicate_method_combo.addItem(i18nc("@item:inlistbox", "ResNet (AI Based)"), "resnet")
 
         self.duplicate_method_combo.setEnabled(HAVE_IMAGEHASH)
 
@@ -498,13 +515,13 @@ class SettingsDialog(QDialog):
 
         method_layout.addWidget(method_label)
         method_layout.addWidget(self.duplicate_method_combo)
-        method_label.setToolTip(UITexts.SETTINGS_DUPLICATE_METHOD_TOOLTIP)
+        method_label.setToolTip(i18nc("@info:tooltip", "Select the method for duplicate detection."))
         self.duplicate_method_combo.setToolTip(
-            UITexts.SETTINGS_DUPLICATE_METHOD_TOOLTIP)
+            i18nc("@info:tooltip", "Select the method for duplicate detection."))
         duplicates_layout.addLayout(method_layout)
 
         threshold_layout = QHBoxLayout()
-        threshold_label = QLabel(UITexts.SETTINGS_DUPLICATE_THRESHOLD_LABEL)
+        threshold_label = QLabel(i18nc("@label", "Duplicates Similarity Threshold:"))
         self.duplicate_threshold_slider = QSlider(Qt.Horizontal)
         self.duplicate_threshold_slider.setRange(50, 100)
         self.duplicate_threshold_value_label = QLabel("0%")
@@ -516,9 +533,15 @@ class SettingsDialog(QDialog):
         threshold_layout.addWidget(self.duplicate_threshold_slider)
         threshold_layout.addWidget(self.duplicate_threshold_value_label)
 
-        threshold_label.setToolTip(UITexts.SETTINGS_DUPLICATE_THRESHOLD_TOOLTIP)
+        threshold_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Set the duplicates similarity threshold (50-100%). Higher values mean images must be more similar to be "
+            "considered duplicates."))
         self.duplicate_threshold_slider.setToolTip(
-            UITexts.SETTINGS_DUPLICATE_THRESHOLD_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "Set the duplicates similarity threshold (50-100%). Higher values mean images must be more similar to be "
+                "considered duplicates."))
 
         self.duplicate_threshold_slider.sliderPressed.connect(
             self._on_duplicate_threshold_pressed)
@@ -528,7 +551,7 @@ class SettingsDialog(QDialog):
             self._on_duplicate_threshold_value_changed)
 
         threshold_similar_layout = QHBoxLayout()
-        threshold_similar_label = QLabel(UITexts.SETTINGS_SIMILAR_THRESHOLD_LABEL)
+        threshold_similar_label = QLabel(i18nc("@label", "Similarity Threshold:"))
         self.similar_threshold_slider = QSlider(Qt.Horizontal)
         self.similar_threshold_slider.setRange(40, 100)
         self.similar_threshold_value_label = QLabel("0%")
@@ -540,9 +563,15 @@ class SettingsDialog(QDialog):
         threshold_similar_layout.addWidget(self.similar_threshold_slider)
         threshold_similar_layout.addWidget(self.similar_threshold_value_label)
 
-        threshold_similar_label.setToolTip(UITexts.SETTINGS_SIMILAR_THRESHOLD_TOOLTIP)
+        threshold_similar_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Set the similarity threshold (40-100%). Higher values mean images must be more similar to be considered similar "
+            "images."))
         self.similar_threshold_slider.setToolTip(
-            UITexts.SETTINGS_SIMILAR_THRESHOLD_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "Set the similarity threshold (40-100%). Higher values mean images must be more similar to be considered "
+                "similar images."))
 
         self.similar_threshold_slider.valueChanged.connect(
             lambda v: self.similar_threshold_value_label.setText(f"{v}%"))
@@ -551,7 +580,7 @@ class SettingsDialog(QDialog):
 
         # --- AI similarity (FAISS/MediaPipe) for duplicate detection ---
         ai_enabled_layout = QHBoxLayout()
-        ai_enabled_label = QLabel(UITexts.SETTINGS_DUPLICATE_AI_ENABLED_LABEL)
+        ai_enabled_label = QLabel(i18nc("@label", "Use AI similarity (FAISS/MediaPipe) for duplicate detection"))
         self.duplicate_ai_enabled_check = QCheckBox()
         self.duplicate_ai_enabled_check.setText("")
         ai_enabled_layout.addWidget(ai_enabled_label)
@@ -560,7 +589,7 @@ class SettingsDialog(QDialog):
         duplicates_layout.addLayout(ai_enabled_layout)
 
         ai_threshold_layout = QHBoxLayout()
-        ai_threshold_label = QLabel(UITexts.SETTINGS_DUPLICATE_AI_THRESHOLD_LABEL)
+        ai_threshold_label = QLabel(i18nc("@label", "AI similarity threshold:"))
         self.duplicate_ai_threshold_slider = QSlider(Qt.Horizontal)
         self.duplicate_ai_threshold_slider.setRange(70, 100)
         self.duplicate_ai_threshold_value_label = QLabel("0%")
@@ -569,9 +598,15 @@ class SettingsDialog(QDialog):
         ai_threshold_layout.addWidget(self.duplicate_ai_threshold_slider)
         ai_threshold_layout.addWidget(self.duplicate_ai_threshold_value_label)
         ai_threshold_label.setToolTip(
-            UITexts.SETTINGS_DUPLICATE_AI_THRESHOLD_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "Set the AI similarity threshold (70-100%) used by duplicate detection. Higher values report fewer, more "
+                "confident similar images. This value is independent of the hash threshold."))
         self.duplicate_ai_threshold_slider.setToolTip(
-            UITexts.SETTINGS_DUPLICATE_AI_THRESHOLD_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "Set the AI similarity threshold (70-100%) used by duplicate detection. Higher values report fewer, more "
+                "confident similar images. This value is independent of the hash threshold."))
         self.duplicate_ai_threshold_slider.valueChanged.connect(
             lambda v: self.duplicate_ai_threshold_value_label.setText(f"{v}%"))
         self.duplicate_ai_threshold_slider.valueChanged.connect(
@@ -581,9 +616,15 @@ class SettingsDialog(QDialog):
         duplicates_layout.addLayout(ai_threshold_layout)
 
         if not HAVE_FAISS_LIBS:
-            ai_enabled_label.setToolTip(UITexts.SETTINGS_DUPLICATE_AI_MISSING_LIBS)
+            ai_enabled_label.setToolTip(i18nc(
+                "@info:tooltip",
+                "The 'faiss' and 'mediapipe' libraries are required for AI similarity detection but were not found. This "
+                "feature is disabled."))
             ai_threshold_label.setToolTip(
-                UITexts.SETTINGS_DUPLICATE_AI_MISSING_LIBS)
+                i18nc(
+                    "@info:tooltip",
+                    "The 'faiss' and 'mediapipe' libraries are required for AI similarity detection but were not found. This "
+                    "feature is disabled."))
             self.duplicate_ai_enabled_check.setEnabled(False)
             self.duplicate_ai_threshold_slider.setEnabled(False)
 
@@ -613,16 +654,16 @@ class SettingsDialog(QDialog):
 
         # Whitelist
         wl_cont, self.duplicate_whitelist_list, wl_add, wl_rem = create_path_list_ui(
-            UITexts.SETTINGS_DUPLICATE_WHITELIST_LABEL,
-            UITexts.SETTINGS_DUPLICATE_WHITELIST_TOOLTIP)
+            i18nc("@label", "Whitelist (folders to include):"),
+            i18nc("@info:tooltip", "Comma-separated paths of folders to scan when using 'Detect all'."))
         wl_add.clicked.connect(self.add_whitelist_path)
         wl_rem.clicked.connect(self.remove_whitelist_path)
         duplicates_layout.addWidget(wl_cont)
 
         # Blacklist
         bl_cont, self.duplicate_blacklist_list, bl_add, bl_rem = create_path_list_ui(
-            UITexts.SETTINGS_DUPLICATE_BLACKLIST_LABEL,
-            UITexts.SETTINGS_DUPLICATE_BLACKLIST_TOOLTIP)
+            i18nc("@label", "Blacklist (folders to exclude):"),
+            i18nc("@info:tooltip", "Comma-separated paths of folders to ignore during 'Detect all' scans."))
         bl_add.clicked.connect(self.add_blacklist_path)
         bl_rem.clicked.connect(self.remove_blacklist_path)
         duplicates_layout.addWidget(bl_cont)
@@ -662,21 +703,25 @@ class SettingsDialog(QDialog):
             lambda checked: self.count_update_timer.start())
 
         self.default_delete_to_trash_checkbox = QCheckBox(
-            UITexts.SETTINGS_DEFAULT_DELETE_TO_TRASH_LABEL)
+            i18nc("@option:check", "Delete key sends to trash by default"))
         self.default_delete_to_trash_checkbox.setToolTip(
-            UITexts.SETTINGS_DEFAULT_DELETE_TO_TRASH_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "If checked, pressing the Delete key will move files to trash. If unchecked, it will permanently delete them."))
         duplicates_layout.addWidget(self.default_delete_to_trash_checkbox)
 
         self.duplicate_confirm_delete_checkbox = QCheckBox(
-            UITexts.SETTINGS_DUPLICATE_CONFIRM_DELETE_LABEL)
+            i18nc("@option:check", "Confirm before deleting duplicates"))
         self.duplicate_confirm_delete_checkbox.setToolTip(
-            UITexts.SETTINGS_DUPLICATE_CONFIRM_DELETE_TOOLTIP)
+            i18nc("@info:tooltip", "Show a confirmation dialog before moving a duplicate image to the trash."))
         duplicates_layout.addWidget(self.duplicate_confirm_delete_checkbox)
 
         self.duplicate_transitive_ignore_checkbox = QCheckBox(
-            UITexts.SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_LABEL)
+            i18nc("@option:check", "Deduce ignored pairs"))
         self.duplicate_transitive_ignore_checkbox.setToolTip(
-            UITexts.SETTINGS_DUPLICATE_TRANSITIVE_IGNORE_TOOLTIP)
+            i18nc(
+                "@info:tooltip",
+                "When A-B and B-C are kept, also ignore A-C unless it is more similar than them or an exact duplicate."))
         duplicates_layout.addWidget(self.duplicate_transitive_ignore_checkbox)
 
         duplicates_layout.addLayout(threshold_similar_layout)
@@ -687,11 +732,11 @@ class SettingsDialog(QDialog):
         mru_tags_layout = QHBoxLayout()
         self.mru_tags_spin = QSpinBox()
         self.mru_tags_spin.setRange(5, 100)
-        mru_label = QLabel(UITexts.SETTINGS_MRU_TAGS_COUNT_LABEL)
+        mru_label = QLabel(i18nc("@label", "Max MRU tags:"))
         mru_tags_layout.addWidget(mru_label)
         mru_tags_layout.addWidget(self.mru_tags_spin)
-        mru_label.setToolTip(UITexts.SETTINGS_MRU_TAGS_TOOLTIP)
-        self.mru_tags_spin.setToolTip(UITexts.SETTINGS_MRU_TAGS_TOOLTIP)
+        mru_label.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used tags to remember."))
+        self.mru_tags_spin.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used tags to remember."))
         quick_tags_layout.addLayout(mru_tags_layout)
 
         self.quick_tags_list = QListWidget()
@@ -716,10 +761,10 @@ class SettingsDialog(QDialog):
         quick_tags_layout.addWidget(self.quick_tags_list)
 
         qt_btns_layout = QHBoxLayout()
-        self.add_qt_btn = QPushButton(UITexts.CREATE)
+        self.add_qt_btn = QPushButton(i18nc("@action:button", "Create"))
         self.add_qt_btn.setIcon(QIcon.fromTheme("list-add"))
         self.add_qt_btn.clicked.connect(self.add_quick_tag)
-        self.remove_qt_btn = QPushButton(UITexts.DELETE)
+        self.remove_qt_btn = QPushButton(i18nc("@action:button", "Delete"))
         self.remove_qt_btn.setIcon(QIcon.fromTheme("list-remove"))
         self.remove_qt_btn.clicked.connect(self.remove_quick_tag)
         qt_btns_layout.addWidget(self.add_qt_btn)
@@ -730,36 +775,40 @@ class SettingsDialog(QDialog):
         visible_tags_tab = QWidget()
         visible_tags_layout = QVBoxLayout(visible_tags_tab)
         visible_tags_description = QLabel(
-            UITexts.SETTINGS_VISIBLE_TAGS_DESCRIPTION)
+            i18nc(
+                "@label",
+                "Use one regular expression per line. Whitelist matches are required when configured; blacklist matches "
+                "always exclude. Matching is done against the full hierarchical tag path. Hiding a parent also hides its "
+                "descendants. Used Tags are never filtered."))
         visible_tags_description.setWordWrap(True)
         visible_tags_layout.addWidget(visible_tags_description)
 
         visible_tags_controls = QHBoxLayout()
         whitelist_layout = QVBoxLayout()
         whitelist_label = QLabel(
-            UITexts.SETTINGS_VISIBLE_TAGS_WHITELIST_LABEL)
+            i18nc("@label", "Whitelist (include matches):"))
         self.visible_tags_whitelist_edit = QPlainTextEdit()
         self.visible_tags_whitelist_edit.setToolTip(
-            UITexts.SETTINGS_VISIBLE_TAGS_WHITELIST_TOOLTIP)
+            i18nc("@info:tooltip", "Leave empty to include all tags. Enter one regular expression per line."))
         whitelist_layout.addWidget(whitelist_label)
         whitelist_layout.addWidget(self.visible_tags_whitelist_edit)
         visible_tags_controls.addLayout(whitelist_layout)
 
         blacklist_layout = QVBoxLayout()
         blacklist_label = QLabel(
-            UITexts.SETTINGS_VISIBLE_TAGS_BLACKLIST_LABEL)
+            i18nc("@label", "Blacklist (exclude matches):"))
         self.visible_tags_blacklist_edit = QPlainTextEdit()
         self.visible_tags_blacklist_edit.setToolTip(
-            UITexts.SETTINGS_VISIBLE_TAGS_BLACKLIST_TOOLTIP)
+            i18nc("@info:tooltip", "Leave empty to exclude no tags. Enter one regular expression per line."))
         blacklist_layout.addWidget(blacklist_label)
         blacklist_layout.addWidget(self.visible_tags_blacklist_edit)
         visible_tags_controls.addLayout(blacklist_layout)
         visible_tags_layout.addLayout(visible_tags_controls)
         visible_tags_layout.addStretch()
 
-        self.tags_sub_tabs.addTab(quick_tags_tab, UITexts.VIEWER_MENU_TAGS)
+        self.tags_sub_tabs.addTab(quick_tags_tab, i18nc("@title:tab", "Quick tags"))
         self.tags_sub_tabs.addTab(
-            visible_tags_tab, UITexts.SETTINGS_VISIBLE_TAGS_TAB)
+            visible_tags_tab, i18nc("@title:tab", "Visible tags"))
 
         regions_tab = QWidget()
         regions_layout = QVBoxLayout(regions_tab)
@@ -774,71 +823,77 @@ class SettingsDialog(QDialog):
 
         # Person Tags
         person_tags_layout = QHBoxLayout()
-        person_tags_label = QLabel(UITexts.SETTINGS_PERSON_TAGS_LABEL)
+        person_tags_label = QLabel(i18nc("@label", "Person tags:"))
         self.person_tags_edit = QLineEdit()
         self.person_tags_edit.setPlaceholderText(
-            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+            i18nc("@info:placeholder", "tag1, tag2"))
         self.person_tags_edit.setValidator(self._root_tags_validator())
         self.person_tags_edit.setClearButtonEnabled(True)
         person_tags_layout.addWidget(person_tags_label)
         person_tags_layout.addWidget(self.person_tags_edit)
-        person_tags_label.setToolTip(UITexts.SETTINGS_PERSON_TAGS_TOOLTIP)
-        self.person_tags_edit.setToolTip(UITexts.SETTINGS_PERSON_TAGS_TOOLTIP)
+        person_tags_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for people, separated by commas. Top-level tags only, without '/'."))
+        self.person_tags_edit.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for people, separated by commas. Top-level tags only, without '/'."))
         face_sub_layout.addLayout(person_tags_layout)
 
         if AVAILABLE_FACE_ENGINES:
             face_engine_layout = QHBoxLayout()
-            face_engine_label = QLabel(UITexts.SETTINGS_FACE_ENGINE_LABEL)
+            face_engine_label = QLabel(i18nc("@label", "Face Detection Engine:"))
             self.face_engine_combo = QComboBox()
             self.face_engine_combo.addItems(AVAILABLE_FACE_ENGINES)
 
             self.download_model_btn = QPushButton(
-                UITexts.SETTINGS_DOWNLOAD_MEDIAPIPE_MODEL)
+                i18nc("@action:button", "Download Model"))
             self.download_model_btn.setIcon(QIcon.fromTheme("download"))
             self.download_model_btn.setToolTip(
-                UITexts.SETTINGS_DOWNLOAD_MEDIAPIPE_MODEL_TOOLTIP)
+                i18nc("@info:tooltip", "Download the required model file for MediaPipe face detection."))
             self.download_model_btn.clicked.connect(self.start_model_download)
 
             face_engine_layout.addWidget(face_engine_label)
             face_engine_layout.addWidget(self.face_engine_combo, 1)
             face_engine_layout.addWidget(self.download_model_btn)
 
-            face_engine_label.setToolTip(UITexts.SETTINGS_FACE_ENGINE_TOOLTIP)
-            self.face_engine_combo.setToolTip(UITexts.SETTINGS_FACE_ENGINE_TOOLTIP)
+            face_engine_label.setToolTip(i18nc("@info:tooltip", "Library used for face detection (MediaPipe recommended)."))
+            self.face_engine_combo.setToolTip(i18nc(
+                "@info:tooltip",
+                "Library used for face detection (MediaPipe recommended)."))
             face_sub_layout.addLayout(face_engine_layout)
         else:
             self.face_engine_combo = None
             self.download_model_btn = None
 
         face_color_layout = QHBoxLayout()
-        face_color_label = QLabel(UITexts.SETTINGS_FACE_COLOR_LABEL)
+        face_color_label = QLabel(i18nc("@label", "Face box color:"))
         self.face_color_btn = QPushButton()
         self.face_color_btn.clicked.connect(self.choose_face_color)
         face_color_layout.addWidget(face_color_label)
         face_color_layout.addWidget(self.face_color_btn)
-        face_color_label.setToolTip(UITexts.SETTINGS_FACE_COLOR_TOOLTIP)
-        self.face_color_btn.setToolTip(UITexts.SETTINGS_FACE_COLOR_TOOLTIP)
+        face_color_label.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around detected faces."))
+        self.face_color_btn.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around detected faces."))
         face_sub_layout.addLayout(face_color_layout)
 
         face_history_layout = QHBoxLayout()
         self.face_history_spin = QSpinBox()
         self.face_history_spin.setRange(5, 100)
-        face_hist_label = QLabel(UITexts.SETTINGS_FACE_HISTORY_COUNT_LABEL)
+        face_hist_label = QLabel(i18nc("@label", "Max face history:"))
         face_history_layout.addWidget(face_hist_label)
         face_history_layout.addWidget(self.face_history_spin)
-        face_hist_label.setToolTip(UITexts.SETTINGS_FACE_HISTORY_TOOLTIP)
-        self.face_history_spin.setToolTip(UITexts.SETTINGS_FACE_HISTORY_TOOLTIP)
+        face_hist_label.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used face names to remember."))
+        self.face_history_spin.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used face names to remember."))
         face_sub_layout.addLayout(face_history_layout)
 
         self.person_recognition_enable_check = QCheckBox(
-            UITexts.SETTINGS_PERSON_RECOGNITION_ENABLE_LABEL)
+            i18nc("@option:check", "Enable person recognition"))
         face_sub_layout.addWidget(self.person_recognition_enable_check)
 
         unrecognized_tag_layout = QHBoxLayout()
-        unrecognized_tag_label = QLabel(UITexts.SETTINGS_UNRECOGNIZED_PERSON_TAG_LABEL)
+        unrecognized_tag_label = QLabel(i18nc("@label", "Unrecognized person tag:"))
         self.unrecognized_person_tag_edit = QLineEdit()
         self.unrecognized_person_tag_edit.setPlaceholderText(
-            UITexts.SETTINGS_PLACEHOLDER_TAGS)
+            i18nc("@info:placeholder", "tag1, tag2, tag3/subtag"))
         self.unrecognized_person_tag_edit.setClearButtonEnabled(True)
         unrecognized_tag_layout.addWidget(unrecognized_tag_label)
         unrecognized_tag_layout.addWidget(self.unrecognized_person_tag_edit)
@@ -846,297 +901,331 @@ class SettingsDialog(QDialog):
 
         unrecognized_action_layout = QHBoxLayout()
         unrecognized_action_label = QLabel(
-            UITexts.SETTINGS_UNRECOGNIZED_PERSON_ACTION_LABEL)
+            i18nc("@label", "Unrecognized person action:"))
         self.unrecognized_person_action_combo = QComboBox()
         self.unrecognized_person_action_combo.addItem(
-            UITexts.SETTINGS_UNRECOGNIZED_ACTION_ASK, "ask")
+            i18nc("@item:inlistbox", "Ask for name"), "ask")
         self.unrecognized_person_action_combo.addItem(
-            UITexts.SETTINGS_UNRECOGNIZED_ACTION_ASSIGN, "assign_tag")
+            i18nc("@item:inlistbox", "Assign unrecognized tag"), "assign_tag")
         unrecognized_action_layout.addWidget(unrecognized_action_label)
         unrecognized_action_layout.addWidget(self.unrecognized_person_action_combo, 1)
         face_sub_layout.addLayout(unrecognized_action_layout)
 
-        self.face_use_last_name_check = QCheckBox(UITexts.SETTINGS_USE_LAST_NAME_LABEL)
-        self.face_use_last_name_check.setToolTip(UITexts.SETTINGS_USE_LAST_NAME_TOOLTIP)
+        self.face_use_last_name_check = QCheckBox(i18nc("@option:check", "Use last name by default"))
+        self.face_use_last_name_check.setToolTip(i18nc(
+            "@info:tooltip",
+            "Automatically fill the assignment window with the last used name."))
         face_sub_layout.addWidget(self.face_use_last_name_check)
 
         face_sub_layout.addStretch()
-        self.regions_sub_tabs.addTab(face_sub_tab, UITexts.TYPE_FACE)
+        self.regions_sub_tabs.addTab(face_sub_tab, i18nc("@title:tab", "Face"))
 
         # --- Pet Sub-tab ---
         pet_sub_tab = QWidget()
         pet_sub_layout = QVBoxLayout(pet_sub_tab)
 
         pet_tags_layout = QHBoxLayout()
-        pet_tags_label = QLabel(UITexts.SETTINGS_PET_TAGS_LABEL)
+        pet_tags_label = QLabel(i18nc("@label", "Pet tags:"))
         self.pet_tags_edit = QLineEdit()
         self.pet_tags_edit.setPlaceholderText(
-            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+            i18nc("@info:placeholder", "tag1, tag2"))
         self.pet_tags_edit.setValidator(self._root_tags_validator())
         self.pet_tags_edit.setClearButtonEnabled(True)
         pet_tags_layout.addWidget(pet_tags_label)
         pet_tags_layout.addWidget(self.pet_tags_edit)
-        pet_tags_label.setToolTip(UITexts.SETTINGS_PET_TAGS_TOOLTIP)
-        self.pet_tags_edit.setToolTip(UITexts.SETTINGS_PET_TAGS_TOOLTIP)
+        pet_tags_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for pets, separated by commas. Top-level tags only, without '/'."))
+        self.pet_tags_edit.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for pets, separated by commas. Top-level tags only, without '/'."))
         pet_sub_layout.addLayout(pet_tags_layout)
 
         pet_engine_layout = QHBoxLayout()
-        pet_engine_label = QLabel(UITexts.SETTINGS_PET_ENGINE_LABEL)
+        pet_engine_label = QLabel(i18nc("@label", "Pet Detection Engine:"))
         self.pet_engine_combo = QComboBox()
         self.pet_engine_combo.addItems(AVAILABLE_PET_ENGINES)
 
         self.download_pet_model_btn = QPushButton(
-            UITexts.SETTINGS_DOWNLOAD_MEDIAPIPE_MODEL)
+            i18nc("@action:button", "Download Model"))
         self.download_pet_model_btn.setIcon(QIcon.fromTheme("download"))
         self.download_pet_model_btn.setToolTip(
-            UITexts.SETTINGS_DOWNLOAD_MEDIAPIPE_MODEL_TOOLTIP)
+            i18nc("@info:tooltip", "Download the required model file for MediaPipe face detection."))
         self.download_pet_model_btn.clicked.connect(self.start_pet_model_download)
 
         pet_engine_layout.addWidget(pet_engine_label)
         pet_engine_layout.addWidget(self.pet_engine_combo, 1)
         pet_engine_layout.addWidget(self.download_pet_model_btn)
-        pet_engine_label.setToolTip(UITexts.SETTINGS_PET_ENGINE_TOOLTIP)
-        self.pet_engine_combo.setToolTip(UITexts.SETTINGS_PET_ENGINE_TOOLTIP)
+        pet_engine_label.setToolTip(i18nc("@info:tooltip", "Library used for pet detection."))
+        self.pet_engine_combo.setToolTip(i18nc("@info:tooltip", "Library used for pet detection."))
         pet_sub_layout.addLayout(pet_engine_layout)
 
         pet_color_layout = QHBoxLayout()
-        pet_color_label = QLabel(UITexts.SETTINGS_PET_COLOR_LABEL)
+        pet_color_label = QLabel(i18nc("@label", "Pet box color:"))
         self.pet_color_btn = QPushButton()
         self.pet_color_btn.clicked.connect(self.choose_pet_color)
         pet_color_layout.addWidget(pet_color_label)
         pet_color_layout.addWidget(self.pet_color_btn)
-        pet_color_label.setToolTip(UITexts.SETTINGS_PET_COLOR_TOOLTIP)
-        self.pet_color_btn.setToolTip(UITexts.SETTINGS_PET_COLOR_TOOLTIP)
+        pet_color_label.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around detected pets."))
+        self.pet_color_btn.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around detected pets."))
         pet_sub_layout.addLayout(pet_color_layout)
 
         pet_history_layout = QHBoxLayout()
         self.pet_history_spin = QSpinBox()
         self.pet_history_spin.setRange(5, 100)
-        pet_hist_label = QLabel(UITexts.SETTINGS_PET_HISTORY_COUNT_LABEL)
+        pet_hist_label = QLabel(i18nc("@label", "Max pet history:"))
         pet_history_layout.addWidget(pet_hist_label)
         pet_history_layout.addWidget(self.pet_history_spin)
-        pet_hist_label.setToolTip(UITexts.SETTINGS_PET_HISTORY_TOOLTIP)
-        self.pet_history_spin.setToolTip(UITexts.SETTINGS_PET_HISTORY_TOOLTIP)
+        pet_hist_label.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used pet names to remember."))
+        self.pet_history_spin.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used pet names to remember."))
         pet_sub_layout.addLayout(pet_history_layout)
 
-        self.pet_use_last_name_check = QCheckBox(UITexts.SETTINGS_USE_LAST_NAME_LABEL)
-        self.pet_use_last_name_check.setToolTip(UITexts.SETTINGS_USE_LAST_NAME_TOOLTIP)
+        self.pet_use_last_name_check = QCheckBox(i18nc("@option:check", "Use last name by default"))
+        self.pet_use_last_name_check.setToolTip(i18nc(
+            "@info:tooltip",
+            "Automatically fill the assignment window with the last used name."))
         pet_sub_layout.addWidget(self.pet_use_last_name_check)
         pet_sub_layout.addStretch()
-        self.regions_sub_tabs.addTab(pet_sub_tab, UITexts.TYPE_PET)
+        self.regions_sub_tabs.addTab(pet_sub_tab, i18nc("@title:tab", "Pet"))
 
         # --- Body Sub-tab ---
         body_sub_tab = QWidget()
         body_sub_layout = QVBoxLayout(body_sub_tab)
 
         body_tags_layout = QHBoxLayout()
-        body_tags_label = QLabel(UITexts.SETTINGS_BODY_TAGS_LABEL)
+        body_tags_label = QLabel(i18nc("@label", "Body tags:"))
         self.body_tags_edit = QLineEdit()
         self.body_tags_edit.setPlaceholderText(
-            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+            i18nc("@info:placeholder", "tag1, tag2"))
         self.body_tags_edit.setValidator(self._root_tags_validator())
         self.body_tags_edit.setClearButtonEnabled(True)
         body_tags_layout.addWidget(body_tags_label)
         body_tags_layout.addWidget(self.body_tags_edit)
-        body_tags_label.setToolTip(UITexts.SETTINGS_BODY_TAGS_TOOLTIP)
-        self.body_tags_edit.setToolTip(UITexts.SETTINGS_BODY_TAGS_TOOLTIP)
+        body_tags_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for bodies, separated by commas. Top-level tags only, without '/'."))
+        self.body_tags_edit.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for bodies, separated by commas. Top-level tags only, without '/'."))
         body_sub_layout.addLayout(body_tags_layout)
 
         # body_engine_layout = QHBoxLayout()
-        # body_engine_label = QLabel(UITexts.SETTINGS_BODY_ENGINE_LABEL)
+        # body_engine_label = QLabel(i18nc("@label", "Body Detection Engine:"))
         # self.body_engine_combo = QComboBox()
         # self.body_engine_combo.addItems(AVAILABLE_BODY_ENGINES)
         # body_engine_layout.addWidget(body_engine_label)
         # body_engine_layout.addWidget(self.body_engine_combo, 1)
-        # body_engine_label.setToolTip(UITexts.SETTINGS_BODY_ENGINE_TOOLTIP)
-        # self.body_engine_combo.setToolTip(UITexts.SETTINGS_BODY_ENGINE_TOOLTIP)
+        # body_engine_label.setToolTip(i18nc("@info:tooltip", "Library used for body detection."))
+        # self.body_engine_combo.setToolTip(i18nc("@info:tooltip", "Library used for body detection."))
         # faces_layout.addLayout(body_engine_layout)
 
         body_color_layout = QHBoxLayout()
-        body_color_label = QLabel(UITexts.SETTINGS_BODY_COLOR_LABEL)
+        body_color_label = QLabel(i18nc("@label", "Body box color:"))
         self.body_color_btn = QPushButton()
         self.body_color_btn.clicked.connect(self.choose_body_color)
         body_color_layout.addWidget(body_color_label)
         body_color_layout.addWidget(self.body_color_btn)
-        body_color_label.setToolTip(UITexts.SETTINGS_BODY_COLOR_TOOLTIP)
-        self.body_color_btn.setToolTip(UITexts.SETTINGS_BODY_COLOR_TOOLTIP)
+        body_color_label.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around detected bodies."))
+        self.body_color_btn.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around detected bodies."))
         body_sub_layout.addLayout(body_color_layout)
 
         body_history_layout = QHBoxLayout()
         self.body_history_spin = QSpinBox()
         self.body_history_spin.setRange(5, 100)
-        body_hist_label = QLabel(UITexts.SETTINGS_BODY_HISTORY_COUNT_LABEL)
+        body_hist_label = QLabel(i18nc("@label", "Max body history:"))
         body_history_layout.addWidget(body_hist_label)
         body_history_layout.addWidget(self.body_history_spin)
-        body_hist_label.setToolTip(UITexts.SETTINGS_BODY_HISTORY_TOOLTIP)
-        self.body_history_spin.setToolTip(UITexts.SETTINGS_BODY_HISTORY_TOOLTIP)
+        body_hist_label.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used body names to remember."))
+        self.body_history_spin.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used body names to remember."))
         body_sub_layout.addLayout(body_history_layout)
 
-        self.body_use_last_name_check = QCheckBox(UITexts.SETTINGS_USE_LAST_NAME_LABEL)
-        self.body_use_last_name_check.setToolTip(UITexts.SETTINGS_USE_LAST_NAME_TOOLTIP)
+        self.body_use_last_name_check = QCheckBox(i18nc("@option:check", "Use last name by default"))
+        self.body_use_last_name_check.setToolTip(i18nc(
+            "@info:tooltip",
+            "Automatically fill the assignment window with the last used name."))
         body_sub_layout.addWidget(self.body_use_last_name_check)
         body_sub_layout.addStretch()
-        self.regions_sub_tabs.addTab(body_sub_tab, UITexts.TYPE_BODY)
+        self.regions_sub_tabs.addTab(body_sub_tab, i18nc("@title:tab", "Body"))
 
         # --- Object Sub-tab ---
         object_sub_tab = QWidget()
         object_sub_layout = QVBoxLayout(object_sub_tab)
 
         object_tags_layout = QHBoxLayout()
-        object_tags_label = QLabel(UITexts.SETTINGS_OBJECT_TAGS_LABEL)
+        object_tags_label = QLabel(i18nc("@label", "Object tags:"))
         self.object_tags_edit = QLineEdit()
         self.object_tags_edit.setPlaceholderText(
-            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+            i18nc("@info:placeholder", "tag1, tag2"))
         self.object_tags_edit.setValidator(self._root_tags_validator())
         self.object_tags_edit.setClearButtonEnabled(True)
         object_tags_layout.addWidget(object_tags_label)
         object_tags_layout.addWidget(self.object_tags_edit)
-        object_tags_label.setToolTip(UITexts.SETTINGS_OBJECT_TAGS_TOOLTIP)
-        self.object_tags_edit.setToolTip(UITexts.SETTINGS_OBJECT_TAGS_TOOLTIP)
+        object_tags_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for objects, separated by commas. Top-level tags only, without '/'."))
+        self.object_tags_edit.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for objects, separated by commas. Top-level tags only, without '/'."))
         object_sub_layout.addLayout(object_tags_layout)
 
         # object_engine_layout = QHBoxLayout()
-        # object_engine_label = QLabel(UITexts.SETTINGS_OBJECT_ENGINE_LABEL)
+        # object_engine_label = QLabel(i18nc("@label", "Object Detection Engine:"))
         # self.object_engine_combo = QComboBox()
         # object_engine_layout.addWidget(object_engine_label)
         # object_engine_layout.addWidget(self.object_engine_combo, 1)
-        # object_engine_label.setToolTip(UITexts.SETTINGS_OBJECT_ENGINE_TOOLTIP)
-        # self.object_engine_combo.setToolTip(UITexts.SETTINGS_OBJECT_ENGINE_TOOLTIP)
+        # object_engine_label.setToolTip(i18nc("@info:tooltip", "Library used for object detection."))
+        # self.object_engine_combo.setToolTip(i18nc("@info:tooltip", "Library used for object detection."))
         # faces_layout.addLayout(object_engine_layout)
 
         object_color_layout = QHBoxLayout()
-        object_color_label = QLabel(UITexts.SETTINGS_OBJECT_COLOR_LABEL)
+        object_color_label = QLabel(i18nc("@label", "Object box color:"))
         self.object_color_btn = QPushButton()
         self.object_color_btn.clicked.connect(self.choose_object_color)
         object_color_layout.addWidget(object_color_label)
         object_color_layout.addWidget(self.object_color_btn)
-        object_color_label.setToolTip(UITexts.SETTINGS_OBJECT_COLOR_TOOLTIP)
-        self.object_color_btn.setToolTip(UITexts.SETTINGS_OBJECT_COLOR_TOOLTIP)
+        object_color_label.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around objects."))
+        self.object_color_btn.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around objects."))
         object_sub_layout.addLayout(object_color_layout)
 
         object_history_layout = QHBoxLayout()
         self.object_history_spin = QSpinBox()
         self.object_history_spin.setRange(5, 100)
-        object_hist_label = QLabel(UITexts.SETTINGS_OBJECT_HISTORY_COUNT_LABEL)
+        object_hist_label = QLabel(i18nc("@label", "Max object history:"))
         object_history_layout.addWidget(object_hist_label)
         object_history_layout.addWidget(self.object_history_spin)
-        object_hist_label.setToolTip(UITexts.SETTINGS_OBJECT_HISTORY_TOOLTIP)
-        self.object_history_spin.setToolTip(UITexts.SETTINGS_OBJECT_HISTORY_TOOLTIP)
+        object_hist_label.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used object names to remember."))
+        self.object_history_spin.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used object names to remember."))
         object_sub_layout.addLayout(object_history_layout)
 
         self.object_use_last_name_check = QCheckBox(
-            UITexts.SETTINGS_USE_LAST_NAME_LABEL)
+            i18nc("@option:check", "Use last name by default"))
         self.object_use_last_name_check.setToolTip(
-            UITexts.SETTINGS_USE_LAST_NAME_TOOLTIP)
+            i18nc("@info:tooltip", "Automatically fill the assignment window with the last used name."))
         object_sub_layout.addWidget(self.object_use_last_name_check)
         object_sub_layout.addStretch()
-        self.regions_sub_tabs.addTab(object_sub_tab, UITexts.TYPE_OBJECT)
+        self.regions_sub_tabs.addTab(object_sub_tab, i18nc("@title:tab", "Object"))
 
         # --- Landmark Sub-tab ---
         landmark_sub_tab = QWidget()
         landmark_sub_layout = QVBoxLayout(landmark_sub_tab)
 
         landmark_tags_layout = QHBoxLayout()
-        landmark_tags_label = QLabel(UITexts.SETTINGS_LANDMARK_TAGS_LABEL)
+        landmark_tags_label = QLabel(i18nc("@label", "Landmark tags:"))
         self.landmark_tags_edit = QLineEdit()
         self.landmark_tags_edit.setPlaceholderText(
-            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+            i18nc("@info:placeholder", "tag1, tag2"))
         self.landmark_tags_edit.setValidator(self._root_tags_validator())
         self.landmark_tags_edit.setClearButtonEnabled(True)
         landmark_tags_layout.addWidget(landmark_tags_label)
         landmark_tags_layout.addWidget(self.landmark_tags_edit)
-        landmark_tags_label.setToolTip(UITexts.SETTINGS_LANDMARK_TAGS_TOOLTIP)
-        self.landmark_tags_edit.setToolTip(UITexts.SETTINGS_LANDMARK_TAGS_TOOLTIP)
+        landmark_tags_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for landmarks, separated by commas. Top-level tags only, without '/'."))
+        self.landmark_tags_edit.setToolTip(i18nc(
+            "@info:tooltip",
+            "Root tags for landmarks, separated by commas. Top-level tags only, without '/'."))
         landmark_sub_layout.addLayout(landmark_tags_layout)
 
         # landmark_engine_layout = QHBoxLayout()
-        # landmark_engine_label = QLabel(UITexts.SETTINGS_LANDMARK_ENGINE_LABEL)
+        # landmark_engine_label = QLabel(i18nc("@label", "Landmark Detection Engine:"))
         # self.landmark_engine_combo = QComboBox()
         # landmark_engine_layout.addWidget(landmark_engine_label)
         # landmark_engine_layout.addWidget(self.landmark_engine_combo, 1)
-        # landmark_engine_label.setToolTip(UITexts.SETTINGS_LANDMARK_ENGINE_TOOLTIP)
-        # self.landmark_engine_combo.setToolTip(UITexts.SETTINGS_LANDMARK_ENGINE_TOOLTIP)
+        # landmark_engine_label.setToolTip(i18nc("@info:tooltip", "Library used for landmark detection."))
+        # self.landmark_engine_combo.setToolTip(i18nc("@info:tooltip", "Library used for landmark detection."))
         # faces_layout.addLayout(landmark_engine_layout)
 
         landmark_color_layout = QHBoxLayout()
-        landmark_color_label = QLabel(UITexts.SETTINGS_LANDMARK_COLOR_LABEL)
+        landmark_color_label = QLabel(i18nc("@label", "Landmark box color:"))
         self.landmark_color_btn = QPushButton()
         self.landmark_color_btn.clicked.connect(self.choose_landmark_color)
         landmark_color_layout.addWidget(landmark_color_label)
         landmark_color_layout.addWidget(self.landmark_color_btn)
-        landmark_color_label.setToolTip(UITexts.SETTINGS_LANDMARK_COLOR_TOOLTIP)
-        self.landmark_color_btn.setToolTip(UITexts.SETTINGS_LANDMARK_COLOR_TOOLTIP)
+        landmark_color_label.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around landmarks."))
+        self.landmark_color_btn.setToolTip(i18nc("@info:tooltip", "Color of the bounding box drawn around landmarks."))
         landmark_sub_layout.addLayout(landmark_color_layout)
 
         landmark_history_layout = QHBoxLayout()
         self.landmark_history_spin = QSpinBox()
         self.landmark_history_spin.setRange(5, 100)
-        landmark_hist_label = QLabel(UITexts.SETTINGS_LANDMARK_HISTORY_COUNT_LABEL)
+        landmark_hist_label = QLabel(i18nc("@label", "Max landmark history:"))
         landmark_history_layout.addWidget(landmark_hist_label)
         landmark_history_layout.addWidget(self.landmark_history_spin)
-        landmark_hist_label.setToolTip(UITexts.SETTINGS_LANDMARK_HISTORY_TOOLTIP)
-        self.landmark_history_spin.setToolTip(UITexts.SETTINGS_LANDMARK_HISTORY_TOOLTIP)
+        landmark_hist_label.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used landmark names to remember."))
+        self.landmark_history_spin.setToolTip(i18nc(
+            "@info:tooltip",
+            "Maximum number of recently used landmark names to remember."))
         landmark_sub_layout.addLayout(landmark_history_layout)
 
         self.landmark_use_last_name_check = QCheckBox(
-            UITexts.SETTINGS_USE_LAST_NAME_LABEL)
+            i18nc("@option:check", "Use last name by default"))
         self.landmark_use_last_name_check.setToolTip(
-            UITexts.SETTINGS_USE_LAST_NAME_TOOLTIP)
+            i18nc("@info:tooltip", "Automatically fill the assignment window with the last used name."))
         landmark_sub_layout.addWidget(self.landmark_use_last_name_check)
         landmark_sub_layout.addStretch()
-        self.regions_sub_tabs.addTab(landmark_sub_tab, UITexts.TYPE_LANDMARK)
+        self.regions_sub_tabs.addTab(landmark_sub_tab, i18nc("@title:tab", "Landmark"))
 
         # --- General Areas Settings ---
         interface_sub_tab = QWidget()
         interface_sub_layout = QVBoxLayout(interface_sub_tab)
-        self.regions_reset_to_face_check = QCheckBox(UITexts.SETTINGS_REGIONS_RESET_TO_FACE_LABEL)
-        self.regions_reset_to_face_check.setToolTip(UITexts.SETTINGS_REGIONS_RESET_TO_FACE_TOOLTIP)
+        self.regions_reset_to_face_check = QCheckBox(i18nc("@option:check", "Reset to 'Face' after selection"))
+        self.regions_reset_to_face_check.setToolTip(i18nc(
+            "@info:tooltip",
+            "Automatically switch back to 'Face' mode after adding a different region type (Pet, Body, etc.)."))
         interface_sub_layout.addWidget(self.regions_reset_to_face_check)
         interface_sub_layout.addStretch()
         self.regions_sub_tabs.addTab(interface_sub_tab, "Interface")
 
         # --- Viewer Tab ---
         viewer_wheel_layout = QHBoxLayout()
-        viewer_wheel_label = QLabel(UITexts.SETTINGS_VIEWER_WHEEL_SPEED_LABEL)
+        viewer_wheel_label = QLabel(i18nc("@label", "Viewer mouse wheel speed:"))
         self.viewer_wheel_spin = QSpinBox()
         self.viewer_wheel_spin.setRange(1, 10)
         viewer_wheel_layout.addWidget(viewer_wheel_label)
         viewer_wheel_layout.addWidget(self.viewer_wheel_spin)
-        viewer_wheel_label.setToolTip(UITexts.SETTINGS_VIEWER_WHEEL_SPEED_TOOLTIP)
-        self.viewer_wheel_spin.setToolTip(UITexts.SETTINGS_VIEWER_WHEEL_SPEED_TOOLTIP)
+        viewer_wheel_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "Adjusts how fast scrolling the mouse wheel changes images in the viewer."))
+        self.viewer_wheel_spin.setToolTip(i18nc(
+            "@info:tooltip",
+            "Adjusts how fast scrolling the mouse wheel changes images in the viewer."))
         viewer_layout.addLayout(viewer_wheel_layout)
 
         viewer_auto_resize_layout = QHBoxLayout()
         self.viewer_auto_resize_check = QCheckBox(
-            UITexts.SETTINGS_VIEWER_AUTO_RESIZE_LABEL)
+            i18nc("@option:check", "Auto resize window on zoom"))
         self.viewer_auto_resize_check.setToolTip(
-            UITexts.SETTINGS_VIEWER_AUTO_RESIZE_TOOLTIP)
+            i18nc("@info:tooltip", "Automatically resize the window when zooming or changing images, fitting to the content."))
         viewer_auto_resize_layout.addWidget(self.viewer_auto_resize_check)
         viewer_layout.addLayout(viewer_auto_resize_layout)
 
         filmstrip_pos_layout = QHBoxLayout()
-        filmstrip_pos_label = QLabel(UITexts.MENU_FILMSTRIP_POSITION)
+        filmstrip_pos_label = QLabel(i18nc("@label", "Filmstrip Position"))
         self.filmstrip_pos_combo = QComboBox()
         self.filmstrip_pos_combo.addItems([
-            UITexts.FILMSTRIP_BOTTOM,
-            UITexts.FILMSTRIP_LEFT,
-            UITexts.FILMSTRIP_TOP,
-            UITexts.FILMSTRIP_RIGHT
+            i18nc("@item:inlistbox", "Bottom"),
+            i18nc("@item:inlistbox", "Left"),
+            i18nc("@item:inlistbox", "Top"),
+            i18nc("@item:inlistbox", "Right")
         ])
         filmstrip_pos_layout.addWidget(filmstrip_pos_label)
         filmstrip_pos_layout.addWidget(self.filmstrip_pos_combo)
-        filmstrip_pos_label.setToolTip(UITexts.FILMSTRIP_POS_CHANGED_INFO)
-        self.filmstrip_pos_combo.setToolTip(UITexts.FILMSTRIP_POS_CHANGED_INFO)
+        filmstrip_pos_label.setToolTip(i18nc(
+            "@info:tooltip",
+            "The new filmstrip position will be applied to newly opened viewers."))
+        self.filmstrip_pos_combo.setToolTip(i18nc(
+            "@info:tooltip",
+            "The new filmstrip position will be applied to newly opened viewers."))
         viewer_layout.addLayout(filmstrip_pos_layout)
         viewer_layout.addStretch()
 
         # Add tabs in the new order
-        tabs.addTab(thumbs_tab, UITexts.SETTINGS_GROUP_THUMBNAILS)
-        tabs.addTab(viewer_tab, UITexts.SETTINGS_GROUP_VIEWER)
-        tabs.addTab(tags_tab, UITexts.SETTINGS_GROUP_TAGS)
-        tabs.addTab(regions_tab, UITexts.SETTINGS_GROUP_AREAS)
-        tabs.addTab(scanner_tab, UITexts.SETTINGS_GROUP_SCANNER)
-        tabs.addTab(duplicates_tab, UITexts.SETTINGS_GROUP_DUPLICATES)
+        tabs.addTab(thumbs_tab, i18nc("@title:tab", "Thumbnails"))
+        tabs.addTab(viewer_tab, i18nc("@title:tab", "Image Viewer"))
+        tabs.addTab(tags_tab, i18nc("@title:tab", "Tags"))
+        tabs.addTab(regions_tab, i18nc("@title:tab", "Regions"))
+        tabs.addTab(scanner_tab, i18nc("@title:tab", "Scanner"))
+        tabs.addTab(duplicates_tab, i18nc("@title:tab", "Duplicates"))
 
         # --- Button Box ---
         button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -1397,13 +1486,13 @@ class SettingsDialog(QDialog):
         self.scan_hidden_files_checkbox.setChecked(scan_hidden_files)
 
         pos_map = {
-            'bottom': UITexts.FILMSTRIP_BOTTOM,
-            'left': UITexts.FILMSTRIP_LEFT,
-            'top': UITexts.FILMSTRIP_TOP,
-            'right': UITexts.FILMSTRIP_RIGHT
+            'bottom': i18nc("@label", "Bottom"),
+            'left': i18nc("@label", "Left"),
+            'top': i18nc("@label", "Top"),
+            'right': i18nc("@label", "Right")
         }
         self.filmstrip_pos_combo.setCurrentText(
-            pos_map.get(filmstrip_position, UITexts.FILMSTRIP_BOTTOM))
+            pos_map.get(filmstrip_position, i18nc("@label", "Bottom")))
         self.update_mediapipe_status()
 
         mru_tags = APP_CONFIG.get("mru_tags", [])
@@ -1596,8 +1685,8 @@ class SettingsDialog(QDialog):
         self.downloader_thread.finished.connect(self._on_downloader_finished)
 
         self.progress_dialog = QProgressDialog(
-            UITexts.MEDIAPIPE_DOWNLOADING_TEXT, UITexts.CANCEL, 0, 0, self)
-        self.progress_dialog.setWindowTitle(UITexts.MEDIAPIPE_DOWNLOADING_TITLE)
+            i18nc("@info", "Downloading MediaPipe face detection model..."), i18nc("@label", "Cancel"), 0, 0, self)
+        self.progress_dialog.setWindowTitle(i18nc("@title:window", "Downloading Model"))
         self.progress_dialog.setWindowModality(Qt.WindowModal)
         self.progress_dialog.show()
 
@@ -1611,8 +1700,8 @@ class SettingsDialog(QDialog):
         self.downloader_thread.finished.connect(self._on_downloader_finished)
 
         self.progress_dialog = QProgressDialog(
-            UITexts.MEDIAPIPE_DOWNLOADING_TEXT, UITexts.CANCEL, 0, 0, self)
-        self.progress_dialog.setWindowTitle(UITexts.MEDIAPIPE_DOWNLOADING_TITLE)
+            i18nc("@info", "Downloading MediaPipe face detection model..."), i18nc("@label", "Cancel"), 0, 0, self)
+        self.progress_dialog.setWindowTitle(i18nc("@title:window", "Downloading Model"))
         self.progress_dialog.setWindowModality(Qt.WindowModal)
         self.progress_dialog.show()
 
@@ -1622,14 +1711,14 @@ class SettingsDialog(QDialog):
         """Reject root tags assigned to more than one region type."""
         edits = {
             "person_tags": (self.person_tags_edit,
-                            UITexts.SETTINGS_PERSON_TAGS_LABEL),
-            "pet_tags": (self.pet_tags_edit, UITexts.SETTINGS_PET_TAGS_LABEL),
+                            i18nc("@label", "Person tags:")),
+            "pet_tags": (self.pet_tags_edit, i18nc("@label", "Pet tags:")),
             "body_tags": (self.body_tags_edit,
-                          UITexts.SETTINGS_BODY_TAGS_LABEL),
+                          i18nc("@label", "Body tags:")),
             "object_tags": (self.object_tags_edit,
-                            UITexts.SETTINGS_OBJECT_TAGS_LABEL),
+                            i18nc("@label", "Object tags:")),
             "landmark_tags": (self.landmark_tags_edit,
-                              UITexts.SETTINGS_LANDMARK_TAGS_LABEL),
+                              i18nc("@label", "Landmark tags:")),
         }
         duplicate = find_duplicate_region_root(
             {key: edit.text() for key, (edit, _label) in edits.items()})
@@ -1638,11 +1727,13 @@ class SettingsDialog(QDialog):
         root, first_key, second_key = duplicate
         QMessageBox.warning(
             self,
-            UITexts.SETTINGS_REGION_TAGS_DUPLICATE_TITLE,
-            UITexts.SETTINGS_REGION_TAGS_DUPLICATE_TEXT.format(
-                tag=root,
-                first=edits[first_key][1].rstrip(":"),
-                second=edits[second_key][1].rstrip(":")))
+            i18nc("@title:window", "Duplicated root tag"),
+            i18nc(
+                "@info",
+                "The root tag '%1' is set in both %2 and %3. A root tag can only belong to one region type.",
+                root,
+                edits[first_key][1].rstrip(":"),
+                edits[second_key][1].rstrip(":")))
         edits[second_key][0].setFocus()
         return False
 
@@ -1666,9 +1757,8 @@ class SettingsDialog(QDialog):
                 except re.error as error:
                     QMessageBox.warning(
                         self,
-                        UITexts.SETTINGS_VISIBLE_TAGS_INVALID_TITLE,
-                        UITexts.SETTINGS_VISIBLE_TAGS_INVALID_TEXT.format(
-                            pattern, error))
+                        i18nc("@title:window", "Invalid regular expression"),
+                        i18nc("@info", "Invalid regular expression '%1':\n%2", pattern, error))
                     edit.setFocus()
                     return
 
@@ -1795,10 +1885,10 @@ class SettingsDialog(QDialog):
                 self.landmark_engine_combo.currentText()
 
         pos_map_inv = {
-            UITexts.FILMSTRIP_BOTTOM: 'bottom',
-            UITexts.FILMSTRIP_LEFT: 'left',
-            UITexts.FILMSTRIP_TOP: 'top',
-            UITexts.FILMSTRIP_RIGHT: 'right'
+            i18nc("@label", "Bottom"): 'bottom',
+            i18nc("@label", "Left"): 'left',
+            i18nc("@label", "Top"): 'top',
+            i18nc("@label", "Right"): 'right'
         }
         selected_text = self.filmstrip_pos_combo.currentText()
         APP_CONFIG["filmstrip_position"] = pos_map_inv.get(selected_text, 'bottom')
@@ -1858,8 +1948,13 @@ class SettingsDialog(QDialog):
                 current_val != self._last_confirmed_duplicate_threshold):
             confirm = QMessageBox(self)
             confirm.setIcon(QMessageBox.Warning)
-            confirm.setWindowTitle(UITexts.CONFIRM_DUPLICATE_THRESHOLD_TITLE)
-            confirm.setText(UITexts.CONFIRM_DUPLICATE_THRESHOLD_TEXT)
+            confirm.setWindowTitle(i18nc("@title:window", "Confirm Similarity Threshold Change"))
+            confirm.setText(i18nc(
+                "@info",
+                "Changing the duplicates similarity threshold will delete existing search caches when configuration is "
+                "saved.\n"
+                "\n"
+                "Do you want to continue?"))
             confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
             confirm.setDefaultButton(QMessageBox.No)
 
@@ -1883,11 +1978,11 @@ class SettingsDialog(QDialog):
 
         if success:
             QMessageBox.information(
-                self, UITexts.MEDIAPIPE_DOWNLOAD_SUCCESS_TITLE,
-                UITexts.MEDIAPIPE_DOWNLOAD_SUCCESS_TEXT)
+                self, i18nc("@title:window", "Download Complete"),
+                i18nc("@info", "The MediaPipe model has been downloaded successfully."))
         else:
-            QMessageBox.critical(self, UITexts.MEDIAPIPE_DOWNLOAD_ERROR_TITLE,
-                                 UITexts.MEDIAPIPE_DOWNLOAD_ERROR_TEXT.format(message))
+            QMessageBox.critical(self, i18nc("@title:window", "Download Error"),
+                                 i18nc("@info", "Failed to download the MediaPipe model: %1", message))
         self.update_mediapipe_status()
 
     def _on_downloader_finished(self):
@@ -1923,7 +2018,7 @@ class SettingsDialog(QDialog):
     def add_quick_tag(self):
         """Opens a text input dialog to add a new quick tag."""
         tag, ok = QInputDialog.getText(
-            self, UITexts.TAG_NEW_TAG_TITLE, UITexts.TAG_NEW_TAG_TEXT)
+            self, i18nc("@title:window", "New Tag"), i18nc("@label:textbox", "Enter tag name (use / for hierarchy):"))
         if ok and tag.strip():
             t = tag.strip()
             # Avoid duplicates
@@ -1968,12 +2063,12 @@ class SettingsDialog(QDialog):
         if not os.path.isdir(path):
             item.setForeground(QColor("red"))
             item.setToolTip(
-                UITexts.SETTINGS_PATH_NOT_FOUND_WARNING.format(path))
+                i18nc("@info:tooltip", "Warning: Path not found or is not a directory: %1", path))
         list_widget.addItem(item)
 
     def add_whitelist_path(self):
         """Opens a directory dialog to add a folder to the whitelist."""
-        dir_path = QFileDialog.getExistingDirectory(self, UITexts.SELECT)
+        dir_path = QFileDialog.getExistingDirectory(self, i18nc("@title:window", "Select"))
         if dir_path:
             self._add_path_to_list(self.duplicate_whitelist_list, dir_path)
 
@@ -1985,7 +2080,7 @@ class SettingsDialog(QDialog):
 
     def add_blacklist_path(self):
         """Opens a directory dialog to add a folder to the blacklist."""
-        dir_path = QFileDialog.getExistingDirectory(self, UITexts.SELECT)
+        dir_path = QFileDialog.getExistingDirectory(self, i18nc("@title:window", "Select"))
         if dir_path:
             self._add_path_to_list(self.duplicate_blacklist_list, dir_path)
 
@@ -2011,7 +2106,7 @@ class SettingsDialog(QDialog):
 
         if not whitelist:
             self.duplicate_scan_count_label.setText(
-                UITexts.SETTINGS_DUPLICATE_SCAN_COUNT_LABEL.format(0))
+                i18nc("@label", "Images found for 'Detect all': %1", 0))
             self.duplicate_scan_progress.hide()
             return
 
@@ -2027,7 +2122,7 @@ class SettingsDialog(QDialog):
     def _on_counter_updated(self, c):
         try:
             self.duplicate_scan_count_label.setText(
-                UITexts.SETTINGS_DUPLICATE_SCAN_COUNT_LABEL.format(c))
+                i18nc("@label", "Images found for 'Detect all': %1", c))
         except RuntimeError:
             pass
 

@@ -8,6 +8,15 @@ import sys
 # to test against a real platform. It must be set before Qt is imported.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Run the applications in English (the source language) regardless of the
+# user's locale or configured language, so assertions on UI texts are
+# deterministic. Tests that check translations use the ui_language fixture.
+os.environ["BAGHEERA_LANG"] = "en"
+
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
+
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -34,3 +43,44 @@ gc.disable()
 def _collect_garbage_on_main_thread():
     yield
     gc.collect()
+
+
+PO_DIR = Path(__file__).resolve().parent.parent / "po"
+
+
+@pytest.fixture(scope="session")
+def compiled_catalogs(tmp_path_factory):
+    """Compile every po/<lang>/<domain>.po and return the locale directory."""
+    if shutil.which("msgfmt") is None:
+        pytest.skip("msgfmt (gettext-tools) is not installed")
+    locale_dir = tmp_path_factory.mktemp("locale")
+    for po_file in PO_DIR.glob("*/*.po"):
+        out_dir = locale_dir / po_file.parent.name / "LC_MESSAGES"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["msgfmt", "--check", "-o", str(out_dir / f"{po_file.stem}.mo"),
+             str(po_file)], check=True)
+    return locale_dir
+
+
+@pytest.fixture
+def ui_language(compiled_catalogs, monkeypatch):
+    """Return a function that switches the applications to a language.
+
+    It applies to every i18n module (bagheeraview and bagheeragui). The
+    catalogs are compiled from the po/ sources, and English is restored
+    after the test.
+    """
+    from bagheeragui.gui import i18n as gui_i18n
+    from bagheeraview.core import i18n as view_i18n
+
+    modules = (view_i18n, gui_i18n)
+    for module in modules:
+        monkeypatch.setattr(module, "_locale_dirs", lambda: [compiled_catalogs])
+
+    def set_language(language):
+        for module in modules:
+            module.set_language(language)
+
+    yield set_language
+    set_language("en")

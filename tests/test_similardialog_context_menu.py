@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QWidget
 from PySide6.QtGui import QImage
 
 from bagheeraview.core import similardialog as similar_dialog_module
-from bagheeraview.core.constants import UITexts
+from bagheeraview.core.i18n import i18nc
 
 
 class FakeMainWindow(QWidget):
@@ -89,7 +89,7 @@ def test_similar_image_context_menu_starts_with_view(tmp_path, monkeypatch):
     dialog._show_pane_context_menu(dialog.preview_pane.rect().center())
 
     actions = FakeMenu.instances[0].actions()
-    assert actions[0].text() == UITexts.CONTEXT_MENU_VIEW
+    assert actions[0].text() == i18nc("@action:inmenu", "View")
     assert actions[1].isSeparator()
     actions[0].trigger()
     main_window.open_viewer_for_path.assert_called_once_with(str(image_path))

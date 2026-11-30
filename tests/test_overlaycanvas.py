@@ -13,6 +13,7 @@ from PySide6.QtGui import QImage, QPixmap
 from bagheeraview.core.overlaycanvas import (
     OverlayCanvas, LAYER_TOP, LAYER_BOTTOM, LAYER_BOTH
 )
+from bagheeraview.core.i18n import i18nc
 
 
 @pytest.fixture(autouse=True)
@@ -310,7 +311,6 @@ def test_rotate_top_ignored_when_layer_null():
 
 def test_context_menu_build_wires_rotate_flip_and_fit(canvas):
     """The context menu wires the Rotate/Flip submenus and Fit 1:1."""
-    from bagheeraview.core import constants
 
     canvas.set_pixmaps(_quadrants(), _solid("#ff0000"))
 
@@ -319,9 +319,9 @@ def test_context_menu_build_wires_rotate_flip_and_fit(canvas):
         actions = [a for a in menu.actions() if not a.isSeparator()]
         texts = [a.text() for a in actions]
         assert texts == [
-            constants.UITexts.VIEWER_MENU_ROTATE,
-            constants.UITexts.VIEWER_MENU_FLIP,
-            constants.UITexts.DUPLICATE_OVERLAY_FIT_1_1,
+            i18nc("@action:inmenu", "Rotate"),
+            i18nc("@action:inmenu", "Flip"),
+            i18nc("@label", "Fit 1:1"),
         ]
 
         rotate_menu = actions[0].menu()
@@ -330,11 +330,11 @@ def test_context_menu_build_wires_rotate_flip_and_fit(canvas):
         flip_h, flip_v = flip_menu.actions()
         fit_action = actions[2]
 
-        assert rotate_left.text() == constants.UITexts.VIEWER_MENU_ROTATE_LEFT
-        assert rotate_right.text() == constants.UITexts.VIEWER_MENU_ROTATE_RIGHT
-        assert flip_h.text() == constants.UITexts.VIEWER_MENU_FLIP_H
-        assert flip_v.text() == constants.UITexts.VIEWER_MENU_FLIP_V
-        assert fit_action.text() == constants.UITexts.DUPLICATE_OVERLAY_FIT_1_1
+        assert rotate_left.text() == i18nc("@action:inmenu", "Left")
+        assert rotate_right.text() == i18nc("@action:inmenu", "Right")
+        assert flip_h.text() == i18nc("@action:inmenu", "Horizontal")
+        assert flip_v.text() == i18nc("@action:inmenu", "Vertical")
+        assert fit_action.text() == i18nc("@label", "Fit 1:1")
 
         # The actions are connected to the real canvas transformations.
         rotate_left.trigger()

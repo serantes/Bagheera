@@ -459,15 +459,6 @@ def test_timeline_visibility_respects_setting(config, expected_visible, monkeypa
 )
 def test_timeline_group_labels_match_grouping_mode(
         grouping, group_name, expected_label, monkeypatch):
-    if grouping == "group_by_month":
-        monkeypatch.setattr(
-            app_module, "UITexts",
-            SimpleNamespace(MONTH_NAMES=(
-                "January", "February", "March", "April", "May", "June",
-                "July", "August", "September", "October", "November",
-                "December",
-            )),
-        )
     flags = {
         "group_by_folder": False,
         "group_by_day": False,

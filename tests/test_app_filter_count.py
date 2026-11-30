@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication
 from bagheeraview.core import app as app_module
 from bagheeraview.core import imageviewer
 from bagheeraview.core.app import MainWindow
-from bagheeraview.core.constants import UITexts
+from bagheeraview.core.i18n import i18nc
 
 
 def test_filter_replacement_resizes_viewer(monkeypatch, tmp_path):
@@ -163,8 +163,8 @@ def test_filter_counts_only_visible_and_total_images():
 
     MainWindow.apply_filters(window)
 
-    assert window.filtered_count_lbl.text == UITexts.FILTERED_COUNT.format(3)
-    assert window.filter_stats_lbl.text == UITexts.FILTER_STATS_HIDDEN.format(1, 3)
+    assert window.filtered_count_lbl.text == i18nc("@label", "Filtered: %1", 3)
+    assert window.filter_stats_lbl.text == i18nc("@label", "%1 items hidden, %2 items shown", 1, 3)
     assert window.visible_paths_sent_to_viewers == [
         "/photos/sun1.jpg",
         "/photos/sun2.jpg",

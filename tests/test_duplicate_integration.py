@@ -16,8 +16,8 @@ from bagheeraview.core.duplicatecache import (
 )
 from bagheeraview.core.constants import (
     DUPLICATE_METHOD_HASH, DUPLICATE_METHOD_AI, DUPLICATE_METHOD_BOTH,
-    UITexts,
 )
+from bagheeraview.core.i18n import i18nc
 
 
 def get_qapp():
@@ -337,13 +337,13 @@ def test_forced_small_scan_keeps_completed_large_scope(tmp_path):
         cache.lmdb_close()
 
 
-def test_pending_loading_text_is_translated():
-    from bagheeraview.core.constants import _UI_TEXTS
-
+def test_pending_loading_text_is_translated(ui_language):
+    english = "Loading pending duplicates: image.png"
     for language in ("en", "es", "gl"):
-        text = _UI_TEXTS[language]["DUPLICATE_MSG_LOADING_PENDING"]
-        assert "image.png" in text.format(filename="image.png")
-        assert not text.startswith("_DUPLICATE_")
+        ui_language(language)
+        text = i18nc("@info:status", "Loading pending duplicates: %1", "image.png")
+        assert "image.png" in text
+        assert (text == english) == (language == "en")
 
 
 @pytest.mark.parametrize("force_full", [False, True])
@@ -703,7 +703,7 @@ def test_failed_detection_reports_error_instead_of_success():
     with patch("bagheeraview.core.app.QMessageBox.warning") as warning:
         MainWindow.on_duplicate_detection_finished(window)
     assert "invalid embeddings" in warning.call_args.args[2]
-    window.status_lbl.setText.assert_called_once_with(UITexts.ERROR)
+    window.status_lbl.setText.assert_called_once_with(i18nc("@info", "Error"))
     window.progress_bar.setValue.assert_not_called()
     assert window.duplicate_detector is None
 
@@ -849,10 +849,10 @@ def test_completed_scan_loads_pending_without_comparing_or_returning_ignored(tmp
         assert all({result.path1, result.path2} != set(paths[:2]) for result in results)
         query.assert_not_called()
         ai_phase.assert_not_called()
-        assert any(message.startswith(UITexts.DUPLICATE_MSG_LOADING_PENDING.split(
-            "{filename}")[0]) for message in messages)
-        assert not any(message.startswith(UITexts.DUPLICATE_MSG_ANALYZING.split(
-            "{filename}")[0]) for message in messages)
+        assert any(message.startswith(i18nc("@info:status", "Loading pending duplicates: %1").split(
+            "%1")[0]) for message in messages)
+        assert not any(message.startswith(i18nc("@info:status", "Analyzing %1").split(
+            "%1")[0]) for message in messages)
     finally:
         cache.lmdb_close()
 

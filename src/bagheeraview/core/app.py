@@ -78,10 +78,11 @@ from .constants import (
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES, XATTR_NAME,
-    UITexts, save_app_config, PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
+    save_app_config, PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, deepest_region_tags, get_region_roots
 )
+from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
 if HAVE_IMAGEHASH:
@@ -115,6 +116,24 @@ logger = logging.getLogger(__name__)
 
 # Files trashed by a single `gio trash` process (keeps argv short).
 _TRASH_CHUNK_SIZE = 200
+
+
+def month_names():
+    """Return the translated month names, starting with January."""
+    return (
+        i18nc("@item:intext month name", "January"),
+        i18nc("@item:intext month name", "February"),
+        i18nc("@item:intext month name", "March"),
+        i18nc("@item:intext month name", "April"),
+        i18nc("@item:intext month name", "May"),
+        i18nc("@item:intext month name", "June"),
+        i18nc("@item:intext month name", "July"),
+        i18nc("@item:intext month name", "August"),
+        i18nc("@item:intext month name", "September"),
+        i18nc("@item:intext month name", "October"),
+        i18nc("@item:intext month name", "November"),
+        i18nc("@item:intext month name", "December"),
+    )
 
 
 def _parse_resolution_value(value):
@@ -269,22 +288,22 @@ class ShortcutHelpDialog(QDialog):
         self.dialog_shortcuts = dialog_shortcuts
         self.main_win = main_win
 
-        self.setWindowTitle(UITexts.SHORTCUTS_TITLE)
+        self.setWindowTitle(i18nc("@title:window", "Keyboard Shortcuts"))
         self.resize(500, 450)
 
         layout = QVBoxLayout(self)
 
         # Search bar
         self.search_bar = QLineEdit()
-        self.search_bar.setPlaceholderText(UITexts.SHORTCUT_SEARCH_PLACEHOLDER)
+        self.search_bar.setPlaceholderText(i18nc("@info:placeholder", "Search shortcuts..."))
         self.search_bar.textChanged.connect(self.filter_table)
         layout.addWidget(self.search_bar)
 
         # Table
         self.table = QTableWidget()
         self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels([UITexts.SHORTCUTS_ACTION,
-                                              UITexts.SHORTCUTS_KEY])
+        self.table.setHorizontalHeaderLabels([i18nc("@title:column", "Action"),
+                                              i18nc("@title:column", "Shortcut")])
         self.table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(
@@ -300,7 +319,7 @@ class ShortcutHelpDialog(QDialog):
         # Close button
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
-        close_btn = QPushButton(UITexts.CLOSE)
+        close_btn = QPushButton(i18nc("@action:button", "Close"))
         close_btn.clicked.connect(self.accept)
         btn_layout.addWidget(close_btn)
         layout.addLayout(btn_layout)
@@ -429,11 +448,10 @@ class ShortcutHelpDialog(QDialog):
             current_sc_str, QKeySequence.NativeText)
 
         dialog = QDialog(self)
-        dialog.setWindowTitle(UITexts.SHORTCUT_EDIT_TITLE)
+        dialog.setWindowTitle(i18nc("@title:window", "Change Shortcut"))
         layout = QVBoxLayout(dialog)
         layout.addWidget(
-            QLabel(UITexts.SHORTCUT_EDIT_LABEL.format(
-                self.table.item(row, 0).text())))
+            QLabel(i18nc("@label", "Enter new shortcut for '%1'", self.table.item(row, 0).text())))
         key_edit = QKeySequenceEdit(current_sequence)
         layout.addWidget(key_edit)
         button_box = QDialogButtonBox(
@@ -465,15 +483,19 @@ class ShortcutHelpDialog(QDialog):
                 conflict_desc = self._dialog_conflict(
                     original_key_combo, new_key_tuple, category)
                 if conflict_desc and not is_same:
-                    QMessageBox.warning(self, UITexts.SHORTCUT_CONFLICT_TITLE,
-                                        UITexts.SHORTCUT_CONFLICT_TEXT.format(
+                    QMessageBox.warning(self, i18nc("@title:window", "Shortcut Conflict"),
+                                        i18nc(
+                                            "@info",
+                                            "The shortcut '%1' is already assigned to '%2'.",
                                             new_sequence.toString(
                                                 QKeySequence.NativeText),
                                             conflict_desc))
                     return
             elif conflict_desc and not is_same:
-                QMessageBox.warning(self, UITexts.SHORTCUT_CONFLICT_TITLE,
-                                    UITexts.SHORTCUT_CONFLICT_TEXT.format(
+                QMessageBox.warning(self, i18nc("@title:window", "Shortcut Conflict"),
+                                    i18nc(
+                                        "@info",
+                                        "The shortcut '%1' is already assigned to '%2'.",
                                         new_sequence.toString(
                                             QKeySequence.NativeText),
                                         conflict_desc))
@@ -630,7 +652,7 @@ class AppShortcutController(QObject):
 
         # Bookmarks
         if key_tuple in self._bookmark_shortcuts:
-            return f"{UITexts.BOOKMARKS_TAB}: {
+            return f"{i18nc("@title:tab", "Bookmarks")}: {
                 self._bookmark_shortcuts[key_tuple].get('query', '')}"
 
         return None
@@ -1035,7 +1057,7 @@ class ThumbnailDelegate(QStyledItemDelegate):
             QStyle.SP_ArrowRight if is_collapsed else QStyle.SP_ArrowDown, True)
 
         # Draw the group label after the controls so it cannot overlap them.
-        folder_name = index.data(DIR_ROLE) or UITexts.UNKNOWN
+        folder_name = index.data(DIR_ROLE) or i18nc("@label", "Unknown")
         font = painter.font()
         font.setBold(True)
         painter.setFont(font)
@@ -1079,9 +1101,9 @@ class ThumbnailDelegate(QStyledItemDelegate):
     def helpEvent(self, event, view, option, index):
         if index.data(ITEM_TYPE_ROLE) == "header":
             tooltips = {
-                "previous": UITexts.PREVIOUS_GROUP,
-                "next": UITexts.NEXT_GROUP,
-                "collapse": UITexts.COLLAPSE_EXPAND_GROUP,
+                "previous": i18nc("@label", "Previous group"),
+                "next": i18nc("@label", "Next group"),
+                "collapse": i18nc("@label", "Collapse/Expand Group"),
             }
             control = self.header_button_at(option.rect, event.pos())
             if control:
@@ -1812,11 +1834,11 @@ class MainWindow(QMainWindow):
         self.btn_search_refresh = QPushButton()
         for button, icon, fallback, tooltip, callback in (
                 (self.btn_search_previous, "go-previous", QStyle.SP_ArrowBack,
-                 UITexts.SEARCH_PREVIOUS, lambda: self._navigate_search(-1)),
+                 i18nc("@label", "Previous search"), lambda: self._navigate_search(-1)),
                 (self.btn_search_next, "go-next", QStyle.SP_ArrowForward,
-                 UITexts.SEARCH_NEXT, lambda: self._navigate_search(1)),
+                 i18nc("@label", "Next search"), lambda: self._navigate_search(1)),
                 (self.btn_search_refresh, "view-refresh", QStyle.SP_BrowserReload,
-                 UITexts.SEARCH_REFRESH, self.refresh_content)):
+                 i18nc("@label", "Refresh current search"), self.refresh_content)):
             button.setIcon(QIcon.fromTheme(icon, self.style().standardIcon(fallback)))
             button.setToolTip(tooltip)
             button.setAccessibleName(tooltip)
@@ -1832,9 +1854,9 @@ class MainWindow(QMainWindow):
         self.search_input.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         top.addWidget(self.search_input, 1)  # Make search input expandable
 
-        for t, f in [(UITexts.SEARCH,
+        for t, f in [(i18nc("@label", "Search"),
                      self.on_search_triggered),
-                     (UITexts.SELECT, self.select_directory)]:
+                     (i18nc("@label", "Select"), self.select_directory)]:
             btn = QPushButton(t)
             btn.clicked.connect(f)
             btn.setFocusPolicy(Qt.NoFocus)
@@ -1889,7 +1911,9 @@ class MainWindow(QMainWindow):
         self.btn_load_more = QPushButton()
         self.btn_load_more.setFixedSize(24, 24)
         self.btn_load_more.setFocusPolicy(Qt.NoFocus)
-        self.btn_load_more.setToolTip(UITexts.LOAD_MORE_TOOLTIP)
+        self.btn_load_more.setToolTip(i18nc(
+            "@info:tooltip", "Load %1 images more (Ctrl+D)",
+            APP_CONFIG.get("scan_batch_size", 64)))
         self.btn_load_more.clicked.connect(self.load_more_images)
         self.btn_load_more.hide()
         bot.addWidget(self.btn_load_more)
@@ -1897,7 +1921,7 @@ class MainWindow(QMainWindow):
         self.btn_cancel_duplicates = QPushButton()
         self.btn_cancel_duplicates.setIcon(QIcon.fromTheme("process-stop"))
         self.btn_cancel_duplicates.setFixedSize(22, 22)
-        self.btn_cancel_duplicates.setToolTip(UITexts.CANCEL)
+        self.btn_cancel_duplicates.setToolTip(i18nc("@info:tooltip", "Cancel"))
         self.btn_cancel_duplicates.setFocusPolicy(Qt.NoFocus)
         self.btn_cancel_duplicates.hide()
         self.btn_cancel_duplicates.clicked.connect(self.cancel_duplicate_detection)
@@ -1911,11 +1935,11 @@ class MainWindow(QMainWindow):
         self.status_counter_lbl.hide()
         bot.addWidget(self.status_counter_lbl)
 
-        self.status_lbl = MiddleElidedLabel(UITexts.READY)
+        self.status_lbl = MiddleElidedLabel(i18nc("@label", "Ready"))
         bot.addWidget(self.status_lbl, 1)
 
         self.fs_watcher_status_lbl = QLabel()
-        self.fs_watcher_status_lbl.setToolTip(UITexts.FS_WATCHER_TOOLTIP)
+        self.fs_watcher_status_lbl.setToolTip(i18nc("@info:tooltip", "File System Watcher (monitoring active directories)"))
         self.fs_watcher_status_lbl.hide()
         bot.addWidget(self.fs_watcher_status_lbl)
 
@@ -1924,23 +1948,23 @@ class MainWindow(QMainWindow):
         self.hide_progress_timer.setSingleShot(True)
         self.hide_progress_timer.timeout.connect(self.progress_bar.hide)
 
-        self.filtered_count_lbl = QLabel(UITexts.FILTERED_ZERO)
+        self.filtered_count_lbl = QLabel(i18nc("@label", "Filtered: 0"))
         bot.addWidget(self.filtered_count_lbl)
 
         self.view_mode_combo = QComboBox()
         for text, value in [
-                (UITexts.VIEW_MODE_FLAT, "flat"),
-                (UITexts.VIEW_MODE_FOLDER, "folder"),
-                (UITexts.VIEW_MODE_DAY, "day"),
-                (UITexts.VIEW_MODE_WEEK, "week"),
-                (UITexts.VIEW_MODE_MONTH, "month"),
-                (UITexts.VIEW_MODE_YEAR, "year"),
-                (UITexts.VIEW_MODE_RATING, "rating"),
-                (UITexts.VIEW_MODE_TAGS_PERSON, "tags_person"),
-                (UITexts.VIEW_MODE_TAGS_PET, "tags_pet"),
-                (UITexts.VIEW_MODE_TAGS_BODY, "tags_body"),
-                (UITexts.VIEW_MODE_TAGS_OBJECT, "tags_object"),
-                (UITexts.VIEW_MODE_TAGS_LANDMARK, "tags_landmark")]:
+                (i18nc("@item:inlistbox", "Flat"), "flat"),
+                (i18nc("@item:inlistbox", "Separate by Folder"), "folder"),
+                (i18nc("@item:inlistbox", "Separate by Day"), "day"),
+                (i18nc("@item:inlistbox", "Separate by Week"), "week"),
+                (i18nc("@item:inlistbox", "Separate by Month"), "month"),
+                (i18nc("@item:inlistbox", "Separate by Year"), "year"),
+                (i18nc("@item:inlistbox", "Separate by Rating"), "rating"),
+                (i18nc("@item:inlistbox", "Separate by Person"), "tags_person"),
+                (i18nc("@item:inlistbox", "Separate by Pet"), "tags_pet"),
+                (i18nc("@item:inlistbox", "Separate by Body"), "tags_body"),
+                (i18nc("@item:inlistbox", "Separate by Object"), "tags_object"),
+                (i18nc("@item:inlistbox", "Separate by Landmark"), "tags_landmark")]:
             self.view_mode_combo.addItem(text, value)
         self.view_mode_combo.setFocusPolicy(Qt.NoFocus)
         self.view_mode_combo.currentIndexChanged.connect(self.on_view_mode_changed)
@@ -1948,10 +1972,10 @@ class MainWindow(QMainWindow):
 
         self.sort_combo = QComboBox()
         for text, value in [
-                (UITexts.SORT_NAME_ASC, "name_asc"),
-                (UITexts.SORT_NAME_DESC, "name_desc"),
-                (UITexts.SORT_DATE_ASC, "date_asc"),
-                (UITexts.SORT_DATE_DESC, "date_desc")]:
+                (i18nc("@item:inlistbox", "Name ↑"), "name_asc"),
+                (i18nc("@item:inlistbox", "Name ↓"), "name_desc"),
+                (i18nc("@item:inlistbox", "Date ↑"), "date_asc"),
+                (i18nc("@item:inlistbox", "Date ↓"), "date_desc")]:
             self.sort_combo.addItem(text, value)
         self.sort_combo.setFocusPolicy(Qt.NoFocus)
         self.sort_combo.currentIndexChanged.connect(self.on_sort_changed)
@@ -1975,7 +1999,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(bot)
 
         # --- Main Dock ---
-        self.main_dock = QDockWidget(UITexts.MAIN_DOCK_TITLE, self)
+        self.main_dock = QDockWidget("", self)
         self.main_dock.setObjectName("MainDock")
         self.main_dock.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
 
@@ -1987,11 +2011,11 @@ class MainWindow(QMainWindow):
         self.browse_tabs.currentChanged.connect(self.on_browse_tab_changed)
 
         self.tag_edit_widget = QWidget()
-        self.metadata_tabs.addTab(self.tag_edit_widget, UITexts.TAGS_TAB)
+        self.metadata_tabs.addTab(self.tag_edit_widget, i18nc("@title:tab", "Tags"))
         self.metadata_tabs.currentChanged.connect(self.on_metadata_tab_changed)
 
         self.info_widget = QWidget()
-        self.metadata_tabs.addTab(self.info_widget, UITexts.INFO_TAB)
+        self.metadata_tabs.addTab(self.info_widget, i18nc("@title:tab", "Information"))
 
         # Timer for debouncing filter text input to prevent UI freezing
         self.filter_input_timer = QTimer(self)
@@ -2008,11 +2032,11 @@ class MainWindow(QMainWindow):
         # Tab 3: Filter by Tags and Name
         self.filter_widget = QWidget()
         self._extension_checkboxes = {}
-        self.browse_tabs.addTab(self.filter_widget, UITexts.TAG_FILTER_TAB)
+        self.browse_tabs.addTab(self.filter_widget, i18nc("@title:tab", "Filter"))
 
         # Tab 2: Bookmarks
         self.bookmarks_tab = QWidget()
-        self.browse_tabs.addTab(self.bookmarks_tab, UITexts.BOOKMARKS_TAB)
+        self.browse_tabs.addTab(self.bookmarks_tab, i18nc("@title:tab", "Bookmarks"))
 
         # Tab 3: Layouts
         platform_name = QApplication.platformName()
@@ -2028,17 +2052,17 @@ class MainWindow(QMainWindow):
 
         # Tab 3 of Browse
         self.history_tab = QWidget()
-        self.browse_tabs.addTab(self.history_tab, UITexts.HISTORY_TAB)
+        self.browse_tabs.addTab(self.history_tab, i18nc("@title:tab", "History"))
 
         # Tabs are grouped into Metadata and Browse, followed by Layouts and Maps.
-        self.sidebar_tabs.addTab(self.metadata_tabs, UITexts.METADATA_TAB)
-        self.sidebar_tabs.addTab(self.browse_tabs, UITexts.BROWSE_TAB)
+        self.sidebar_tabs.addTab(self.metadata_tabs, i18nc("@title:tab", "Metadata"))
+        self.sidebar_tabs.addTab(self.browse_tabs, i18nc("@title:tab", "Browse"))
         if hasattr(self, "layouts_tab"):
-            self.sidebar_tabs.addTab(self.layouts_tab, UITexts.LAYOUTS_TAB)
+            self.sidebar_tabs.addTab(self.layouts_tab, i18nc("@title:tab", "Layouts"))
 
         # Tab 4: Map / Geolocation
         self.maps_tab = QWidget()
-        self.sidebar_tabs.addTab(self.maps_tab, UITexts.MAPS_TAB)
+        self.sidebar_tabs.addTab(self.maps_tab, i18nc("@title:tab", "Maps"))
         self.sidebar_tabs.currentChanged.connect(self.on_sidebar_tab_changed)
 
         self.main_dock.setWidget(self.sidebar_tabs)
@@ -2158,8 +2182,8 @@ class MainWindow(QMainWindow):
                     and not os.path.isfile(_layout_path_from_term(path))):
                 QMessageBox.critical(
                     self,
-                    UITexts.ERROR_LOADING_LAYOUT_TITLE.format(PROG_NAME),
-                    UITexts.ERROR_LOADING_LAYOUT_TEXT.format(path[8:]))
+                    i18nc("@title:window", "%1: Error", PROG_NAME),
+                    i18nc("@info", "Failed to load layout file:\n\"%1\"", path[8:]))
                 args = []
 
         if args:
@@ -2246,12 +2270,12 @@ class MainWindow(QMainWindow):
         filter_layout = QVBoxLayout(content)
 
         self.filter_name_input = QLineEdit()
-        self.filter_name_input.setPlaceholderText(UITexts.FILTER_NAME_PLACEHOLDER)
+        self.filter_name_input.setPlaceholderText(i18nc("@info:placeholder", "Filter by filename..."))
         self.filter_name_input.textChanged.connect(self.filter_input_timer.start)
         self.filter_name_input.setClearButtonEnabled(True)
         filter_layout.addWidget(self.filter_name_input)
 
-        self.extension_filter_group = QGroupBox(UITexts.FILTER_EXTENSIONS_TITLE)
+        self.extension_filter_group = QGroupBox(i18nc("@title:group", "Show files by extension"))
         self.extension_filter_group.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.extension_filter_group.hide()
@@ -2268,29 +2292,29 @@ class MainWindow(QMainWindow):
         filter_layout.addWidget(self.extension_filter_group)
 
         self.tag_search_input = QLineEdit()
-        self.tag_search_input.setPlaceholderText(UITexts.TAG_SEARCH_PLACEHOLDER)
+        self.tag_search_input.setPlaceholderText(i18nc("@info:placeholder", "Search tags..."))
         self.tag_search_input.textChanged.connect(self.filter_tags_list)
         self.tag_search_input.setClearButtonEnabled(True)
         filter_layout.addWidget(self.tag_search_input)
 
         mode_layout = QHBoxLayout()
         self.filter_mode_group = QButtonGroup(self)
-        rb_and = QRadioButton(UITexts.FILTER_AND)
-        rb_or = QRadioButton(UITexts.FILTER_OR)
+        rb_and = QRadioButton(i18nc("@option:radio", "AND"))
+        rb_or = QRadioButton(i18nc("@option:radio", "OR"))
         rb_and.setChecked(True)
         self.filter_mode_group.addButton(rb_and)
         self.filter_mode_group.addButton(rb_or)
         mode_layout.addWidget(rb_and)
         mode_layout.addWidget(rb_or)
 
-        btn_invert = QPushButton(UITexts.FILTER_INVERT)
+        btn_invert = QPushButton(i18nc("@action:button", "Invert"))
         btn_invert.setFixedWidth(60)
         btn_invert.clicked.connect(self.invert_tag_selection)
         mode_layout.addWidget(btn_invert)
         filter_layout.addLayout(mode_layout)
         self.filter_mode_group.buttonClicked.connect(self.apply_filters)
 
-        btn_clear = QPushButton(UITexts.FILTER_CLEAR)
+        btn_clear = QPushButton(i18nc("@action:button", "Clear"))
         btn_clear.setFixedWidth(60)
         btn_clear.clicked.connect(self.clear_filters)
         mode_layout.addWidget(btn_clear)
@@ -2298,7 +2322,7 @@ class MainWindow(QMainWindow):
         self.tags_list = QTableWidget()
         self.tags_list.setColumnCount(2)
         self.tags_list.setHorizontalHeaderLabels(
-            [UITexts.FILTER_TAG_COLUMN, UITexts.FILTER_NOT_COLUMN])
+            [i18nc("@title:column", "Tag"), i18nc("@title:column", "NOT")])
         self.tags_list.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tags_list.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
         self.tags_list.setColumnWidth(1, 40)
@@ -2467,9 +2491,9 @@ class MainWindow(QMainWindow):
             # Confirm overwrite if the file already exists
             confirm = QMessageBox(self)
             confirm.setIcon(QMessageBox.Warning)
-            confirm.setWindowTitle(UITexts.LAYOUT_EXISTS_TITLE)
-            confirm.setText(UITexts.LAYOUT_EXISTS_TEXT.format(name))
-            confirm.setInformativeText(UITexts.LAYOUT_EXISTS_INFO)
+            confirm.setWindowTitle(i18nc("@title:window", "Layout already exists"))
+            confirm.setText(i18nc("@info", "Do you want to overwrite layout \"%1\"?", name))
+            confirm.setInformativeText(i18nc("@label", "This action CANNOT be undone."))
             confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
             confirm.setDefaultButton(QMessageBox.No)
             if confirm.exec() != QMessageBox.Yes:
@@ -2483,23 +2507,23 @@ class MainWindow(QMainWindow):
             items = [""] + existing_names
             while True:
                 name, ok = QInputDialog.getItem(
-                    self, UITexts.SAVE_LAYOUT_TITLE, UITexts.SAVE_LAYOUT_TEXT,
+                    self, i18nc("@title:window", "Save Layout"), i18nc("@label:listbox", "Enter name for layout:"),
                     items, 0, True)
                 if not ok:
                     return
                 name = name.strip()
                 if not name:
                     QMessageBox.warning(
-                        self, UITexts.ERROR, UITexts.LAYOUT_NAME_REQUIRED)
+                        self, i18nc("@title:window", "Error"), i18nc("@info", "A layout name is required."))
                     continue
 
                 filename = os.path.join(LAYOUTS_DIR, f"{name}.layout")
                 if os.path.exists(filename):
                     confirm = QMessageBox(self)
                     confirm.setIcon(QMessageBox.Warning)
-                    confirm.setWindowTitle(UITexts.LAYOUT_EXISTS_TITLE)
-                    confirm.setText(UITexts.LAYOUT_EXISTS_TEXT.format(name))
-                    confirm.setInformativeText(UITexts.LAYOUT_EXISTS_INFO)
+                    confirm.setWindowTitle(i18nc("@title:window", "Layout already exists"))
+                    confirm.setText(i18nc("@info", "Do you want to overwrite layout \"%1\"?", name))
+                    confirm.setInformativeText(i18nc("@label", "This action CANNOT be undone."))
                     confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
                     confirm.setDefaultButton(QMessageBox.No)
                     if confirm.exec() == QMessageBox.Yes:
@@ -2590,7 +2614,7 @@ class MainWindow(QMainWindow):
                         + ", ".join(missing_roles))
             except RuntimeError as error:
                 QMessageBox.warning(
-                    self, UITexts.ERROR,
+                    self, i18nc("@title:window", "Error"),
                     f"Could not read window positions through KWin: {error}")
                 return
 
@@ -2603,13 +2627,13 @@ class MainWindow(QMainWindow):
         try:
             with open(filename, 'w') as f:
                 json.dump(layout_data, f, indent=4)
-            self.status_lbl.setText(UITexts.LAYOUT_SAVED.format(name))
+            self.status_lbl.setText(i18nc("@info:status", "Layout '%1' saved.", name))
             layouts = self._sidebar_content.get(getattr(self, "layouts_tab", None))
             if layouts is not None:
                 layouts.refresh_list()
         except Exception as e:
             QMessageBox.critical(
-                self, UITexts.ERROR, UITexts.ERROR_SAVING_LAYOUT.format(e))
+                self, i18nc("@title:window", "Error"), i18nc("@info", "Could not save layout: %1", e))
 
     def load_layout_dialog(self):
         """Shows a dialog to select and load a layout."""
@@ -2617,12 +2641,12 @@ class MainWindow(QMainWindow):
             return
 
         if not os.path.exists(LAYOUTS_DIR):
-            QMessageBox.information(self, UITexts.INFO, UITexts.NO_LAYOUTS_FOUND)
+            QMessageBox.information(self, i18nc("@title:window", "Info"), i18nc("@info", "No saved layouts found."))
             return
 
         files = glob.glob(os.path.join(LAYOUTS_DIR, "*.layout"))
         if not files:
-            QMessageBox.information(self, UITexts.INFO, UITexts.NO_LAYOUTS_FOUND)
+            QMessageBox.information(self, i18nc("@title:window", "Info"), i18nc("@info", "No saved layouts found."))
             return
 
         dialog = LayoutSelectionDialog(files, self)
@@ -2646,13 +2670,13 @@ class MainWindow(QMainWindow):
             with open(filepath, 'r') as f:
                 data = json.load(f)
         except Exception as e:
-            QMessageBox.critical(self, UITexts.ERROR,
+            QMessageBox.critical(self, i18nc("@title:window", "Error"),
                                  f"Failed to load layout file: {e}")
             return
         if not isinstance(data, dict):
             QMessageBox.critical(
-                self, UITexts.ERROR,
-                UITexts.ERROR_LOADING_LAYOUT_TEXT.format(filepath))
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "Failed to load layout file:\n\"%1\"", filepath))
             return
 
         data.setdefault("created_at", os.path.getmtime(filepath))
@@ -2662,8 +2686,8 @@ class MainWindow(QMainWindow):
                 json.dump(data, file_obj, indent=4)
         except (OSError, TypeError, ValueError) as e:
             QMessageBox.warning(
-                self, UITexts.ERROR,
-                UITexts.ERROR_RECORDING_LAYOUT_USAGE.format(e))
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "Could not update layout usage date: %1", e))
 
         mw_data = data.get("main_window", {})
         if self.is_wayland:
@@ -2763,7 +2787,7 @@ class MainWindow(QMainWindow):
                 500, lambda targets=wayland_windows:
                 self._apply_kwin_layout(targets))
 
-        self.status_lbl.setText(UITexts.LAYOUT_RESTORED)
+        self.status_lbl.setText(i18nc("@label", "Layout restored."))
 
         # 5. Start scanning all parent directories of the images in the layout
         unique_dirs = list({str(Path(p).parent) for p in paths})
@@ -2784,7 +2808,7 @@ class MainWindow(QMainWindow):
             self.kwin_layout_backend.apply_layout(windows, os.getpid())
         except RuntimeError as error:
             QMessageBox.warning(
-                self, UITexts.ERROR,
+                self, i18nc("@title:window", "Error"),
                 f"Could not restore window positions through KWin: {error}")
 
     # --- UI and Menu Logic ---
@@ -2805,28 +2829,28 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
 
         self._add_sidebar_menu_action(
-            menu, "document-properties", UITexts.MENU_SHOW_TAGS,
+            menu, "document-properties", i18nc("@action:inmenu", "Show Tags"),
             "show_tags_tab", self.tag_edit_widget)
         self._add_sidebar_menu_action(
-            menu, "dialog-information", UITexts.MENU_SHOW_INFO,
+            menu, "dialog-information", i18nc("@action:inmenu", "Show Information"),
             "show_info_tab", self.info_widget)
         self._add_sidebar_menu_action(
-            menu, "view-filter", UITexts.MENU_SHOW_FILTER,
+            menu, "view-filter", i18nc("@action:inmenu", "Show Filter"),
             "show_filter_tab", self.filter_widget)
         self._add_sidebar_menu_action(
-            menu, "bookmarks", UITexts.MENU_SHOW_BOOKMARKS,
+            menu, "bookmarks", i18nc("@action:inmenu", "Show Bookmarks"),
             "show_bookmarks_tab", self.bookmarks_tab)
         self._add_sidebar_menu_action(
-            menu, "view-history", UITexts.MENU_SHOW_HISTORY,
+            menu, "view-history", i18nc("@action:inmenu", "Show History"),
             "show_history_tab", self.history_tab)
 
         if hasattr(self, "layouts_tab"):
             self._add_sidebar_menu_action(
-                menu, "view-grid", UITexts.MENU_SHOW_LAYOUTS,
+                menu, "view-grid", i18nc("@action:inmenu", "Show Layouts"),
                 "show_layouts_tab", self.layouts_tab)
 
         self._add_sidebar_menu_action(
-            menu, "map-symbolic", UITexts.MENU_SHOW_MAPS,
+            menu, "map-symbolic", i18nc("@action:inmenu", "Show Maps"),
             "show_maps_tab", self.maps_tab)
 
         menu.addSeparator()
@@ -2841,82 +2865,87 @@ class MainWindow(QMainWindow):
             disk_cache_size_bytes = os.path.getsize(disk_cache_path)
             disk_cache_size_mb = disk_cache_size_bytes / (1024 * 1024)
 
-        cache_menu = menu.addMenu(QIcon.fromTheme("drive-harddisk"), UITexts.MENU_CACHE)
+        cache_menu = menu.addMenu(QIcon.fromTheme("drive-harddisk"), i18nc("@title:menu", "Cache"))
 
         cache_maintenance_action = cache_menu.addAction(QIcon.fromTheme("edit-clear-all"),
-                                                        UITexts.MENU_CACHE_MAINTENANCE)
+                                                        i18nc("@action:inmenu", "Cache Maintenance"))
         cache_maintenance_action.triggered.connect(self.cache_maintenance)
 
         # clean_cache_action = cache_menu.addAction(QIcon.fromTheme("edit-clear-all"),
-        #                                           UITexts.MENU_CLEAN_CACHE)
+        #                                           i18nc("@action:inmenu", "Clean up invalid cache entries"))
         # clean_cache_action.triggered.connect(self.clean_thumbnail_cache)
 
         # clean_metadata_action = cache_menu.addAction(
-        #     QIcon.fromTheme("edit-clear"), UITexts.MENU_CLEAN_METADATA_CACHE)
+        #     QIcon.fromTheme("edit-clear"), i18nc("@action:inmenu", "Clean up stale metadata cache"))
         # clean_metadata_action.triggered.connect(self.clean_stale_metadata_cache)
 
         # clean_directory_action = cache_menu.addAction(
-        #     QIcon.fromTheme("edit-clear"), UITexts.MENU_CLEAN_DIRECTORY_CACHE)
+        #     QIcon.fromTheme("edit-clear"), i18nc("@action:inmenu", "Clean up stale directory cache"))
         # clean_directory_action.triggered.connect(self.clean_stale_directory_cache)
 
         cache_menu.addSeparator()
 
         clear_cache_action = cache_menu.addAction(
             QIcon.fromTheme("user-trash-full"),
-            UITexts.MENU_CLEAR_CACHE.format(count, size_mb, disk_cache_size_mb))
+            i18nc(
+                "@action:inmenu",
+                "Clear cache (%1 items, %2 MB, %3 MB on disk)",
+                count,
+                format(size_mb, ".1f"),
+                format(disk_cache_size_mb, ".1f")))
         clear_cache_action.triggered.connect(self.clear_thumbnail_cache)
 
         menu.addSeparator()
 
         duplicates_menu = menu.addMenu(
-            QIcon.fromTheme("edit-find-replace"), UITexts.MENU_DUPLICATES)
+            QIcon.fromTheme("edit-find-replace"), i18nc("@title:menu", "Duplicates"))
         duplicates_menu.setEnabled(HAVE_IMAGEHASH)
 
         regions_menu = menu.addMenu(
-            QIcon.fromTheme("edit-image-face-recognize"), UITexts.BATCH_REGIONS_TITLE)
-        regions_action = regions_menu.addAction(UITexts.BATCH_REGIONS_SCAN_TITLE)
+            QIcon.fromTheme("edit-image-face-recognize"), i18nc("@title:menu", "Regions"))
+        regions_action = regions_menu.addAction(i18nc("@action:inmenu", "Scan for persons && pets"))
         regions_action.triggered.connect(self.show_batch_regions)
 
         detect_current_action = duplicates_menu.addAction(
-            QIcon.fromTheme("document-duplicate"), UITexts.MENU_DETECT_CURRENT_SEARCH)
+            QIcon.fromTheme("document-duplicate"), i18nc("@action:inmenu", "Current search detection"))
         detect_current_action.triggered.connect(self.start_duplicate_detection)
 
         force_full_action = duplicates_menu.addAction(
-            QIcon.fromTheme("document-duplicate"), UITexts.MENU_FORCE_FULL_ANALYSIS)
+            QIcon.fromTheme("document-duplicate"), i18nc("@action:inmenu", "Current search detection ignoring cache"))
         force_full_action.triggered.connect(
             lambda: self.start_duplicate_detection(force_full=True))
 
         detect_all_action = duplicates_menu.addAction(
-            QIcon.fromTheme("search"), UITexts.MENU_DETECT_ALL)
+            QIcon.fromTheme("search"), i18nc("@action:inmenu", "All files detection"))
         detect_all_action.triggered.connect(self.detect_all_duplicates)
 
         force_full_all_action = duplicates_menu.addAction(
-            QIcon.fromTheme("search"), UITexts.MENU_FORCE_FULL_ALL_ANALYSIS)
+            QIcon.fromTheme("search"), i18nc("@action:inmenu", "All files detection ignoring cache"))
         force_full_all_action.triggered.connect(
             lambda: self.detect_all_duplicates(force_full=True))
 
         duplicates_menu.addSeparator()
 
         review_ignored_action = duplicates_menu.addAction(
-            QIcon.fromTheme("edit-image"), UITexts.MENU_REVIEW_IGNORED)
+            QIcon.fromTheme("edit-image"), i18nc("@action:inmenu", "Review ignored pairs"))
         review_ignored_action.triggered.connect(self.review_ignored_duplicates)
 
         clear_exceptions_action = duplicates_menu.addAction(
-            QIcon.fromTheme("user-trash-full"), UITexts.MENU_CLEAR_EXCEPTIONS)
+            QIcon.fromTheme("user-trash-full"), i18nc("@action:inmenu", "Delete all ignored pairs"))
         clear_exceptions_action.triggered.connect(self.clear_ignored_duplicates)
 
         duplicates_menu.addSeparator()
 
         hashes_maintenance_action = duplicates_menu.addAction(
-            QIcon.fromTheme("edit-clear-all"), UITexts.MENU_HASHES_MAINTENANCE)
+            QIcon.fromTheme("edit-clear-all"), i18nc("@action:inmenu", "Hashes maintenance"))
         hashes_maintenance_action.triggered.connect(self.hashes_maintenance)
 
         # clean_hashes_action = duplicates_menu.addAction(
-        #     QIcon.fromTheme("edit-clear-all"), UITexts.MENU_CLEAN_UP_HASHES)
+        #     QIcon.fromTheme("edit-clear-all"), i18nc("@action:inmenu", "Clean up"))
         # clean_hashes_action.triggered.connect(self.clean_duplicate_hashes)
 
         # repair_index_action = duplicates_menu.addAction(
-        #     QIcon.fromTheme("run-clean"), UITexts.MENU_REPAIR_DATABASE)
+        #     QIcon.fromTheme("run-clean"), i18nc("@action:inmenu", "Repair index"))
         # repair_index_action.triggered.connect(self.repair_duplicate_index)
 
         duplicates_menu.addSeparator()
@@ -2926,20 +2955,20 @@ class MainWindow(QMainWindow):
             size_mb = size_bytes / (1024 * 1024)
             clear_hashes_action = duplicates_menu.addAction(
                 QIcon.fromTheme("user-trash-full"),
-                UITexts.MENU_CLEAR_HASHES.format(count, size_mb))
+                i18nc("@action:inmenu", "Clear hashes (%1 items, %2 MB on disk)", count, format(size_mb, ".1f")))
             clear_hashes_action.triggered.connect(self.clear_duplicate_hashes)
 
         menu.addSeparator()
 
         show_shortcuts_action = menu.addAction(QIcon.fromTheme("help-keys"),
-                                               UITexts.MENU_SHOW_SHORTCUTS)
+                                               i18nc("@action:inmenu", "Configure Keyboard Shortcuts..."))
         show_shortcuts_action.triggered.connect(self.show_shortcuts_help)
 
         menu.addSeparator()
 
         # --- Language Menu ---
         language_menu = menu.addMenu(QIcon.fromTheme("preferences-desktop-locale"),
-                                     UITexts.MENU_LANGUAGE)
+                                     i18nc("@title:menu", "Language"))
         lang_group = QActionGroup(self)
         lang_group.setExclusive(True)
         lang_group.triggered.connect(self._on_language_changed)
@@ -2955,12 +2984,12 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
 
         settings_action = menu.addAction(QIcon.fromTheme("preferences-system"),
-                                         UITexts.MENU_SETTINGS)
+                                         i18nc("@action:inmenu", "Settings"))
         settings_action.triggered.connect(self.show_settings_dialog)
 
         menu.addSeparator()
 
-        about_action = menu.addAction(QIcon.fromTheme("help-about"), UITexts.MENU_ABOUT)
+        about_action = menu.addAction(QIcon.fromTheme("help-about"), i18nc("@action:inmenu", "About"))
         about_action.triggered.connect(self.show_about_dialog)
 
         menu.exec(self.menu_btn.mapToGlobal(QPoint(0, self.menu_btn.height())))
@@ -2984,13 +3013,13 @@ class MainWindow(QMainWindow):
 
         if paths is None:
             QMessageBox.warning(
-                self, UITexts.WARNING,
-                UITexts.DUPLICATE_WHITELIST_EMPTY)
+                self, i18nc("@title:window", "Warning"),
+                i18nc("@info", "Whitelist is empty. Please configure it in Settings."))
             return
 
         if not paths:
             QMessageBox.information(
-                self, UITexts.DUPLICATE_DETECTION_TITLE, UITexts.DUPLICATE_NONE_FOUND)
+                self, i18nc("@title:window", "Duplicate Detection"), i18nc("@info", "No duplicates found."))
             return
 
         # By default, we use optimized (incremental) mode to avoid repeating
@@ -3044,11 +3073,11 @@ class MainWindow(QMainWindow):
         if not self.duplicate_cache:
             return
 
-        self.status_lbl.setText(UITexts.REPAIRING_DATABASE)
+        self.status_lbl.setText(i18nc("@label", "Repairing duplicate index..."))
         QApplication.processEvents()
         count = self.clean_duplicate_hashes(notify_user=False)
         self.repair_duplicate_index(notify_user=False)
-        self.status_lbl.setText(UITexts.READY + f" (Cleaned {count} stale hash entries)")
+        self.status_lbl.setText(i18nc("@label", "Ready") + f" (Cleaned {count} stale hash entries)")
 
     def clean_duplicate_hashes(self, notify_user: bool = True):
         if self.duplicate_cache:
@@ -3064,17 +3093,17 @@ class MainWindow(QMainWindow):
             return
 
         if self.duplicate_detector and self.duplicate_detector.isRunning():
-            QMessageBox.information(self, UITexts.DUPLICATE_DETECTION_TITLE,
-                                    UITexts.DUPLICATE_ALREADY_RUNNING)
+            QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
+                                    i18nc("@info", "Duplicate detection is already in progress."))
             return
 
         if notify_user:
-            self.status_lbl.setText(UITexts.REPAIRING_DATABASE)
+            self.status_lbl.setText(i18nc("@label", "Repairing duplicate index..."))
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.duplicate_cache.regenerate_bktree()
             if notify_user:
-                self.status_lbl.setText(UITexts.READY)
+                self.status_lbl.setText(i18nc("@label", "Ready"))
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -3085,14 +3114,16 @@ class MainWindow(QMainWindow):
 
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Question)
-        confirm.setWindowTitle(UITexts.CONFIRM_CLEAR_EXCEPTIONS_TITLE)
-        confirm.setText(UITexts.CONFIRM_CLEAR_EXCEPTIONS_TEXT)
+        confirm.setWindowTitle(i18nc("@title:window", "Confirm delete ignored pairs"))
+        confirm.setText(i18nc(
+            "@info",
+            "Are you sure you want to clear all ignored duplicate pairs? They will be detected again in the next scan."))
         confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         confirm.setDefaultButton(QMessageBox.No)
 
         if confirm.exec() == QMessageBox.Yes:
             self.duplicate_cache.clear_exceptions()
-            self.status_lbl.setText(UITexts.READY)
+            self.status_lbl.setText(i18nc("@label", "Ready"))
 
     def clear_duplicate_hashes(self):
         if not self.duplicate_cache:
@@ -3100,9 +3131,12 @@ class MainWindow(QMainWindow):
 
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Warning)
-        confirm.setWindowTitle(UITexts.CONFIRM_CLEAR_HASHES_TITLE)
-        confirm.setText(UITexts.CONFIRM_CLEAR_HASHES_TEXT)
-        confirm.setInformativeText(UITexts.CONFIRM_CLEAR_HASHES_INFO)
+        confirm.setWindowTitle(i18nc("@title:window", "Confirm Clear Hashes"))
+        confirm.setText(i18nc("@info", "Are you sure you want to permanently delete the entire hash database?"))
+        confirm.setInformativeText(i18nc(
+            "@info",
+            "This will remove all calculated image hashes. They will be recalculated as you detect duplicates, which may be "
+            "slow. This action cannot be undone."))
         confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         confirm.setDefaultButton(QMessageBox.No)
         if confirm.exec() != QMessageBox.Yes:
@@ -3118,12 +3152,12 @@ class MainWindow(QMainWindow):
             ignored = self.duplicate_cache.get_all_exceptions()
         except (sqlite3.Error, lmdb.Error, OSError) as exc:
             QMessageBox.warning(
-                self, UITexts.ERROR,
-                UITexts.DUPLICATE_CACHE_ERROR.format(error=str(exc)))
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "Duplicate detection cache error: %1", str(exc)))
             return
         if not ignored:
             QMessageBox.information(
-                self, UITexts.DUPLICATE_DETECTION_TITLE, UITexts.DUPLICATE_NONE_FOUND)
+                self, i18nc("@title:window", "Duplicate Detection"), i18nc("@info", "No duplicates found."))
             return
         dialog = DuplicateManagerDialog(
             ignored, self.duplicate_cache, self, review_mode=True)
@@ -3131,9 +3165,15 @@ class MainWindow(QMainWindow):
 
     def show_about_dialog(self):
         """Shows the 'About' dialog box."""
-        QMessageBox.about(self, UITexts.MENU_ABOUT_TITLE.format(PROG_NAME),
-                          UITexts.MENU_ABOUT_TEXT.format(
-                              PROG_NAME, PROG_VERSION, PROG_AUTHOR))
+        QMessageBox.about(self, i18nc("@title:window", "About %1", PROG_NAME),
+                          i18nc(
+                              "@info",
+                              "<b>%1</b> v%2<br><br>A not-so-simple image viewer and manager for KDE with Baloo "
+                              "support.<br><br>Vibe coded by %3 (the AI did the typing), but mostly thanks to the work of "
+                              "the good people at KDE and Qt.",
+                              PROG_NAME,
+                              PROG_VERSION,
+                              PROG_AUTHOR))
 
     def show_shortcuts_help(self):
         if hasattr(self, 'shortcut_controller') and self.shortcut_controller:
@@ -3259,7 +3299,7 @@ class MainWindow(QMainWindow):
         self._refresh_after_metadata_change()
 
         if failures:
-            QMessageBox.critical(self, UITexts.ERROR, "\n".join(failures))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), "\n".join(failures))
 
     def cache_maintenance(self):
         """Performs maintenance tasks on the cache."""
@@ -3272,7 +3312,7 @@ class MainWindow(QMainWindow):
 
     def clean_thumbnail_cache(self):
         """Starts a background thread to clean invalid entries from the cache."""
-        self.status_lbl.setText(UITexts.CACHE_CLEANING)
+        self.status_lbl.setText(i18nc("@label", "Cleaning cache..."))
         self.cache_cleaner = CacheCleaner(self.cache)
         self.cache_cleaner.finished_clean.connect(self.on_cache_cleaned)
         self.cache_cleaner.finished.connect(self._on_cache_cleaner_finished)
@@ -3300,7 +3340,7 @@ class MainWindow(QMainWindow):
 
     def on_cache_cleaned(self, count):
         """Slot for when the cache cleaning is finished."""
-        self.status_lbl.setText(UITexts.CACHE_CLEANED.format(count))
+        self.status_lbl.setText(i18nc("@label", "Cache cleaned. Removed %1 invalid entries.", count))
 
     def _on_cache_cleaner_finished(self):
         """Clears the cleaner reference only when the thread has truly exited."""
@@ -3393,7 +3433,7 @@ class MainWindow(QMainWindow):
 
         # Wait for them to finish while keeping the UI responsive
         if threads_to_wait:
-            self.status_lbl.setText(UITexts.SHUTTING_DOWN)
+            self.status_lbl.setText(i18nc("@label", "Shutting down..."))
             QApplication.setOverrideCursor(Qt.WaitCursor)
 
             for thread in threads_to_wait:
@@ -3406,7 +3446,7 @@ class MainWindow(QMainWindow):
         if self.thread_pool_manager:
             pool = self.thread_pool_manager.get_pool()
             if pool.activeThreadCount() > 0:
-                progress = QProgressDialog(UITexts.SHUTTING_DOWN, None, 0, 0, self)
+                progress = QProgressDialog(i18nc("@label", "Shutting down..."), None, 0, 0, self)
                 progress.setWindowTitle(PROG_NAME)
                 progress.setWindowModality(Qt.ApplicationModal)
                 progress.setMinimumDuration(0)
@@ -3829,9 +3869,9 @@ class MainWindow(QMainWindow):
             confirm = QMessageBox(self)
             confirm.setIcon(QMessageBox.Warning)
             if len(paths) == 1:
-                confirm.setText(UITexts.CONFIRM_DELETE_TEXT)
+                confirm.setText(i18nc("@info", "Do you want to permanently delete this image?"))
                 confirm.setInformativeText(
-                    UITexts.CONFIRM_DELETE_INFO.format(os.path.basename(paths[0])))
+                    i18nc("@info", "File: %1\n\nThis action CANNOT be undone.", os.path.basename(paths[0])))
             else:
                 confirm.setText(
                     f"Are you sure you want to permanently delete {len(paths)} images?")
@@ -3850,8 +3890,8 @@ class MainWindow(QMainWindow):
             self.rebuild_view()
         if errors:
             QMessageBox.critical(
-                self, UITexts.SYSTEM_ERROR,
-                UITexts.ERROR_DELETING_FILE.format("\n".join(errors)))
+                self, i18nc("@title:window", "System Error"),
+                i18nc("@info", "Error trying to delete file:\n%1", "\n".join(errors)))
 
     def _delete_files(self, paths, permanent):
         """Delete several files at once, permanently or to the trash.
@@ -3921,7 +3961,7 @@ class MainWindow(QMainWindow):
             self._forget_path(path)
         except Exception as e:
             QMessageBox.critical(
-                self, UITexts.SYSTEM_ERROR, UITexts.ERROR_DELETING_FILE.format(e))
+                self, i18nc("@title:window", "System Error"), i18nc("@info", "Error trying to delete file:\n%1", e))
 
     def _forget_path(self, path):
         """
@@ -4098,7 +4138,7 @@ class MainWindow(QMainWindow):
         # Use the directory of the first image as start point for the dialog
         start_dir = os.path.dirname(paths[0])
         target_dir = QFileDialog.getExistingDirectory(
-            self, UITexts.CONTEXT_MENU_MOVE_TO, start_dir)
+            self, i18nc("@title:window", "Move to..."), start_dir)
 
         if not target_dir:
             return
@@ -4110,8 +4150,8 @@ class MainWindow(QMainWindow):
                 new_path = os.path.join(target_dir, os.path.basename(path))
                 if os.path.exists(new_path):
                     reply = QMessageBox.question(
-                        self, UITexts.CONFIRM_OVERWRITE_TITLE,
-                        UITexts.CONFIRM_OVERWRITE_TEXT.format(new_path),
+                        self, i18nc("@title:window", "Confirm Overwrite"),
+                        i18nc("@info", "File already exists in destination:\n%1\n\nDo you want to overwrite it?", new_path),
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if reply != QMessageBox.Yes:
                         continue
@@ -4156,15 +4196,15 @@ class MainWindow(QMainWindow):
                     self._visible_paths_cache = None
                 except Exception as e:
                     QMessageBox.critical(
-                        self, UITexts.ERROR, UITexts.ERROR_MOVE_FILE.format(e))
+                        self, i18nc("@title:window", "Error"), i18nc("@info", "Could not move file: %1", e))
                     break
         except Exception as e:
-            QMessageBox.critical(self, UITexts.ERROR, UITexts.ERROR_MOVE_FILE.format(e))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), i18nc("@info", "Could not move file: %1", e))
         finally:
             self.thumbnail_view.setUpdatesEnabled(True)
             self.rebuild_view()
             if moved_count > 0:
-                self.status_lbl.setText(UITexts.MOVED_TO.format(target_dir))
+                self.status_lbl.setText(i18nc("@info:status", "Moved to %1", target_dir))
 
     def copy_current_image(self):
         """Copies the selected image(s) to another directory."""
@@ -4174,7 +4214,7 @@ class MainWindow(QMainWindow):
 
         start_dir = os.path.dirname(paths[0])
         target_dir = QFileDialog.getExistingDirectory(
-            self, UITexts.CONTEXT_MENU_COPY_TO, start_dir)
+            self, i18nc("@title:window", "Copy to..."), start_dir)
 
         if not target_dir:
             return
@@ -4184,8 +4224,8 @@ class MainWindow(QMainWindow):
             new_path = os.path.join(target_dir, os.path.basename(path))
             if os.path.exists(new_path):
                 reply = QMessageBox.question(
-                    self, UITexts.CONFIRM_OVERWRITE_TITLE,
-                    UITexts.CONFIRM_OVERWRITE_TEXT.format(new_path),
+                    self, i18nc("@title:window", "Confirm Overwrite"),
+                    i18nc("@info", "File already exists in destination:\n%1\n\nDo you want to overwrite it?", new_path),
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                 if reply != QMessageBox.Yes:
                     continue
@@ -4195,11 +4235,11 @@ class MainWindow(QMainWindow):
                 copied_count += 1
             except Exception as e:
                 QMessageBox.critical(
-                    self, UITexts.ERROR, UITexts.ERROR_COPY_FILE.format(e))
+                    self, i18nc("@title:window", "Error"), i18nc("@info", "Could not copy file: %1", e))
                 break
 
         if copied_count > 0:
-            self.status_lbl.setText(UITexts.COPIED_TO.format(target_dir))
+            self.status_lbl.setText(i18nc("@info:status", "Copied to %1", target_dir))
 
     def _can_modify_image(self, path):
         """Only modify known, single-frame formats with a matching Qt writer."""
@@ -4387,7 +4427,11 @@ class MainWindow(QMainWindow):
 
         if not self._can_modify_image(path):
             QMessageBox.warning(
-                self, UITexts.WARNING, UITexts.UNSAFE_IMAGE_MODIFICATION.format(path))
+                self, i18nc("@title:window", "Warning"), i18nc(
+                    "@info",
+                    "This image cannot be safely rotated or flipped. The file has not been modified:\n"
+                    "%1",
+                    path))
             return
 
         # Capture original file timestamps (atime and mtime)
@@ -4419,8 +4463,12 @@ class MainWindow(QMainWindow):
             self._modify_image_safely(
                 path, QTransform().rotate(degrees), orientations.get(norm_degrees))
         except Exception as e:
-            QMessageBox.warning(self, UITexts.WARNING,
-                                UITexts.ERROR_MODIFY_IMAGE.format(e))
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"),
+                                i18nc(
+                                    "@info",
+                                    "Could not safely modify the image. The original file has not been modified:\n"
+                                    "%1",
+                                    e))
             return
 
         # Restore extended attributes if any were present
@@ -4488,7 +4536,11 @@ class MainWindow(QMainWindow):
 
         if not self._can_modify_image(path):
             QMessageBox.warning(
-                self, UITexts.WARNING, UITexts.UNSAFE_IMAGE_MODIFICATION.format(path))
+                self, i18nc("@title:window", "Warning"), i18nc(
+                    "@info",
+                    "This image cannot be safely rotated or flipped. The file has not been modified:\n"
+                    "%1",
+                    path))
             return
 
         # Capture original file timestamps (atime and mtime)
@@ -4520,8 +4572,12 @@ class MainWindow(QMainWindow):
                                            1 if horizontal else -1)
             self._modify_image_safely(path, transform, orientations)
         except Exception as e:
-            QMessageBox.warning(self, UITexts.WARNING,
-                                UITexts.ERROR_MODIFY_IMAGE.format(e))
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"),
+                                i18nc(
+                                    "@info",
+                                    "Could not safely modify the image. The original file has not been modified:\n"
+                                    "%1",
+                                    e))
             return
 
         # Restore extended attributes if any were present
@@ -4767,7 +4823,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.setCustomColor(QColor("#2ecc71"))
         self.hide_progress_timer.start(2000)
 
-        self.status_lbl.setText(UITexts.DONE_SCAN.format(n))
+        self.status_lbl.setText(i18nc("@info:status", "Done: %1 images", n))
         self.setFocus()
         self._scan_all = False
 
@@ -5042,17 +5098,16 @@ class MainWindow(QMainWindow):
         elif mode == 'T':
             res = self._tag_group_info(crit)
         elif mode == 'R':
-            res = (str(crit), UITexts.GROUP_BY_RATING_FORMAT.format(stars=crit))
+            res = (str(crit), i18ncp("@label", "%1 Star", "%1 Stars", crit))
         else:
             if mode == 'D':
                 sk = dn = dt.strftime("%Y-%m-%d")
             elif mode == 'W':
                 sk = dt.strftime("%G-%V")
-                dn = UITexts.GROUP_BY_WEEK_FORMAT.format(
-                    year=dt.strftime("%G"), week=dt.strftime("%V"))
+                dn = i18nc("@label", "%1 - Week %2", dt.strftime("%G"), dt.strftime("%V"))
             elif mode == 'M':
                 sk = dt.strftime("%Y-%m")
-                dn = f"{UITexts.MONTH_NAMES[dt.month - 1]} {dt.year}"
+                dn = f"{month_names()[dt.month - 1]} {dt.year}"
             else:  # Year
                 sk = dn = dt.strftime("%Y")
             res = (sk, dn)
@@ -5079,7 +5134,7 @@ class MainWindow(QMainWindow):
         """
         if not crit:
             return (TAG_GROUP_UNCLASSIFIED_KEY,
-                    UITexts.GROUP_BY_TAG_UNCLASSIFIED)
+                    i18nc("@label", "Unclassified"))
         sort_key = "\x00".join(f"{tag.casefold()}\x01{tag}" for tag in crit)
         return (sort_key, TAG_GROUP_SEPARATOR.join(crit))
 
@@ -5149,7 +5204,7 @@ class MainWindow(QMainWindow):
             self.proxy_model.group_by_year
         )
         date_is_ascending = (
-            self.sort_combo.currentText() == UITexts.SORT_DATE_ASC)
+            self.sort_combo.currentText() == i18nc("@item:inlistbox", "Date ↑"))
         return not (is_date_grouped and date_is_ascending)
 
     def rebuild_view(self, full_reset=False):
@@ -5302,9 +5357,9 @@ class MainWindow(QMainWindow):
                     _, display_name_group, _ = group_list[0]
                     count = len(group_list)
 
-                    header_text = (UITexts.GROUP_HEADER_FORMAT_SINGULAR if count == 1
-                                   else UITexts.GROUP_HEADER_FORMAT).format(
-                                       group_name=display_name_group, count=count)
+                    header_text = i18ncp(
+                        "@label %2 is the group name", "%2 - %1 image",
+                        "%2 - %1 images", count, display_name_group)
 
                     # ('HEADER', (key, header_text, count))
                     target_structure.append(
@@ -5525,7 +5580,7 @@ class MainWindow(QMainWindow):
         tooltip_text = f"{os.path.basename(path)}\n{path}"
         if tags:
             display_tags = [t.split('/')[-1] for t in tags]
-            tooltip_text += f"\n{UITexts.TAGS_TAB}: {', '.join(display_tags)}"
+            tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(display_tags)}"
         thumb_item.setToolTip(tooltip_text)
         thumb_item.setEditable(False)
         thumb_item.setData('thumbnail', ITEM_TYPE_ROLE)
@@ -5691,7 +5746,7 @@ class MainWindow(QMainWindow):
         for extension in extensions:
             if extension in self._extension_checkboxes:
                 continue
-            label = extension or UITexts.FILTER_NO_EXTENSION
+            label = extension or i18nc("@label", "(no extension)")
             checkbox = QCheckBox(label, self.extension_filter_widget)
             checkbox.setChecked(
                 extension not in self._pending_excluded_extensions)
@@ -5820,7 +5875,7 @@ class MainWindow(QMainWindow):
                     tooltip_text = f"{os.path.basename(path)}\n{path}"
                     if tags:
                         display_tags = [t.split('/')[-1] for t in tags]
-                        tooltip_text += f"\n{UITexts.TAGS_TAB}: {', '.join(
+                        tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(
                             display_tags)}"
                     item.setToolTip(tooltip_text)
                 except Exception:
@@ -6027,7 +6082,7 @@ class MainWindow(QMainWindow):
     def _timeline_group_label(self, group_name):
         """Return the compact timeline label for the active grouping mode."""
         if self.proxy_model.group_by_tags:
-            if group_name == UITexts.GROUP_BY_TAG_UNCLASSIFIED:
+            if group_name == i18nc("@label", "Unclassified"):
                 return group_name
             tags = group_name.split(TAG_GROUP_SEPARATOR)
             label = tags[0].rsplit("/", 1)[-1]
@@ -6046,10 +6101,9 @@ class MainWindow(QMainWindow):
                 return f"{int(parts[-1]):02d} {parts[0]}"
             return group_name
         if self.proxy_model.group_by_month:
-            month_names = UITexts.MONTH_NAMES
             month, separator, year = group_name.rpartition(" ")
             if separator and year.isdigit():
-                for month_number, month_name in enumerate(month_names, 1):
+                for month_number, month_name in enumerate(month_names(), 1):
                     if month.casefold() == month_name.casefold():
                         return f"{month_number:02d} {year}"
             return group_name
@@ -6252,16 +6306,16 @@ class MainWindow(QMainWindow):
 
         if has_controls:
             self.filter_stats_lbl.setText(
-                UITexts.FILTER_STATS_HIDDEN.format(hidden_count, visible_count))
+                i18nc("@label", "%1 items hidden, %2 items shown", hidden_count, visible_count))
 
         is_filter_active = bool(
             include_tags or exclude_tags or name_filter or
             self.proxy_model.excluded_extensions)
         if is_filter_active:
             self.filtered_count_lbl.setText(
-                UITexts.FILTERED_COUNT.format(visible_count))
+                i18nc("@label", "Filtered: %1", visible_count))
         else:
-            self.filtered_count_lbl.setText(UITexts.FILTERED_ZERO)
+            self.filtered_count_lbl.setText(i18nc("@label", "Filtered: 0"))
 
         # Restore selection if it's still visible
         if selected_paths:
@@ -6366,8 +6420,7 @@ class MainWindow(QMainWindow):
             def sync_and_retry():
                 self.update_viewers_filter(self.get_visible_image_paths())
                 if not self.find_and_select_path(path):
-                    self.status_lbl.setText(UITexts.IMAGE_NOT_IN_VIEW.format(
-                        os.path.basename(path)))
+                    self.status_lbl.setText(i18nc("@info", "Image '%1' not in current view.", os.path.basename(path)))
 
             QTimer.singleShot(0, sync_and_retry)
 
@@ -6537,7 +6590,7 @@ class MainWindow(QMainWindow):
                 tooltip_text = f"{os.path.basename(path)}\n{path}"
                 if tags:
                     display_tags = [t.split('/')[-1] for t in tags]
-                    tooltip_text += f"\n{UITexts.TAGS_TAB}: {', '.join(display_tags)}"
+                    tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(display_tags)}"
                 item.setToolTip(tooltip_text)
 
                 # Notify the view that the data has changed
@@ -6838,7 +6891,7 @@ class MainWindow(QMainWindow):
 
     def on_high_res_generation_finished(self):
         """Slot called when the background thumbnail generation is complete."""
-        self.status_lbl.setText(UITexts.HIGH_RES_GENERATED)
+        self.status_lbl.setText(i18nc("@label", "High-res thumbnails generated."))
         self.thumbnail_view.viewport().update()
 
     def refresh_content(self):
@@ -6942,8 +6995,8 @@ class MainWindow(QMainWindow):
             if not os.path.isfile(filename):
                 QMessageBox.critical(
                     self,
-                    UITexts.ERROR_LOADING_LAYOUT_TITLE.format(PROG_NAME),
-                    UITexts.ERROR_LOADING_LAYOUT_TEXT.format(term[8:]))
+                    i18nc("@title:window", "%1: Error", PROG_NAME),
+                    i18nc("@info", "Failed to load layout file:\n\"%1\"", term[8:]))
                 return False
 
         if record_history:
@@ -6961,7 +7014,7 @@ class MainWindow(QMainWindow):
             self._show_search_term(term)
 
         # Ensure loading UI is active (backup for history/bookmark calls)
-        self.status_lbl.setText(UITexts.PREPARING_QUERY)
+        self.status_lbl.setText(i18nc("@label", "Preparing query..."))
         self.progress_bar.setRange(0, 0)
         self.progress_bar.show()
         self.btn_load_all.hide()
@@ -7034,7 +7087,7 @@ class MainWindow(QMainWindow):
     def select_directory(self):
         """Opens a file dialog to select an image or directory."""
         dialog = QFileDialog(self)
-        dialog.setWindowTitle(UITexts.SELECT_IMAGE_TITLE)
+        dialog.setWindowTitle(i18nc("@title:window", "Select Image"))
         default_folder = os.path.expanduser("~")
 
         dialog.setDirectory(default_folder)
@@ -7443,25 +7496,25 @@ class MainWindow(QMainWindow):
            self.proxy_model.data(index_at_pos, ITEM_TYPE_ROLE) == 'header':
             group_name = self.proxy_model.data(index_at_pos, GROUP_NAME_ROLE)
             if group_name:
-                action_toggle = menu.addAction(UITexts.COLLAPSE_EXPAND_GROUP)
+                action_toggle = menu.addAction(i18nc("@action:inmenu", "Collapse/Expand Group"))
                 action_toggle.triggered.connect(
                     lambda: self.toggle_group_collapse(group_name))
                 menu.addSeparator()
                 action_select_all = menu.addAction(
                     QIcon.fromTheme("edit-select-all"),
-                    UITexts.CONTEXT_MENU_SELECT_ALL)
+                    i18nc("@action:inmenu", "Select All"))
                 action_select_all.triggered.connect(
                     lambda: self._select_group_thumbnails(
                         group_name, QItemSelectionModel.Select))
                 action_select_none = menu.addAction(
                     QIcon.fromTheme("edit-clear"),
-                    UITexts.CONTEXT_MENU_SELECT_NONE)
+                    i18nc("@action:inmenu", "Select None"))
                 action_select_none.triggered.connect(
                     lambda: self._select_group_thumbnails(
                         group_name, QItemSelectionModel.Deselect))
                 action_invert_selection = menu.addAction(
                     QIcon.fromTheme("edit-select-invert"),
-                    UITexts.CONTEXT_MENU_INVERT_SELECTION)
+                    i18nc("@action:inmenu", "Invert Selection"))
                 action_invert_selection.triggered.connect(
                     lambda: self._select_group_thumbnails(
                         group_name, QItemSelectionModel.Toggle))
@@ -7495,26 +7548,26 @@ class MainWindow(QMainWindow):
             return action
 
         action_view = menu.addAction(QIcon.fromTheme("image-x-generic"),
-                                     UITexts.CONTEXT_MENU_VIEW)
+                                     i18nc("@action:inmenu", "View"))
         action_view.triggered.connect(lambda: self.open_viewer(selected_indexes[0]))
 
         menu.addSeparator()
 
-        selection_menu = menu.addMenu(QIcon.fromTheme("edit-select"), UITexts.SELECT)
-        add_action_with_shortcut(selection_menu, UITexts.CONTEXT_MENU_SELECT_ALL,
+        selection_menu = menu.addMenu(QIcon.fromTheme("edit-select"), i18nc("@title:menu", "Select"))
+        add_action_with_shortcut(selection_menu, i18nc("@action:inmenu", "Select All"),
                                  "edit-select-all", "select_all",
                                  self.select_all_thumbnails)
-        add_action_with_shortcut(selection_menu, UITexts.CONTEXT_MENU_SELECT_NONE,
+        add_action_with_shortcut(selection_menu, i18nc("@action:inmenu", "Select None"),
                                  "edit-clear", "select_none",
                                  self.select_none_thumbnails)
         add_action_with_shortcut(selection_menu,
-                                 UITexts.CONTEXT_MENU_INVERT_SELECTION,
+                                 i18nc("@action:inmenu", "Invert Selection"),
                                  "edit-select-invert", "invert_selection",
                                  self.invert_selection_thumbnails)
         menu.addSeparator()
 
         open_submenu = menu.addMenu(QIcon.fromTheme("document-open"),
-                                    UITexts.CONTEXT_MENU_OPEN)
+                                    i18nc("@title:menu", "Open"))
         full_path = os.path.abspath(
             self.proxy_model.data(selected_indexes[0], PATH_ROLE))
         p_data = self.proxy_model.data(selected_indexes[0], PATH_ROLE)
@@ -7523,19 +7576,19 @@ class MainWindow(QMainWindow):
 
         action_open_fullscreen = menu.addAction(
             QIcon.fromTheme("view-fullscreen"),
-            UITexts.CONTEXT_MENU_FULLSCREEN_VIEWER)
+            i18nc("@action:inmenu", "Open in Fullscreen Viewer"))
         action_open_fullscreen.triggered.connect(
             lambda: self.open_in_fullscreen_viewer(selected_indexes[0]))
 
         path = self.proxy_model.data(selected_indexes[0], PATH_ROLE)
         action_open_location = menu.addAction(QIcon.fromTheme("folder-search"),
-                                              UITexts.CONTEXT_MENU_OPEN_SEARCH_LOCATION)
+                                              i18nc("@action:inmenu", "Open and search location"))
         action_open_location.triggered.connect(
             lambda: self.open_and_search_location(path))
 
         action_open_default_app = menu.addAction(
             QIcon.fromTheme("system-run"),
-            UITexts.CONTEXT_MENU_OPEN_DEFAULT_APP)
+            i18nc("@action:inmenu", "Open location with Dolphin"))
         # action_open_default_app.triggered.connect(
         #     lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path))))
         action_open_default_app.triggered.connect(
@@ -7549,7 +7602,7 @@ class MainWindow(QMainWindow):
         )
 
         reverse_search_menu = menu.addMenu(
-            QIcon.fromTheme("edit-find"), UITexts.REVERSE_IMAGE_SEARCH)
+            QIcon.fromTheme("edit-find"), i18nc("@title:menu", "Reverse Image Search"))
         self.populate_reverse_image_search_submenu(
             reverse_search_menu, path)
 
@@ -7565,82 +7618,82 @@ class MainWindow(QMainWindow):
 
         if HAVE_IMAGEHASH:
             menu.addSeparator()
-            action_find_similar = menu.addAction(QIcon.fromTheme("edit-find"), UITexts.MENU_FIND_SIMILAR)
+            action_find_similar = menu.addAction(QIcon.fromTheme("edit-find"), i18nc("@action:inmenu", "Find similar images"))
             action_find_similar.triggered.connect(lambda: self.find_similar_images(path))
 
         menu.addSeparator()
 
-        add_action_with_shortcut(menu, UITexts.CONTEXT_MENU_RENAME, "edit-rename",
+        add_action_with_shortcut(menu, i18nc("@action:inmenu", "Rename..."), "edit-rename",
                                  "rename_image",
                                  self.rename_selected_images)
 
-        action_move = menu.addAction(QIcon.fromTheme("edit-move"), UITexts.CONTEXT_MENU_MOVE_TO)
+        action_move = menu.addAction(QIcon.fromTheme("edit-move"), i18nc("@action:inmenu", "Move to..."))
         action_move.triggered.connect(self.move_current_image)
 
-        action_copy = menu.addAction(QIcon.fromTheme("edit-copy"), UITexts.CONTEXT_MENU_COPY_TO)
+        action_copy = menu.addAction(QIcon.fromTheme("edit-copy"), i18nc("@action:inmenu", "Copy to..."))
         action_copy.triggered.connect(self.copy_current_image)
 
         menu.addSeparator()
 
-        modify_menu = menu.addMenu(QIcon.fromTheme("document-edit"), UITexts.CONTEXT_MENU_MODIFY)
+        modify_menu = menu.addMenu(QIcon.fromTheme("document-edit"), i18nc("@title:menu", "Modify Image"))
 
-        rotate_menu = modify_menu.addMenu(QIcon.fromTheme("transform-rotate"), UITexts.CONTEXT_MENU_ROTATE)
+        rotate_menu = modify_menu.addMenu(QIcon.fromTheme("transform-rotate"), i18nc("@title:menu", "Rotate"))
 
         action_rotate_ccw = rotate_menu.addAction(QIcon.fromTheme("object-rotate-left"),
-                                                  UITexts.CONTEXT_MENU_ROTATE_LEFT)
+                                                  i18nc("@action:inmenu", "Left"))
         action_rotate_ccw.triggered.connect(lambda: self.rotate_current_image(-90))
 
         action_rotate_cw = rotate_menu.addAction(QIcon.fromTheme("object-rotate-right"),
-                                                 UITexts.CONTEXT_MENU_ROTATE_RIGHT)
+                                                 i18nc("@action:inmenu", "Right"))
         action_rotate_cw.triggered.connect(lambda: self.rotate_current_image(90))
 
-        flip_menu = modify_menu.addMenu(QIcon.fromTheme("transform-flip"), UITexts.CONTEXT_MENU_FLIP)
+        flip_menu = modify_menu.addMenu(QIcon.fromTheme("transform-flip"), i18nc("@title:menu", "Flip"))
 
         action_flip_horizontal = flip_menu.addAction(QIcon.fromTheme("object-flip-horizontal"),
-                                                     UITexts.CONTEXT_MENU_FLIP_HORIZONTALLY)
+                                                     i18nc("@action:inmenu", "Horizontal"))
         action_flip_horizontal.triggered.connect(lambda: self.flip_current_image(horizontal=True))
 
         action_flip_vertical = flip_menu.addAction(QIcon.fromTheme("object-flip-vertical"),
-                                                   UITexts.CONTEXT_MENU_FLIP_VERTICALLY)
+                                                   i18nc("@action:inmenu", "Vertical"))
         action_flip_vertical.triggered.connect(lambda: self.flip_current_image(horizontal=False))
 
         menu.addSeparator()
 
         # The 'move_to_trash' action now uses the configurable default behavior
-        add_action_with_shortcut(menu, UITexts.CONTEXT_MENU_TRASH, "user-trash",
+        add_action_with_shortcut(menu, i18nc("@action:inmenu", "Move to Trash"), "user-trash",
                                  "move_to_trash",
                                  lambda: self.delete_current_image(permanent=None))
-        add_action_with_shortcut(menu, UITexts.CONTEXT_MENU_DELETE, "edit-delete",
+        add_action_with_shortcut(menu, i18nc("@action:inmenu", "Delete"), "edit-delete",
                                  "delete_permanently",
                                  lambda: self.delete_current_image(permanent=True))
         menu.addSeparator()
 
         clipboard_menu = menu.addMenu(QIcon.fromTheme("edit-copy"),
-                                      UITexts.CONTEXT_MENU_CLIPBOARD)
+                                      i18nc("@title:menu", "Clipboard"))
 
         action_copy_image = clipboard_menu.addAction(QIcon.fromTheme("image-x-generic"),
-                                                     UITexts.VIEWER_MENU_COPY_IMAGE)
+                                                     i18nc("@action:inmenu", "Copy Image to Clipboard"))
         action_copy_image.triggered.connect(self.copy_image_to_clipboard)
         if len(selected_indexes) > 1:
             action_copy_image.setEnabled(False)
 
         action_copy_path = clipboard_menu.addAction(
-            QIcon.fromTheme("document-properties"), UITexts.VIEWER_MENU_COPY_PATH)
+            QIcon.fromTheme("document-properties"), i18nc("@action:inmenu", "Copy File Path"))
         action_copy_path.triggered.connect(self.copy_file_path_to_clipboard)
 
         action_copy_dir = clipboard_menu.addAction(QIcon.fromTheme("folder"),
-                                                   UITexts.CONTEXT_MENU_COPY_DIR)
+                                                   i18nc("@action:inmenu", "Copy Directory Path"))
         action_copy_dir.triggered.connect(self.copy_dir_path)
 
         menu.addSeparator()
-        action_regenerate_thumbnail = menu.addAction(UITexts.CONTEXT_MENU_REGENERATE)
+        action_regenerate_thumbnail = menu.addAction(i18nc("@action:inmenu", "Regenerate Thumbnail"))
         action_regenerate_thumbnail.triggered.connect(
             lambda: self.regenerate_thumbnail(path))
 
         menu.addSeparator()
 
         action_props = menu.addAction(QIcon.fromTheme("document-properties"),
-                                      UITexts.CONTEXT_MENU_PROPERTIES)
+                                      i18nc("@action:inmenu", "Properties"))
         action_props.triggered.connect(self.show_properties)
 
         menu.exec(self.thumbnail_view.mapToGlobal(pos))
@@ -7648,7 +7701,7 @@ class MainWindow(QMainWindow):
     def add_thumbnail_quick_tags_menu(self, menu, paths):
         """Add the image viewer's quick-tag actions for selected thumbnails."""
         quick_tags_menu = menu.addMenu(
-            QIcon.fromTheme("tag"), UITexts.QUICK_TAGS)
+            QIcon.fromTheme("tag"), i18nc("@title:menu", "Quick Tags"))
         if not paths:
             quick_tags_menu.setEnabled(False)
             return
@@ -7682,7 +7735,7 @@ class MainWindow(QMainWindow):
         if mru_tags:
             quick_tags_menu.addSeparator()
 
-        add_tag_action = quick_tags_menu.addAction(UITexts.QUICK_TAG_ADD_TAG)
+        add_tag_action = quick_tags_menu.addAction(i18nc("@action:inmenu", "Add tag"))
         add_tag_action.triggered.connect(
             lambda: self.add_quick_tag_to_selection(paths))
 
@@ -7725,7 +7778,7 @@ class MainWindow(QMainWindow):
         if added_tag:
             self.add_to_mru_tags(tag)
         if failed_paths:
-            QMessageBox.critical(self, UITexts.ERROR, "\n".join(failed_paths))
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), "\n".join(failed_paths))
 
     def add_quick_tag_to_selection(self, paths):
         """Prompt for a tag and add it to all selected image thumbnails."""
@@ -7742,16 +7795,16 @@ class MainWindow(QMainWindow):
             return
         menu = QMenu(self)
         open_menu = menu.addMenu(
-            QIcon.fromTheme("document-open"), UITexts.CONTEXT_MENU_OPEN)
+            QIcon.fromTheme("document-open"), i18nc("@title:menu", "Open"))
         self.populate_open_with_submenu(
             open_menu, path, mime_type="inode/directory")
         menu.addAction(
             QIcon.fromTheme("folder-search"),
-            UITexts.CONTEXT_MENU_OPEN_SEARCH_LOCATION
+            i18nc("@action:inmenu", "Open and search location")
         ).triggered.connect(lambda: self.open_and_search_location(path))
         menu.addAction(
             QIcon.fromTheme("system-run"),
-            UITexts.CONTEXT_MENU_OPEN_WITH_DOLPHIN
+            i18nc("@action:inmenu", "Open with Dolphin")
         ).triggered.connect(lambda: subprocess.Popen(["dolphin", path]))
         menu.exec(self.thumbnail_view.mapToGlobal(pos))
 
@@ -7765,15 +7818,18 @@ class MainWindow(QMainWindow):
     def open_reverse_image_search(self, image_path, engines=None):
         """Upload an image and open its reverse-search results in a browser."""
         if not image_path or not os.path.isfile(image_path):
-            QMessageBox.critical(self, UITexts.ERROR, UITexts.FILE_NOT_FOUND)
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), i18nc("@info", "File not found"))
             return
 
         if not APP_CONFIG.get("reverse_image_search_confirmed", False):
-            box = QMessageBox(QMessageBox.Question, UITexts.REVERSE_IMAGE_SEARCH,
-                              UITexts.REVERSE_IMAGE_SEARCH_CONFIRM,
+            box = QMessageBox(QMessageBox.Question, i18nc("@title:window", "Reverse Image Search"),
+                              i18nc(
+                                  "@info",
+                                  "The image will be uploaded to a public temporary host (uguu.se) so the search engines can "
+                                  "read it. Continue?"),
                               QMessageBox.Yes | QMessageBox.No, self)
             box.setDefaultButton(QMessageBox.No)
-            dont_ask = QCheckBox(UITexts.DONT_ASK_AGAIN)
+            dont_ask = QCheckBox(i18nc("@option:check", "Don't ask again"))
             box.setCheckBox(dont_ask)
             if box.exec() != QMessageBox.Yes:
                 return
@@ -7785,27 +7841,27 @@ class MainWindow(QMainWindow):
         worker = _ReverseSearchThread(image_path, engines, self)
         worker.urls_ready.connect(self._on_reverse_search_ready)
         worker.failed.connect(
-            lambda message: QMessageBox.critical(self, UITexts.ERROR, message))
+            lambda message: QMessageBox.critical(self, i18nc("@title:window", "Error"), message))
         worker.finished.connect(worker.deleteLater)
-        self.status_lbl.setText(UITexts.REVERSE_IMAGE_SEARCH + "…")
+        self.status_lbl.setText(i18nc("@label", "Reverse Image Search") + "…")
         worker.start()
 
     def _on_reverse_search_ready(self, urls):
         from .reverse_image_search import open_search_urls
-        self.status_lbl.setText(UITexts.READY)
+        self.status_lbl.setText(i18nc("@label", "Ready"))
         open_search_urls(urls)
 
     def populate_reverse_image_search_submenu(self, menu, image_path):
         """Adds the all-engines and per-engine reverse-search actions."""
-        menu.addAction(UITexts.REVERSE_IMAGE_SEARCH_ALL).triggered.connect(
+        menu.addAction(i18nc("@action:inmenu", "All available")).triggered.connect(
             lambda checked=False:
             self.open_reverse_image_search(image_path))
         menu.addSeparator()
         for label, engine in (
-                (UITexts.REVERSE_IMAGE_SEARCH_BING, "bing"),
-                (UITexts.REVERSE_IMAGE_SEARCH_GOOGLE, "google"),
-                (UITexts.REVERSE_IMAGE_SEARCH_TINEYE, "tineye"),
-                (UITexts.REVERSE_IMAGE_SEARCH_YANDEX, "yandex")):
+                (i18nc("@label", "Bing"), "bing"),
+                (i18nc("@label", "Google"), "google"),
+                (i18nc("@label", "TinEye"), "tineye"),
+                (i18nc("@label", "Yandex"), "yandex")):
             menu.addAction(label).triggered.connect(
                 lambda checked=False, selected_engine=engine:
                 self.open_reverse_image_search(
@@ -7967,7 +8023,7 @@ class MainWindow(QMainWindow):
                 self._open_with_cache[mime_query] = app_entries
 
             if not app_entries:
-                menu.addAction(UITexts.CONTEXT_MENU_NO_APPS_FOUND).setEnabled(False)
+                menu.addAction(i18nc("@action:inmenu", "No apps found")).setEnabled(False)
             else:
                 for app_name, icon_name, desktop_file_id_from_gio_mime in app_entries:
                     icon = QIcon.fromTheme(icon_name) if icon_name else QIcon()
@@ -7978,11 +8034,11 @@ class MainWindow(QMainWindow):
 
             # menu.addSeparator()
             # action_other = menu.addAction(QIcon.fromTheme("applications-other"),
-            #                               UITexts.OPEN_WITH_OTHER)
+            #                               i18nc("@label", "Open with other application..."))
             # action_other.triggered.connect(
             #     lambda: self.open_with_system_chooser(full_path))
         except Exception:
-            action = menu.addAction(UITexts.CONTEXT_MENU_ERROR_LISTING_APPS)
+            action = menu.addAction(i18nc("@action:inmenu", "Error listing apps"))
             action.setEnabled(False)
 
     def open_with_system_chooser(self, path):
@@ -8063,16 +8119,19 @@ class MainWindow(QMainWindow):
         """Clears the entire in-memory and on-disk thumbnail cache."""
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Warning)
-        confirm.setWindowTitle(UITexts.CONFIRM_CLEAR_CACHE_TITLE)
-        confirm.setText(UITexts.CONFIRM_CLEAR_CACHE_TEXT)
-        confirm.setInformativeText(UITexts.CONFIRM_CLEAR_CACHE_INFO)
+        confirm.setWindowTitle(i18nc("@title:window", "Confirm Clear Cache"))
+        confirm.setText(i18nc("@info", "Are you sure you want to permanently delete the entire thumbnail cache?"))
+        confirm.setInformativeText(i18nc(
+            "@info",
+            "This will remove all cached thumbnails from memory and disk. They will be regenerated as you browse, which may "
+            "be slow. This action cannot be undone."))
         confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         confirm.setDefaultButton(QMessageBox.No)
         if confirm.exec() != QMessageBox.Yes:
             return
 
         self.cache.clear_cache()
-        self.status_lbl.setText(UITexts.CACHE_CLEARED)
+        self.status_lbl.setText(i18nc("@label", "Thumbnail cache cleared."))
 
     def on_fs_file_created(self, path):
         """Handles a new file being created in a monitored directory."""
@@ -8316,7 +8375,7 @@ class MainWindow(QMainWindow):
                         tooltip_text = f"{basename}\n{path}"
                         if res.tags:
                             display_tags = [t.split('/')[-1] for t in res.tags]
-                            tooltip_text += f"\n{UITexts.TAGS_TAB}: {', '.join(display_tags)}"
+                            tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(display_tags)}"
                         item.setToolTip(tooltip_text)
 
                         # Notify views that this item has changed
@@ -8428,7 +8487,7 @@ class MainWindow(QMainWindow):
                     tooltip_text = f"{os.path.basename(new_path)}\n{new_path}"
                     if tags:
                         display_tags = [t.split('/')[-1] for t in tags]
-                        tooltip_text += f"\n{UITexts.TAGS_TAB}: {', '.join(display_tags)}"
+                        tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(display_tags)}"
                     item.setToolTip(tooltip_text)
 
                     self._path_to_model_index[new_path] = p_idx
@@ -8488,8 +8547,8 @@ class MainWindow(QMainWindow):
 
             while True:
                 new_base, ok = QInputDialog.getText(
-                    self, UITexts.RENAME_FILE_TITLE,
-                    UITexts.RENAME_FILE_TEXT.format(old_filename),
+                    self, i18nc("@title:window", "Rename File"),
+                    i18nc("@label:textbox", "New name for '%1':", old_filename),
                     QLineEdit.Normal, base_name
                 )
                 if not ok:
@@ -8498,8 +8557,8 @@ class MainWindow(QMainWindow):
                 new_base = new_base.strip()
                 if not new_base:
                     QMessageBox.warning(
-                        self, UITexts.RENAME_ERROR_TITLE,
-                        UITexts.RENAME_EMPTY_NAME)
+                        self, i18nc("@title:window", "Rename Error"),
+                        i18nc("@info", "The file name cannot be empty."))
                     continue
                 if new_base == base_name:
                     break
@@ -8514,9 +8573,8 @@ class MainWindow(QMainWindow):
                     break
                 if os.path.exists(new_path):
                     QMessageBox.warning(self,
-                                        UITexts.RENAME_ERROR_TITLE,
-                                        UITexts.RENAME_ERROR_EXISTS.format(
-                                            new_filename))
+                                        i18nc("@title:window", "Rename Error"),
+                                        i18nc("@info", "File '%1' already exists.", new_filename))
                 else:
                     try:
                         self._mark_path_as_app_modified(old_path)
@@ -8524,12 +8582,12 @@ class MainWindow(QMainWindow):
                         os.rename(old_path, new_path)
                         self.propagate_rename(old_path, new_path)
                         self.status_lbl.setText(
-                            UITexts.FILE_RENAMED.format(new_filename))
+                            i18nc("@label", "File renamed to %1", new_filename))
                         break
                     except Exception as e:
                         QMessageBox.critical(self,
-                                             UITexts.SYSTEM_ERROR,
-                                             UITexts.ERROR_RENAME.format(str(e)))
+                                             i18nc("@title:window", "System Error"),
+                                             i18nc("@info", "Could not rename file: %1", str(e)))
                         break
 
     def select_all_thumbnails(self):
@@ -8589,10 +8647,10 @@ class MainWindow(QMainWindow):
         """Updates the text and tooltip of the 'load all' button based on its state."""
         if self._is_loading_all:
             self.btn_load_all.setIcon(QIcon.fromTheme("process-stop"))
-            self.btn_load_all.setToolTip(UITexts.LOAD_ALL_TOOLTIP_ALT)
+            self.btn_load_all.setToolTip(i18nc("@info:tooltip", "Cancel loading all images (Ctrl+Shift+D)"))
         else:
             self.btn_load_all.setIcon(QIcon.fromTheme("media-playback-start"))
-            self.btn_load_all.setToolTip(UITexts.LOAD_ALL_TOOLTIP)
+            self.btn_load_all.setToolTip(i18nc("@info:tooltip", "Load all images (Ctrl+Shift+D)"))
 
     def _create_language_menu(self):
         """Creates the language selection menu and adds it to the menubar."""
@@ -8600,7 +8658,7 @@ class MainWindow(QMainWindow):
         # If you don't have one, you can add it directly to the menu bar.
         settings_menu = self.menuBar().addMenu("&Settings")  # Or get an existing menu
 
-        language_menu = settings_menu.addMenu(UITexts.MENU_LANGUAGE)
+        language_menu = settings_menu.addMenu(i18nc("@title:menu", "Language"))
         lang_group = QActionGroup(self)
         lang_group.setExclusive(True)
         lang_group.triggered.connect(self._on_language_changed)
@@ -8623,9 +8681,12 @@ class MainWindow(QMainWindow):
 
             # Inform user that a restart is needed for the change to take effect
             msg_box = QMessageBox(self)
-            msg_box.setWindowTitle(UITexts.RESTART_REQUIRED_TITLE)
-            msg_box.setText(UITexts.RESTART_REQUIRED_TEXT.format(
-                language=action.text()))
+            msg_box.setWindowTitle(i18nc("@title:window", "Restart Required"))
+            msg_box.setText(i18nc(
+                "@info",
+                "The language has been changed to %1.\n"
+                "Please restart the application for the changes to take full effect.",
+                action.text()))
             msg_box.setIcon(QMessageBox.Information)
             msg_box.setStandardButtons(QMessageBox.Ok)
             msg_box.exec()
@@ -8633,16 +8694,16 @@ class MainWindow(QMainWindow):
     def start_duplicate_detection(self, force_full=False, custom_paths=None):
         """Initiates the duplicate image detection process."""
         if self.duplicate_detector and self.duplicate_detector.isRunning():
-            QMessageBox.information(self, UITexts.DUPLICATE_DETECTION_TITLE,
-                                    UITexts.DUPLICATE_ALREADY_RUNNING)
+            QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
+                                    i18nc("@info", "Duplicate detection is already in progress."))
             return
 
         # Get all image paths currently known to the application or provided list
         paths_to_scan = custom_paths \
             if custom_paths is not None else self.get_all_image_paths()
         if not paths_to_scan:
-            QMessageBox.information(self, UITexts.DUPLICATE_DETECTION_TITLE,
-                                    UITexts.DUPLICATE_NO_IMAGES)
+            QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
+                                    i18nc("@info", "No images loaded to detect duplicates."))
             return
 
         # Get settings from APP_CONFIG
@@ -8671,7 +8732,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.show()
         self.btn_cancel_duplicates.show()
         self.status_counter_lbl.show()
-        self.status_lbl.setText(UITexts.DUPLICATE_STARTING)
+        self.status_lbl.setText(i18nc("@label", "Starting duplicate detection..."))
 
         self.duplicate_detector.start()
 
@@ -8697,8 +8758,8 @@ class MainWindow(QMainWindow):
     def on_duplicates_found(self, duplicates):
         """Handles the list of found duplicate image pairs."""
         if not duplicates:
-            QMessageBox.information(self, UITexts.DUPLICATE_DETECTION_TITLE,
-                                    UITexts.DUPLICATE_NONE_FOUND)
+            QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
+                                    i18nc("@info", "No duplicates found."))
             return
 
         dialog = DuplicateManagerDialog(duplicates, self.duplicate_cache, self)
@@ -8726,13 +8787,13 @@ class MainWindow(QMainWindow):
         self.hide_progress_timer.start(2000)  # Hide after 2 seconds
         self.btn_cancel_duplicates.hide()
         self.status_counter_lbl.hide()
-        self.status_lbl.setText(UITexts.ERROR if error else UITexts.DUPLICATE_FINISHED)
+        self.status_lbl.setText(i18nc("@info", "Error") if error else i18nc("@label", "Duplicate detection finished."))
         self._retire_thread(self.duplicate_detector)
         self.duplicate_detector = None
         if error:
             QMessageBox.warning(
-                self, UITexts.ERROR,
-                UITexts.DUPLICATE_CACHE_ERROR.format(error=error))
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "Duplicate detection cache error: %1", error))
 
     def on_duplicate_detection_error(self, error):
         self._duplicate_detection_error = error
@@ -8742,7 +8803,7 @@ class MainWindow(QMainWindow):
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             self.duplicate_detector.stop()
             self.duplicate_detector.wait()
-            self.status_lbl.setText(UITexts.CANCEL)
+            self.status_lbl.setText(i18nc("@label", "Cancel"))
             self.btn_cancel_duplicates.hide()
             self.status_counter_lbl.hide()
 
@@ -8753,8 +8814,8 @@ class MainWindow(QMainWindow):
         try:
             from .similardialog import SimilarImagesDialog
         except (ImportError, OSError) as error:
-            QMessageBox.warning(self, UITexts.ERROR,
-                                UITexts.SIMILAR_SEARCH_ERROR.format(error))
+            QMessageBox.warning(self, i18nc("@title:window", "Error"),
+                                i18nc("@info", "Similar image search failed: %1", error))
             return
         dialog = SimilarImagesDialog(path, self, query_image=query_image)
         dialog.show()

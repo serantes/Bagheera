@@ -20,9 +20,10 @@ from .xmpmanager import XmpManager
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, AVAILABLE_BODY_ENGINES,
     MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_PATH,
-    MEDIAPIPE_OBJECT_MODEL_URL, RATING_XATTR_NAME, XATTR_NAME, UITexts,
+    MEDIAPIPE_OBJECT_MODEL_URL, RATING_XATTR_NAME, XATTR_NAME,
     _load_face_recognition
 )
+from .i18n import i18nc
 from .metadatamanager import XattrManager, load_common_metadata
 
 logger = logging.getLogger(__name__)
@@ -771,7 +772,7 @@ class ImageController(QObject):
             return []
 
         if not AVAILABLE_FACE_ENGINES:
-            print(UITexts.NO_FACE_LIBS)
+            print(i18nc("@label", "No face detection libraries found. Install 'mediapipe' or 'face_recognition'."))
             return []
 
         preferred_engine = APP_CONFIG.get("face_detection_engine")

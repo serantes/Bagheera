@@ -47,8 +47,9 @@ from .constants import (
     APP_DATA_DIR, MIN_FREE_RAM_PERCENT, DISK_CACHE_MAX_BYTES,
     HAVE_BAGHEERASEARCH_LIB, IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS,
     SCANNER_SETTINGS_DEFAULTS, SEARCH_CMD, THUMBNAIL_SIZES,
-    UITexts, METADATA_DB_NAME, DIRECTORY_DB_NAME
+    METADATA_DB_NAME, DIRECTORY_DB_NAME
 )
+from .i18n import i18nc
 
 from .imageviewer import ImageViewer
 from .metadatamanager import load_common_metadata
@@ -2144,7 +2145,7 @@ class ImageScanner(QThread):
         if self._directory_navigation:
             self._scan_navigation_directory()
         else:
-            self.progress_msg.emit(UITexts.SCANNING_DIRS)
+            self.progress_msg.emit(i18nc("@info:status", "Scanning directories..."))
             self.scan_files()
 
         while self._is_running:
@@ -2527,8 +2528,7 @@ class ImageScanner(QThread):
                 next_index = i
                 total_files = len(self.all_files)
                 self.index = next_index
-                self.progress_msg.emit(UITexts.LOADED_PARTIAL.format(
-                    self.count, total_files - next_index))
+                self.progress_msg.emit(i18nc("@label", "Loaded %1 / %2", self.count, total_files - next_index))
 
                 if total_files > 0:
                     percent = int((self.count / total_files) * 100)
@@ -2548,8 +2548,7 @@ class ImageScanner(QThread):
             # Emit progress message less frequently, e.g., every 50 images or at batch
             # end
             if self.count % 50 == 0 or images_loaded >= to_load:
-                self.progress_msg.emit(UITexts.LOADING_SCAN.format(
-                    self.count, len(self.all_files)))
+                self.progress_msg.emit(i18nc("@info:status", "Loading... %1 / %2", self.count, len(self.all_files)))
 
         self.index = len(self.all_files)
         if batch:
