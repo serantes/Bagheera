@@ -652,8 +652,6 @@ class MarkdownEditorWidget(QWidget):
             self.format_toolbar = self.toolbar
         layout.addWidget(self.text_area)
 
-        self._install_event_filter()
-
         if auto_load:
             self.load_file()
 
@@ -1028,11 +1026,38 @@ class MarkdownEditorWidget(QWidget):
             for action in self.actions()
         )
 
-    def _install_event_filter(self):
-        """Watch application events to capture keys and window closing."""
+    def showEvent(self, event):
+        """Start watching application events while the editor is shown.
+
+        The filter is installed on the whole application, so it is only
+        kept while it is needed: an editor that is never shown, or that
+        was hidden, does not see the events of the rest of the
+        application.
+
+        Args:
+            event: The show event.
+        """
+        super().showEvent(event)
         app = QApplication.instance()
         if app is not None:
+            # Installing the same filter again only moves it to the front.
             app.installEventFilter(self)
+
+    def hideEvent(self, event):
+        """Stop watching application events when the editor is hidden.
+
+        A spontaneous hide, such as minimizing the window, keeps the
+        filter: the window can still be closed from the task bar and the
+        unsaved changes question must be asked.
+
+        Args:
+            event: The hide event.
+        """
+        super().hideEvent(event)
+        if not event.spontaneous():
+            app = QApplication.instance()
+            if app is not None:
+                app.removeEventFilter(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Ask about unsaved changes on close and claim shortcuts.
