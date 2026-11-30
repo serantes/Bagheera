@@ -883,6 +883,10 @@ class ThumbnailDelegate(QStyledItemDelegate):
             "mark-location", QIcon.fromTheme("map-marker"))
         self.placeholder_icon = QIcon.fromTheme(
             "image-x-generic", self.main_win.style().standardIcon(QStyle.SP_FileIcon))
+        # Theme lookups are not free: resolve the directory icons once.
+        self._directory_icons = {}
+        # (config key, font, QSize) of the last computed thumbnail size hint.
+        self._size_hint_cache = (None, None, None)
 
     def paint(self, painter, option, index):
         painter.save()
@@ -908,10 +912,14 @@ class ThumbnailDelegate(QStyledItemDelegate):
         else:
             text_color = option.palette.text().color()
 
-        icon_name = "go-up" if item_type == "parent_directory" else "folder"
-        fallback = QStyle.SP_ArrowUp if item_type == "parent_directory" \
-            else QStyle.SP_DirIcon
-        icon = QIcon.fromTheme(icon_name, self.main_win.style().standardIcon(fallback))
+        icon = self._directory_icons.get(item_type)
+        if icon is None:
+            icon_name = "go-up" if item_type == "parent_directory" else "folder"
+            fallback = QStyle.SP_ArrowUp if item_type == "parent_directory" \
+                else QStyle.SP_DirIcon
+            icon = QIcon.fromTheme(
+                icon_name, self.main_win.style().standardIcon(fallback))
+            self._directory_icons[item_type] = icon
         icon_rect = QRect(rect.x(), rect.y() + 5, rect.width(),
                           self.main_win.current_thumb_size)
         icon_size = QSize(self.main_win.current_thumb_size,
@@ -1042,12 +1050,20 @@ class ThumbnailDelegate(QStyledItemDelegate):
     def paint_thumbnail(self, painter, option, index):
         """Draws a thumbnail item with image, text, rating, and tags."""
         thumb_size = self.main_win.current_thumb_size
+        # Ask the cache for the tier the main window generates for this size
+        # (MainWindow._get_tier_for_size), not for the raw slider value: the
+        # cache maps sizes to tiers differently (e.g. 160 px -> 256 there,
+        # 128 here) and would keep queueing LMDB loads of a tier that is
+        # never generated.
+        requested_size = getattr(self.main_win, "_current_thumb_tier", 0) \
+            or thumb_size
         path = index.data(PATH_ROLE)
         mtime = index.data(MTIME_ROLE)
 
         # Optimization: Use QPixmapCache to avoid expensive QImage->QPixmap
         # conversion on every paint event.
-        actual_tier = self.main_win.cache.get_available_tier(path, thumb_size, mtime)
+        actual_tier = self.main_win.cache.get_available_tier(
+            path, requested_size, mtime)
         # Use int representation of mtime for a stable cache key
         mtime_key = int(mtime * 1000) if mtime else 0
         cache_key = f"thumb_{path}_{mtime_key}_{thumb_size}_{actual_tier}"
@@ -1058,7 +1074,7 @@ class ThumbnailDelegate(QStyledItemDelegate):
             inode = index.data(INODE_ROLE)
             device_id = index.data(DEVICE_ROLE)
             res = self.main_win.cache.get_thumbnail(
-                path, requested_size=thumb_size, curr_mtime=mtime,
+                path, requested_size=requested_size, curr_mtime=mtime,
                 inode=inode, device_id=device_id, async_load=True)
 
             if res.image and not res.image.isNull():
@@ -1224,7 +1240,33 @@ class ThumbnailDelegate(QStyledItemDelegate):
                 return QSize(self.main_win.thumbnail_view.viewport().width() - 5,
                              self.HEADER_HEIGHT)
 
-        # Default size for a standard thumbnail item (or when index is None)
+        # Grouped views have no uniform item sizes, so the view asks for the
+        # hint of every item on each layout: reuse the last result while the
+        # settings and font it depends on are unchanged (QFontMetrics is
+        # comparatively expensive).
+        key = (
+            self.main_win.current_thumb_size,
+            APP_CONFIG.get("thumbnails_show_filename", True),
+            APP_CONFIG.get("thumbnails_filename_font_size",
+                           THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT),
+            APP_CONFIG.get("thumbnails_filename_lines",
+                           THUMBNAILS_FILENAME_LINES_DEFAULT),
+            APP_CONFIG.get("thumbnails_show_rating", True),
+            APP_CONFIG.get("thumbnails_show_tags", True),
+            APP_CONFIG.get("thumbnails_tags_font_size",
+                           THUMBNAILS_TAGS_FONT_SIZE_DEFAULT),
+            APP_CONFIG.get("thumbnails_tags_lines",
+                           THUMBNAILS_TAGS_LINES_DEFAULT),
+        )
+        font = self.main_win.font()
+        cached_key, cached_font, cached_size = self._size_hint_cache
+        if cached_size is None or key != cached_key or font != cached_font:
+            cached_size = self._thumbnail_size_hint()
+            self._size_hint_cache = (key, font, cached_size)
+        return QSize(cached_size)
+
+    def _thumbnail_size_hint(self):
+        """Compute the size of a thumbnail item from the current settings."""
         thumb_size = self.main_win.current_thumb_size
         # Height: thumb + top padding
         height = thumb_size + 8
