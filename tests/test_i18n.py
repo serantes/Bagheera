@@ -181,3 +181,40 @@ def qapp_instance():
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])
+
+
+# Each application keeps its own copy of the i18n module (one gettext
+# domain per application, like KDE). Only the domain name may differ, plus
+# the lazy-string helpers that only bagheeraview needs; anything else means
+# a fix was applied to one copy and not to the others.
+I18N_MODULES = {
+    "bagheeraview": REPO / "src" / "bagheeraview" / "core" / "i18n.py",
+    "bagheeragui": REPO / "src" / "bagheeragui" / "gui" / "i18n.py",
+    "bagheerasearch": REPO / "src" / "bagheerasearch" / "core" / "i18n.py",
+}
+LAZY_HELPERS_START = "\n\n\nclass KLazyLocalizedString(str):"
+
+
+def _normalized_i18n_source(domain):
+    source = I18N_MODULES[domain].read_text(encoding="utf-8")
+    assert f'TRANSLATION_DOMAIN = "{domain}"' in source
+    source = source.split(LAZY_HELPERS_START)[0].rstrip("\n") + "\n"
+    return source.replace(domain, "<domain>")
+
+
+@pytest.mark.parametrize("domain", ["bagheeragui", "bagheerasearch"])
+def test_i18n_module_copies_stay_in_sync(domain):
+    import difflib
+
+    reference = _normalized_i18n_source("bagheeraview")
+    copy = _normalized_i18n_source(domain)
+    diff = "".join(difflib.unified_diff(
+        reference.splitlines(keepends=True), copy.splitlines(keepends=True),
+        "bagheeraview/core/i18n.py", str(I18N_MODULES[domain].relative_to(REPO))))
+    assert copy == reference, \
+        f"i18n.py copies differ beyond the domain name:\n{diff}"
+
+
+def test_lazy_helpers_are_detected_in_bagheeraview():
+    source = I18N_MODULES["bagheeraview"].read_text(encoding="utf-8")
+    assert LAZY_HELPERS_START in source
