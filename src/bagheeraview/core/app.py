@@ -893,18 +893,21 @@ class ThumbnailDelegate(QStyledItemDelegate):
 
     def paint(self, painter, option, index):
         painter.save()
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        # restore() even if painting fails: an unbalanced save() corrupts
+        # the state of the view's painter for every item painted after it.
+        try:
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
 
-        item_type = index.data(ITEM_TYPE_ROLE)
+            item_type = index.data(ITEM_TYPE_ROLE)
 
-        if item_type == 'header':
-            self.paint_header(painter, option, index)
-        elif item_type in ("directory", "parent_directory"):
-            self.paint_directory(painter, option, index, item_type)
-        else:
-            self.paint_thumbnail(painter, option, index)
-
-        painter.restore()
+            if item_type == 'header':
+                self.paint_header(painter, option, index)
+            elif item_type in ("directory", "parent_directory"):
+                self.paint_directory(painter, option, index, item_type)
+            else:
+                self.paint_thumbnail(painter, option, index)
+        finally:
+            painter.restore()
 
     def paint_directory(self, painter, option, index, item_type):
         """Draw a navigable directory using the system's folder icon."""
