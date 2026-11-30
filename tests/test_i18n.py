@@ -12,7 +12,8 @@ from bagheeraview.core.i18n import i18n as i18n_text, i18nc, i18ncp, i18np
 REPO = Path(__file__).resolve().parent.parent
 LANGUAGES = ("es", "gl")
 DOMAINS = ("bagheeraview", "bagheeragui", "bagheerasearch")
-XGETTEXT_KEYWORDS = ["-ki18n:1", "-ki18nc:1c,2", "-ki18np:1,2", "-ki18ncp:1c,2,3"]
+XGETTEXT_KEYWORDS = ["-ki18n:1", "-ki18nc:1c,2", "-ki18np:1,2", "-ki18ncp:1c,2,3",
+                     "-kkli18n:1", "-kkli18nc:1c,2", "-kkli18np:1,2", "-kkli18ncp:1c,2,3"]
 
 
 def test_placeholders_are_replaced_in_order():
@@ -129,3 +130,54 @@ def test_catalog_keeps_placeholders(compiled_catalogs, domain, language):
             assert placeholders(translation) <= expected, (msgid, translation)
         else:
             assert placeholders(translation) == expected, (msgid, translation)
+
+
+def test_lazy_strings_keep_english_value_and_translate_on_demand(ui_language):
+    import json
+
+    from bagheeraview.core.i18n import kli18nc, translated
+
+    text = kli18nc("@action shortcut description", "Set rating to %1", 3)
+    ui_language("es")
+    # The value (what gets stored in the configuration) stays in English.
+    assert text == "Set rating to 3"
+    assert json.dumps([text]) == '["Set rating to 3"]'
+    assert text.to_string() == "Establecer valoración a 3"
+    assert translated(text) == "Establecer valoración a 3"
+    assert translated("plain") == "plain"
+
+
+def test_shortcut_dialog_shows_translated_actions_and_categories(
+        ui_language, qapp_instance):
+    from PySide6.QtCore import Qt
+
+    from bagheeraview.core.app import ShortcutHelpDialog
+    from bagheeraview.core.constants import DIALOG_ACTIONS, GLOBAL_ACTIONS
+
+    action = "quit_app"
+    # Descriptions and categories are stored in English (as in the config).
+    global_shortcuts = {
+        (int(Qt.Key_Q), Qt.ControlModifier):
+            (action, False, str(GLOBAL_ACTIONS[action][0]), "Global"),
+    }
+    viewer_shortcuts = {(int(Qt.Key_F11), Qt.NoModifier):
+                        ("fullscreen", "Toggle Fullscreen")}
+    dialog_shortcuts = {"dup_skip": (int(Qt.Key_S), Qt.NoModifier)}
+    assert "dup_skip" in DIALOG_ACTIONS
+
+    ui_language("gl")
+    dialog = ShortcutHelpDialog(global_shortcuts, viewer_shortcuts,
+                                dialog_shortcuts, None)
+    texts = {dialog.table.item(row, 0).text()
+             for row in range(dialog.table.rowCount())
+             if dialog.table.item(row, 0)}
+    assert {"Saír da aplicación", "Pantalla completa si/non", "Omitir",
+            "Global", "Visor", "Duplicados"} <= texts
+    dialog.deleteLater()
+
+
+@pytest.fixture
+def qapp_instance():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])

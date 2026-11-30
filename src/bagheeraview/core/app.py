@@ -69,6 +69,7 @@ from .constants import (
     PROG_AUTHOR, PROG_ID, PROG_NAME, PROG_VERSION, PROG_ORGANIZATION_NAME,
     PROG_ORGANIZATION_DOMAIN, RATING_XATTR_NAME, PIXMAP_CACHE_LIMIT_KB,
     SCANNER_SETTINGS_DEFAULTS, SUPPORTED_LANGUAGES, VIEWER_ACTIONS,
+    shortcut_action_text, shortcut_category_text,
     TAGS_MENU_MAX_ITEMS_DEFAULT, THUMBNAILS_BG_COLOR_DEFAULT,
     THUMBNAILS_DEFAULT_SIZE, THUMBNAILS_FILENAME_COLOR_DEFAULT,
     THUMBNAILS_TOOLTIP_BG_COLOR_DEFAULT, HAVE_IMAGEHASH, HAVE_FAISS_LIBS,
@@ -337,9 +338,10 @@ class ShortcutHelpDialog(QDialog):
 
         # Global Shortcuts
         for (key, mods), val in self.global_shortcuts.items():
-            # val is (func, ignore, desc, category)
-            desc = val[2]
-            category = val[3] if len(val) > 3 else "Global"
+            # val is (action, ignore, desc, category); desc and category are
+            # stored in English and translated here.
+            desc = shortcut_action_text(GLOBAL_ACTIONS, val[0], val[2])
+            category = shortcut_category_text(val[3] if len(val) > 3 else "Global")
             seq = QKeySequence(get_int_modifiers(mods) | key)
             shortcut_str = seq.toString(QKeySequence.NativeText)
             shortcuts_list.append(
@@ -351,14 +353,16 @@ class ShortcutHelpDialog(QDialog):
             seq = QKeySequence(get_int_modifiers(mods) | key)
             shortcut_str = seq.toString(QKeySequence.NativeText)
             shortcuts_list.append(
-                {'cat': "Viewer", 'desc': desc, 'sc': shortcut_str,
+                {'cat': shortcut_category_text("Viewer"),
+                 'desc': shortcut_action_text(VIEWER_ACTIONS, action, desc), 'sc': shortcut_str,
                  'key': (key, mods), 'src': self.viewer_shortcuts})
 
         # Dialog Shortcuts (duplicate/similar manager dialogs)
         for action, (key, mods) in self.dialog_shortcuts.items():
             if action not in DIALOG_ACTIONS:
                 continue
-            desc, category = DIALOG_ACTIONS[action]
+            desc = shortcut_action_text(DIALOG_ACTIONS, action)
+            category = shortcut_category_text(DIALOG_ACTIONS[action][1])
             seq = QKeySequence(get_int_modifiers(mods) | key)
             shortcut_str = seq.toString(QKeySequence.NativeText)
             shortcuts_list.append(
@@ -539,7 +543,7 @@ class ShortcutHelpDialog(QDialog):
                 continue
             other_combo = self._normalized_key_combo((key, mods))
             if self._normalized_key_combo(key_combo) == other_combo:
-                return DIALOG_ACTIONS[other_action][0]
+                return shortcut_action_text(DIALOG_ACTIONS, other_action)
         return None
 
     def _normalized_key_combo(self, key_combo):
@@ -644,11 +648,13 @@ class AppShortcutController(QObject):
 
         # Global
         if key_tuple in self._shortcuts:
-            return self._shortcuts[key_tuple][2]
+            action, _ignore, desc = self._shortcuts[key_tuple][:3]
+            return shortcut_action_text(GLOBAL_ACTIONS, action, desc)
 
         # Viewer
         if key_tuple in self.main_win.viewer_shortcuts:
-            return self.main_win.viewer_shortcuts[key_tuple][1]
+            action, desc = self.main_win.viewer_shortcuts[key_tuple]
+            return shortcut_action_text(VIEWER_ACTIONS, action, desc)
 
         # Bookmarks
         if key_tuple in self._bookmark_shortcuts:

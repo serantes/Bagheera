@@ -151,3 +151,47 @@ def i18ncp(context: str, singular: str, plural: str, number: int,
     return _substitute(
         _catalog().npgettext(context, singular, plural, number),
         (number, *args))
+
+
+class KLazyLocalizedString(str):
+    """English text marked for translation and translated on demand.
+
+    Equivalent to KDE's ``KLazyLocalizedString`` (created with
+    ``kli18nc()``): it is meant for tables defined at import time whose
+    texts must be extracted for translation but translated only when
+    shown. The string value itself is the English text, so it can be
+    stored in configuration files, compared and used as a key.
+    """
+
+    def __new__(cls, context: str, text: str, args: tuple = ()):
+        """Create the lazy string; see ``kli18nc()`` for the arguments."""
+        obj = super().__new__(cls, _substitute(text, args))
+        obj.context = context
+        obj.text = text
+        obj.args = args
+        return obj
+
+    def to_string(self) -> str:
+        """Return the text translated to the current language."""
+        return i18nc(self.context, self.text, *self.args)
+
+
+def kli18nc(context: str, text: str, *args) -> KLazyLocalizedString:
+    """Mark text for translation without translating it yet.
+
+    Args:
+        context: Disambiguation context (a KDE semantic marker).
+        text: English source text.
+        *args: Values for the ``%N`` placeholders, applied on translation.
+
+    Returns:
+        A ``KLazyLocalizedString``; call ``to_string()`` to translate it.
+    """
+    return KLazyLocalizedString(context, text, args)
+
+
+def translated(text: str) -> str:
+    """Translate text if it is a ``KLazyLocalizedString``; return it as is otherwise."""
+    if isinstance(text, KLazyLocalizedString):
+        return text.to_string()
+    return text

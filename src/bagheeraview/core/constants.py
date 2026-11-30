@@ -24,7 +24,7 @@ import contextlib
 
 from PySide6.QtCore import Qt
 
-from .i18n import SYSTEM_LANGUAGE, i18nc, set_language
+from .i18n import SYSTEM_LANGUAGE, i18nc, kli18nc, set_language, translated
 
 # --- PLATFORM WORKAROUNDS ---
 # Wayland does not reliably support moving/positioning windows programmatically,
@@ -537,37 +537,41 @@ DEFAULT_BODY_BOX_COLOR = "#FF4500"  # OrangeRed
 DEFAULT_OBJECT_BOX_COLOR = "#FFD700"  # Gold
 DEFAULT_LANDMARK_BOX_COLOR = "#00BFFF"  # DeepSkyBlue
 # --- SHORTCUTS ---
+# Action descriptions are KLazyLocalizedString objects: their value is the
+# English text (stored as is in the configuration) and they are translated
+# when shown. Categories are plain identifiers translated through
+# SHORTCUT_CATEGORIES.
 GLOBAL_ACTIONS = {
-    "quit_app": ("Quit Application", "Global"),
-    "toggle_visibility": ("Toggle Visibility", "Global"),
-    "close_all_viewers": ("Close All Viewers", "Global"),
-    "load_more_images": ("Load More Images", "File"),
-    "load_all_images": ("Load All Images", "File"),
-    "save_layout": ("Save Layout", "File"),
-    "load_layout": ("Load Layout", "File"),
-    "open_folder": ("Open Folder", "File"),
-    "move_to_trash": ("Move to Trash", "File"),
-    "delete_permanently": ("Delete Permanently", "File"),
-    "rename_image": ("Rename Image", "Actions"),
-    "hard_refresh_content": ("Hard Refresh Content", "Actions"),
-    "refresh_content": ("Refresh Content", "Actions"),
-    "first_image": ("First Image", "Navigation"),
-    "last_image": ("Last Image", "Navigation"),
-    "prev_page": ("Previous Page", "Navigation"),
-    "next_page": ("Next Page", "Navigation"),
-    "zoom_in": ("Zoom In", "Navigation"),
-    "zoom_out": ("Zoom Out", "Navigation"),
-    "toggle_faces": ("Show Faces", "View"),
-    "show_tags_tab": ("Show Tags Tab", "Tabs"),
-    "show_info_tab": ("Show Information Tab", "Tabs"),
-    "show_filter_tab": ("Show Filter Tab", "Tabs"),
-    "show_bookmarks_tab": ("Show Bookmarks Tab", "Tabs"),
-    "show_history_tab": ("Show History Tab", "Tabs"),
-    "show_layouts_tab": ("Show Layouts Tab", "Tabs"),
-    "show_maps_tab": ("Show Maps Tab", "Tabs"),
-    "select_all": ("Select All", "Selection"),
-    "select_none": ("Select None", "Selection"),
-    "invert_selection": ("Invert Selection", "Selection"),
+    "quit_app": (kli18nc("@action shortcut description", "Quit Application"), "Global"),
+    "toggle_visibility": (kli18nc("@action shortcut description", "Toggle Visibility"), "Global"),
+    "close_all_viewers": (kli18nc("@action shortcut description", "Close All Viewers"), "Global"),
+    "load_more_images": (kli18nc("@action shortcut description", "Load More Images"), "File"),
+    "load_all_images": (kli18nc("@action shortcut description", "Load All Images"), "File"),
+    "save_layout": (kli18nc("@action shortcut description", "Save Layout"), "File"),
+    "load_layout": (kli18nc("@action shortcut description", "Load Layout"), "File"),
+    "open_folder": (kli18nc("@action shortcut description", "Open Folder"), "File"),
+    "move_to_trash": (kli18nc("@action shortcut description", "Move to Trash"), "File"),
+    "delete_permanently": (kli18nc("@action shortcut description", "Delete Permanently"), "File"),
+    "rename_image": (kli18nc("@action shortcut description", "Rename Image"), "Actions"),
+    "hard_refresh_content": (kli18nc("@action shortcut description", "Hard Refresh Content"), "Actions"),
+    "refresh_content": (kli18nc("@action shortcut description", "Refresh Content"), "Actions"),
+    "first_image": (kli18nc("@action shortcut description", "First Image"), "Navigation"),
+    "last_image": (kli18nc("@action shortcut description", "Last Image"), "Navigation"),
+    "prev_page": (kli18nc("@action shortcut description", "Previous Page"), "Navigation"),
+    "next_page": (kli18nc("@action shortcut description", "Next Page"), "Navigation"),
+    "zoom_in": (kli18nc("@action shortcut description", "Zoom In"), "Navigation"),
+    "zoom_out": (kli18nc("@action shortcut description", "Zoom Out"), "Navigation"),
+    "toggle_faces": (kli18nc("@action shortcut description", "Show Faces"), "View"),
+    "show_tags_tab": (kli18nc("@action shortcut description", "Show Tags Tab"), "Tabs"),
+    "show_info_tab": (kli18nc("@action shortcut description", "Show Information Tab"), "Tabs"),
+    "show_filter_tab": (kli18nc("@action shortcut description", "Show Filter Tab"), "Tabs"),
+    "show_bookmarks_tab": (kli18nc("@action shortcut description", "Show Bookmarks Tab"), "Tabs"),
+    "show_history_tab": (kli18nc("@action shortcut description", "Show History Tab"), "Tabs"),
+    "show_layouts_tab": (kli18nc("@action shortcut description", "Show Layouts Tab"), "Tabs"),
+    "show_maps_tab": (kli18nc("@action shortcut description", "Show Maps Tab"), "Tabs"),
+    "select_all": (kli18nc("@action shortcut description", "Select All"), "Selection"),
+    "select_none": (kli18nc("@action shortcut description", "Select None"), "Selection"),
+    "invert_selection": (kli18nc("@action shortcut description", "Invert Selection"), "Selection"),
 }
 
 DEFAULT_GLOBAL_SHORTCUTS = {
@@ -605,41 +609,41 @@ DEFAULT_GLOBAL_SHORTCUTS = {
 }
 
 VIEWER_ACTIONS = {
-    "close": ("Close Viewer / Exit Fullscreen", "Window"),
-    "next": ("Next Image", "Navigation"),
-    "prev": ("Previous Image", "Navigation"),
-    "rename": ("Rename Image", "File"),
-    "toggle_statusbar": ("Toggle Status Bar", "View"),
-    "toggle_filmstrip": ("Toggle Filmstrip", "View"),
-    "slideshow": ("Toggle Slideshow", "View"),
-    "slideshow_reverse": ("Toggle Reverse Slideshow", "View"),
-    "toggle_faces": ("Show Faces", "View"),
-    "fullscreen": ("Toggle Fullscreen", "Window"),
-    "detect_faces": ("Detect Faces", "Actions"),
-    "detect_pets": ("Detect Pets", "Actions"),
-    "fast_tag": ("Quick Tags", "Actions"),
+    "close": (kli18nc("@action shortcut description", "Close Viewer / Exit Fullscreen"), "Window"),
+    "next": (kli18nc("@action shortcut description", "Next Image"), "Navigation"),
+    "prev": (kli18nc("@action shortcut description", "Previous Image"), "Navigation"),
+    "rename": (kli18nc("@action shortcut description", "Rename Image"), "File"),
+    "toggle_statusbar": (kli18nc("@action shortcut description", "Toggle Status Bar"), "View"),
+    "toggle_filmstrip": (kli18nc("@action shortcut description", "Toggle Filmstrip"), "View"),
+    "slideshow": (kli18nc("@action shortcut description", "Toggle Slideshow"), "View"),
+    "slideshow_reverse": (kli18nc("@action shortcut description", "Toggle Reverse Slideshow"), "View"),
+    "toggle_faces": (kli18nc("@action shortcut description", "Show Faces"), "View"),
+    "fullscreen": (kli18nc("@action shortcut description", "Toggle Fullscreen"), "Window"),
+    "detect_faces": (kli18nc("@action shortcut description", "Detect Faces"), "Actions"),
+    "detect_pets": (kli18nc("@action shortcut description", "Detect Pets"), "Actions"),
+    "fast_tag": (kli18nc("@action shortcut description", "Quick Tags"), "Actions"),
     **{
-        f"rating_{rating}": (f"Set rating to {rating}", "Actions")
+        f"rating_{rating}": (kli18nc("@action shortcut description", "Set rating to %1", rating), "Actions")
         for rating in range(1, 11)
     },
-    "delete_rating": ("Delete rating", "Actions"),
-    "detect_bodies": ("Detect Bodies", "Actions"),
-    "rotate_right": ("Rotate Right", "Transform"),
-    "rotate_left": ("Rotate Left", "Transform"),
-    "zoom_in": ("Zoom In", "Transform"),
-    "zoom_out": ("Zoom Out", "Transform"),
-    "reset_zoom": ("Reset Zoom (100%)", "Transform"),
-    "toggle_animation": ("Pause/Resume Animation", "Playback"),
-    "properties": ("Properties", "File"),
-    "toggle_visibility": ("Show/Hide Main Window", "Window"),
-    "toggle_crop": ("Toggle Crop Mode", "Edit"),
-    "save_crop": ("Save Cropped Image", "File"),
-    "copy_image": ("Copy Image to Clipboard", "Edit"),
-    "copy_path": ("Copy File Path", "Edit"),
-    "compare_1": ("Single View", "View"),
-    "compare_2": ("Compare 2 Images", "View"),
-    "compare_4": ("Compare 4 Images", "View"),
-    "link_panes": ("Link Panes", "View"),
+    "delete_rating": (kli18nc("@action shortcut description", "Delete rating"), "Actions"),
+    "detect_bodies": (kli18nc("@action shortcut description", "Detect Bodies"), "Actions"),
+    "rotate_right": (kli18nc("@action shortcut description", "Rotate Right"), "Transform"),
+    "rotate_left": (kli18nc("@action shortcut description", "Rotate Left"), "Transform"),
+    "zoom_in": (kli18nc("@action shortcut description", "Zoom In"), "Transform"),
+    "zoom_out": (kli18nc("@action shortcut description", "Zoom Out"), "Transform"),
+    "reset_zoom": (kli18nc("@action shortcut description", "Reset Zoom (100%)"), "Transform"),
+    "toggle_animation": (kli18nc("@action shortcut description", "Pause/Resume Animation"), "Playback"),
+    "properties": (kli18nc("@action shortcut description", "Properties"), "File"),
+    "toggle_visibility": (kli18nc("@action shortcut description", "Show/Hide Main Window"), "Window"),
+    "toggle_crop": (kli18nc("@action shortcut description", "Toggle Crop Mode"), "Edit"),
+    "save_crop": (kli18nc("@action shortcut description", "Save Cropped Image"), "File"),
+    "copy_image": (kli18nc("@action shortcut description", "Copy Image to Clipboard"), "Edit"),
+    "copy_path": (kli18nc("@action shortcut description", "Copy File Path"), "Edit"),
+    "compare_1": (kli18nc("@action shortcut description", "Single View"), "View"),
+    "compare_2": (kli18nc("@action shortcut description", "Compare 2 Images"), "View"),
+    "compare_4": (kli18nc("@action shortcut description", "Compare 4 Images"), "View"),
+    "link_panes": (kli18nc("@action shortcut description", "Link Panes"), "View"),
 }
 
 DEFAULT_VIEWER_SHORTCUTS = {
@@ -704,23 +708,58 @@ DEFAULT_DIALOG_SHORTCUTS = {
 }
 
 DIALOG_ACTIONS = {
-    "dup_delete_left": ("Delete Left Image", "Duplicates"),
-    "dup_delete_right": ("Delete Right Image", "Duplicates"),
-    "dup_keep_both": ("Keep Both", "Duplicates"),
-    "dup_keep_group": ("Keep Whole Group", "Duplicates"),
-    "dup_skip": ("Skip", "Duplicates"),
-    "dup_zoom_in": ("Zoom In", "Duplicates"),
-    "dup_zoom_out": ("Zoom Out", "Duplicates"),
-    "dup_reset_zoom": ("Reset Zoom", "Duplicates"),
-    "dup_toggle_fit": ("Toggle Fit / 1:1", "Duplicates"),
-    "dup_swap_layers": ("Swap Overlay Layers", "Duplicates"),
-    "dup_link_panes": ("Link Panes", "Duplicates"),
-    "dup_overwrite": ("Overwrite Selected Over Other", "Duplicates"),
-    "sim_zoom_in": ("Zoom In", "Similar"),
-    "sim_zoom_out": ("Zoom Out", "Similar"),
-    "sim_reset_zoom": ("Reset Zoom", "Similar"),
-    "sim_toggle_fit": ("Toggle Fit to Screen", "Similar"),
+    "dup_delete_left": (kli18nc("@action shortcut description", "Delete Left Image"), "Duplicates"),
+    "dup_delete_right": (kli18nc("@action shortcut description", "Delete Right Image"), "Duplicates"),
+    "dup_keep_both": (kli18nc("@action shortcut description", "Keep Both"), "Duplicates"),
+    "dup_keep_group": (kli18nc("@action shortcut description", "Keep Whole Group"), "Duplicates"),
+    "dup_skip": (kli18nc("@action shortcut description", "Skip"), "Duplicates"),
+    "dup_zoom_in": (kli18nc("@action shortcut description", "Zoom In"), "Duplicates"),
+    "dup_zoom_out": (kli18nc("@action shortcut description", "Zoom Out"), "Duplicates"),
+    "dup_reset_zoom": (kli18nc("@action shortcut description", "Reset Zoom"), "Duplicates"),
+    "dup_toggle_fit": (kli18nc("@action shortcut description", "Toggle Fit / 1:1"), "Duplicates"),
+    "dup_swap_layers": (kli18nc("@action shortcut description", "Swap Overlay Layers"), "Duplicates"),
+    "dup_link_panes": (kli18nc("@action shortcut description", "Link Panes"), "Duplicates"),
+    "dup_overwrite": (kli18nc("@action shortcut description", "Overwrite Selected Over Other"), "Duplicates"),
+    "sim_zoom_in": (kli18nc("@action shortcut description", "Zoom In"), "Similar"),
+    "sim_zoom_out": (kli18nc("@action shortcut description", "Zoom Out"), "Similar"),
+    "sim_reset_zoom": (kli18nc("@action shortcut description", "Reset Zoom"), "Similar"),
+    "sim_toggle_fit": (kli18nc("@action shortcut description", "Toggle Fit to Screen"), "Similar"),
 }
+
+SHORTCUT_CATEGORIES = {
+    "Global": kli18nc("@title:group shortcut category", "Global"),
+    "File": kli18nc("@title:group shortcut category", "File"),
+    "Actions": kli18nc("@title:group shortcut category", "Actions"),
+    "Navigation": kli18nc("@title:group shortcut category", "Navigation"),
+    "View": kli18nc("@title:group shortcut category", "View"),
+    "Tabs": kli18nc("@title:group shortcut category", "Tabs"),
+    "Selection": kli18nc("@title:group shortcut category", "Selection"),
+    "Window": kli18nc("@title:group shortcut category", "Window"),
+    "Transform": kli18nc("@title:group shortcut category", "Transform"),
+    "Playback": kli18nc("@title:group shortcut category", "Playback"),
+    "Edit": kli18nc("@title:group shortcut category", "Edit"),
+    "Duplicates": kli18nc("@title:group shortcut category", "Duplicates"),
+    "Similar": kli18nc("@title:group shortcut category", "Similar"),
+    "Viewer": kli18nc("@title:group shortcut category", "Viewer"),
+}
+
+
+def shortcut_action_text(actions, action, fallback=""):
+    """Return the translated description of a shortcut action.
+
+    Args:
+        actions (dict): GLOBAL_ACTIONS, VIEWER_ACTIONS or DIALOG_ACTIONS.
+        action (str): The action identifier.
+        fallback (str): Text returned when the action is unknown.
+    """
+    entry = actions.get(action)
+    return translated(entry[0]) if entry else fallback
+
+
+def shortcut_category_text(category):
+    """Return the translated name of a shortcut category identifier."""
+    return translated(SHORTCUT_CATEGORIES.get(category, category))
+
 
 # --- TEXT CONSTANTS ---
 # User-visible strings are not stored here: they are written in English in

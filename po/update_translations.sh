@@ -29,7 +29,8 @@ fi
 XGETTEXT="xgettext --from-code=UTF-8 --add-comments=i18n: --sort-by-file \
   --package-name=bagheera --msgid-bugs-address=https://github.com/serantes/Bagheera/issues \
   -ki18n:1 -ki18nc:1c,2 -ki18np:1,2 -ki18ncp:1c,2,3 \
-  -kxi18n:1 -kxi18nc:1c,2 -kxi18np:1,2 -kxi18ncp:1c,2,3"
+  -kxi18n:1 -kxi18nc:1c,2 -kxi18np:1,2 -kxi18ncp:1c,2,3 \
+  -kkli18n:1 -kkli18nc:1c,2 -kkli18np:1,2 -kkli18ncp:1c,2,3"
 podir=$(mktemp -d)
 trap 'rm -rf "$podir"' EXIT
 export XGETTEXT podir
