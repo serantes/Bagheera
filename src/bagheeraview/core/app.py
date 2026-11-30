@@ -4636,15 +4636,33 @@ class MainWindow(QMainWindow):
         if new_items:
             # Disable updates briefly to prevent flickering during insertion
             self.thumbnail_view.setUpdatesEnabled(False)
-            # Optimization: Use appendRow/insertRow with the item directly.
-            # This avoids the "insert empty -> set data" double-signaling which forces
-            # the ProxyModel to filter every row twice.
-            for item in new_items:
-                self.thumbnail_model.appendRow(item)
-                path = item.data(PATH_ROLE)
-                source_index = self.thumbnail_model.indexFromItem(item)
-                self._path_to_model_index[path] = QPersistentModelIndex(source_index)
+            self._insert_model_rows(self.thumbnail_model.rowCount(), new_items)
             self.thumbnail_view.setUpdatesEnabled(True)
+
+    def _insert_model_rows(self, row, items):
+        """Insert items as consecutive rows of the thumbnail model at once.
+
+        One insertion sends a single rowsInserted signal, so the proxy model
+        filters the block in one pass and the persistent indexes are shifted
+        once, instead of once per row (O(rows x persistent indexes)).
+        Thumbnail rows are registered in _path_to_model_index.
+
+        Args:
+            row (int): Model row of the first item; past the end appends.
+            items (list[QStandardItem]): The items to insert, in order.
+        """
+        if not items:
+            return
+        root = self.thumbnail_model.invisibleRootItem()
+        if row >= self.thumbnail_model.rowCount():
+            row = self.thumbnail_model.rowCount()
+            root.appendRows(items)
+        else:
+            root.insertRows(row, items)
+        for offset, item in enumerate(items):
+            if item.data(ITEM_TYPE_ROLE) == 'thumbnail':
+                self._path_to_model_index[item.data(PATH_ROLE)] = \
+                    QPersistentModelIndex(self.thumbnail_model.index(row + offset, 0))
 
     def collect_found_images(self, batch) -> None:
         """Collects a batch of found image data and triggers a view rebuild.
@@ -4739,6 +4757,22 @@ class MainWindow(QMainWindow):
 
             self.found_items_data[i] = (path, new_qi, new_mtime,
                                         new_tags, new_rating, new_inode, new_dev)
+
+    @staticmethod
+    def _is_model_item_needed(item, target_paths, target_headers):
+        """Return whether a model row is still part of the rebuilt structure.
+
+        Args:
+            item (QStandardItem | None): The model item; None counts as needed
+                so that callers never remove a row they cannot inspect.
+            target_paths (set[str]): Paths of the thumbnails to keep.
+            target_headers (set[str]): Group names of the headers to keep.
+        """
+        if item is None:
+            return True
+        if item.data(ITEM_TYPE_ROLE) == 'thumbnail':
+            return item.data(PATH_ROLE) in target_paths
+        return item.data(GROUP_NAME_ROLE) in target_headers
 
     def _match_item(self, target, item):
         """Checks if a data target matches a model item."""
@@ -4958,17 +4992,12 @@ class MainWindow(QMainWindow):
                     self.thumbnail_model.clear()
                     self._navigation_row_count = 0
                     self._path_to_model_index.clear()
-                    # Fast append of all items
-                    for item_data in self.found_items_data:
-                        # item structure: (path, qi, mtime, tags, rating, inode, dev)
-                        p, q, m, t, r, ino, d = item_data
-                        new_item = self._create_thumbnail_item(
+                    # Fast append of all items, in a single insertion.
+                    # item structure: (path, qi, mtime, tags, rating, inode, dev)
+                    self._insert_model_rows(0, [
+                        self._create_thumbnail_item(
                             p, q, m, os.path.dirname(p), t, r, ino, d)
-                        self.thumbnail_model.appendRow(new_item)
-                        path = new_item.data(PATH_ROLE)
-                        source_index = self.thumbnail_model.indexFromItem(new_item)
-                        self._path_to_model_index[path] = \
-                            QPersistentModelIndex(source_index)
+                        for p, q, m, t, r, ino, d in self.found_items_data])
 
             else:
                 # For Grouped View, we must ensure source model order matches
@@ -5065,22 +5094,27 @@ class MainWindow(QMainWindow):
 
                     # 1. Identify and remove stale items (items in model but not in
                     # target structure)
-                    if current_item:
-                        is_needed = False
-                        if current_item.data(ITEM_TYPE_ROLE) == 'thumbnail':
-                            is_needed = current_item.data(PATH_ROLE) in target_paths_set
-                        else:  # header
-                            is_needed = current_item.data(GROUP_NAME_ROLE) \
-                                in target_headers_set
-
-                        if not is_needed:
-                            path = current_item.data(PATH_ROLE)
+                    if current_item and not self._is_model_item_needed(
+                            current_item, target_paths_set, target_headers_set):
+                        # Remove the whole run of consecutive stale rows with
+                        # one removeRows(): removing row by row shifts every
+                        # persistent index once per row.
+                        stale_end = model_idx + 1
+                        model_rows = self.thumbnail_model.rowCount()
+                        while stale_end < model_rows and \
+                                not self._is_model_item_needed(
+                                    self.thumbnail_model.item(stale_end),
+                                    target_paths_set, target_headers_set):
+                            stale_end += 1
+                        for row in range(model_idx, stale_end):
+                            path = self.thumbnail_model.item(row).data(PATH_ROLE)
                             if path and path in self._path_to_model_index:
                                 del self._path_to_model_index[path]
-                            self.thumbnail_model.removeRow(model_idx)
-                            # Stay at same model_idx, check next model item against
-                            # same target
-                            continue
+                        self.thumbnail_model.removeRows(
+                            model_idx, stale_end - model_idx)
+                        # Stay at same model_idx, check next model item against
+                        # same target
+                        continue
 
                     # 2. Try to MOVE target from later in the model (reordering
                     # optimization)
@@ -5174,28 +5208,10 @@ class MainWindow(QMainWindow):
                                 new_items_batch.append(n_item)
                             target_idx += 1
 
-                        # Perform batch insertion
-                        # Optimization: Use appendRow/insertRow with the item directly
-                        # to avoid double-signaling (rowsInserted + dataChanged) which
-                        # forces the ProxyModel to filter every row twice.
-                        if model_idx >= self.thumbnail_model.rowCount():
-                            for item in new_items_batch:
-                                self.thumbnail_model.appendRow(item)
-                                if item.data(ITEM_TYPE_ROLE) == 'thumbnail':
-                                    path = item.data(PATH_ROLE)
-                                    source_index = \
-                                        self.thumbnail_model.indexFromItem(item)
-                                    self._path_to_model_index[path] = \
-                                        QPersistentModelIndex(source_index)
-                        else:
-                            for i, item in enumerate(new_items_batch):
-                                self.thumbnail_model.insertRow(model_idx + i, item)
-                                if item.data(ITEM_TYPE_ROLE) == 'thumbnail':
-                                    path = item.data(PATH_ROLE)
-                                    source_index = self.thumbnail_model.index(
-                                        model_idx + i, 0)
-                                    self._path_to_model_index[path] = \
-                                        QPersistentModelIndex(source_index)
+                        # Perform batch insertion: one rowsInserted for the
+                        # whole block (inserting row by row shifts every
+                        # persistent index once per row).
+                        self._insert_model_rows(model_idx, new_items_batch)
 
                         model_idx += len(new_items_batch)
 
