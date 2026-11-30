@@ -320,7 +320,10 @@ def test_new_path_updates_view_without_rescanning_previous_directory(
     window.view_mode_combo.currentIndexChanged.connect(
         lambda index: window.on_view_mode_changed(index))
     window.proxy_model = SimpleNamespace(collapsed_groups=set())
+    window._apply_group_mode = MethodType(
+        app_module.MainWindow._apply_group_mode, window)
     window._group_info_cache = {}
+    window._tag_group_cache = {}
     window.thumbnail_view = SimpleNamespace(
         setUniformItemSizes=lambda _value: None, setGridSize=lambda _size: None)
     window.delegate = SimpleNamespace(sizeHint=lambda *_args: None)

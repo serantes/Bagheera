@@ -49,7 +49,8 @@ from .constants import (
     LAYOUTS_DIR, RATING_XATTR_NAME, XATTR_COMMENT_NAME, XATTR_NAME, UITexts,
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
     DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH, APP_DATA_DIR,
-    PERSON_RECOGNITION_PATH, save_app_config
+    PERSON_RECOGNITION_PATH, REGION_ROOT_TAG_KEYS, normalize_root_tags,
+    remove_duplicate_region_roots, save_app_config
 )
 from .tag_information import get_tag_information_store
 from .tag_information_editor import TagInformationEditor
@@ -130,16 +131,15 @@ def _rename_tag_info_entries(old_tag, new_tag, store=None):
 
 def _update_config_for_tag_rename(old_tag, new_tag, main_win):
     """Keep tag-valued configuration and in-memory quick tags in sync."""
-    prefix_keys = (
-        "person_tags", "pet_tags", "body_tags", "object_tags",
-        "landmark_tags",
-    )
-    for key in prefix_keys:
+    # Region settings only hold root tags: a root renamed into a hierarchy
+    # (e.g. "Person" -> "Family/Person") is kept as its new first level.
+    for key in REGION_ROOT_TAG_KEYS:
         value = APP_CONFIG.get(key)
         if isinstance(value, str) and value:
-            APP_CONFIG[key] = ", ".join(
+            APP_CONFIG[key] = normalize_root_tags(", ".join(
                 _renamed_tag_value(tag.strip(), old_tag, new_tag)
-                for tag in value.split(","))
+                for tag in value.split(",")))
+    remove_duplicate_region_roots(APP_CONFIG)
 
     history_attrs = (
         ("face_names_history", "face_names_history"),

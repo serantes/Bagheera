@@ -14,8 +14,8 @@ import os
 import re
 import urllib.request
 
-from PySide6.QtCore import Qt, QThread, Signal, QTimer
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtCore import Qt, QThread, Signal, QTimer, QRegularExpression
+from PySide6.QtGui import QColor, QIcon, QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
@@ -38,7 +38,9 @@ from .constants import (
     THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT, THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT,
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     VIEWER_AUTO_RESIZE_WINDOW_DEFAULT, VIEWER_WHEEL_SPEED_DEFAULT,
-    UITexts, save_app_config, HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,
+    UITexts, find_duplicate_region_root, normalize_root_tags,
+    save_app_config,
+    HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,
     HAVE_FAISS_LIBS,
     DUPLICATE_CACHE_PATH, DUPLICATE_PENDING_DB_NAME
 )
@@ -761,7 +763,9 @@ class SettingsDialog(QDialog):
         person_tags_layout = QHBoxLayout()
         person_tags_label = QLabel(UITexts.SETTINGS_PERSON_TAGS_LABEL)
         self.person_tags_edit = QLineEdit()
-        self.person_tags_edit.setPlaceholderText(UITexts.SETTINGS_PLACEHOLDER_TAGS)
+        self.person_tags_edit.setPlaceholderText(
+            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+        self.person_tags_edit.setValidator(self._root_tags_validator())
         self.person_tags_edit.setClearButtonEnabled(True)
         person_tags_layout.addWidget(person_tags_label)
         person_tags_layout.addWidget(self.person_tags_edit)
@@ -853,7 +857,9 @@ class SettingsDialog(QDialog):
         pet_tags_layout = QHBoxLayout()
         pet_tags_label = QLabel(UITexts.SETTINGS_PET_TAGS_LABEL)
         self.pet_tags_edit = QLineEdit()
-        self.pet_tags_edit.setPlaceholderText(UITexts.SETTINGS_PLACEHOLDER_TAGS)
+        self.pet_tags_edit.setPlaceholderText(
+            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+        self.pet_tags_edit.setValidator(self._root_tags_validator())
         self.pet_tags_edit.setClearButtonEnabled(True)
         pet_tags_layout.addWidget(pet_tags_label)
         pet_tags_layout.addWidget(self.pet_tags_edit)
@@ -913,7 +919,9 @@ class SettingsDialog(QDialog):
         body_tags_layout = QHBoxLayout()
         body_tags_label = QLabel(UITexts.SETTINGS_BODY_TAGS_LABEL)
         self.body_tags_edit = QLineEdit()
-        self.body_tags_edit.setPlaceholderText(UITexts.SETTINGS_PLACEHOLDER_TAGS)
+        self.body_tags_edit.setPlaceholderText(
+            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+        self.body_tags_edit.setValidator(self._root_tags_validator())
         self.body_tags_edit.setClearButtonEnabled(True)
         body_tags_layout.addWidget(body_tags_label)
         body_tags_layout.addWidget(self.body_tags_edit)
@@ -964,7 +972,9 @@ class SettingsDialog(QDialog):
         object_tags_layout = QHBoxLayout()
         object_tags_label = QLabel(UITexts.SETTINGS_OBJECT_TAGS_LABEL)
         self.object_tags_edit = QLineEdit()
-        self.object_tags_edit.setPlaceholderText(UITexts.SETTINGS_PLACEHOLDER_TAGS)
+        self.object_tags_edit.setPlaceholderText(
+            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+        self.object_tags_edit.setValidator(self._root_tags_validator())
         self.object_tags_edit.setClearButtonEnabled(True)
         object_tags_layout.addWidget(object_tags_label)
         object_tags_layout.addWidget(self.object_tags_edit)
@@ -1016,7 +1026,9 @@ class SettingsDialog(QDialog):
         landmark_tags_layout = QHBoxLayout()
         landmark_tags_label = QLabel(UITexts.SETTINGS_LANDMARK_TAGS_LABEL)
         self.landmark_tags_edit = QLineEdit()
-        self.landmark_tags_edit.setPlaceholderText(UITexts.SETTINGS_PLACEHOLDER_TAGS)
+        self.landmark_tags_edit.setPlaceholderText(
+            UITexts.SETTINGS_PLACEHOLDER_ROOT_TAGS)
+        self.landmark_tags_edit.setValidator(self._root_tags_validator())
         self.landmark_tags_edit.setClearButtonEnabled(True)
         landmark_tags_layout.addWidget(landmark_tags_label)
         landmark_tags_layout.addWidget(self.landmark_tags_edit)
@@ -1303,11 +1315,11 @@ class SettingsDialog(QDialog):
             "scan_hidden_files", SCANNER_SETTINGS_DEFAULTS.get("scan_hidden_files", False))
         self.scan_hidden_files_checkbox.setChecked(scan_hidden_files)
 
-        self.person_tags_edit.setText(person_tags)
-        self.pet_tags_edit.setText(pet_tags)
-        self.body_tags_edit.setText(body_tags)
-        self.object_tags_edit.setText(object_tags)
-        self.landmark_tags_edit.setText(landmark_tags)
+        self.person_tags_edit.setText(normalize_root_tags(person_tags))
+        self.pet_tags_edit.setText(normalize_root_tags(pet_tags))
+        self.body_tags_edit.setText(normalize_root_tags(body_tags))
+        self.object_tags_edit.setText(normalize_root_tags(object_tags))
+        self.landmark_tags_edit.setText(normalize_root_tags(landmark_tags))
 
         self.set_button_color(face_color)
         self.set_pet_button_color(pet_color)
@@ -1591,6 +1603,38 @@ class SettingsDialog(QDialog):
 
         self.downloader_thread.start()
 
+    def _validate_region_root_tags(self):
+        """Reject root tags assigned to more than one region type."""
+        edits = {
+            "person_tags": (self.person_tags_edit,
+                            UITexts.SETTINGS_PERSON_TAGS_LABEL),
+            "pet_tags": (self.pet_tags_edit, UITexts.SETTINGS_PET_TAGS_LABEL),
+            "body_tags": (self.body_tags_edit,
+                          UITexts.SETTINGS_BODY_TAGS_LABEL),
+            "object_tags": (self.object_tags_edit,
+                            UITexts.SETTINGS_OBJECT_TAGS_LABEL),
+            "landmark_tags": (self.landmark_tags_edit,
+                              UITexts.SETTINGS_LANDMARK_TAGS_LABEL),
+        }
+        duplicate = find_duplicate_region_root(
+            {key: edit.text() for key, (edit, _label) in edits.items()})
+        if duplicate is None:
+            return True
+        root, first_key, second_key = duplicate
+        QMessageBox.warning(
+            self,
+            UITexts.SETTINGS_REGION_TAGS_DUPLICATE_TITLE,
+            UITexts.SETTINGS_REGION_TAGS_DUPLICATE_TEXT.format(
+                tag=root,
+                first=edits[first_key][1].rstrip(":"),
+                second=edits[second_key][1].rstrip(":")))
+        edits[second_key][0].setFocus()
+        return False
+
+    def _root_tags_validator(self):
+        """Validator that rejects '/' so only root tags can be entered."""
+        return QRegularExpressionValidator(QRegularExpression(r"[^/]*"), self)
+
     def accept(self):
         """Saves settings and closes the dialog."""
         visible_tag_patterns = {
@@ -1613,6 +1657,9 @@ class SettingsDialog(QDialog):
                     edit.setFocus()
                     return
 
+        if not self._validate_region_root_tags():
+            return
+
         APP_CONFIG["scan_max_level"] = self.scan_max_level_spin.value()
         APP_CONFIG["scan_hidden_dirs"] = self.scan_hidden_dirs_checkbox.isChecked()
         APP_CONFIG["scan_hidden_files"] = self.scan_hidden_files_checkbox.isChecked()
@@ -1620,11 +1667,16 @@ class SettingsDialog(QDialog):
         APP_CONFIG["scan_batch_size"] = self.scan_batch_size_spin.value()
         if HAVE_BAGHEERASEARCH_LIB:
             APP_CONFIG["search_engine"] = self.search_engine_combo.currentData()
-        APP_CONFIG["person_tags"] = self.person_tags_edit.text()
-        APP_CONFIG["pet_tags"] = self.pet_tags_edit.text()
-        APP_CONFIG["body_tags"] = self.body_tags_edit.text()
-        APP_CONFIG["object_tags"] = self.object_tags_edit.text()
-        APP_CONFIG["landmark_tags"] = self.landmark_tags_edit.text()
+        APP_CONFIG["person_tags"] = normalize_root_tags(
+            self.person_tags_edit.text())
+        APP_CONFIG["pet_tags"] = normalize_root_tags(
+            self.pet_tags_edit.text())
+        APP_CONFIG["body_tags"] = normalize_root_tags(
+            self.body_tags_edit.text())
+        APP_CONFIG["object_tags"] = normalize_root_tags(
+            self.object_tags_edit.text())
+        APP_CONFIG["landmark_tags"] = normalize_root_tags(
+            self.landmark_tags_edit.text())
         APP_CONFIG["face_box_color"] = self.current_face_color
         APP_CONFIG["pet_box_color"] = self.current_pet_color
         APP_CONFIG["body_box_color"] = self.current_body_color

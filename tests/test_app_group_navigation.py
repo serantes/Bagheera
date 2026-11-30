@@ -80,7 +80,7 @@ def test_selected_thumbnail_marks_its_group_active():
             selectedIndexes=lambda: [selected_index]),
         proxy_model=model,
         _selected_group_names=set(),
-        _get_group_info=lambda path, mtime, rating: ("key-a", "group-a"),
+        _get_group_info=lambda path, mtime, rating, tags=None: ("key-a", "group-a"),
     )
 
     MainWindow._update_selected_group_names(window)
@@ -180,7 +180,7 @@ def test_group_selection_commands_affect_only_target_group(
         thumbnail_view=SimpleNamespace(
             isVisible=lambda: True,
             selectionModel=lambda: selection_model),
-        _get_group_info=lambda path, mtime, rating: (
+        _get_group_info=lambda path, mtime, rating, tags=None: (
             None, path.rsplit("/", 2)[1]),
     )
 
@@ -293,6 +293,7 @@ def test_metadata_edits_preserve_selection_after_filter_refresh(
         _suppress_updates=False,
         _visible_paths_cache=None,
         cache=SimpleNamespace(set_metadata=lambda *args: None),
+        _schedule_tag_regroup=lambda: None,
         _update_internal_data=lambda *args, **kwargs: None,
         update_tag_list=lambda: None,
         get_visible_image_paths=lambda: paths,
@@ -386,13 +387,14 @@ def test_scrubber_sections_use_visible_group_headers_and_thumbnails():
             group_by_month=False,
             group_by_year=False,
             group_by_rating=False,
+            group_by_tags=None,
             rowCount=model.rowCount,
             index=model.index,
             data=model.data,
         ),
         _is_grouped_view=lambda: True,
         _timeline_group_label=lambda group_name: group_name.rsplit("/", 1)[-1],
-        _get_group_info=lambda path, mtime, rating: (
+        _get_group_info=lambda path, mtime, rating, tags=None: (
             path.rsplit("/", 1)[0], path.rsplit("/", 1)[0]),
         thumbnail_scrubber=Scrubber(),
     )
@@ -471,6 +473,7 @@ def test_timeline_group_labels_match_grouping_mode(
         "group_by_month": False,
         "group_by_year": False,
         "group_by_rating": False,
+        "group_by_tags": None,
     }
     flags[grouping] = True
     window = SimpleNamespace(proxy_model=SimpleNamespace(**flags))

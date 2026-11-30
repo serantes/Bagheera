@@ -113,6 +113,121 @@ def save_app_config():
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")
 
 
+# Configuration keys holding the root tags of each region type, with the
+# root used when the setting is empty. The order sets the priority applied
+# when a root is repeated in several types (the first type keeps it).
+REGION_TAG_TYPES = (
+    ("person_tags", "Person"),
+    ("pet_tags", "Pet"),
+    ("body_tags", "Body"),
+    ("object_tags", "Object"),
+    ("landmark_tags", "Landmark"),
+)
+REGION_ROOT_TAG_KEYS = tuple(key for key, _default in REGION_TAG_TYPES)
+
+
+def normalize_root_tags(value):
+    """Return a comma-separated list of unique top-level tags.
+
+    Region tag settings only accept root tags. Any hierarchical entry such
+    as ``People/Family`` is reduced to its first level (``People``) so that
+    configurations saved before this restriction keep working.
+    """
+    if not isinstance(value, str):
+        return ""
+    roots = []
+    for entry in value.split(","):
+        levels = [level.strip() for level in entry.split("/") if level.strip()]
+        if levels and levels[0] not in roots:
+            roots.append(levels[0])
+    return ", ".join(roots)
+
+
+def _split_roots(value):
+    return [root.strip() for root in normalize_root_tags(value).split(",")
+            if root.strip()]
+
+
+def remove_duplicate_region_roots(config):
+    """Remove roots configured in more than one region type, in place.
+
+    A root tag can only belong to one region type. Following the order of
+    ``REGION_TAG_TYPES``, the first type that lists a root keeps it and it
+    is dropped from the others.
+
+    Returns:
+        list: ``(root, key)`` pairs that were removed.
+    """
+    seen = set()
+    removed = []
+    for key in REGION_ROOT_TAG_KEYS:
+        value = config.get(key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        kept = []
+        for root in _split_roots(value):
+            if root in seen:
+                removed.append((root, key))
+            else:
+                seen.add(root)
+                kept.append(root)
+        config[key] = ", ".join(kept)
+    return removed
+
+
+def find_duplicate_region_root(values):
+    """Return ``(root, first_key, second_key)`` for the first repeated root.
+
+    ``values`` maps each region tag key to its raw setting. Empty settings
+    use the type's default root, as the rest of the application does.
+    Returns ``None`` when every root belongs to a single type.
+    """
+    owners = {}
+    for key, default in REGION_TAG_TYPES:
+        for root in _split_roots(values.get(key, "")) or [default]:
+            if root in owners and owners[root] != key:
+                return root, owners[root], key
+            owners.setdefault(root, key)
+    return None
+
+
+def get_region_roots(config_key, config=None):
+    """Return the effective root tags of a region type.
+
+    An empty setting falls back to the type's default root. Roots already
+    owned by a type listed earlier in ``REGION_TAG_TYPES`` are skipped.
+    """
+    config = APP_CONFIG if config is None else config
+    owned = set()
+    for key, default in REGION_TAG_TYPES:
+        roots = [root for root in
+                 (_split_roots(config.get(key, "")) or [default])
+                 if root not in owned]
+        if key == config_key:
+            return roots
+        owned.update(roots)
+    return []
+
+
+def deepest_region_tags(tags, roots):
+    """Return the deepest tags that belong to ``roots``, sorted.
+
+    A tag belongs to a root when it is the root itself or lies below it. A
+    tag is discarded when another tag of the same set lies below it, so
+    ``Person`` and ``Person/Family`` disappear in favour of
+    ``Person/Family/Juan``. The result is sorted alphabetically, ignoring
+    case.
+    """
+    if not tags or not roots:
+        return ()
+    matching = {tag for tag in tags
+                if any(tag == root or tag.startswith(root + "/")
+                       for root in roots)}
+    deepest = [tag for tag in matching
+               if not any(other.startswith(tag + "/") for other in matching)]
+    return tuple(sorted(deepest, key=lambda tag: (tag.casefold(), tag)))
+
+
 # --- CONFIGURATION LOADING ---
 def load_app_config():
     """Loads the main application configuration from the JSON file."""
@@ -125,6 +240,11 @@ def load_app_config():
             # Default values for session properties must be restored.
             loaded_config["next_region_type"] = "Face"
             loaded_config["last_region_name"] = ""
+
+            for key in REGION_ROOT_TAG_KEYS:
+                if key in loaded_config:
+                    loaded_config[key] = normalize_root_tags(loaded_config[key])
+            remove_duplicate_region_roots(loaded_config)
 
             return loaded_config
     except (json.JSONDecodeError, OSError):
@@ -741,6 +861,15 @@ _UI_TEXTS = {
             "July", "August", "September", "October", "November", "December",
         ),
         "GROUP_BY_RATING_FORMAT": "{stars} Stars",
+        "VIEW_MODE_TAGS_PERSON": "Separate by Person",
+        "VIEW_MODE_TAGS_PET": "Separate by Pet",
+        "VIEW_MODE_TAGS_BODY": "Separate by Body",
+        "VIEW_MODE_TAGS_OBJECT": "Separate by Object",
+        "VIEW_MODE_TAGS_LANDMARK": "Separate by Landmark",
+        "GROUP_BY_TAG_UNCLASSIFIED": "Unclassified",
+        "SETTINGS_REGION_TAGS_DUPLICATE_TITLE": "Duplicated root tag",
+        "SETTINGS_REGION_TAGS_DUPLICATE_TEXT": "The root tag '{tag}' is set in both {first} and {second}. "
+        "A root tag can only belong to one region type.",
         "LOADING_SCAN": "Loading... {} / {}",
         "SHUTTING_DOWN": "Shutting down...",
         "LOADED_PARTIAL": "Loaded {} / {}",
@@ -1037,7 +1166,8 @@ _UI_TEXTS = {
         "SETTINGS_PET_ENGINE_LABEL": "Pet Detection Engine:",
         "SETTINGS_PET_COLOR_LABEL": "Pet box color:",
         "SETTINGS_PET_HISTORY_COUNT_LABEL": "Max pet history:",
-        "SETTINGS_PET_TAGS_TOOLTIP": "Default tags for pets, separated by commas.",
+        "SETTINGS_PET_TAGS_TOOLTIP": "Root tags for pets, "
+        "separated by commas. Top-level tags only, without '/'.",
         "SETTINGS_PET_ENGINE_TOOLTIP": "Library used for pet detection.",
         "SETTINGS_PET_COLOR_TOOLTIP": "Color of the bounding box drawn around "
         "detected pets.",
@@ -1052,7 +1182,8 @@ _UI_TEXTS = {
         "SETTINGS_BODY_ENGINE_LABEL": "Body Detection Engine:",
         "SETTINGS_BODY_COLOR_LABEL": "Body box color:",
         "SETTINGS_BODY_HISTORY_COUNT_LABEL": "Max body history:",
-        "SETTINGS_BODY_TAGS_TOOLTIP": "Default tags for bodies, separated by commas.",
+        "SETTINGS_BODY_TAGS_TOOLTIP": "Root tags for bodies, "
+        "separated by commas. Top-level tags only, without '/'.",
         "SETTINGS_BODY_ENGINE_TOOLTIP": "Library used for body detection.",
         "SETTINGS_BODY_COLOR_TOOLTIP": "Color of the bounding box drawn around "
         "detected bodies.",
@@ -1062,8 +1193,8 @@ _UI_TEXTS = {
         "SETTINGS_OBJECT_ENGINE_LABEL": "Object Detection Engine:",
         "SETTINGS_OBJECT_COLOR_LABEL": "Object box color:",
         "SETTINGS_OBJECT_HISTORY_COUNT_LABEL": "Max object history:",
-        "SETTINGS_OBJECT_TAGS_TOOLTIP": "Default tags for objects, separated by "
-        "commas.",
+        "SETTINGS_OBJECT_TAGS_TOOLTIP": "Root tags for objects, "
+        "separated by commas. Top-level tags only, without '/'.",
         "SETTINGS_OBJECT_ENGINE_TOOLTIP": "Library used for object detection.",
         "SETTINGS_OBJECT_COLOR_TOOLTIP": "Color of the bounding box drawn around "
         "objects.",
@@ -1073,8 +1204,8 @@ _UI_TEXTS = {
         "SETTINGS_LANDMARK_ENGINE_LABEL": "Landmark Detection Engine:",
         "SETTINGS_LANDMARK_COLOR_LABEL": "Landmark box color:",
         "SETTINGS_LANDMARK_HISTORY_COUNT_LABEL": "Max landmark history:",
-        "SETTINGS_LANDMARK_TAGS_TOOLTIP": "Default tags for landmarks, separated "
-        "by commas.",
+        "SETTINGS_LANDMARK_TAGS_TOOLTIP": "Root tags for landmarks, "
+        "separated by commas. Top-level tags only, without '/'.",
         "SETTINGS_LANDMARK_ENGINE_TOOLTIP": "Library used for landmark detection.",
         "SETTINGS_LANDMARK_COLOR_TOOLTIP": "Color of the bounding box drawn around "
         "landmarks.",
@@ -1120,7 +1251,8 @@ _UI_TEXTS = {
         "SETTINGS_SCAN_HIDDEN_FILES_LABEL": "Scan hidden files",
         "SETTINGS_SCAN_HIDDEN_FILES_TOOLTIP": "If enabled, files whose name starts with "
         "'.' will be included in the scan results.",
-        "SETTINGS_PERSON_TAGS_TOOLTIP": "Default tags for people, separated by commas.",
+        "SETTINGS_PERSON_TAGS_TOOLTIP": "Root tags for people, "
+        "separated by commas. Top-level tags only, without '/'.",
         "SETTINGS_FACE_ENGINE_TOOLTIP": "Library used for face detection (MediaPipe "
         "recommended).",
         "SETTINGS_FACE_COLOR_TOOLTIP": "Color of the bounding box drawn around "
@@ -1206,6 +1338,7 @@ _UI_TEXTS = {
         "MENU_TOGGLE_MAIN_WINDOW": "Show/Hide Main Window",
         "LOADING_DATA": "Loading data...",
         "SETTINGS_PLACEHOLDER_TAGS": "tag1, tag2, tag3/subtag",
+        "SETTINGS_PLACEHOLDER_ROOT_TAGS": "tag1, tag2",
         "THUMBNAILS_GENERATE_PROGRESS": "Generating {}px thumbnails: {}/{}",
         "THUMBNAILS_REGENERATE_PROGRESS": "Regenerating thumbnail: {}/{}",
         "SHORTCUTS_TITLE": "Keyboard Shortcuts",
@@ -1610,6 +1743,15 @@ _UI_TEXTS = {
             "Diciembre",
         ),
         "GROUP_BY_RATING_FORMAT": "{stars} Estrellas",
+        "VIEW_MODE_TAGS_PERSON": "Separar por Persona",
+        "VIEW_MODE_TAGS_PET": "Separar por Mascota",
+        "VIEW_MODE_TAGS_BODY": "Separar por Cuerpo",
+        "VIEW_MODE_TAGS_OBJECT": "Separar por Objeto",
+        "VIEW_MODE_TAGS_LANDMARK": "Separar por Lugar",
+        "GROUP_BY_TAG_UNCLASSIFIED": "Sin clasificar",
+        "SETTINGS_REGION_TAGS_DUPLICATE_TITLE": "Etiqueta raíz duplicada",
+        "SETTINGS_REGION_TAGS_DUPLICATE_TEXT": "La etiqueta raíz '{tag}' está en {first} y en {second}. "
+        "Una etiqueta raíz solo puede pertenecer a un tipo de región.",
         "SHUTTING_DOWN": "Cerrando...",
         "LOADED_PARTIAL": "Cargadas {} / {}",
         "HIGH_RES_GENERATED": "Miniaturas de alta resolución generadas.",
@@ -1913,8 +2055,8 @@ _UI_TEXTS = {
         "SETTINGS_PET_ENGINE_LABEL": "Motor de detección de mascotas:",
         "SETTINGS_PET_COLOR_LABEL": "Color del recuadro de mascota:",
         "SETTINGS_PET_HISTORY_COUNT_LABEL": "Máximo historial de mascotas:",
-        "SETTINGS_PET_TAGS_TOOLTIP": "Etiquetas predeterminadas para mascotas, "
-        "separadas por comas.",
+        "SETTINGS_PET_TAGS_TOOLTIP": "Etiquetas raíz para mascotas, "
+        "separadas por comas. Solo etiquetas de primer nivel, sin '/'.",
         "SETTINGS_PET_ENGINE_TOOLTIP": "Librería utilizada para la detección de "
         "mascotas.",
         "SETTINGS_PET_COLOR_TOOLTIP": "Color del cuadro delimitador dibujado "
@@ -1930,8 +2072,8 @@ _UI_TEXTS = {
         "SETTINGS_BODY_ENGINE_LABEL": "Motor de detección de cuerpos:",
         "SETTINGS_BODY_COLOR_LABEL": "Color del recuadro de cuerpo:",
         "SETTINGS_BODY_HISTORY_COUNT_LABEL": "Máximo historial de cuerpos:",
-        "SETTINGS_BODY_TAGS_TOOLTIP": "Etiquetas predeterminadas para cuerpos, "
-        "separadas por comas.",
+        "SETTINGS_BODY_TAGS_TOOLTIP": "Etiquetas raíz para cuerpos, "
+        "separadas por comas. Solo etiquetas de primer nivel, sin '/'.",
         "SETTINGS_BODY_ENGINE_TOOLTIP": "Librería utilizada para la detección de "
         "cuerpos.",
         "SETTINGS_BODY_COLOR_TOOLTIP": "Color del cuadro delimitador dibujado "
@@ -1942,8 +2084,8 @@ _UI_TEXTS = {
         "SETTINGS_OBJECT_ENGINE_LABEL": "Motor de detección de objetos:",
         "SETTINGS_OBJECT_COLOR_LABEL": "Color del recuadro de objeto:",
         "SETTINGS_OBJECT_HISTORY_COUNT_LABEL": "Máximo historial de objetos:",
-        "SETTINGS_OBJECT_TAGS_TOOLTIP": "Etiquetas predeterminadas para objetos, "
-        "separadas por comas.",
+        "SETTINGS_OBJECT_TAGS_TOOLTIP": "Etiquetas raíz para objetos, "
+        "separadas por comas. Solo etiquetas de primer nivel, sin '/'.",
         "SETTINGS_OBJECT_ENGINE_TOOLTIP": "Librería utilizada para la detección "
         "de objetos.",
         "SETTINGS_OBJECT_COLOR_TOOLTIP": "Color del cuadro delimitador dibujado "
@@ -1954,8 +2096,8 @@ _UI_TEXTS = {
         "SETTINGS_LANDMARK_ENGINE_LABEL": "Motor de detección de lugares:",
         "SETTINGS_LANDMARK_COLOR_LABEL": "Color del recuadro de lugar:",
         "SETTINGS_LANDMARK_HISTORY_COUNT_LABEL": "Máximo historial de lugares:",
-        "SETTINGS_LANDMARK_TAGS_TOOLTIP": "Etiquetas predeterminadas para "
-        "lugares/monumentos, separadas por comas.",
+        "SETTINGS_LANDMARK_TAGS_TOOLTIP": "Etiquetas raíz para lugares/monumentos, "
+        "separadas por comas. Solo etiquetas de primer nivel, sin '/'.",
         "SETTINGS_LANDMARK_ENGINE_TOOLTIP": "Librería utilizada para la detección "
         "de lugares.",
         "SETTINGS_LANDMARK_COLOR_TOOLTIP": "Color del cuadro delimitador dibujado "
@@ -2000,8 +2142,8 @@ _UI_TEXTS = {
         "SETTINGS_SCAN_HIDDEN_FILES_LABEL": "Escanear ficheros ocultos",
         "SETTINGS_SCAN_HIDDEN_FILES_TOOLTIP": "Si está activado, los ficheros cuyo "
         "nombre comienza con '.' serán incluidos en los resultados del escaneo.",
-        "SETTINGS_PERSON_TAGS_TOOLTIP": "Etiquetas predeterminadas para personas, "
-        "separadas por comas.",
+        "SETTINGS_PERSON_TAGS_TOOLTIP": "Etiquetas raíz para personas, "
+        "separadas por comas. Solo etiquetas de primer nivel, sin '/'.",
         "SETTINGS_FACE_ENGINE_TOOLTIP": "Librería utilizada para la detección de "
         "rostros (se recomienda MediaPipe).",
         "SETTINGS_FACE_COLOR_TOOLTIP": "Color del cuadro delimitador dibujado "
@@ -2091,6 +2233,7 @@ _UI_TEXTS = {
         "MENU_TOGGLE_MAIN_WINDOW": "Mostrar/Ocultar ventana principal",
         "LOADING_DATA": "Cargando datos...",
         "SETTINGS_PLACEHOLDER_TAGS": "etiqueta1, etiqueta2, carpeta/etiqueta",
+        "SETTINGS_PLACEHOLDER_ROOT_TAGS": "etiqueta1, etiqueta2",
         "THUMBNAILS_GENERATE_PROGRESS": "Generando miniaturas de {}px: {}/{}",
         "THUMBNAILS_REGENERATE_PROGRESS": "Regenerando miniatura: {}/{}",
         "MENU_SHOW_SHORTCUTS": "Configurar Atajos de Teclado...",
@@ -2489,6 +2632,15 @@ _UI_TEXTS = {
             "Decembro",
         ),
         "GROUP_BY_RATING_FORMAT": "{stars} Estrelas",
+        "VIEW_MODE_TAGS_PERSON": "Separar por Persoa",
+        "VIEW_MODE_TAGS_PET": "Separar por Mascota",
+        "VIEW_MODE_TAGS_BODY": "Separar por Corpo",
+        "VIEW_MODE_TAGS_OBJECT": "Separar por Obxecto",
+        "VIEW_MODE_TAGS_LANDMARK": "Separar por Lugar",
+        "GROUP_BY_TAG_UNCLASSIFIED": "Sen clasificar",
+        "SETTINGS_REGION_TAGS_DUPLICATE_TITLE": "Etiqueta raíz duplicada",
+        "SETTINGS_REGION_TAGS_DUPLICATE_TEXT": "A etiqueta raíz '{tag}' está en {first} e en {second}. "
+        "Unha etiqueta raíz só pode pertencer a un tipo de rexión.",
         "SHUTTING_DOWN": "Pechando...",
         "LOADED_PARTIAL": "Cargadas {} / {}",
         "HIGH_RES_GENERATED": "Miniaturas de alta resolución xeradas.",
@@ -2791,8 +2943,8 @@ _UI_TEXTS = {
         "SETTINGS_PET_ENGINE_LABEL": "Motor de detección de mascotas:",
         "SETTINGS_PET_COLOR_LABEL": "Cor do cadro de mascota:",
         "SETTINGS_PET_HISTORY_COUNT_LABEL": "Máximo historial de mascotas:",
-        "SETTINGS_PET_TAGS_TOOLTIP": "Etiquetas predeterminadas para mascotas, "
-        "separadas por comas.",
+        "SETTINGS_PET_TAGS_TOOLTIP": "Etiquetas raíz para mascotas, "
+        "separadas por comas. Só etiquetas de primeiro nivel, sen '/'.",
         "SETTINGS_PET_ENGINE_TOOLTIP": "Libraría utilizada para a detección de "
         "mascotas.",
         "SETTINGS_PET_COLOR_TOOLTIP": "Cor do cadro delimitador debuxado arredor "
@@ -2808,8 +2960,8 @@ _UI_TEXTS = {
         "SETTINGS_BODY_ENGINE_LABEL": "Motor de detección de corpos:",
         "SETTINGS_BODY_COLOR_LABEL": "Cor do cadro de corpo:",
         "SETTINGS_BODY_HISTORY_COUNT_LABEL": "Máximo historial de corpos:",
-        "SETTINGS_BODY_TAGS_TOOLTIP": "Etiquetas predeterminadas para corpos, "
-        "separadas por comas.",
+        "SETTINGS_BODY_TAGS_TOOLTIP": "Etiquetas raíz para corpos, "
+        "separadas por comas. Só etiquetas de primeiro nivel, sen '/'.",
         "SETTINGS_BODY_ENGINE_TOOLTIP": "Libraría utilizada para a detección de "
         "corpos.",
         "SETTINGS_BODY_COLOR_TOOLTIP": "Cor do cadro delimitador debuxado arredor "
@@ -2820,8 +2972,8 @@ _UI_TEXTS = {
         "SETTINGS_OBJECT_ENGINE_LABEL": "Motor de detección de obxectos:",
         "SETTINGS_OBJECT_COLOR_LABEL": "Cor do cadro de obxecto:",
         "SETTINGS_OBJECT_HISTORY_COUNT_LABEL": "Máximo historial de obxectos:",
-        "SETTINGS_OBJECT_TAGS_TOOLTIP": "Etiquetas predeterminadas para obxectos, "
-        "separadas por comas.",
+        "SETTINGS_OBJECT_TAGS_TOOLTIP": "Etiquetas raíz para obxectos, "
+        "separadas por comas. Só etiquetas de primeiro nivel, sen '/'.",
         "SETTINGS_OBJECT_ENGINE_TOOLTIP": "Libraría utilizada para a detección de "
         "obxectos.",
         "SETTINGS_OBJECT_COLOR_TOOLTIP": "Cor do cadro delimitador debuxado arredor "
@@ -2832,8 +2984,8 @@ _UI_TEXTS = {
         "SETTINGS_LANDMARK_ENGINE_LABEL": "Motor de detección de lugares:",
         "SETTINGS_LANDMARK_COLOR_LABEL": "Cor do cadro de lugar:",
         "SETTINGS_LANDMARK_HISTORY_COUNT_LABEL": "Máximo historial de lugares:",
-        "SETTINGS_LANDMARK_TAGS_TOOLTIP": "Etiquetas predeterminadas para "
-        "lugares/monumentos, separadas por comas.",
+        "SETTINGS_LANDMARK_TAGS_TOOLTIP": "Etiquetas raíz para lugares/monumentos, "
+        "separadas por comas. Só etiquetas de primeiro nivel, sen '/'.",
         "SETTINGS_LANDMARK_ENGINE_TOOLTIP": "Libraría utilizada para a detección "
         "de lugares.",
         "SETTINGS_LANDMARK_COLOR_TOOLTIP": "Cor do cadro delimitador debuxado "
@@ -2878,8 +3030,8 @@ _UI_TEXTS = {
         "SETTINGS_SCAN_HIDDEN_FILES_LABEL": "Escanear ficheiros ocultos",
         "SETTINGS_SCAN_HIDDEN_FILES_TOOLTIP": "Se está activado, os ficheiros cuxo "
         "nome comeza con '.' serán incluídos nos resultados do escaneo.",
-        "SETTINGS_PERSON_TAGS_TOOLTIP": "Etiquetas predeterminadas para persoas, "
-        "separadas por comas.",
+        "SETTINGS_PERSON_TAGS_TOOLTIP": "Etiquetas raíz para persoas, "
+        "separadas por comas. Só etiquetas de primeiro nivel, sen '/'.",
         "SETTINGS_FACE_ENGINE_TOOLTIP": "Libraría utilizada para a detección de "
         "rostros (recoméndase MediaPipe).",
         "SETTINGS_FACE_COLOR_TOOLTIP": "Cor do cadro delimitador debuxado arredor dos "
@@ -2968,6 +3120,7 @@ _UI_TEXTS = {
         "MENU_TOGGLE_MAIN_WINDOW": "Amosar/Ocultar xanela principal",
         "LOADING_DATA": "Cargando datos...",
         "SETTINGS_PLACEHOLDER_TAGS": "etiqueta1, etiqueta2, cartafol/etiqueta",
+        "SETTINGS_PLACEHOLDER_ROOT_TAGS": "etiqueta1, etiqueta2",
         "THUMBNAILS_GENERATE_PROGRESS": "Xerando miniaturas de {}px: {}/{}",
         "THUMBNAILS_REGENERATE_PROGRESS": "Rexerando miniatura: {}/{}",
         "SAVE_CROP_TITLE": "Gardar Imaxe Recortada",

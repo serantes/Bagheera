@@ -78,7 +78,7 @@ from .constants import (
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES, XATTR_NAME,
     UITexts, save_app_config, PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
-    GROUP_NAME_ROLE, GPS_STATUS_ROLE
+    GROUP_NAME_ROLE, GPS_STATUS_ROLE, deepest_region_tags, get_region_roots
 )
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
@@ -216,6 +216,21 @@ def _get_item_data(window, path):
     """The found_items_data tuple for `path`, or None."""
     index = _find_item_data_index(window, path)
     return None if index is None else window.found_items_data[index]
+
+
+# View mode combo values that group by region tags, mapped to the setting
+# holding the root tags of that region type.
+VIEW_MODE_TAG_KEYS = {
+    "tags_person": "person_tags",
+    "tags_pet": "pet_tags",
+    "tags_body": "body_tags",
+    "tags_object": "object_tags",
+    "tags_landmark": "landmark_tags",
+}
+# Separator between the tags of a combination group name.
+TAG_GROUP_SEPARATOR = " + "
+# Sort key of the unclassified group: sorts after any tag combination.
+TAG_GROUP_UNCLASSIFIED_KEY = "\uffff"
 
 
 class ShortcutHelpDialog(QDialog):
@@ -1328,12 +1343,23 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
         self.group_by_month = False
         self.group_by_year = False
         self.group_by_rating = False
+        # Region tag setting key (e.g. "person_tags") when grouping by tags,
+        # and the effective root tags of that region type.
+        self.group_by_tags = None
+        self.group_tag_roots = ()
         self.collapsed_groups = set()
 
         # Optimization: Pre-calculate tag filter results
         self._tag_matching_paths = set()
         self._tag_filter_active = False
         self._last_tag_criteria = None  # (frozenset(inc), frozenset(exc), mode)
+
+    def is_grouped(self):
+        """Return whether any grouping mode is active."""
+        return bool(self.group_by_folder or self.group_by_day or
+                    self.group_by_week or self.group_by_month or
+                    self.group_by_year or self.group_by_rating or
+                    self.group_by_tags)
 
     def _tokenize(self, text):
         """Splits text into words for indexing."""
@@ -1518,17 +1544,13 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
         index = self.sourceModel().index(source_row, 0, source_parent)
         item_type = index.data(ITEM_TYPE_ROLE)
         if item_type in ("directory", "parent_directory"):
-            return not (self.group_by_folder or self.group_by_day or
-                        self.group_by_week or self.group_by_month or
-                        self.group_by_year or self.group_by_rating)
+            return not self.is_grouped()
 
         path = index.data(PATH_ROLE)
 
         if not path:
             if item_type == 'header':
-                return (self.group_by_folder or self.group_by_day or
-                        self.group_by_week or self.group_by_month or
-                        self.group_by_year or self.group_by_rating)
+                return self.is_grouped()
             return False
 
         if self.excluded_extensions and \
@@ -1548,7 +1570,8 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
         if self.main_win and self.collapsed_groups:
             mtime = index.data(MTIME_ROLE)
             rating = index.data(RATING_ROLE)
-            _, group_name = self.main_win._get_group_info(path, mtime, rating)
+            _, group_name = self.main_win._get_group_info(
+                path, mtime, rating, index.data(TAGS_ROLE))
             if group_name in self.collapsed_groups:
                 return False
 
@@ -1720,6 +1743,8 @@ class MainWindow(QMainWindow):
         self._open_with_cache = {}  # Cache for mime_type -> list of app info
         self._app_info_cache = {}  # Cache for desktop_file_id
         self._group_info_cache = {}
+        # (roots, tags) -> deepest region tags, for tag grouping modes
+        self._tag_group_cache = {}
         self._group_header_rows_cache = None
         self._selected_group_names = set()
         self._visible_paths_cache = None  # Cache for visible image paths
@@ -1869,7 +1894,12 @@ class MainWindow(QMainWindow):
                 (UITexts.VIEW_MODE_WEEK, "week"),
                 (UITexts.VIEW_MODE_MONTH, "month"),
                 (UITexts.VIEW_MODE_YEAR, "year"),
-                (UITexts.VIEW_MODE_RATING, "rating")]:
+                (UITexts.VIEW_MODE_RATING, "rating"),
+                (UITexts.VIEW_MODE_TAGS_PERSON, "tags_person"),
+                (UITexts.VIEW_MODE_TAGS_PET, "tags_pet"),
+                (UITexts.VIEW_MODE_TAGS_BODY, "tags_body"),
+                (UITexts.VIEW_MODE_TAGS_OBJECT, "tags_object"),
+                (UITexts.VIEW_MODE_TAGS_LANDMARK, "tags_landmark")]:
             self.view_mode_combo.addItem(text, value)
         self.view_mode_combo.setFocusPolicy(Qt.NoFocus)
         self.view_mode_combo.currentIndexChanged.connect(self.on_view_mode_changed)
@@ -3106,6 +3136,12 @@ class MainWindow(QMainWindow):
             self.thread_pool_manager.update_default_thread_count()
             self.thumbnail_view.updateGeometries()
             self.thumbnail_view.viewport().update()
+            if self.proxy_model.group_by_tags:
+                # Region root tags may have changed: regroup from scratch.
+                self._group_info_cache.clear()
+                self._tag_group_cache.clear()
+                self.proxy_model.collapsed_groups.clear()
+                self.rebuild_view(full_reset=True)
             self._update_section_scrubber_visibility()
 
     def open_sidebar_tab(self, widget):
@@ -3400,12 +3436,7 @@ class MainWindow(QMainWindow):
         match_mode = self.proxy_model.match_mode
         collapsed_groups = self.proxy_model.collapsed_groups
 
-        is_grouped = (self.proxy_model.group_by_folder or
-                      self.proxy_model.group_by_day or
-                      self.proxy_model.group_by_week or
-                      self.proxy_model.group_by_month or
-                      self.proxy_model.group_by_year or
-                      self.proxy_model.group_by_rating)
+        is_grouped = self._is_grouped_view()
 
         excluded_extensions = self.proxy_model.excluded_extensions
         tag_filter_active = bool(include_tags or exclude_tags)
@@ -3416,7 +3447,8 @@ class MainWindow(QMainWindow):
 
             if is_grouped and collapsed_groups:
                 # Check collapsed groups
-                _, group_name = self._get_group_info(path, item[2], item[4])
+                _, group_name = self._get_group_info(
+                    path, item[2], item[4], item[3])
                 if group_name in collapsed_groups:
                     continue
 
@@ -4540,6 +4572,7 @@ class MainWindow(QMainWindow):
             self._reset_extension_filter_list()
             self._set_thumbnail_model()
             self.found_items_data = []
+            self._visible_paths_cache = None
             self._path_to_model_index.clear()
             self._known_paths.clear()
             self._group_info_cache.clear()
@@ -4815,6 +4848,10 @@ class MainWindow(QMainWindow):
 
         if unique_batch:
             self.found_items_data.extend(unique_batch)
+            # The new paths are already known: a stale visible list would
+            # make them look filtered out and move open viewers away from
+            # their image (see update_viewers_filter).
+            self._visible_paths_cache = None
             self._update_extension_filter_list(
                 item[0] for item in unique_batch)
 
@@ -4918,12 +4955,15 @@ class MainWindow(QMainWindow):
 
         return False
 
-    def _get_group_info(self, path, mtime, rating):
+    def _get_group_info(self, path, mtime, rating, tags=None):
         """Calculates the grouping key and display name for a file with optimized
         caching."""
         # Determine resolution criteria for shared caching across all files in same
         # group
-        if self.proxy_model.group_by_folder:
+        if self.proxy_model.group_by_tags:
+            crit = self._tag_group_criteria(tags)
+            mode = 'T'
+        elif self.proxy_model.group_by_folder:
             crit = os.path.dirname(path)
             mode = 'F'
         elif self.proxy_model.group_by_rating:
@@ -4956,6 +4996,8 @@ class MainWindow(QMainWindow):
         # Perform actual calculation
         if mode == 'F':
             res = (crit, crit)
+        elif mode == 'T':
+            res = self._tag_group_info(crit)
         elif mode == 'R':
             res = (str(crit), UITexts.GROUP_BY_RATING_FORMAT.format(stars=crit))
         else:
@@ -4974,6 +5016,43 @@ class MainWindow(QMainWindow):
 
         self._group_info_cache[shared_key] = res
         return res
+
+    def _tag_group_criteria(self, tags):
+        """Return the deepest region tags of a file for the active tag mode."""
+        roots = self.proxy_model.group_tag_roots
+        key = (roots, tuple(tags) if tags else ())
+        crit = self._tag_group_cache.get(key)
+        if crit is None:
+            crit = deepest_region_tags(key[1], roots)
+            self._tag_group_cache[key] = crit
+        return crit
+
+    @staticmethod
+    def _tag_group_info(crit):
+        """Return the (sort key, display name) of a tag combination group.
+
+        Combinations are ordered alphabetically, ignoring case, and the
+        unclassified group always goes last.
+        """
+        if not crit:
+            return (TAG_GROUP_UNCLASSIFIED_KEY,
+                    UITexts.GROUP_BY_TAG_UNCLASSIFIED)
+        sort_key = "\x00".join(f"{tag.casefold()}\x01{tag}" for tag in crit)
+        return (sort_key, TAG_GROUP_SEPARATOR.join(crit))
+
+    def _apply_group_mode(self, index):
+        """Set the proxy grouping flags for a view mode combo index."""
+        proxy = self.proxy_model
+        proxy.group_by_folder = (index == 1)
+        proxy.group_by_day = (index == 2)
+        proxy.group_by_week = (index == 3)
+        proxy.group_by_month = (index == 4)
+        proxy.group_by_year = (index == 5)
+        proxy.group_by_rating = (index == 6)
+        tag_key = VIEW_MODE_TAG_KEYS.get(self.view_mode_combo.itemData(index))
+        proxy.group_by_tags = tag_key
+        proxy.group_tag_roots = (tuple(get_region_roots(tag_key))
+                                 if tag_key else ())
 
     def _find_sorted_index_in_data(self, new_item_data):
         """Finds the correct index to insert an item to keep found_items_data sorted."""
@@ -5017,7 +5096,7 @@ class MainWindow(QMainWindow):
 
     def _is_reverse_group_order(self):
         """Return whether grouped items should be ordered in reverse."""
-        if self.proxy_model.group_by_folder:
+        if self.proxy_model.group_by_folder or self.proxy_model.group_by_tags:
             return False
 
         is_date_grouped = (
@@ -5048,12 +5127,7 @@ class MainWindow(QMainWindow):
             self._model_update_timer.stop()
 
             # Update proxy model flags to ensure they match the UI state
-            self.proxy_model.group_by_folder = (index == 1)
-            self.proxy_model.group_by_day = (index == 2)
-            self.proxy_model.group_by_week = (index == 3)
-            self.proxy_model.group_by_month = (index == 4)
-            self.proxy_model.group_by_year = (index == 5)
-            self.proxy_model.group_by_rating = (index == 6)
+            self._apply_group_mode(index)
 
             is_grouped = index > 0
             self.thumbnail_view.setUniformItemSizes(not is_grouped)
@@ -5086,6 +5160,7 @@ class MainWindow(QMainWindow):
                 return mtime if mtime is not None else 0
 
             self.found_items_data.sort(key=user_sort_key, reverse=rev)
+            self._visible_paths_cache = None
 
             # 3. Rebuild the model. Disable view updates for a massive performance
             # boost.
@@ -5140,19 +5215,26 @@ class MainWindow(QMainWindow):
                 local_memo = {}
                 # Cache grouping flags to avoid property lookups in loop
                 g_folder = self.proxy_model.group_by_folder
+                g_tags = self.proxy_model.group_by_tags
 
                 for item in self.found_items_data:
                     # item structure: (path, qi, mtime, tags, rating, inode, dev)
-                    path, _, mtime, _, rating, _, _ = item
+                    path, _, mtime, tags, rating, _, _ = item
 
-                    # Local cache key: path for folders, (int_mtime, rating) for others
-                    m_key = path if g_folder else (int(mtime) if mtime else 0, rating)
+                    # Local cache key: path for folders, tags for tag groups,
+                    # (int_mtime, rating) for others
+                    if g_folder:
+                        m_key = path
+                    elif g_tags:
+                        m_key = tuple(tags) if tags else ()
+                    else:
+                        m_key = (int(mtime) if mtime else 0, rating)
 
                     if m_key in local_memo:
                         stable_key, display_name = local_memo[m_key]
                     else:
                         stable_key, display_name = self._get_group_info(
-                            path, mtime, rating)
+                            path, mtime, rating, tags)
                         local_memo[m_key] = (stable_key, display_name)
 
                     # Use empty string for None keys to ensure sortability
@@ -5165,6 +5247,7 @@ class MainWindow(QMainWindow):
 
                 # Update master list to reflect the new group order
                 self.found_items_data = [x[2] for x in decorated_data]
+                self._visible_paths_cache = None
 
                 # 3. Group and Insert
                 for _, group_iter in groupby(decorated_data, key=lambda x: x[0]):
@@ -5259,10 +5342,7 @@ class MainWindow(QMainWindow):
 
                     if found_model_row != -1:
                         # Move existing row to current position.
-                        # Persistent indices and selection model will update
-                        # automatically.
-                        self.thumbnail_model.moveRow(QModelIndex(), found_model_row,
-                                                     QModelIndex(), model_idx)
+                        self._move_thumbnail_model_row(found_model_row, model_idx)
                         if isinstance(target, tuple) and target[0] == 'HEADER':
                             _, (_, header_text, _) = target
                             moved_item = self.thumbnail_model.item(model_idx)
@@ -5373,6 +5453,22 @@ class MainWindow(QMainWindow):
                self.browse_tabs.currentWidget() == self.filter_widget:
                 if not self.filter_refresh_timer.isActive():
                     self.filter_refresh_timer.start()
+
+    def _move_thumbnail_model_row(self, source_row, target_row):
+        """Move one row of the thumbnail model to an earlier position.
+
+        QStandardItemModel does not implement moveRows(), so moveRow() is a
+        no-op that returns False. The row is taken out and inserted again,
+        which keeps the item (and its data) and lets the proxy model see a
+        regular removal and insertion. The moved thumbnail's persistent
+        index is invalidated by takeRow(), so it is registered again.
+        """
+        row_items = self.thumbnail_model.takeRow(source_row)
+        self.thumbnail_model.insertRow(target_row, row_items)
+        item = row_items[0] if row_items else None
+        if item is not None and item.data(ITEM_TYPE_ROLE) == 'thumbnail':
+            self._path_to_model_index[item.data(PATH_ROLE)] = \
+                QPersistentModelIndex(self.thumbnail_model.index(target_row, 0))
 
     def _create_thumbnail_item(self, path, qi, mtime, dir_path,
                                tags, rating, inode=None, dev=None):
@@ -5706,6 +5802,13 @@ class MainWindow(QMainWindow):
 
         self.update_tag_list()
         self.apply_filters()
+        self._schedule_tag_regroup()
+
+    def _schedule_tag_regroup(self):
+        """Move edited files to their new group when grouping by tags."""
+        if self.proxy_model.group_by_tags:
+            self._visible_paths_cache = None
+            self.rebuild_timer.start()
 
     def on_rating_edited(self):
         """Callback to update a model item after its rating has been edited."""
@@ -5855,7 +5958,8 @@ class MainWindow(QMainWindow):
                 group_name = self._get_group_info(
                     self.proxy_model.data(index, PATH_ROLE),
                     self.proxy_model.data(index, MTIME_ROLE),
-                    self.proxy_model.data(index, RATING_ROLE))[1]
+                    self.proxy_model.data(index, RATING_ROLE),
+                    self.proxy_model.data(index, TAGS_ROLE))[1]
             else:
                 continue
             if group_name:
@@ -5869,10 +5973,17 @@ class MainWindow(QMainWindow):
             self.proxy_model.group_by_month,
             self.proxy_model.group_by_year,
             self.proxy_model.group_by_rating,
+            self.proxy_model.group_by_tags,
         ))
 
     def _timeline_group_label(self, group_name):
         """Return the compact timeline label for the active grouping mode."""
+        if self.proxy_model.group_by_tags:
+            if group_name == UITexts.GROUP_BY_TAG_UNCLASSIFIED:
+                return group_name
+            tags = group_name.split(TAG_GROUP_SEPARATOR)
+            label = tags[0].rsplit("/", 1)[-1]
+            return f"{label} +{len(tags) - 1}" if len(tags) > 1 else label
         if self.proxy_model.group_by_folder:
             return os.path.basename(os.path.normpath(group_name)) or group_name
         if self.proxy_model.group_by_day:
@@ -5946,7 +6057,8 @@ class MainWindow(QMainWindow):
                 current_group = self._get_group_info(
                     self.proxy_model.data(index, PATH_ROLE),
                     self.proxy_model.data(index, MTIME_ROLE),
-                    self.proxy_model.data(index, RATING_ROLE))[1]
+                    self.proxy_model.data(index, RATING_ROLE),
+                    self.proxy_model.data(index, TAGS_ROLE))[1]
                 tooltips.setdefault(current_group, current_group)
             if current_group is not None:
                 keys.append(current_group)
@@ -6394,6 +6506,7 @@ class MainWindow(QMainWindow):
 
         if refresh:
             self._refresh_after_metadata_change()
+        self._schedule_tag_regroup()
 
     def _refresh_after_metadata_change(self):
         """Refreshes the sidebar and filters after metadata edits."""
@@ -6406,15 +6519,11 @@ class MainWindow(QMainWindow):
     def on_view_mode_changed(self, index, rescan=True):
         """Callback for when the view mode (Flat/Folder) changes."""
         self._suppress_updates = True
-        self.proxy_model.group_by_folder = (index == 1)
-        self.proxy_model.group_by_day = (index == 2)
-        self.proxy_model.group_by_week = (index == 3)
-        self.proxy_model.group_by_month = (index == 4)
-        self.proxy_model.group_by_year = (index == 5)
-        self.proxy_model.group_by_rating = (index == 6)
+        self._apply_group_mode(index)
 
         self.proxy_model.collapsed_groups.clear()
         self._group_info_cache.clear()
+        self._tag_group_cache.clear()
 
         is_grouped = index > 0
 
@@ -6489,12 +6598,7 @@ class MainWindow(QMainWindow):
         # Update the delegate's size hint and the view's grid size
         new_hint = self.delegate.sizeHint(None, None)
 
-        is_grouped = (self.proxy_model.group_by_folder or
-                      self.proxy_model.group_by_day or
-                      self.proxy_model.group_by_week or
-                      self.proxy_model.group_by_month or
-                      self.proxy_model.group_by_year or
-                      self.proxy_model.group_by_rating)
+        is_grouped = self._is_grouped_view()
 
         if is_grouped:
             self.thumbnail_view.setGridSize(QSize())
@@ -8277,7 +8381,8 @@ class MainWindow(QMainWindow):
             image_group = self._get_group_info(
                 self.proxy_model.data(index, PATH_ROLE),
                 self.proxy_model.data(index, MTIME_ROLE),
-                self.proxy_model.data(index, RATING_ROLE))[1]
+                self.proxy_model.data(index, RATING_ROLE),
+                self.proxy_model.data(index, TAGS_ROLE))[1]
             if image_group == group_name:
                 selection.select(index, index)
         if not selection.isEmpty():

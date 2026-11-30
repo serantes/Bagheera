@@ -43,7 +43,7 @@ def test_rename_tag_information_does_not_overwrite_existing_tag(tmp_path):
 def test_update_config_for_tag_rename_updates_quick_tags_and_regions(
         monkeypatch):
     config = {
-        "person_tags": "People/Alice, Pet",
+        "person_tags": "People, Pet",
         "last_region_name": "People/Alice",
     }
     monkeypatch.setattr(widgets, "APP_CONFIG", config)
@@ -56,12 +56,31 @@ def test_update_config_for_tag_rename_updates_quick_tags_and_regions(
     widgets._update_config_for_tag_rename(
         "People/Alice", "People/Anne", main_win)
 
-    assert config["person_tags"] == "People/Anne, Pet"
+    assert config["person_tags"] == "People, Pet"
     assert config["last_region_name"] == "People/Anne"
     assert list(main_win.mru_tags) == [
         "People/Anne", "People/Anne/Child", "Other"]
     assert main_win.face_names_history == [
         "People/Anne", "People/Anne/Child"]
+
+
+@pytest.mark.parametrize(
+    "old_tag, new_tag, expected",
+    [
+        ("People", "Gente", "Gente, Pet"),
+        ("People", "Family/People", "Family, Pet"),
+        ("Pet", "People", "People"),
+    ],
+)
+def test_update_config_for_tag_rename_keeps_region_tags_as_roots(
+        monkeypatch, old_tag, new_tag, expected):
+    config = {"person_tags": "People, Pet"}
+    monkeypatch.setattr(widgets, "APP_CONFIG", config)
+    main_win = SimpleNamespace(mru_tags=deque(maxlen=10))
+
+    widgets._update_config_for_tag_rename(old_tag, new_tag, main_win)
+
+    assert config["person_tags"] == expected
 
 
 def test_partial_tag_rename_confirms_and_updates_associated_data(

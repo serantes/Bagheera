@@ -20,6 +20,7 @@ def test_date_groups_follow_ascending_date_sort(group_field):
         "group_by_month": False,
         "group_by_year": False,
         "group_by_rating": False,
+        "group_by_tags": None,
     }
     group_flags[group_field] = True
     window = SimpleNamespace(
@@ -43,6 +44,7 @@ def test_date_groups_remain_descending_for_other_sort_orders(sort_order):
             group_by_month=False,
             group_by_year=False,
             group_by_rating=False,
+            group_by_tags=None,
         ),
         sort_combo=SimpleNamespace(currentText=lambda: sort_order),
     )
@@ -59,6 +61,7 @@ def test_folder_groups_keep_their_existing_ascending_order():
             group_by_month=False,
             group_by_year=False,
             group_by_rating=False,
+            group_by_tags=None,
         ),
         sort_combo=SimpleNamespace(currentText=lambda: UITexts.SORT_DATE_ASC),
     )
@@ -119,6 +122,7 @@ def test_month_groups_use_selected_language(
     proxy_model = SimpleNamespace(
         group_by_folder=False,
         group_by_rating=False,
+        group_by_tags=None,
         group_by_day=False,
         group_by_week=False,
         group_by_month=True,

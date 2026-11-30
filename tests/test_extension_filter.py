@@ -1,4 +1,4 @@
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import pytest
 from PySide6.QtGui import QStandardItem, QStandardItemModel
@@ -178,7 +178,10 @@ def test_extension_filter_is_applied_to_visible_image_paths():
             group_by_month=False,
             group_by_year=False,
             group_by_rating=False,
+            group_by_tags=None,
         ),
     )
+
+    window._is_grouped_view = MethodType(MainWindow._is_grouped_view, window)
 
     assert MainWindow.get_visible_image_paths(window) == ["/photos/keep.jpg"]
