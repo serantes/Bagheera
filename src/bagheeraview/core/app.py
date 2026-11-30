@@ -109,6 +109,9 @@ from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
 from .utils import filter_hidden_entries
 
+# Files trashed by a single `gio trash` process (keeps argv short).
+_TRASH_CHUNK_SIZE = 200
+
 
 def _parse_resolution_value(value):
     """Parse a '<width>x<height>' string into a (width, height) tuple.
@@ -3762,11 +3765,54 @@ class MainWindow(QMainWindow):
 
         self.thumbnail_view.setUpdatesEnabled(False)
         try:
-            for path in paths:
-                self.delete_file_by_path(path, _permanent)
+            deleted, errors = self._delete_files(paths, _permanent)
+            self._forget_paths(deleted)
         finally:
             self.thumbnail_view.setUpdatesEnabled(True)
             self.rebuild_view()
+        if errors:
+            QMessageBox.critical(
+                self, UITexts.SYSTEM_ERROR,
+                UITexts.ERROR_DELETING_FILE.format("\n".join(errors)))
+
+    def _delete_files(self, paths, permanent):
+        """Delete several files at once, permanently or to the trash.
+
+        Trashing runs one `gio trash` process per chunk of files instead of
+        one per file, which dominated the time of a bulk delete.
+
+        Args:
+            paths (list[str]): The files to delete.
+            permanent (bool): Delete permanently instead of trashing.
+
+        Returns:
+            tuple[list[str], list[str]]: The paths no longer on disk, and the
+            error messages for the others.
+        """
+        for path in paths:
+            self._mark_path_as_app_modified(path)
+        errors = []
+        if permanent:
+            for path in paths:
+                try:
+                    os.remove(path)
+                except OSError as error:
+                    errors.append(str(error))
+        else:
+            for start in range(0, len(paths), _TRASH_CHUNK_SIZE):
+                chunk = paths[start:start + _TRASH_CHUNK_SIZE]
+                result = subprocess.run(["gio", "trash", "--", *chunk],
+                                        capture_output=True, text=True)
+                if result.returncode != 0 and result.stderr.strip():
+                    errors.append(result.stderr.strip())
+        deleted = [path for path in paths if not os.path.exists(path)]
+        if len(deleted) < len(paths) and not errors:
+            errors.extend(f"gio trash failed for {path}"
+                          for path in paths if os.path.exists(path))
+        # Mark again: the deletion events may arrive after the first marks.
+        for path in deleted:
+            self._mark_path_as_app_modified(path)
+        return deleted, errors
 
     def delete_file_by_path(self, path, permanent=None):
         """
@@ -3810,44 +3856,68 @@ class MainWindow(QMainWindow):
         Args:
             path (str): The path being removed from the application state.
         """
-        path = os.path.abspath(path)
+        self._forget_paths([path])
 
-        # Notify open viewers of the deletion
+    def _forget_paths(self, paths):
+        """
+        Removes every internal reference to several paths at once.
+
+        Same as _forget_path, but each structure is updated in one pass for
+        the whole set: the found list is filtered once, every viewer is
+        refreshed once, and the model rows are removed per contiguous run
+        instead of one removeRow() (which shifts every persistent index) per
+        file.
+
+        Args:
+            paths (Iterable[str]): The paths being removed.
+        """
+        paths = {os.path.abspath(path) for path in paths}
+        if not paths:
+            return
+
+        # Notify open viewers of the deletion, once per viewer
         for w in QApplication.topLevelWidgets():
-            if isinstance(w, ImageViewer) and not w.isVisible():
+            if not isinstance(w, ImageViewer) or not w.isVisible():
                 continue
-            if not isinstance(w, ImageViewer):
+            old_list = w.controller.image_list
+            deleted_idx = next(
+                (i for i, p in enumerate(old_list) if p in paths), None)
+            if deleted_idx is None:
                 continue
-            if path in w.controller.image_list:
-                try:
-                    deleted_idx = w.controller.image_list.index(path)
-                    new_list = list(w.controller.image_list)
-                    new_list.remove(path)
-                    w.refresh_after_delete(new_list, deleted_idx)
-                except (ValueError, RuntimeError):
-                    pass  # Viewer might be closing or list out of sync
+            try:
+                w.refresh_after_delete(
+                    [p for p in old_list if p not in paths], deleted_idx)
+            except (ValueError, RuntimeError):
+                pass  # Viewer might be closing or list out of sync
 
-        if path in self._path_to_model_index:
-            p_idx = self._path_to_model_index[path]
-            if p_idx.isValid():
-                self.thumbnail_model.removeRow(p_idx.row())
+        rows = []
+        for path in paths:
+            p_idx = self._path_to_model_index.pop(path, None)
+            if p_idx is not None and p_idx.isValid():
+                rows.append(p_idx.row())
+        # Remove from the bottom up so the pending row numbers stay valid.
+        rows.sort(reverse=True)
+        position = 0
+        while position < len(rows):
+            end = position + 1
+            while end < len(rows) and rows[end] == rows[end - 1] - 1:
+                end += 1
+            self.thumbnail_model.removeRows(rows[end - 1], end - position)
+            position = end
 
-        if path in self._path_to_model_index:
-            del self._path_to_model_index[path]
-
-        if self.duplicate_cache:
-            self.duplicate_cache.remove_hash_for_path(path)
+        for path in paths:
+            if self.duplicate_cache:
+                self.duplicate_cache.remove_hash_for_path(path)
+            self._known_paths.discard(path)
+            # Also drops the path from the tag and name filter indexes.
+            self.proxy_model.remove_from_cache(path)
         # Remove from found_items_data to ensure consistency
-        self.found_items_data = [x for x in self.found_items_data if x[0] != path]
-        self._known_paths.discard(path)
+        self.found_items_data = [x for x in self.found_items_data
+                                 if x[0] not in paths]
         # Clean up group cache
-        keys_to_remove = [k for k in self._group_info_cache if k[0] == path]
+        keys_to_remove = [k for k in self._group_info_cache if k[0] in paths]
         for k in keys_to_remove:
             del self._group_info_cache[k]
-
-        # Clean up proxy model cache
-        if path in self.proxy_model._data_cache:
-            del self.proxy_model._data_cache[path]
 
         self._visible_paths_cache = None
 
