@@ -11,6 +11,7 @@ from bagheeraview.core.i18n import i18n as i18n_text, i18nc, i18ncp, i18np
 
 REPO = Path(__file__).resolve().parent.parent
 LANGUAGES = ("es", "gl")
+DOMAINS = ("bagheeraview", "bagheeragui", "bagheerasearch")
 XGETTEXT_KEYWORDS = ["-ki18n:1", "-ki18nc:1c,2", "-ki18np:1,2", "-ki18ncp:1c,2,3"]
 
 
@@ -91,7 +92,7 @@ def templates(tmp_path_factory):
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-@pytest.mark.parametrize("domain", ["bagheeraview", "bagheeragui"])
+@pytest.mark.parametrize("domain", DOMAINS)
 def test_catalog_translates_every_message(templates, tmp_path, domain,
                                           language):
     """Every message in the code has a non-fuzzy translation."""
@@ -105,7 +106,7 @@ def test_catalog_translates_every_message(templates, tmp_path, domain,
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-@pytest.mark.parametrize("domain", ["bagheeraview", "bagheeragui"])
+@pytest.mark.parametrize("domain", DOMAINS)
 def test_catalog_keeps_placeholders(compiled_catalogs, domain, language):
     """Translations use the same %N placeholders as the English text."""
     import gettext

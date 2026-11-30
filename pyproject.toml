@@ -76,6 +76,7 @@ include = ["bagheerasearch*", "bagheeraview*", "bagheeragui*"]
 
 [tool.setuptools.package-data]
 "*" = ["libbaloo_wrapper.so"]
+"bagheerasearch" = ["locale/*/LC_MESSAGES/*.mo"]
 "bagheeragui" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 "bagheeraview" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 

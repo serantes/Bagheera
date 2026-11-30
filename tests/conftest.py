@@ -67,14 +67,16 @@ def compiled_catalogs(tmp_path_factory):
 def ui_language(compiled_catalogs, monkeypatch):
     """Return a function that switches the applications to a language.
 
-    It applies to every i18n module (bagheeraview and bagheeragui). The
+    It applies to every i18n module (bagheeraview, bagheeragui and
+    bagheerasearch). The
     catalogs are compiled from the po/ sources, and English is restored
     after the test.
     """
     from bagheeragui.gui import i18n as gui_i18n
+    from bagheerasearch.core import i18n as search_i18n
     from bagheeraview.core import i18n as view_i18n
 
-    modules = (view_i18n, gui_i18n)
+    modules = (view_i18n, gui_i18n, search_i18n)
     for module in modules:
         monkeypatch.setattr(module, "_locale_dirs", lambda: [compiled_catalogs])
 

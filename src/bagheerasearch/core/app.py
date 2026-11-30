@@ -12,7 +12,8 @@ import sys
 import time
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
-from .help_texts import HelpTexts
+from .help_texts import query_syntax_help
+from .i18n import i18nc
 
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Search Tool"
@@ -32,7 +33,7 @@ def load_config() -> dict:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError) as e:
-            print(HelpTexts.ERR_LOAD_CONFIG.format(e))
+            print(i18nc("@info:shell", "Warning: Could not load config file: %1", e))
     return {}
 
 
@@ -43,19 +44,19 @@ def save_config(config: dict) -> None:
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(config, f, indent=4)
     except OSError as e:
-        print(HelpTexts.ERR_SAVE_CONFIG.format(e))
+        print(i18nc("@info:shell", "Warning: Could not save config file: %1", e))
 
 
 def print_help_query() -> None:
     """Prints the detailed help for query syntax."""
-    print(HelpTexts.HELP_QUERY_TEMPLATE.format(prog_name=PROG_NAME, prog_id=PROG_ID))
+    print(query_syntax_help(PROG_NAME, PROG_ID))
 
 
 def print_version() -> None:
     """Prints version information."""
     print(f"{PROG_NAME} v{PROG_VERSION} - {PROG_DATE}")
     print(
-        HelpTexts.COPYRIGHT_INFO.format(year=PROG_DATE[:4], author=PROG_BY)
+        i18nc("@info:shell", "Copyright (C) %1 by %2 and, mostly, the good people at KDE", PROG_DATE[:4], PROG_BY)
     )
 
 
@@ -130,12 +131,12 @@ def parse_search_arguments(parser, argv=None):
     argv = sys.argv[1:] if argv is None else argv
     for arg in argv:
         if arg.split("=", 1)[0] in ("--having", "--subquery", "--subquery-having"):
-            parser.error(HelpTexts.ERR_REMOVED_OPTION.format(arg))
+            parser.error(i18nc("@info:shell", "option %1 has been removed; use HAVING or SUBQUERY in the query", arg))
 
     args, unknown_args = parser.parse_known_args(argv)
     unknown_options = [arg for arg in unknown_args if arg.startswith("-")]
     if unknown_options:
-        parser.error(HelpTexts.ERR_UNKNOWN_OPTIONS.format(" ".join(unknown_options)))
+        parser.error(i18nc("@info:shell", "unrecognized arguments: %1", " ".join(unknown_options)))
     return args, unknown_args
 
 
@@ -146,9 +147,9 @@ def build_search_request(parser, args, unknown_args):
     query_text, having, subqueries = parse_query_clauses(" ".join(query_parts))
 
     if args.day is not None and args.month is None:
-        parser.error(HelpTexts.ERR_MISSING_MONTH)
+        parser.error(i18nc("@info:shell", "Missing --month (required when --day is used)"))
     if args.month is not None and args.year is None:
-        parser.error(HelpTexts.ERR_MISSING_YEAR)
+        parser.error(i18nc("@info:shell", "Missing --year (required when --month is used)"))
 
     # With HAVING (or subqueries) results are filtered in Python, so limit
     # and offset must be applied after the filter, not by Baloo.
@@ -195,25 +196,27 @@ def build_search_request(parser, args, unknown_args):
 def main() -> None:
     """Main entry point for the CLI tool."""
     parser = argparse.ArgumentParser(
-        description=HelpTexts.CLI_DESC
+        description=i18nc("@info:shell", "An improved search tool for Baloo")
     )
-    parser.add_argument("query", nargs="?", help=HelpTexts.ARG_QUERY)
-    parser.add_argument("-d", "--directory", help=HelpTexts.ARG_DIR)
-    parser.add_argument("-i", "--id", action="store_true", help=HelpTexts.ARG_ID)
-    parser.add_argument("-k", "--konsole", action="store_true", help=HelpTexts.ARG_KONSOLE)
-    parser.add_argument("-l", "--limit", type=int, help=HelpTexts.ARG_LIMIT)
-    parser.add_argument("-o", "--offset", type=int, help=HelpTexts.ARG_OFFSET)
-    parser.add_argument("-n", "--subquery-indent", help=HelpTexts.ARG_SUBQUERY_INDENT)
-    parser.add_argument("-s", "--sort", help=HelpTexts.ARG_SORT)
-    parser.add_argument("-t", "--type", help=HelpTexts.ARG_TYPE)
-    parser.add_argument("-v", "--verbose", action="store_true", help=HelpTexts.ARG_VERBOSE)
+    parser.add_argument("query", nargs="?", help=i18nc(
+        "@info:shell",
+        "query [HAVING expression] [[operator] SUBQUERY query [HAVING expression]]..."))
+    parser.add_argument("-d", "--directory", help=i18nc("@info:shell", "limit search to specified directory tree"))
+    parser.add_argument("-i", "--id", action="store_true", help=i18nc("@info:shell", "show document IDs"))
+    parser.add_argument("-k", "--konsole", action="store_true", help=i18nc("@info:shell", "show files using file:/ and quotes"))
+    parser.add_argument("-l", "--limit", type=int, help=i18nc("@info:shell", "the maximum number of results"))
+    parser.add_argument("-o", "--offset", type=int, help=i18nc("@info:shell", "offset from which to start the search"))
+    parser.add_argument("-n", "--subquery-indent", help=i18nc("@info:shell", "subquery results indent character"))
+    parser.add_argument("-s", "--sort", help=i18nc("@info:shell", "sorting criteria <auto|none>"))
+    parser.add_argument("-t", "--type", help=i18nc("@info:shell", "type of Baloo data to be searched"))
+    parser.add_argument("-v", "--verbose", action="store_true", help=i18nc("@info:shell", "Verbose mode"))
 
-    parser.add_argument("--day", type=int, help=HelpTexts.ARG_DAY)
-    parser.add_argument("--month", type=int, help=HelpTexts.ARG_MONTH)
-    parser.add_argument("--year", type=int, help=HelpTexts.ARG_YEAR)
+    parser.add_argument("--day", type=int, help=i18nc("@info:shell", "day fixed filter, --month is required"))
+    parser.add_argument("--month", type=int, help=i18nc("@info:shell", "month fixed filter, --year is required"))
+    parser.add_argument("--year", type=int, help=i18nc("@info:shell", "year fixed filter"))
 
-    parser.add_argument("--help-query", action="store_true", help=HelpTexts.ARG_HELP_QUERY)
-    parser.add_argument("--version", action="store_true", help=HelpTexts.ARG_VERSION)
+    parser.add_argument("--help-query", action="store_true", help=i18nc("@info:shell", "show query syntax help"))
+    parser.add_argument("--version", action="store_true", help=i18nc("@info:shell", "show version information"))
 
     args, unknown_args = parse_search_arguments(parser)
 
@@ -241,9 +244,9 @@ def main() -> None:
 
     if other_options["verbose"]:
         start_time = time.time()
-        print(HelpTexts.MSG_QUERY.format(query_text))
-        print(HelpTexts.MSG_MAIN_OPTS.format(main_options))
-        print(HelpTexts.MSG_OTHER_OPTS.format(other_options))
+        print(i18nc("@info:shell", "Query: '%1'", query_text))
+        print(i18nc("@info:shell", "Main Options: %1", main_options))
+        print(i18nc("@info:shell", "Other Options: %1", other_options))
         print("-" * 30)
 
     try:
@@ -254,7 +257,7 @@ def main() -> None:
         # Pre-cache constant flags and formatting strings for the loop
         show_id = other_options["id"]
         use_konsole = other_options["konsole"]
-        id_fmt = HelpTexts.MSG_ID_INFO
+        id_fmt = i18nc("@info:shell %1 is the Baloo document ID", " [ID: %1]")
         write = sys.stdout.write
 
         # Consume the library generator
@@ -262,7 +265,7 @@ def main() -> None:
             path = item["path"]
             output = f"file:/'{path}'" if use_konsole else path
             if show_id:
-                output = f"{output}{id_fmt.format(item['id'])}"
+                output = f"{output}{id_fmt.replace('%1', str(item['id']))}"
 
             write(f"{output}\n")
             files_count += 1
@@ -270,16 +273,16 @@ def main() -> None:
         if other_options["verbose"]:
             elapsed = time.time() - start_time
             if files_count == 0:
-                print(HelpTexts.MSG_NO_RESULTS)
+                print(i18nc("@info:shell", "No results found."))
             else:
-                print(HelpTexts.MSG_TOTAL_RESULTS.format(files_count, elapsed))
+                print(i18nc("@info:shell", "Total: %1 files found in %2 seconds.", files_count, format(elapsed, ".2f")))
 
     except FileNotFoundError as e:
         print(e)
         sys.exit(1)
     except KeyboardInterrupt:
         # Capture Ctrl+C inside main for an immediate and clean exit
-        print(HelpTexts.MSG_CANCELED)
+        print(i18nc("@info:shell", "\nSearch canceled at user request."))
         sys.exit(0)
     except BrokenPipeError:
         # Silence errors when used with 'head' or 'less' and the pipe is closed
@@ -287,7 +290,7 @@ def main() -> None:
         os.dup2(devnull, sys.stdout.fileno())
         sys.exit(1)
     except Exception as e:
-        print(HelpTexts.ERR_EXEC_SEARCH.format(e))
+        print(i18nc("@info:shell", "Error executing search: %1", e))
         sys.exit(1)
 
 
@@ -296,11 +299,11 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         # Backup in case the interruption occurs outside the main block of main
-        print(HelpTexts.MSG_CANCELED)
+        print(i18nc("@info:shell", "\nSearch canceled at user request."))
         try:
             sys.exit(0)
         except SystemExit:
             os._exit(0)
     except Exception as e:
-        print(HelpTexts.ERR_CRITICAL.format(e))
+        print(i18nc("@info:shell", "Critical error: %1", e))
         sys.exit(1)
