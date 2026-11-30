@@ -6,6 +6,7 @@ independent per-layer transforms, view reset, zoom beyond the widget size and
 the fit/1:1 toggle behaviour.
 """
 import pytest
+import shiboken6
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QImage, QPixmap
 
@@ -359,4 +360,7 @@ def test_context_menu_build_wires_rotate_flip_and_fit(canvas):
         fit_action.trigger()
         assert canvas._bottom_state.zoom == before
     finally:
-        menu.deleteLater()
+        # Delete the menu now: a deleteLater() still queued when the canvas
+        # is destroyed at the end of the test crashed later tests while they
+        # processed events.
+        shiboken6.delete(menu)
