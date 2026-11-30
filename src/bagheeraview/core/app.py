@@ -53,7 +53,7 @@ from PySide6.QtGui import (
 from PySide6.QtCore import (
     Qt, QPoint, QUrl, QObject, QEvent, QTimer, QByteArray, QRunnable, Signal,
     QItemSelection, QSortFilterProxyModel, QItemSelectionModel, QRect, QSize,
-    QThread, QPersistentModelIndex, QModelIndex, QSignalBlocker
+    QThread, QPersistentModelIndex, QModelIndex, QSignalBlocker, QMimeDatabase
 )
 from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBus
 
@@ -7564,9 +7564,11 @@ class MainWindow(QMainWindow):
         if not full_path:
             return
         try:
-            # 1. Get the mimetype of the file
-            mime_query = mime_type or subprocess.check_output(
-                ["kmimetypefinder", full_path], text=True).strip()
+            # 1. Get the mimetype of the file. QMimeDatabase uses the same
+            # shared-mime-info data as kmimetypefinder, without starting a
+            # process on every context menu.
+            mime_query = mime_type or \
+                QMimeDatabase().mimeTypeForFile(full_path).name()
 
             if mime_query in self._open_with_cache:
                 app_entries = self._open_with_cache[mime_query]
