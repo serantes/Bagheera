@@ -28,6 +28,7 @@ import sqlite3
 import lmdb
 import shiboken6
 import uuid
+from bisect import bisect_left
 from datetime import datetime
 from collections import deque, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -1492,10 +1493,10 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
         if self._name_filter_active and path not in self._name_matching_paths:
             return False
 
-        # Filter collapsed groups
-        if self.main_win and (self.group_by_folder or self.group_by_day or
-                              self.group_by_week or self.group_by_month or
-                              self.group_by_year or self.group_by_rating):
+        # Filter collapsed groups. Groups can only be collapsed in a grouped
+        # view, and with none collapsed no row can be hidden by its group:
+        # skip computing the group of every row on each filter pass.
+        if self.main_win and self.collapsed_groups:
             mtime = index.data(MTIME_ROLE)
             rating = index.data(RATING_ROLE)
             _, group_name = self.main_win._get_group_info(path, mtime, rating)
@@ -3357,11 +3358,14 @@ class MainWindow(QMainWindow):
                       self.proxy_model.group_by_year or
                       self.proxy_model.group_by_rating)
 
+        excluded_extensions = self.proxy_model.excluded_extensions
+        tag_filter_active = bool(include_tags or exclude_tags)
+
         for item in self.found_items_data:
             # item: (path, qi, mtime, tags, rating, inode, dev)
             path = item[0]
 
-            if is_grouped:
+            if is_grouped and collapsed_groups:
                 # Check collapsed groups
                 _, group_name = self._get_group_info(path, item[2], item[4])
                 if group_name in collapsed_groups:
@@ -3370,8 +3374,12 @@ class MainWindow(QMainWindow):
             if name_filter and name_filter not in os.path.basename(path).lower():
                 continue
 
-            if os.path.splitext(path)[1].lower() in \
-               self.proxy_model.excluded_extensions:
+            if excluded_extensions and \
+                    os.path.splitext(path)[1].lower() in excluded_extensions:
+                continue
+
+            if not tag_filter_active:
+                paths.append(path)
                 continue
 
             tags = set(item[3]) if item[3] else set()
@@ -5814,7 +5822,11 @@ class MainWindow(QMainWindow):
                 has_group_header = True
                 current_group = self.proxy_model.data(index, GROUP_NAME_ROLE)
                 tooltips[current_group] = self.proxy_model.data(index, DIR_ROLE)
-            elif item_type == "thumbnail":
+            elif item_type == "thumbnail" and not has_group_header:
+                # Grouped rows always follow their header, which already gave
+                # current_group: only a thumbnail before the first header
+                # needs its group computed (saves 3 data() calls and a date
+                # conversion per row on every model change).
                 current_group = self._get_group_info(
                     self.proxy_model.data(index, PATH_ROLE),
                     self.proxy_model.data(index, MTIME_ROLE),
@@ -6923,10 +6935,12 @@ class MainWindow(QMainWindow):
                     self.proxy_model.index(row, 0), ITEM_TYPE_ROLE) == "header"
             ]
         header_rows = self._group_header_rows_cache
-        try:
-            target_position = header_rows.index(current_row) + direction
-        except ValueError:
+        # The rows are ascending: bisect instead of a linear list.index(),
+        # since every painted header asks for both of its neighbours.
+        position = bisect_left(header_rows, current_row)
+        if position == len(header_rows) or header_rows[position] != current_row:
             return None
+        target_position = position + direction
         if 0 <= target_position < len(header_rows):
             return header_rows[target_position]
         return None
