@@ -74,6 +74,7 @@ from .constants import (
     THUMBNAILS_TOOLTIP_BG_COLOR_DEFAULT, HAVE_IMAGEHASH, HAVE_FAISS_LIBS,
     FACES_MENU_MAX_ITEMS_DEFAULT, THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT,
     THUMBNAILS_FILENAME_LINES_DEFAULT, THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT,
+    THUMBNAILS_FOLDER_NAME_LINES_DEFAULT,
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES, XATTR_NAME,
@@ -959,13 +960,19 @@ class ThumbnailDelegate(QStyledItemDelegate):
                 "thumbnails_filename_font_size",
                 THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT))
             painter.setFont(font)
+            fm = painter.fontMetrics()
+            num_lines = APP_CONFIG.get("thumbnails_folder_name_lines",
+                                       THUMBNAILS_FOLDER_NAME_LINES_DEFAULT)
+            text_top = rect.y() + self.main_win.current_thumb_size + 8
+            text_rect = QRect(
+                rect.x() + 2, text_top, rect.width() - 4,
+                min(fm.height() * num_lines, rect.bottom() - text_top + 1))
+            # Elide to fit the configured lines, then wrap like filenames.
+            name = (index.data(Qt.DisplayRole) or "").replace("\n", " ")
             painter.drawText(
-                QRect(rect.x() + 2,
-                      rect.y() + self.main_win.current_thumb_size + 8,
-                      rect.width() - 4, rect.height() -
-                      self.main_win.current_thumb_size - 8),
-                Qt.AlignHCenter | Qt.AlignTop,
-                index.data(Qt.DisplayRole) or "")
+                text_rect, Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
+                fm.elidedText(name, Qt.ElideRight,
+                              text_rect.width() * num_lines))
 
     def paint_header(self, painter, option, index):
         """Draws a group header item."""

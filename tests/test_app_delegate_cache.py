@@ -81,3 +81,52 @@ def test_paint_requests_the_generated_tier():
         painter.end()
 
     assert requests == [128, 128]
+
+
+class _RecordingPainter(QPainter):
+    def __init__(self, device):
+        super().__init__(device)
+        self.texts = []
+
+    def drawText(self, rect, flags, text):
+        self.texts.append((QRect(rect), text))
+        super().drawText(rect, flags, text)
+
+
+def _paint_folder(delegate, name):
+    item = QStandardItem(name)
+    item.setData("directory", ITEM_TYPE_ROLE)
+    item.setData("/photos/" + name, PATH_ROLE)
+    model = app.QStandardItemModel()
+    model.appendRow(item)
+    target = QImage(300, 300, QImage.Format_ARGB32)
+    painter = _RecordingPainter(target)
+    option = QStyleOptionViewItem()
+    option.rect = QRect(0, 0, 170, 260)
+    try:
+        delegate.paint(painter, option, model.index(0, 0))
+        line_height = painter.fontMetrics().height()
+    finally:
+        painter.end()
+    return painter.texts, line_height
+
+
+def test_folder_names_use_their_own_line_setting(monkeypatch):
+    QApplication.instance() or QApplication([])
+    window = _Window()
+    delegate = app.ThumbnailDelegate(window)
+    name = "a very long folder name " * 6
+    monkeypatch.setitem(APP_CONFIG, "thumbnails_filename_lines", 3)
+    monkeypatch.delitem(APP_CONFIG, "thumbnails_folder_name_lines",
+                        raising=False)
+
+    [(rect, text)], line_height = _paint_folder(delegate, name)
+    assert rect.top() == window.current_thumb_size + 8
+    assert rect.height() == line_height
+    assert text.endswith("…") and len(text) < len(name)
+    one_line = text
+
+    monkeypatch.setitem(APP_CONFIG, "thumbnails_folder_name_lines", 2)
+    [(rect, text)], line_height = _paint_folder(delegate, name)
+    assert rect.height() == 2 * line_height
+    assert len(text) > len(one_line)

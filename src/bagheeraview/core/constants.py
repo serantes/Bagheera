@@ -353,6 +353,7 @@ THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT = "#DDDDDD"
 THUMBNAILS_TOOLTIP_BG_COLOR_DEFAULT = "#333333"
 THUMBNAILS_TAGS_FONT_SIZE_DEFAULT = 7
 THUMBNAILS_FILENAME_LINES_DEFAULT = 1
+THUMBNAILS_FOLDER_NAME_LINES_DEFAULT = 1
 THUMBNAILS_TAGS_LINES_DEFAULT = 2
 VIEWER_WHEEL_SPEED_DEFAULT = 5
 VIEWER_AUTO_RESIZE_WINDOW_DEFAULT = True
@@ -1278,6 +1279,9 @@ _UI_TEXTS = {
         "SETTINGS_THUMBS_FILENAME_LINES_LABEL": "Filename lines:",
         "SETTINGS_THUMBS_FILENAME_LINES_TOOLTIP": "Number of lines for the filename "
         "text under the thumbnail.",
+        "SETTINGS_THUMBS_FOLDER_NAME_LINES_LABEL": "Folder name lines:",
+        "SETTINGS_THUMBS_FOLDER_NAME_LINES_TOOLTIP": "Number of lines for the "
+        "folder name under the folder thumbnails.",
         "SETTINGS_THUMBS_TAGS_LINES_LABEL": "Tag lines:",
         "SETTINGS_THUMBS_TOOLTIP_BG_COLOR_LABEL": "Tooltip background color:",
         "SETTINGS_THUMBS_TOOLTIP_FG_COLOR_LABEL": "Tooltip text color:",
@@ -2169,6 +2173,9 @@ _UI_TEXTS = {
         "SETTINGS_THUMBS_FILENAME_LINES_LABEL": "Líneas para nombre de archivo:",
         "SETTINGS_THUMBS_FILENAME_LINES_TOOLTIP": "Número de líneas para el nombre del "
         "archivo debajo de la miniatura.",
+        "SETTINGS_THUMBS_FOLDER_NAME_LINES_LABEL": "Líneas para nombre de carpeta:",
+        "SETTINGS_THUMBS_FOLDER_NAME_LINES_TOOLTIP": "Número de líneas para el "
+        "nombre de la carpeta debajo de las miniaturas de carpeta.",
         "SETTINGS_THUMBS_TAGS_LINES_LABEL": "Líneas para etiquetas:",
         "SETTINGS_THUMBS_TOOLTIP_BG_COLOR_LABEL": "Color de fondo del tooltip:",
         "SETTINGS_THUMBS_TOOLTIP_FG_COLOR_LABEL": "Color de texto del tooltip:",
@@ -3059,6 +3066,9 @@ _UI_TEXTS = {
         "SETTINGS_THUMBS_FILENAME_LINES_LABEL": "Liñas para nome de ficheiro:",
         "SETTINGS_THUMBS_FILENAME_LINES_TOOLTIP": "Número de liñas para o nome do "
         "ficheiro debaixo da miniatura.",
+        "SETTINGS_THUMBS_FOLDER_NAME_LINES_LABEL": "Liñas para nome de cartafol:",
+        "SETTINGS_THUMBS_FOLDER_NAME_LINES_TOOLTIP": "Número de liñas para o "
+        "nome do cartafol debaixo das miniaturas de cartafol.",
         "SETTINGS_THUMBS_TAGS_LINES_LABEL": "Liñas para etiquetas:",
         "SETTINGS_THUMBS_TOOLTIP_BG_COLOR_LABEL": "Cor de fondo do tooltip:",
         "SETTINGS_THUMBS_TOOLTIP_FG_COLOR_LABEL": "Cor do texto do tooltip:",

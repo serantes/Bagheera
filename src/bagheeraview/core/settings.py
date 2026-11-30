@@ -31,7 +31,7 @@ from .constants import (
     MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_URL,
     HAVE_BAGHEERASEARCH_LIB, IMAGE_EXTENSIONS,
     SCANNER_SETTINGS_DEFAULTS, SEARCH_CMD, TAGS_MENU_MAX_ITEMS_DEFAULT,
-    THUMBNAILS_FILENAME_LINES_DEFAULT,
+    THUMBNAILS_FILENAME_LINES_DEFAULT, THUMBNAILS_FOLDER_NAME_LINES_DEFAULT,
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAILS_BG_COLOR_DEFAULT,
     THUMBNAILS_FILENAME_COLOR_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TOOLTIP_BG_COLOR_DEFAULT,
@@ -351,6 +351,19 @@ class SettingsDialog(QDialog):
         self.filename_lines_spin.setToolTip(
             UITexts.SETTINGS_THUMBS_FILENAME_LINES_TOOLTIP)
         thumbs_layout.addLayout(filename_lines_layout)
+
+        folder_name_lines_layout = QHBoxLayout()
+        self.folder_name_lines_spin = QSpinBox()
+        self.folder_name_lines_spin.setRange(1, 3)
+        folder_name_lines_label = QLabel(
+            UITexts.SETTINGS_THUMBS_FOLDER_NAME_LINES_LABEL)
+        folder_name_lines_layout.addWidget(folder_name_lines_label)
+        folder_name_lines_layout.addWidget(self.folder_name_lines_spin)
+        folder_name_lines_label.setToolTip(
+            UITexts.SETTINGS_THUMBS_FOLDER_NAME_LINES_TOOLTIP)
+        self.folder_name_lines_spin.setToolTip(
+            UITexts.SETTINGS_THUMBS_FOLDER_NAME_LINES_TOOLTIP)
+        thumbs_layout.addLayout(folder_name_lines_layout)
 
         show_rating_layout = QHBoxLayout()
         self.show_rating_check = QCheckBox(UITexts.SETTINGS_THUMBS_SHOW_RATING_LABEL)
@@ -1372,6 +1385,8 @@ class SettingsDialog(QDialog):
         self.viewer_wheel_spin.setValue(viewer_wheel_speed)
         self.viewer_auto_resize_check.setChecked(viewer_auto_resize)
         self.filename_lines_spin.setValue(thumbs_filename_lines)
+        self.folder_name_lines_spin.setValue(APP_CONFIG.get(
+            "thumbnails_folder_name_lines", THUMBNAILS_FOLDER_NAME_LINES_DEFAULT))
         self.tags_lines_spin.setValue(thumbs_tags_lines)
         self.show_filename_check.setChecked(show_filename)
         self.show_rating_check.setChecked(show_rating)
@@ -1717,6 +1732,8 @@ class SettingsDialog(QDialog):
         APP_CONFIG["thumbnails_tags_font_size"] = self.tags_font_size_spin.value()
 
         APP_CONFIG["thumbnails_filename_lines"] = self.filename_lines_spin.value()
+        APP_CONFIG["thumbnails_folder_name_lines"] = \
+            self.folder_name_lines_spin.value()
         APP_CONFIG["thumbnails_tags_lines"] = self.tags_lines_spin.value()
         APP_CONFIG["thumbnails_show_filename"] = self.show_filename_check.isChecked()
         APP_CONFIG["thumbnails_show_rating"] = self.show_rating_check.isChecked()
