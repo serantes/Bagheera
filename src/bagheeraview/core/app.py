@@ -65,7 +65,7 @@ from .constants import (
     HISTORY_PATH, ICON_THEME, ICON_THEME_FALLBACK, SCANNER_GENERATE_SIZES,
     IMAGE_MIME_TYPES, IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS, LAYOUTS_DIR, BOOKMARKS_PATH,
     PROG_AUTHOR, PROG_ID, PROG_NAME, PROG_VERSION, PROG_ORGANIZATION_NAME,
-    PROG_ORGANIZATION_DOMAIN, RATING_XATTR_NAME,
+    PROG_ORGANIZATION_DOMAIN, RATING_XATTR_NAME, PIXMAP_CACHE_LIMIT_KB,
     SCANNER_SETTINGS_DEFAULTS, SUPPORTED_LANGUAGES, VIEWER_ACTIONS,
     TAGS_MENU_MAX_ITEMS_DEFAULT, THUMBNAILS_BG_COLOR_DEFAULT,
     THUMBNAILS_DEFAULT_SIZE, THUMBNAILS_FILENAME_COLOR_DEFAULT,
@@ -5932,10 +5932,12 @@ class MainWindow(QMainWindow):
         self._visible_paths_cache = None
 
         # Count image paths rather than model rows, which may include group
-        # headers or directory navigation items.
+        # headers or directory navigation items. Both counts come from
+        # found_items_data: during a flat scan the model lags behind it (rows
+        # are added in chunks), and walking every model row is slow.
         visible_paths = self.get_visible_image_paths()
         visible_count = len(visible_paths)
-        total_count = len(self.get_all_image_paths())
+        total_count = len(self.found_items_data)
         hidden_count = total_count - visible_count
 
         if has_controls:
@@ -8314,8 +8316,10 @@ def main():
     """The main entry point for the Bagheera Image Viewer application."""
     app = QApplication(sys.argv)
 
-    # Increase QPixmapCache limit (default is usually small, ~10MB) to ~100MB
-    QPixmapCache.setCacheLimit(104857600)  # Old value: 102400
+    # Raise the QPixmapCache limit (Qt's default is 10 MB). setCacheLimit()
+    # takes KILOBYTES: share the thumbnail cache's RAM budget instead of the
+    # previous 104857600 KB (100 GB), which made the cache unbounded.
+    QPixmapCache.setCacheLimit(PIXMAP_CACHE_LIMIT_KB)
 
     app.setApplicationName(PROG_NAME)
     app.setDesktopFileName(PROG_ID)

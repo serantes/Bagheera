@@ -663,3 +663,34 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
         else:
             cache.lmdb_close()
         qapp.processEvents()
+
+
+def test_scanner_processes_a_prioritized_path_only_once(qapp, monkeypatch):
+    """A path both prioritized (twice) and next in sequence is scanned once."""
+    processed = []
+    lock = threading.Lock()
+
+    def run_worker(worker):
+        try:
+            with lock:
+                processed.append(worker.path)
+            worker.result = (worker.path, None, 0, [], 0, 1, 1)
+        finally:
+            if worker.semaphore:
+                worker.semaphore.release()
+
+    monkeypatch.setattr(imagescanner.ScannerWorker, "run", run_worker)
+    monkeypatch.setitem(APP_CONFIG, "scan_batch_size", 64)
+    paths = [f"/photos/{name}.jpg" for name in "abcd"]
+    scanner = imagescanner.ImageScanner(None, ["/photos"])
+    scanner.all_files = list(paths)
+    scanner._seen_files = set(paths)
+    scanner.prioritize([paths[0], paths[0], paths[2]])
+    found = []
+    scanner.images_found.connect(found.extend)
+
+    scanner._process_images(0, 0)
+
+    assert sorted(processed) == paths
+    assert scanner.count == len(paths)
+    assert sorted(item[0] for item in found) == paths

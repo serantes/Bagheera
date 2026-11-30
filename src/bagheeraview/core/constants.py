@@ -55,6 +55,10 @@ except (ImportError, Exception):
     # Fallback to a safe 256MB if psutil is missing or fails
     CACHE_MAX_RAM_BYTES = 256 * 1024 * 1024
 
+# QPixmapCache limit for painted thumbnails, in KILOBYTES (the unit of
+# QPixmapCache.setCacheLimit): the same RAM budget as the thumbnail cache.
+PIXMAP_CACHE_LIMIT_KB = CACHE_MAX_RAM_BYTES // 1024
+
 # Minimum percentage of free system RAM required.
 # Aggressive cache pruning will trigger if available memory falls below this.
 MIN_FREE_RAM_PERCENT = 5.0

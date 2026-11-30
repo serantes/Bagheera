@@ -297,6 +297,7 @@ def test_metadata_edits_preserve_selection_after_filter_refresh(
         update_tag_list=lambda: None,
         get_visible_image_paths=lambda: paths,
         get_all_image_paths=lambda: paths,
+        found_items_data=[(path, None, 0, [], 0, None, None) for path in paths],
         filter_stats_lbl=SimpleNamespace(setText=lambda text: None),
         filtered_count_lbl=SimpleNamespace(setText=lambda text: None),
         update_viewers_filter=lambda visible_paths: None,

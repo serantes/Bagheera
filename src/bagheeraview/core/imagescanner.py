@@ -2419,13 +2419,19 @@ class ImageScanner(QThread):
             # Collect paths for this chunk to process in parallel
             chunk_size = max_threads * 2
             tasks = []  # List of (path, is_from_priority_queue)
+            # A path may be prioritized several times, or be both prioritized
+            # and next in sequence: queue it only once per chunk, or it would
+            # be processed (and counted) twice.
+            queued = set()
 
             # 1. Drain priority queue up to chunk size
             self.mutex.lock()
             while len(tasks) < chunk_size and self._priority_queue:
                 p = self._priority_queue.popleft()
-                if p not in self._processed_paths and p in self._seen_files:
+                if p not in self._processed_paths and p in self._seen_files \
+                        and p not in queued:
                     tasks.append((p, True))
+                    queued.add(p)
             self.mutex.unlock()
 
             # 2. Fill remaining chunk space with sequential files
@@ -2433,9 +2439,10 @@ class ImageScanner(QThread):
             while len(tasks) < chunk_size and temp_i < len(self.all_files):
                 p = self.all_files[temp_i]
                 # Skip if already processed (e.g. via priority earlier)
-                if p not in self._processed_paths \
-                   and Path(p).suffix.lower() in IMAGE_EXTENSIONS:
+                if p not in self._processed_paths and p not in queued \
+                   and os.path.splitext(p)[1].lower() in IMAGE_EXTENSIONS:
                     tasks.append((p, False))
+                    queued.add(p)
                 temp_i += 1
 
             if not tasks:
