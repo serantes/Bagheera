@@ -694,3 +694,22 @@ def test_scanner_processes_a_prioritized_path_only_once(qapp, monkeypatch):
     assert sorted(processed) == paths
     assert scanner.count == len(paths)
     assert sorted(item[0] for item in found) == paths
+
+
+def test_cache_samples_system_memory_at_most_once_per_interval(monkeypatch):
+    import psutil
+
+    calls = []
+    memory = SimpleNamespace(available=50, total=100)
+    monkeypatch.setattr(psutil, "virtual_memory",
+                        lambda: calls.append(1) or memory)
+    cache = SimpleNamespace(_thumbnail_cache={}, _cache_bytes_size=0,
+                            _last_memory_check=0.0)
+
+    for _ in range(100):
+        imagescanner.ThumbnailCache._ensure_cache_limit(cache)
+    assert len(calls) == 1
+
+    cache._last_memory_check -= imagescanner._MEMORY_CHECK_INTERVAL
+    imagescanner.ThumbnailCache._ensure_cache_limit(cache)
+    assert len(calls) == 2

@@ -75,6 +75,8 @@ ORIENTATION_SENSITIVE_EXTENSIONS = RAW_IMAGE_EXTENSIONS | {".png", ".webp"}
 
 
 _THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache PNG encoding
+# Minimum seconds between two system memory pressure checks of the cache.
+_MEMORY_CHECK_INTERVAL = 0.5
 
 
 class SearchArgumentParser(argparse.ArgumentParser):
@@ -794,6 +796,7 @@ class ThumbnailCache(QObject):
         self._directory_db = None
         self._broken_cache = {}  # (dev, inode, size) -> (mtime, error_msg)
         self._cache_bytes_size = 0
+        self._last_memory_check = 0.0  # time.monotonic() of the last check
         self._cache_writer = None
         self._cache_loader = None
 
@@ -1022,7 +1025,14 @@ class ThumbnailCache(QObject):
                 self._cache_bytes_size > CACHE_MAX_RAM_BYTES):
             self._evict_tiered()
 
-        # Check system-wide memory pressure (Low RAM fallback)
+        # Check system-wide memory pressure (Low RAM fallback). Reading
+        # /proc/meminfo costs ~60 us and this runs, under the write lock, for
+        # every newly cached path: sample it at most every
+        # _MEMORY_CHECK_INTERVAL seconds instead.
+        now = time.monotonic()
+        if now - self._last_memory_check < _MEMORY_CHECK_INTERVAL:
+            return
+        self._last_memory_check = now
         try:
             import psutil
             mem = psutil.virtual_memory()
