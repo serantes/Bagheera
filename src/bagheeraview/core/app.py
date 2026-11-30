@@ -1531,7 +1531,8 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
                         self.group_by_year or self.group_by_rating)
             return False
 
-        if os.path.splitext(path)[1].lower() in self.excluded_extensions:
+        if self.excluded_extensions and \
+                os.path.splitext(path)[1].lower() in self.excluded_extensions:
             return False
 
         # 1. Optimization: Check tags first using pre-calculated set (O(1) lookup)
@@ -1551,13 +1552,13 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
             if group_name in self.collapsed_groups:
                 return False
 
-        # Get cached lowercase name for remaining checks
-        cached_data = self._data_cache.get(path)
-        name_lower = cached_data[1] if cached_data else os.path.basename(path).lower()
-
-        # Filter by filename
-        if self.name_filter and self.name_filter not in name_lower:
-            return False
+        # Filter by filename, with the cached lowercase name
+        if self.name_filter:
+            cached_data = self._data_cache.get(path)
+            name_lower = cached_data[1] if cached_data \
+                else os.path.basename(path).lower()
+            if self.name_filter not in name_lower:
+                return False
 
         return True
 
