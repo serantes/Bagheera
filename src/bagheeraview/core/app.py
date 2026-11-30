@@ -177,6 +177,28 @@ def _initial_file_path(args):
     return full_path if os.path.isfile(full_path) else None
 
 
+def _term_path(term):
+    """Return the local path of a folder or file term, or None for others."""
+    if term.startswith(("search:/", "layout:/")):
+        return None
+    path = term[6:] if term.startswith("file:/") else term
+    return os.path.abspath(os.path.expanduser(path))
+
+
+def _is_folder_term(term):
+    """Whether a term browses an existing folder or a file inside one."""
+    path = _term_path(term)
+    return bool(path) and os.path.exists(path)
+
+
+def _navigation_term(term):
+    """Return the term that navigation records: a file's directory."""
+    path = _term_path(term)
+    if path and os.path.isfile(path):
+        return f"file:/{os.path.dirname(path)}"
+    return term
+
+
 def _layout_path_from_term(term):
     """Return the layout file path represented by a ``layout:/`` term."""
     filename = os.path.join(LAYOUTS_DIR, term[8:])
@@ -2163,7 +2185,8 @@ class MainWindow(QMainWindow):
                     self._scan_all = False
                     self._set_direct_viewer_defaults()
 
-            self.process_term(last_term)
+            # Reopening the last search keeps the grouping saved with it.
+            self.process_term(last_term, flat_for_folder=False)
 
         if should_hide:
             self.hide()
@@ -6860,6 +6883,7 @@ class MainWindow(QMainWindow):
         self.btn_search_refresh.setEnabled(self._navigation_index >= 0)
 
     def _record_search_navigation(self, term):
+        term = _navigation_term(term)
         self._store_navigation_state()
         del self._navigation_history[self._navigation_index + 1:]
         del self._navigation_states[self._navigation_index + 1:]
@@ -6895,8 +6919,22 @@ class MainWindow(QMainWindow):
             self.search_input.setCurrentIndex(-1)
             self.search_input.setEditText(text)
 
-    def process_term(self, term, select_paths=None, record_history=True):
-        """Processes a search term, file path, or layout directive."""
+    def process_term(self, term, select_paths=None, record_history=True,
+                     flat_for_folder=True):
+        """Processes a search term, file path, or layout directive.
+
+        Args:
+            term: A ``search:/``, ``file:/`` or ``layout:/`` term.
+            select_paths: Paths to select once the scan finishes.
+            record_history: Whether this is a new search, recorded in the
+                history and the back/forward navigation. A file is kept in
+                the history, but navigation and the search bar use its folder.
+            flat_for_folder: Whether a new folder search switches the view
+                to Flat.
+
+        Returns:
+            bool: False if the term could not be processed.
+        """
         if term.startswith("layout:/"):
             if not (self.is_xcb or self.is_wayland):
                 return False
@@ -6909,10 +6947,16 @@ class MainWindow(QMainWindow):
                 return False
 
         if record_history:
+            if flat_for_folder and _is_folder_term(term):
+                self._set_flat_for_new_path()
             self.add_to_history(term)
             self._record_search_navigation(term)
             self._clear_pending_filters()
             self.update_search_input()
+            navigation_term = _navigation_term(term)
+            if navigation_term != term:
+                # A file loads its folder: show the folder in the search bar.
+                self._show_search_term(navigation_term)
         else:
             self._show_search_term(term)
 
@@ -6985,8 +7029,6 @@ class MainWindow(QMainWindow):
         if t:
             # Detect if the term is an existing path or a search query
             is_file = os.path.exists(os.path.expanduser(t))
-            if is_file:
-                self._set_flat_for_new_path()
             self.process_term(f"file:/{t}" if is_file else f"search:/{t}")
 
     def select_directory(self):
@@ -7010,7 +7052,6 @@ class MainWindow(QMainWindow):
             selected = dialog.selectedFiles()
             if selected:
                 # Process the first selected file
-                self._set_flat_for_new_path()
                 self.process_term(f"file:/{selected[0]}")
 
     def _restore_sidebar_tabs(self, config):
@@ -7349,6 +7390,8 @@ class MainWindow(QMainWindow):
             self._record_search_navigation(f"file:/{full_path}")
             # Refresh combo box with history
             self.update_search_input()  # This is a disk read.
+            # The thumbnails show the file's folder, so the search bar does too.
+            self._show_search_term(_navigation_term(f"file:/{full_path}"))
 
             # Open viewer directly
             initial_future = None
@@ -7377,9 +7420,6 @@ class MainWindow(QMainWindow):
             self._initial_image = None
             term = path if path.startswith(("search:/", "file:/", "layout:/")) \
                 else f"file:/{path}"
-            if term.startswith("file:/") and os.path.exists(
-                    os.path.expanduser(term[6:])):
-                self._set_flat_for_new_path()
             self.process_term(term)
 
     def set_app_icon(self):

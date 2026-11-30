@@ -170,7 +170,7 @@ def sidebar_window_factory(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(filesystemwatcher, "HAVE_WATCHDOG", False)
     monkeypatch.setattr(metadatamanager, "set_app_modified_callback", lambda _: None)
     monkeypatch.setattr(MainWindow, "handle_initial_args", lambda self, args: None)
-    monkeypatch.setattr(MainWindow, "process_term", lambda self, term: None)
+    monkeypatch.setattr(MainWindow, "process_term", lambda self, term, **_kwargs: None)
     monkeypatch.setattr(MainWindow, "save_config", lambda self: None)
     windows = []
 

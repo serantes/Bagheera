@@ -42,6 +42,7 @@ def test_direct_viewer_receives_preloaded_image_from_file_url(tmp_path, monkeypa
         add_to_history=lambda _term: None,
         _record_search_navigation=lambda _term: None,
         update_search_input=lambda: None,
+        _show_search_term=lambda term: calls.update(shown_term=term),
         _setup_viewer_sync=lambda _viewer: None,
         hide=lambda: None,
         start_scan=lambda paths, **_kwargs: calls.update(scan=paths),
@@ -53,6 +54,7 @@ def test_direct_viewer_receives_preloaded_image_from_file_url(tmp_path, monkeypa
     assert calls["future"] is future
     assert calls["shown"]
     assert calls["scan"] == [str(image), str(tmp_path)]
+    assert calls["shown_term"] == f"file:/{tmp_path}"
 
 
 def test_startup_begins_decoding_before_main_window(tmp_path, monkeypatch):
@@ -153,7 +155,7 @@ def navigation():
             "hard_refresh_content", "_store_navigation_state",
             "_capture_navigation_state", "_remember_navigation_state",
             "_restore_navigation_state", "_clear_pending_filters",
-            "_set_view_mode", "_set_sort_mode"):
+            "_set_view_mode", "_set_sort_mode", "_set_flat_for_new_path"):
         setattr(window, name, MethodType(getattr(app_module.MainWindow, name), window))
     window.btn_search_previous.clicked.connect(lambda: window._navigate_search(-1))
     window.btn_search_next.clicked.connect(lambda: window._navigate_search(1))
@@ -241,7 +243,7 @@ def test_missing_layout_does_not_move_navigation_cursor(navigation, monkeypatch,
     assert not window.btn_search_next.isEnabled()
 
 
-def test_refresh_file_rescans_directory_without_changing_history(navigation, tmp_path):
+def test_file_navigation_entry_is_its_directory(navigation, tmp_path):
     window = navigation
     path = tmp_path / "image.jpg"
     path.touch()
@@ -251,10 +253,11 @@ def test_refresh_file_rescans_directory_without_changing_history(navigation, tmp
     window.update_search_input()
     window.search_input.setEditText("unexecuted edit")
     window.btn_search_refresh.click()
-    assert window.scans == [([str(tmp_path)], {"select_paths": ["selected"]})]
-    assert window.search_input.currentText() == str(path)
+    assert window.scans == [([str(tmp_path)], {
+        "select_paths": ["selected"], "allow_directory_navigation": True})]
+    assert window.search_input.currentText() == str(tmp_path)
     assert window.history == [term]
-    assert window._navigation_history == [term]
+    assert window._navigation_history == [f"file:/{tmp_path}"]
 
 
 def test_hard_refresh_uses_navigated_directory(navigation, tmp_path):
@@ -421,10 +424,33 @@ def test_new_path_updates_view_without_rescanning_previous_directory(
     assert window.scans == []
 
 
-def test_select_image_starts_flat(direct_path_window, tmp_path, monkeypatch):
+@pytest.fixture
+def viewers(direct_path_window, monkeypatch):
     window = direct_path_window
-    selected = str(tmp_path / "image.jpg")
-    terms = []
+    opened = []
+
+    class Viewer:
+        def __init__(self, _cache, paths, index, **_kwargs):
+            opened.append((paths, index))
+            self.destroyed = SimpleNamespace(connect=lambda _slot: None)
+
+        def show(self):
+            pass
+
+    monkeypatch.setattr(app_module, "ImageViewer", Viewer)
+    window.cache = object()
+    window.viewers = []
+    window._set_thumbnail_model = lambda: None
+    window._setup_viewer_sync = lambda _viewer: None
+    return opened
+
+
+def test_select_image_loads_its_folder_and_opens_the_image(
+        direct_path_window, viewers, tmp_path, monkeypatch):
+    window = direct_path_window
+    image = tmp_path / "image.jpg"
+    image.touch()
+    selected = str(image)
 
     class Dialog:
         def __init__(self, _parent):
@@ -451,15 +477,71 @@ def test_select_image_starts_flat(direct_path_window, tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "QFileDialog", Dialog)
     Dialog.ExistingFile = 0
     window.scanner = None
-    window.process_term = terms.append
     app_module.MainWindow.select_directory(window)
+
     assert window.view_mode_combo.currentData() == "flat"
     assert window.mode_changes == [(0, False)]
-    assert terms == [f"file:/{selected}"]
+    assert window.history == [f"file:/{selected}"]
+    assert window._navigation_history == [f"file:/{tmp_path}"]
+    assert window.search_input.currentText() == str(tmp_path)
+    assert viewers == [([selected], 0)]
+    assert [scan[0] for scan in window.scans] == [[str(tmp_path)]]
+
+
+def test_history_file_behaves_like_selecting_it(
+        direct_path_window, viewers, tmp_path):
+    window = direct_path_window
+    other = tmp_path / "other"
+    other.mkdir()
+    image = tmp_path / "image.jpg"
+    image.touch()
+    window.process_term("search:/cats")
+    window.process_term(f"file:/{other}")
+    window.process_term(f"file:/{image}")
+
+    assert window.history[0] == f"file:/{image}"
+    assert window._navigation_history == [
+        "search:/cats", f"file:/{other}", f"file:/{tmp_path}"]
+    assert window.search_input.currentText() == str(tmp_path)
+    assert viewers == [([str(image)], 0)]
+
+    # Navigation returns to the folder only, without reopening the image.
+    window.btn_search_previous.click()
+    window.btn_search_next.click()
+    assert window.scans[-1][0] == [str(tmp_path)]
+    assert len(viewers) == 1
+
+
+@pytest.mark.parametrize("kind", ["directory", "image", "search", "layout"])
+def test_new_searches_switch_folders_to_flat(direct_path_window, viewers,
+                                             tmp_path, monkeypatch, kind):
+    window = direct_path_window
+    image = tmp_path / "image.jpg"
+    image.touch()
+    (tmp_path / "example.layout").touch()
+    monkeypatch.setattr(app_module, "LAYOUTS_DIR", str(tmp_path))
+    window.restore_layout = lambda _path: None
+    term = {"directory": f"file:/{tmp_path}", "image": f"file:/{image}",
+            "search": "search:/cats", "layout": "layout:/example"}[kind]
+
+    window.process_term(term)
+
+    is_folder = kind in ("directory", "image")
+    assert window.view_mode_combo.currentData() == (
+        "flat" if is_folder else "folder")
+    assert window.mode_changes == ([(0, False)] if is_folder else [])
+
+
+def test_reopening_last_search_or_grouped_bookmark_keeps_grouping(
+        direct_path_window, tmp_path):
+    window = direct_path_window
+    window.process_term(f"file:/{tmp_path}", flat_for_folder=False)
+    assert window.view_mode_combo.currentData() == "folder"
+    assert window.mode_changes == []
 
 
 @pytest.mark.parametrize("kind", ["directory", "search", "layout"])
-def test_initial_argument_grouping(direct_path_window, tmp_path, kind):
+def test_initial_argument_terms(direct_path_window, tmp_path, kind):
     window = direct_path_window
     terms = []
     window.process_term = terms.append
@@ -468,7 +550,4 @@ def test_initial_argument_grouping(direct_path_window, tmp_path, kind):
 
     app_module.MainWindow.handle_initial_args(window, [path])
 
-    assert window.view_mode_combo.currentData() == (
-        "flat" if kind == "directory" else "folder")
-    assert window.mode_changes == ([(0, False)] if kind == "directory" else [])
     assert terms == [f"file:/{path}" if kind == "directory" else path]

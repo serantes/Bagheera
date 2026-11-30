@@ -33,7 +33,7 @@ def bookmarks_fixture(qapp, tmp_path, monkeypatch):
     main_win = SimpleNamespace(
         view_mode_combo=group, sort_combo=sort,
         search_input=SimpleNamespace(currentText=lambda: "new query"),
-        process_term=lambda term: None,
+        process_term=lambda term, **_kwargs: None,
         _remember_navigation_state=lambda: None,
         viewer_shortcuts={})
     return widgets.BookmarksWidget(main_win), bookmarks_path
@@ -173,7 +173,7 @@ def test_load_and_shortcut_apply_bookmark_options(
     group = widget.main_win.view_mode_combo
     sort = widget.main_win.sort_combo
     terms = []
-    widget.main_win.process_term = lambda term: terms.append(
+    widget.main_win.process_term = lambda term, **_kwargs: terms.append(
         (term, group.currentData(), sort.currentData()))
     widget.table.setCurrentCell(0, 0)
 
@@ -226,7 +226,7 @@ def test_layout_bookmark_options_override_restored_layout(bookmarks_fixture):
     group = widget.main_win.view_mode_combo
     sort = widget.main_win.sort_combo
 
-    def restore_layout(_term):
+    def restore_layout(_term, **_kwargs):
         group.setCurrentIndex(1)
         sort.setCurrentIndex(1)
 

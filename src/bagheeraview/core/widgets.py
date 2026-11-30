@@ -1788,7 +1788,8 @@ def run_bookmark(main_win, bookmark):
         # Keep the grouping and sort order of the entry being left.
         main_win._remember_navigation_state()
         apply_options()
-    main_win.process_term(query)
+    # A grouping saved with the bookmark wins over Flat for folder searches.
+    main_win.process_term(query, flat_for_folder=not bookmark.get("group"))
     if query.startswith("layout:/"):
         apply_options()
 
