@@ -97,6 +97,9 @@ def test_cli_passes_clauses_to_searcher(
     calls = []
 
     class FakeSearcher:
+        def __init__(self, alias_index=None):
+            self.alias_index = alias_index
+
         def search(self, query, main_options, other_options):
             calls.append((query, main_options, other_options))
             return iter(())

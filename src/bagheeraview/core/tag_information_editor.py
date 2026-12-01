@@ -1,14 +1,21 @@
-"""Dialogs for editing tag information stored in LMDB."""
+"""Dialogs for editing tag information stored in LMDB.
+
+Besides the Markdown information, the editor shows the aliases of the tag
+(other names of a person) and which name is the real one, above the text;
+they are saved with it (see tag_information and aliasui).
+"""
 
 from urllib.parse import quote_plus
 
 from PySide6.QtCore import Qt, Signal, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence
+from PySide6.QtGui import (
+    QAction, QActionGroup, QDesktopServices, QIcon, QKeySequence)
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFormLayout,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -18,7 +25,10 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QStyle,
+    QWidget,
 )
+
+from bagheerasearch.tools.alias_tools import AliasError, tag_name
 
 from .md_editor import MarkdownEditorWidget
 from .i18n import i18nc
@@ -120,9 +130,17 @@ class TemplateNameDialog(QDialog):
 
 
 class TagInformationEditor(QDialog):
-    """Edit one tag's Markdown information and manage shared references."""
+    """Edit one tag's Markdown information and manage shared references.
+
+    Signals:
+        information_changed (str, bool): The information of a tag was saved
+            or deleted; whether it has information now.
+        aliases_changed (str): The aliases or the real name of a tag were
+            saved.
+    """
 
     information_changed = Signal(str, bool)
+    aliases_changed = Signal(str)
 
     def __init__(self, tag, store, parent=None):
         super().__init__(parent)
@@ -136,6 +154,26 @@ class TagInformationEditor(QDialog):
         self.toolbar = QToolBar(self)
         layout.addWidget(self.toolbar)
 
+        # Aliases and real name, kept apart from the Markdown text.
+        self._saved_aliases = store.get_aliases(tag)
+        self._saved_real_name = store.get_real_name(tag)
+        alias_panel = QWidget(self)
+        alias_form = QFormLayout(alias_panel)
+        alias_form.setContentsMargins(8, 4, 8, 4)
+        self.aliases_edit = QLineEdit(", ".join(self._saved_aliases), alias_panel)
+        self.aliases_edit.setPlaceholderText(
+            i18nc("@info:placeholder", "Other names, separated by commas"))
+        self.aliases_edit.setClearButtonEnabled(True)
+        self.real_name_combo = QComboBox(alias_panel)
+        alias_form.addRow(i18nc("@label", "Aliases:"), self.aliases_edit)
+        alias_form.addRow(i18nc("@label", "Real name:"), self.real_name_combo)
+        layout.addWidget(alias_panel)
+        self._refresh_real_name_choices(self._saved_real_name)
+        self.aliases_edit.textChanged.connect(
+            lambda _text: self._refresh_real_name_choices(self._current_real_name()))
+        # The name looked for on the web and in Wikipedia.
+        self._search_name = self._saved_real_name or tag_name(tag)
+
         self.editor = MarkdownEditorWidget(
             template_text=store.get_info(tag) or "",
             parent=self,
@@ -147,6 +185,7 @@ class TagInformationEditor(QDialog):
             confirm_close=False,
         )
         self.editor.toolbar.hide()
+        self.editor.wikipedia_query = self._search_name
         layout.addWidget(self.editor, stretch=1)
         self._saved_text = self.editor.get_markdown_text()
         self.editor.save_action.triggered.disconnect()
@@ -279,12 +318,42 @@ class TagInformationEditor(QDialog):
 
     def _web_search_menu(self):
         menu = QMenu(self.web_search_button)
+        menu.aboutToShow.connect(lambda: self._populate_web_search_menu(menu))
+        self._populate_web_search_menu(menu)
+        return menu
+
+    def _search_names(self):
+        """Return the names of the tag: its own and its typed aliases."""
+        names = [tag_name(self.tag)]
+        return names + [alias for alias in self._alias_texts() if alias not in names]
+
+    def _populate_web_search_menu(self, menu):
+        """List the names to search for (when there are aliases) and the engines."""
+        menu.clear()
+        names = self._search_names()
+        if self._search_name not in names:
+            self._set_search_name(names[0])
+        if len(names) > 1:
+            menu.addSection(i18nc("@title:menu", "Search For"))
+            group = QActionGroup(menu)
+            for name in names:
+                action = menu.addAction(name)
+                action.setCheckable(True)
+                action.setChecked(name == self._search_name)
+                group.addAction(action)
+                action.triggered.connect(
+                    lambda _checked=False, value=name: self._set_search_name(value))
+            menu.addSection(i18nc("@title:menu", "Search Engine"))
         for engine in ("DuckDuckGo", "Google", "Bing", "Yahoo", "Brave", "Ecosia"):
             action = menu.addAction(engine)
             action.triggered.connect(
                 lambda _checked=False, name=engine: self._search_web(name)
             )
-        return menu
+
+    def _set_search_name(self, name):
+        """Search the web and Wikipedia for one of the names of the tag."""
+        self._search_name = name
+        self.editor.wikipedia_query = name
 
     def _new_document(self):
         self.editor.set_markdown_text("")
@@ -294,14 +363,74 @@ class TagInformationEditor(QDialog):
         if markdown is not None:
             self.editor.set_markdown_text(markdown)
 
-    def _save_tag_info(self):
+    def _alias_texts(self):
+        """Return the aliases typed in the alias field, in order."""
+        return [text.strip() for text in self.aliases_edit.text().split(",")
+                if text.strip()]
+
+    def _current_real_name(self):
+        """Return the name chosen as the real name, or ``None``."""
+        return self.real_name_combo.currentData()
+
+    def _refresh_real_name_choices(self, selected=None):
+        """Offer the tag's name and the typed aliases as the real name."""
+        names = [tag_name(self.tag)]
+        names += [alias for alias in self._alias_texts() if alias not in names]
+        self.real_name_combo.blockSignals(True)
         try:
-            self.store.save_info(self.tag, self.editor.get_markdown_text())
+            self.real_name_combo.clear()
+            self.real_name_combo.addItem(
+                i18nc("@item:inlistbox real name", "Not marked"), None)
+            for name in names:
+                self.real_name_combo.addItem(name, name)
+            position = self.real_name_combo.findData(selected) if selected else 0
+            self.real_name_combo.setCurrentIndex(max(position, 0))
+        finally:
+            self.real_name_combo.blockSignals(False)
+
+    def _aliases_modified(self):
+        """Return whether the aliases or the real name were edited."""
+        return (self._alias_texts() != self._saved_aliases
+                or self._current_real_name() != self._saved_real_name)
+
+    def _has_unsaved_changes(self):
+        """Return whether the text, the aliases or the real name were edited."""
+        return (self.editor.get_markdown_text() != self._saved_text
+                or self._aliases_modified())
+
+    def _save_aliases(self):
+        """Store the edited aliases and real name; return False on error."""
+        try:
+            aliases = self.store.set_aliases(
+                self.tag, self._alias_texts(),
+                real_name=self._current_real_name())
+        except AliasError:
+            QMessageBox.warning(self, i18nc("@title:window", "Aliases"), i18nc(
+                "@info", "An alias cannot contain \"/\" or \",\"."))
+            return False
+        self._saved_aliases = aliases
+        self._saved_real_name = self.store.get_real_name(self.tag)
+        self.aliases_edit.setText(", ".join(aliases))
+        self._refresh_real_name_choices(self._saved_real_name)
+        self.aliases_changed.emit(self.tag)
+        return True
+
+    def _save_tag_info(self):
+        text = self.editor.get_markdown_text()
+        aliases_modified = self._aliases_modified()
+        # Editing only the aliases does not create an empty document.
+        save_text = text != self._saved_text or not aliases_modified
+        try:
+            if aliases_modified and not self._save_aliases():
+                return
+            if save_text:
+                self.store.save_info(self.tag, text)
         except Exception as exc:
             self._show_error(exc)
             return
-        self._saved_text = self.editor.get_markdown_text()
-        self.information_changed.emit(self.tag, True)
+        if save_text:
+            self._saved_text = text
+            self.information_changed.emit(self.tag, True)
 
     def _save_as_template(self):
         dialog = TemplateNameDialog(self.store.templates(), self)
@@ -383,8 +512,7 @@ class TagInformationEditor(QDialog):
         self.information_changed.emit(self.tag, True)
 
     def _resolve_unsaved_changes(self):
-        text = self.editor.get_markdown_text()
-        if text == self._saved_text:
+        if not self._has_unsaved_changes():
             return True
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
@@ -402,11 +530,11 @@ class TagInformationEditor(QDialog):
         clicked = box.clickedButton()
         if clicked is save_button:
             self._save_tag_info()
-            return self.editor.get_markdown_text() == self._saved_text
+            return not self._has_unsaved_changes()
         return clicked is discard_button
 
     def _search_web(self, engine="DuckDuckGo"):
-        query = self.tag.rsplit("/", 1)[-1]
+        query = self._search_name or tag_name(self.tag)
         encoded_query = quote_plus(query)
         search_urls = {
             "DuckDuckGo": f"https://duckduckgo.com/?q={encoded_query}",
@@ -442,7 +570,7 @@ class TagInformationEditor(QDialog):
         QMessageBox.critical(self, i18nc("@title:window", "Error"), str(error))
 
     def closeEvent(self, event):
-        if self.editor.get_markdown_text() != self._saved_text:
+        if self._has_unsaved_changes():
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Question)
             box.setWindowTitle(i18nc("@title:window", "Tag Information - %1", self.tag))
@@ -460,7 +588,7 @@ class TagInformationEditor(QDialog):
             clicked = box.clickedButton()
             if clicked is save_button:
                 self._save_tag_info()
-                if self.editor.get_markdown_text() == self._saved_text:
+                if not self._has_unsaved_changes():
                     event.accept()
                     return
             elif clicked is discard_button:

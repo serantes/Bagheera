@@ -118,6 +118,13 @@ Permite consultar y modificar las etiquetas asignadas a las imágenes selecciona
 * **Códigos de formato e indicación visual**:
   * *Texto en cursiva*: Indica una asignación parcial (la etiqueta no está presente en todos los archivos seleccionados).
   * Texto en azul: Indica que la etiqueta se ha modificado localmente pero los cambios aún no se han guardado en el archivo.
+* **Alias de personas**: Una persona puede tener varios nombres (un apodo, un nombre anterior o artístico, su nombre en otro alfabeto). Los demás nombres son alias de la etiqueta: los guarda Bagheera y no se escriben en las imágenes.
+  * Aparecen debajo de su etiqueta, tras **↪** y en cursiva atenuada. **★** marca el nombre elegido como nombre real, en la etiqueta o en uno de sus alias. Marcar un alias aplica su etiqueta.
+  * La barra de búsqueda encuentra las etiquetas por cualquiera de sus nombres, sin distinguir mayúsculas, acentos (*Kono* encuentra *Kōno*) ni katakana de hiragana.
+  * Menú de una etiqueta: **Añadir alias...**, **Marcar como nombre real** (si la etiqueta tiene alias) y **Convertir en alias de...**, que fusiona la etiqueta con otra y conserva su nombre como alias. Menú de un alias: **Renombrar alias...**, **Eliminar alias**, **Marcar como nombre real** y **Usar como nombre de la etiqueta...**, que renombra la etiqueta al alias y conserva el nombre anterior como alias.
+  * Al renombrar una etiqueta se ofrece **Conservar el nombre anterior como alias**. Renombrar sobre una etiqueta que ya existe fusiona las dos; si ambas tienen información distinta, se elige cuál conservar o se unen.
+  * **Editar la información de la etiqueta** muestra los alias, separados por comas, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia pueden usar cualquiera de los nombres.
+  * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran a las personas por sus alias.
 
 #### Información
 

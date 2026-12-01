@@ -30,6 +30,7 @@ from .i18n import i18nc
 try:
     from bagheerasearch.core.app import Subquery, parse_query_clauses
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
+    from bagheerasearch.tools.alias_tools import load_alias_index
     HAVE_SEARCH_LIB = True
 except ImportError:
     HAVE_SEARCH_LIB = False
@@ -207,7 +208,8 @@ class SearchWorker(QThread):
         if not HAVE_SEARCH_LIB:
             return
         try:
-            searcher = BagheeraSearcher()
+            # People are found by any of their names (see alias_tools).
+            searcher = BagheeraSearcher(alias_index=load_alias_index())
             results = []
             for result in searcher.search(
                     self.query, self.main_opts, self.other_opts):

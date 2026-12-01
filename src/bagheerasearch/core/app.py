@@ -210,6 +210,8 @@ def main() -> None:
     parser.add_argument("-s", "--sort", help=i18nc("@info:shell", "sorting criteria <auto|none>"))
     parser.add_argument("-t", "--type", help=i18nc("@info:shell", "type of Baloo data to be searched"))
     parser.add_argument("-v", "--verbose", action="store_true", help=i18nc("@info:shell", "Verbose mode"))
+    parser.add_argument("--no-aliases", action="store_true",
+                        help=i18nc("@info:shell", "search the tags as written, not the people by their aliases"))
 
     parser.add_argument("--day", type=int, help=i18nc("@info:shell", "day fixed filter, --month is required"))
     parser.add_argument("--month", type=int, help=i18nc("@info:shell", "month fixed filter, --year is required"))
@@ -242,16 +244,23 @@ def main() -> None:
     # elif "last_sort_order" in user_config:
     #     args.sort = user_config["last_sort_order"]
 
+    # People are found by any of their names (see alias_tools).
+    from ..tools.alias_tools import expand_tag_aliases, load_alias_index
+    alias_index = None if args.no_aliases else load_alias_index()
+
     if other_options["verbose"]:
         start_time = time.time()
         print(i18nc("@info:shell", "Query: '%1'", query_text))
+        expanded_query = expand_tag_aliases(query_text, alias_index)
+        if expanded_query != query_text:
+            print(i18nc("@info:shell", "Query with aliases: '%1'", expanded_query))
         print(i18nc("@info:shell", "Main Options: %1", main_options))
         print(i18nc("@info:shell", "Other Options: %1", other_options))
         print("-" * 30)
 
     try:
         from .search_lib import BagheeraSearcher
-        searcher = BagheeraSearcher()
+        searcher = BagheeraSearcher(alias_index=alias_index)
         files_count = 0
 
         # Pre-cache constant flags and formatting strings for the loop

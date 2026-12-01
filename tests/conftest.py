@@ -60,6 +60,32 @@ def _isolate_library_settings(monkeypatch):
     monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", "")
 
 
+@pytest.fixture(scope="session")
+def _session_tag_information_path(tmp_path_factory):
+    return str(tmp_path_factory.mktemp("tag_information") / "db")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_tag_information(monkeypatch, _session_tag_information_path):
+    """Keep tests away from the user's tag information and aliases.
+
+    Main windows open the tag information store at its default path. One
+    store is shared by the whole session (stores are never closed, so one per
+    test would exhaust the file descriptors); tests that write to the store
+    use their own path.
+    """
+    from bagheeraview.core import tag_information, widgets
+    from bagheerasearch.tools.alias_tools import alias_tools
+    monkeypatch.setattr(tag_information, "TAG_INFO_DB_PATH",
+                        _session_tag_information_path)
+    monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH",
+                        _session_tag_information_path)
+    # What Bagheera Search reads; another path, since LMDB does not allow
+    # opening the store of the main windows twice in this process.
+    monkeypatch.setattr(alias_tools, "DEFAULT_TAG_INFO_PATH",
+                        _session_tag_information_path + "-search")
+
+
 @pytest.fixture(autouse=True)
 def _isolate_person_recognition(monkeypatch, tmp_path):
     """Keep tests away from the user's person recognition database.

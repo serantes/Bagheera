@@ -47,10 +47,16 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QToolButton, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget)
 
+from bagheerasearch.tools.alias_tools import normalize_name, tag_name
+
+from .aliasui import (
+    AliasDelegate, alias_brush, alias_tooltip, is_real_name,
+    stored_alias_index, style_alias_font)
 from .constants import (
-    APP_CONFIG, DIR_ROLE, GROUP_NAME_ROLE, ITEM_TYPE_ROLE, MTIME_ROLE,
-    PATH_ROLE, RATING_ROLE, REGION_KEY_ROLE, REGION_ROLE,
-    REGION_TYPE_TAG_KEYS, TAGS_ROLE, THUMBNAILS_BG_COLOR_DEFAULT, XATTR_NAME)
+    ALIAS_OF_ROLE, APP_CONFIG, DIR_ROLE, GROUP_NAME_ROLE, ITEM_TYPE_ROLE,
+    MTIME_ROLE, NORMALIZED_TEXT_ROLE, PATH_ROLE, RATING_ROLE, REAL_NAME_ROLE,
+    REGION_KEY_ROLE, REGION_ROLE, REGION_TYPE_TAG_KEYS, TAGS_ROLE,
+    THUMBNAILS_BG_COLOR_DEFAULT, XATTR_NAME)
 from .i18n import i18nc, i18ncp
 from .metadatamanager import XattrManager, load_common_metadata
 from .regioncrops import RegionCropCache
@@ -759,6 +765,8 @@ class RegionTreeWidget(QWidget):
         self.tree = RegionTreeView()
         self.tree.setHeaderHidden(True)
         self.tree.setColumnCount(1)
+        # Person aliases are children of their tags (see aliasui).
+        self.tree.setItemDelegate(AliasDelegate(self.tree))
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tree.currentItemChanged.connect(self._on_current_item_changed)
         self.tree.itemClicked.connect(self._on_item_clicked)
@@ -791,6 +799,7 @@ class RegionTreeWidget(QWidget):
         scroll = scroll_bar.value()
         self._updating = True
         self.tree.setUpdatesEnabled(False)
+        aliases = stored_alias_index()
         try:
             self.tree.clear()
             self._items = {}
@@ -816,9 +825,13 @@ class RegionTreeWidget(QWidget):
                         [f"{tag.rsplit('/', 1)[-1]} ({node['tags'][tag]})"])
                     node_id = (region_type, tag, False)
                     item.setData(0, Qt.UserRole, node_id)
-                    item.setToolTip(0, tag)
+                    item.setData(0, NORMALIZED_TEXT_ROLE, normalize_name(tag))
+                    item.setToolTip(0, alias_tooltip(aliases, tag))
+                    if is_real_name(aliases, tag, tag_name(tag)):
+                        item.setData(0, REAL_NAME_ROLE, True)
                     parent.addChild(item)
                     self._items[node_id] = item
+                    self._add_alias_items(item, node_id, aliases)
                 if node["unnamed"]:
                     item = QTreeWidgetItem(
                         [f"{unnamed_region_label()} ({node['unnamed']})"])
@@ -847,6 +860,26 @@ class RegionTreeWidget(QWidget):
             self.tree.setUpdatesEnabled(True)
             self._updating = False
         self._update_status_label()
+
+    @staticmethod
+    def _add_alias_items(item, node_id, aliases):
+        """Show the aliases of a tag as children of its item.
+
+        They have no count of their own: selecting one shows the regions of
+        the tag. They are not in ``_items``, which holds one item per node.
+        """
+        tag = node_id[1]
+        for alias in aliases.aliases(tag):
+            alias_item = QTreeWidgetItem([alias])
+            alias_item.setData(0, Qt.UserRole, node_id)
+            alias_item.setData(0, ALIAS_OF_ROLE, tag)
+            alias_item.setData(0, NORMALIZED_TEXT_ROLE, normalize_name(alias))
+            if is_real_name(aliases, tag, alias):
+                alias_item.setData(0, REAL_NAME_ROLE, True)
+            alias_item.setFont(0, style_alias_font(QFont(alias_item.font(0))))
+            alias_item.setForeground(0, alias_brush())
+            alias_item.setToolTip(0, alias_tooltip(aliases, tag))
+            item.addChild(alias_item)
 
     def set_displayed_only(self, displayed_only):
         """Set the "Only in displayed images" option without signals."""
@@ -897,13 +930,17 @@ class RegionTreeWidget(QWidget):
     # --- Filtering ---
 
     def _apply_filter(self, text):
-        text = (text or "").strip().casefold()
+        """Show the items whose tag, name or alias contains a text.
+
+        Case, accents and katakana versus hiragana are ignored.
+        """
+        text = normalize_name(text)
 
         def visit(item):
-            node_id = item.data(0, Qt.UserRole)
-            label = (node_id[1] or "") if node_id else ""
-            own = not text or text in label.casefold() or \
-                text in item.text(0).casefold()
+            key = item.data(0, NORMALIZED_TEXT_ROLE)
+            if key is None:
+                key = normalize_name(item.text(0))
+            own = not text or text in key
             child_visible = False
             for position in range(item.childCount()):
                 child_visible = visit(item.child(position)) or child_visible

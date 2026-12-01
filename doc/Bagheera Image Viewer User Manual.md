@@ -184,6 +184,29 @@ selected images.
     selected files (partial selection).
   * Blue Text: Indicates that the tag change is pending and has not yet been
     saved to the file's metadata.
+* **Person aliases**: A person can be known by several names (a nickname, a
+  former or stage name, the name in another script). The other names are
+  aliases of the tag: Bagheera keeps them, they are not written to the images.
+  * They are shown under their tag, after **↪** and in a dimmed italic font.
+    **★** marks the name chosen as the real name, on the tag or on one of its
+    aliases. Checking an alias applies its tag.
+  * The search bar finds tags by any of their names, ignoring case, accents
+    (*Kono* finds *Kōno*) and katakana versus hiragana.
+  * Tag context menu: **Add alias...**, **Mark as real name** (when the tag
+    has aliases) and **Convert into alias of...**, which merges the tag into
+    another one and keeps its name as an alias. Alias context menu: **Rename
+    alias...**, **Delete alias**, **Mark as real name** and **Use as tag
+    name...**, which renames the tag to the alias and keeps the old name as an
+    alias.
+  * Renaming a tag offers **Keep the old name as an alias**. Renaming onto an
+    existing tag merges both tags; when both have different information, you
+    choose which one to keep or join them.
+  * **Edit tag information** shows the aliases, separated by commas, and the
+    real name above the text. The web and Wikipedia searches can use any of
+    the names.
+  * When naming a face, typing an alias gives its tag, and the list offers
+    *alias → name*. The **Regions** tab and Bagheera Search find people by
+    their aliases too.
 
 #### Information
 

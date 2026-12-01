@@ -23,6 +23,8 @@ bagheerasearch "your query terms" [options]
 - `--year [YYYY]`: Filters results by a specific year.
 - `--month [MM]`: Filters results by month (requires `--year`).
 - `--day [DD]`: Filters results by day (requires `--year` and `--month`).
+- `--no-aliases`: Searches the tags as written, not the people by their aliases
+  (see [Person Aliases](#person-aliases)).
 - `--version`: Displays the current version of the **Bagheera Search**.
 
 Without subqueries, the type and date filters apply to the main search. With
@@ -144,6 +146,21 @@ Tags are stored with a path-like structure (e.g., `Person/Julia`).
 
 - **Space Handling**: To search for tags containing spaces (e.g., "María Callas"), you must use `tags=María_Callas` or search for the individual parts: `tags:Maria AND tags:Callas`. This is because the **Baloo engine** does not support spaces within the tag search.
 - **Normalization**:  Both **Baloo** and **Bagheera** automatically handle accents and diacritics. Searching for `tags:vacacion` will match "Vacación".
+
+### Person Aliases
+
+**Bagheera Image Viewer** can give a tag aliases: other names of a person (a
+nickname, a former or stage name, the name in another script). **Bagheera
+Search** reads them and finds a person by any of their names:
+
+- A `tags:` or `tags=` term whose value is an alias also looks for the tags
+  with that alias: `tags:Anita` becomes `(tags:Anita OR tags="Person/Ana García")`.
+  An alias of several people finds all of them. The comparison ignores case,
+  accents and katakana versus hiragana.
+- In `HAVING`, the aliases of the tags of a file count as tags of the file:
+  `HAVING "tags=Anita"` keeps the files tagged `Person/Ana García`.
+- `-v` shows the query with the aliases, and `--no-aliases` searches the tags
+  as written.
 
 ---
 

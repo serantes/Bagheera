@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QSizePolicy, QInputDialog, QTableWidget, QTableWidgetItem,
     QMenu, QHeaderView, QAbstractItemView, QTreeView, QLabel, QTextEdit,
     QComboBox, QCompleter, QToolBar, QDialog, QDialogButtonBox,
-    QProgressBar, QFormLayout
+    QProgressBar, QFormLayout, QCheckBox
 )
 from PySide6.QtGui import (
     QIcon, QStandardItemModel, QStandardItem, QColor, QPainter, QPen,
@@ -37,8 +37,14 @@ from PySide6.QtCore import (
     QModelIndex
 )
 
+from bagheerasearch.tools.alias_tools import (
+    AliasIndex, normalize_name, tag_name)
 from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 
+from .aliasui import (
+    AliasDelegate, NormalizedFilterProxyModel, alias_brush,
+    alias_display_names, alias_tooltip, ask_alias, is_real_name,
+    stored_alias_index, style_alias_font)
 from .metadatamanager import XattrManager
 from .xmpmanager import XmpManager
 try:
@@ -50,7 +56,8 @@ from .constants import (
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
     DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH, APP_DATA_DIR,
     PERSON_RECOGNITION_PATH, REGION_ROOT_TAG_KEYS, normalize_root_tags,
-    remove_duplicate_region_roots, save_app_config
+    remove_duplicate_region_roots, save_app_config, ALIAS_OF_ROLE,
+    NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
 from .i18n import i18nc
 from .tag_information import get_tag_information_store
@@ -125,10 +132,32 @@ def _renamed_tag_list(tags, old_tag, new_tag):
     return renamed
 
 
-def _rename_tag_info_entries(old_tag, new_tag, store=None):
-    """Rename tag-information associations without changing shared records."""
+def _rename_tag_info_entries(old_tag, new_tag, store=None, keep_old_name=False,
+                             information=None):
+    """Rename the information and aliases of a tag without changing shared records.
+
+    Renaming onto a tag that has information merges both tags (see
+    TagInformationStore.merge_tag).
+
+    Args:
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+        store (TagInformationStore | None): The store; the shared one by
+            default.
+        keep_old_name (bool): Keep the old name as an alias of the tag.
+        information (str | None): Which document to keep when both tags
+            have different ones (see merge_tag).
+
+    Raises:
+        TagInformationConflict: When both tags have different documents and
+            ``information`` is None.
+    """
     store = store or get_tag_information_store(TAG_INFO_DB_PATH)
-    return store.rename_tag_prefix(old_tag, new_tag)
+    if store.has_info(new_tag):
+        return store.merge_tag(old_tag, new_tag, information=information,
+                               keep_source_name=keep_old_name)
+    return store.rename_tag_prefix(old_tag, new_tag,
+                                   keep_old_name=keep_old_name)
 
 
 def _update_config_for_tag_rename(old_tag, new_tag, main_win):
@@ -263,6 +292,13 @@ class TagTreeView(QTreeView):
     remove_from_quick_tags_requested = Signal(object)
     tag_info_requested = Signal(object)
     group_by_tag_requested = Signal(object)
+    # Person aliases (see aliasui).
+    add_alias_requested = Signal(object)
+    convert_to_alias_requested = Signal(object)
+    real_name_requested = Signal(object)
+    rename_alias_requested = Signal(object)
+    delete_alias_requested = Signal(object)
+    alias_as_tag_name_requested = Signal(object)
 
     def mousePressEvent(self, event):
         """Handles mouse press events to implement Ctrl+Click toggling.
@@ -301,6 +337,9 @@ class TagTreeView(QTreeView):
                             if isinstance(model, QSortFilterProxyModel)
                             else index)
             item = model.sourceModel().itemFromIndex(source_index)
+            if item and item.data(ALIAS_OF_ROLE):
+                self._alias_context_menu(event, index, item)
+                return
             # Don't show menu for the root items "USED TAGS", "ALL TAGS"
             if item and item.parent():
                 menu = QMenu(self)
@@ -336,10 +375,35 @@ class TagTreeView(QTreeView):
                     QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename tag in viewed files only"))
 
                 menu.addSeparator()
+                add_alias_action = menu.addAction(
+                    QIcon.fromTheme("list-add"), i18nc("@action:inmenu", "Add alias..."))
+                real_name_action = None
+                if any(item.child(row, 0).data(ALIAS_OF_ROLE)
+                       for row in range(item.rowCount())):
+                    real_name_action = menu.addAction(
+                        QIcon.fromTheme("starred-symbolic"),
+                        i18nc("@action:inmenu", "Unmark as real name")
+                        if item.data(REAL_NAME_ROLE)
+                        else i18nc("@action:inmenu", "Mark as real name"))
+                convert_action = menu.addAction(
+                    QIcon.fromTheme("merge"), i18nc("@action:inmenu", "Convert into alias of..."))
+
+                menu.addSeparator()
                 tag_info_action = menu.addAction(
                     QIcon.fromTheme("tag-edit"), i18nc("@action:inmenu", "Edit tag information"))
 
                 action = menu.exec(event.globalPos())
+                if action is None:
+                    return
+                if action == add_alias_action:
+                    self.add_alias_requested.emit(index)
+                    return
+                if action == real_name_action:
+                    self.real_name_requested.emit(index)
+                    return
+                if action == convert_action:
+                    self.convert_to_alias_requested.emit(index)
+                    return
                 if action == search_action:
                     self.search_requested.emit(index)
                 elif action == search_on_new_session_action:
@@ -363,11 +427,72 @@ class TagTreeView(QTreeView):
                 else:
                     super().contextMenuEvent(event)
 
+    def _alias_context_menu(self, event, index, item):
+        """Show the menu of an alias: the searches act on its person."""
+        menu = QMenu(self)
+        search_action = menu.addAction(
+            QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag"))
+        add_and_action = menu.addAction(
+            QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add AND this tag to search"))
+        add_or_action = menu.addAction(
+            QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add OR this tag to search"))
+
+        menu.addSeparator()
+        rename_action = menu.addAction(
+            QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename alias..."))
+        delete_action = menu.addAction(
+            QIcon.fromTheme("list-remove"), i18nc("@action:inmenu", "Delete alias"))
+        real_name_action = menu.addAction(
+            QIcon.fromTheme("starred-symbolic"),
+            i18nc("@action:inmenu", "Unmark as real name") if item.data(REAL_NAME_ROLE)
+            else i18nc("@action:inmenu", "Mark as real name"))
+        tag_name_action = menu.addAction(
+            QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Use as tag name..."))
+
+        menu.addSeparator()
+        tag_info_action = menu.addAction(
+            QIcon.fromTheme("tag-edit"), i18nc("@action:inmenu", "Edit tag information"))
+
+        signals = {
+            search_action: self.search_requested,
+            add_and_action: self.add_and_requested,
+            add_or_action: self.add_or_requested,
+            rename_action: self.rename_alias_requested,
+            delete_action: self.delete_alias_requested,
+            real_name_action: self.real_name_requested,
+            tag_name_action: self.alias_as_tag_name_requested,
+            tag_info_action: self.tag_info_requested,
+        }
+        action = menu.exec(event.globalPos())
+        if action in signals:
+            signals[action].emit(index)
+
 
 class TagRenameDialog(QDialog):
-    """Dialog for renaming a tag, updating matching files and regions with progress tracking."""
+    """Dialog for renaming a tag, updating matching files and regions with progress tracking.
 
-    def __init__(self, tag_path: str, main_win=None, tag_edit_widget=None, parent=None, all_files: bool = True):
+    Renaming onto an existing tag merges both tags. The old name can be kept
+    as an alias of the tag (see tag_information), which also makes the
+    dialog convert a tag into an alias of another one.
+    """
+
+    def __init__(self, tag_path: str, main_win=None, tag_edit_widget=None, parent=None, all_files: bool = True,
+                 new_tag=None, keep_old_name=False, title=None):
+        """Initialize the dialog.
+
+        Args:
+            tag_path (str): The tag renamed.
+            main_win (MainWindow | None): The main window.
+            tag_edit_widget (TagEditWidget | None): The tag tree.
+            parent (QWidget | None): Parent widget.
+            all_files (bool): Rename in every file with the tag, not only in
+                the viewed ones.
+            new_tag (str | None): Initial new name; the current one by
+                default.
+            keep_old_name (bool): Initial state of the option that keeps the
+                old name as an alias.
+            title (str | None): Window title; "Rename Tag" by default.
+        """
         super().__init__(parent)
         self.main_win = main_win
         self.tag_path = tag_path
@@ -375,17 +500,28 @@ class TagRenameDialog(QDialog):
         self.all_files = all_files
         self.found_files = []
 
-        self.setWindowTitle(i18nc("@title:window", "Rename Tag"))
+        self.setWindowTitle(title or i18nc("@title:window", "Rename Tag"))
         self.setMinimumWidth(450)
 
         layout = QVBoxLayout(self)
 
         lbl_path = QLabel(i18nc("@label", "Tag path:"), self)
-        self.edit_path = QLineEdit(self.tag_path, self)
+        self.edit_path = QLineEdit(self.tag_path if new_tag is None else new_tag, self)
         self.edit_path.setClearButtonEnabled(True)
+        known_tags = sorted(getattr(tag_edit_widget, "available_tags", None) or [])
+        if known_tags:
+            completer = QCompleter(known_tags, self)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchContains)
+            self.edit_path.setCompleter(completer)
 
         layout.addWidget(lbl_path)
         layout.addWidget(self.edit_path)
+
+        self.keep_alias_check = QCheckBox(
+            i18nc("@option:check", "Keep the old name as an alias"), self)
+        self.keep_alias_check.setChecked(keep_old_name)
+        layout.addWidget(self.keep_alias_check)
 
         self.lbl_count = QLabel(i18nc("@label", "Number of elements with this tag: %1", 0), self)
         layout.addWidget(self.lbl_count)
@@ -463,6 +599,36 @@ class TagRenameDialog(QDialog):
         self.progress_bar.setRange(0, max(len(self.found_files), 1))
         self.progress_bar.setValue(0)
 
+    def _ask_information_choice(self, old_tag, new_tag):
+        """Ask which information to keep when merging two documented tags.
+
+        Returns:
+            str | None | bool: ``"destination"``, ``"source"`` or ``"join"``
+            (see TagInformationStore.merge_tag); ``None`` when there is no
+            choice to make; ``False`` when the user cancels.
+        """
+        store = get_tag_information_store(TAG_INFO_DB_PATH)
+        old_key = store.get_info_key(old_tag)
+        new_key = store.get_info_key(new_tag)
+        if old_key is None or new_key is None or old_key == new_key:
+            return None
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(self.windowTitle())
+        box.setText(i18nc(
+            "@info", "'%1' and '%2' have different information. Which one do you want to keep?",
+            old_tag, new_tag))
+        keep_new = box.addButton(
+            i18nc("@action:button", "Keep '%1'", tag_name(new_tag)), QMessageBox.AcceptRole)
+        keep_old = box.addButton(
+            i18nc("@action:button", "Keep '%1'", tag_name(old_tag)), QMessageBox.AcceptRole)
+        join = box.addButton(i18nc("@action:button", "Join Both"), QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(keep_new)
+        box.exec()
+        return {keep_new: "destination", keep_old: "source", join: "join"}.get(
+            box.clickedButton(), False)
+
     def get_matched_region_types(self, tag_path: str) -> set:
         """Determines which region types correspond to the given tag path based on APP_CONFIG."""
         matched = set()
@@ -497,6 +663,10 @@ class TagRenameDialog(QDialog):
 
         if new_tag == old_tag:
             self.accept()
+            return
+
+        information = self._ask_information_choice(old_tag, new_tag)
+        if information is False:
             return
 
         person_db = None
@@ -547,7 +717,9 @@ class TagRenameDialog(QDialog):
             try:
                 _rename_tag_info_entries(
                     old_tag, new_tag,
-                    get_tag_information_store(TAG_INFO_DB_PATH))
+                    get_tag_information_store(TAG_INFO_DB_PATH),
+                    keep_old_name=self.keep_alias_check.isChecked(),
+                    information=information)
                 if person_db is not None and matching_person_records:
                     person_db.rename_tag(old_tag, new_tag)
                 _update_config_for_tag_rename(
@@ -655,6 +827,8 @@ class TagEditWidget(QWidget):
         self._visible_tag_blacklist = []
         self._visible_tag_filter_config = None
         self.tag_info_store = get_tag_information_store(TAG_INFO_DB_PATH)
+        # Person aliases, shown as children of their tags (see aliasui).
+        self.alias_index = AliasIndex()
         self._load_visible_tag_filters()
 
         layout = QVBoxLayout(self)
@@ -679,14 +853,15 @@ class TagEditWidget(QWidget):
         search_layout.addWidget(self.btn_refresh_tags)
         layout.addLayout(search_layout)
 
-        # Tag tree view setup
+        # Tag tree view setup. The filter ignores case, accents and
+        # katakana versus hiragana, and also finds the aliases.
         self.source_model = QStandardItemModel()
-        self.proxy_model = QSortFilterProxyModel()
+        self.proxy_model = NormalizedFilterProxyModel()
         self.proxy_model.setSourceModel(self.source_model)
-        self.proxy_model.setRecursiveFilteringEnabled(True)
 
         self.tree_view = TagTreeView()
         self.tree_view.setModel(self.proxy_model)
+        self.tree_view.setItemDelegate(AliasDelegate(self.tree_view))
         self.tree_view.setHeaderHidden(True)
         self.tree_view.setExpandsOnDoubleClick(False)
         self.tree_view.setEditTriggers(QTreeView.NoEditTriggers)
@@ -718,6 +893,12 @@ class TagEditWidget(QWidget):
         self.tree_view.remove_from_quick_tags_requested.connect(self.on_remove_from_quick_tags_requested)
         self.tree_view.tag_info_requested.connect(self.on_tag_info_requested)
         self.tree_view.group_by_tag_requested.connect(self.on_group_by_tag_requested)
+        self.tree_view.add_alias_requested.connect(self.on_add_alias_requested)
+        self.tree_view.convert_to_alias_requested.connect(self.on_convert_to_alias_requested)
+        self.tree_view.real_name_requested.connect(self.on_real_name_requested)
+        self.tree_view.rename_alias_requested.connect(self.on_rename_alias_requested)
+        self.tree_view.delete_alias_requested.connect(self.on_delete_alias_requested)
+        self.tree_view.alias_as_tag_name_requested.connect(self.on_alias_as_tag_name_requested)
 
     def set_files_data(self, files_data):
         """Sets the files whose tags are to be edited.
@@ -843,6 +1024,7 @@ class TagEditWidget(QWidget):
         try:
             if self._load_all:
                 # First time loading: build the full tree structure
+                self.alias_index = self.tag_info_store.alias_index()
                 self.source_model.clear()
                 self.item_mapping = {}
                 self.root_favs = QStandardItem(i18nc("@label", "⭐ USED TAGS"))
@@ -915,6 +1097,7 @@ class TagEditWidget(QWidget):
                     if node_all:
                         if node_all.checkState() != Qt.Unchecked:
                             node_all.setCheckState(Qt.Unchecked)
+                            self._set_alias_children_state(node_all, Qt.Unchecked)
                         font = node_all.font()
                         if font.italic():
                             font.setItalic(False)
@@ -959,14 +1142,16 @@ class TagEditWidget(QWidget):
         for i, part in enumerate(parts):
             c_path = "/".join(parts[:i+1])
             found = None
-            # Find if child already exists
+            # Find if child already exists (aliases are not sub-tags)
             for row in range(curr.rowCount()):
-                if curr.child(row, 0).text() == part:
-                    found = curr.child(row, 0)
+                child = curr.child(row, 0)
+                if child.text() == part and child.data(ALIAS_OF_ROLE) is None:
+                    found = child
                     break
             if not found:
                 # Create new node if it doesn't exist
                 node = QStandardItem(part)
+                node.setData(normalize_name(part), NORMALIZED_TEXT_ROLE)
                 node.setCheckable(True)  # All nodes are checkable, but only the final node's state is relevant.
                 if c_path == full_path:
                     # This is the final node in the path, make it checkable
@@ -978,6 +1163,8 @@ class TagEditWidget(QWidget):
                     self.item_mapping[full_path][0 if root == self.root_all else 1] = \
                         node
                 curr.appendRow(node)
+                if c_path == full_path:
+                    self._update_alias_children(node, full_path)
                 curr = node
             else:
                 # Node already exists, update it
@@ -985,6 +1172,70 @@ class TagEditWidget(QWidget):
                 if c_path == full_path:
                     curr.setCheckState(Qt.Checked if checked else Qt.Unchecked)
                     self._style_node(curr, full_path, checked, italic)
+                    self._set_alias_children_state(curr, curr.checkState())
+
+    def _update_alias_children(self, node, tag):
+        """Show the aliases of a tag as children of its node.
+
+        The aliases go first, before the sub-tags; they share the check
+        state of their tag, and checking one applies the tag (see sync_tags).
+        """
+        was_updating = self._is_updating
+        self._is_updating = True
+        try:
+            for row in reversed(range(node.rowCount())):
+                if node.child(row, 0).data(ALIAS_OF_ROLE) is not None:
+                    node.removeRow(row)
+            aliases = self.alias_index.aliases(tag)
+            real_name = self.alias_index.real_name(tag)
+            node.setData(True if is_real_name(self.alias_index, tag, tag_name(tag)) else None,
+                         REAL_NAME_ROLE)
+            node.setToolTip(alias_tooltip(self.alias_index, tag) if aliases or real_name else "")
+            for position, alias in enumerate(aliases):
+                child = QStandardItem(alias)
+                child.setData(tag, ALIAS_OF_ROLE)
+                child.setData(normalize_name(alias), NORMALIZED_TEXT_ROLE)
+                child.setData(True if is_real_name(self.alias_index, tag, alias) else None,
+                              REAL_NAME_ROLE)
+                child.setCheckable(True)
+                child.setCheckState(node.checkState())
+                child.setFont(style_alias_font(child.font()))
+                child.setForeground(alias_brush())
+                child.setToolTip(alias_tooltip(self.alias_index, tag))
+                # The list overload hands the item over to its parent; with a
+                # single item PySide6 lets Python delete it.
+                node.insertRow(position, [child])
+        finally:
+            self._is_updating = was_updating
+
+    def _set_alias_children_state(self, node, state):
+        """Give the aliases of a tag node the check state of the tag."""
+        was_updating = self._is_updating
+        self._is_updating = True
+        try:
+            for row in range(node.rowCount()):
+                child = node.child(row, 0)
+                if child.data(ALIAS_OF_ROLE) is not None and \
+                        child.checkState() != state:
+                    child.setCheckState(state)
+        finally:
+            self._is_updating = was_updating
+
+    def _refresh_aliases(self, tags=None):
+        """Reload the aliases and show them again under their tags.
+
+        Args:
+            tags (Iterable[str] | None): The tags whose aliases changed;
+                every tag in the tree by default.
+        """
+        self.alias_index = self.tag_info_store.alias_index()
+        for tag in (self.item_mapping if tags is None else tags):
+            for node in self.item_mapping.get(tag, ()):
+                if node is not None:
+                    try:
+                        self._update_alias_children(node, tag)
+                    except RuntimeError:
+                        pass  # The node was deleted with its tree.
 
     def _style_node(self, node, path, current_checked, italic):
         """Applies visual styling (font, color) to a tag node."""
@@ -1005,7 +1256,13 @@ class TagEditWidget(QWidget):
                                  node.font().italic())
 
     def reconstruct_path(self, item):
-        """Builds the full hierarchical tag path from a model item."""
+        """Builds the full hierarchical tag path from a model item.
+
+        The path of an alias is the tag of its person.
+        """
+        alias_of = item.data(ALIAS_OF_ROLE) if item is not None else None
+        if alias_of:
+            return alias_of
         p, c = [], item
         while c and c not in [self.root_all, self.root_favs]:
             p.insert(0, c.text())
@@ -1028,8 +1285,11 @@ class TagEditWidget(QWidget):
 
         new_state = (item.checkState() == Qt.Checked)
         if new_state:  # and self.item_mapping[path][1] is None:
-            # If a tag is checked, ensure it appears in the "Used Tags" list
-            self.get_or_create_node(path, self.root_favs, True, item.font().italic())
+            # If a tag is checked, ensure it appears in the "Used Tags" list.
+            # An alias is always italic: the tag node tells whether the tag
+            # is applied to only some of the files.
+            tag_node = next((node for node in self.item_mapping[path] if node), item)
+            self.get_or_create_node(path, self.root_favs, True, tag_node.font().italic())
             self.reset_expansion()
 
         if QApplication.keyboardModifiers() == Qt.ControlModifier:
@@ -1051,6 +1311,7 @@ class TagEditWidget(QWidget):
                     try:
                         node.setCheckState(item.checkState())
                         self._style_node(node, path, new_state, node.font().italic())
+                        self._set_alias_children_state(node, item.checkState())
                     except RuntimeError:
                         pass
         finally:
@@ -1153,8 +1414,22 @@ class TagEditWidget(QWidget):
         full_path = self.reconstruct_path(item)
         if not full_path:
             return
+        self._rename_tag(full_path, all_files=all_files)
 
-        dialog = TagRenameDialog(full_path, self.main_win, tag_edit_widget=self, parent=self, all_files=all_files)
+    def _rename_tag(self, full_path, all_files=True, new_tag=None,
+                    keep_old_name=False, title=None):
+        """Rename a tag (or merge it into another one) with TagRenameDialog.
+
+        Args:
+            full_path (str): The tag renamed.
+            all_files (bool): Rename it in every file, not only in the
+                viewed ones.
+            new_tag (str | None): Proposed new name.
+            keep_old_name (bool): Propose keeping the old name as an alias.
+            title (str | None): Title of the dialog.
+        """
+        dialog = TagRenameDialog(full_path, self.main_win, tag_edit_widget=self, parent=self, all_files=all_files,
+                                 new_tag=new_tag, keep_old_name=keep_old_name, title=title)
         if dialog.exec() == QDialog.Accepted:
             new_tag = dialog.edit_path.text().strip()
             old_tag = full_path
@@ -1207,6 +1482,98 @@ class TagEditWidget(QWidget):
                     except Exception:
                         pass
 
+    # --- Person aliases ---
+
+    def _tag_and_alias(self, proxy_index):
+        """Return the tag of a tree index and, for an alias node, the alias."""
+        item = self.source_model.itemFromIndex(
+            self.proxy_model.mapToSource(proxy_index))
+        if not item:
+            return None, None
+        alias = item.text() if item.data(ALIAS_OF_ROLE) else None
+        return self.reconstruct_path(item), alias
+
+    def _store_aliases(self, tag, aliases, **real_name):
+        """Store the aliases of a tag and show them in the tree.
+
+        Args:
+            tag (str): The full tag.
+            aliases (list[str]): Its aliases.
+            **real_name: ``real_name=`` to change the real name.
+        """
+        try:
+            self.tag_info_store.set_aliases(tag, aliases, **real_name)
+        except Exception as exc:  # noqa: BLE001 - reported to the user
+            logger.exception("Could not save the aliases of %s", tag)
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Aliases"),
+                i18nc("@info", "Could not save the aliases of '%1': %2", tag, str(exc)))
+            return
+        self._refresh_aliases([tag])
+
+    @Slot(object)
+    def on_add_alias_requested(self, proxy_index):
+        """Ask for a new alias of a tag."""
+        tag, _alias = self._tag_and_alias(proxy_index)
+        if not tag:
+            return
+        alias = ask_alias(self, i18nc("@title:window", "Add Alias"),
+                          i18nc("@label", "Another name of '%1':", tag_name(tag)))
+        if alias is not None:
+            self._store_aliases(tag, [*self.alias_index.aliases(tag), alias])
+
+    @Slot(object)
+    def on_rename_alias_requested(self, proxy_index):
+        """Ask for the new text of an alias."""
+        tag, alias = self._tag_and_alias(proxy_index)
+        if not tag or not alias:
+            return
+        new_alias = ask_alias(self, i18nc("@title:window", "Rename Alias"),
+                              i18nc("@label", "Alias of '%1':", tag_name(tag)), alias)
+        if new_alias is None or new_alias == alias:
+            return
+        aliases = [new_alias if name == alias else name
+                   for name in self.alias_index.aliases(tag)]
+        real_name = ({"real_name": new_alias}
+                     if is_real_name(self.alias_index, tag, alias) else {})
+        self._store_aliases(tag, aliases, **real_name)
+
+    @Slot(object)
+    def on_delete_alias_requested(self, proxy_index):
+        """Delete an alias (and the real name mark it may carry)."""
+        tag, alias = self._tag_and_alias(proxy_index)
+        if tag and alias:
+            self._store_aliases(tag, [name for name in self.alias_index.aliases(tag)
+                                      if name != alias])
+
+    @Slot(object)
+    def on_real_name_requested(self, proxy_index):
+        """Mark a tag or one of its aliases as the real name, or unmark it."""
+        tag, alias = self._tag_and_alias(proxy_index)
+        if not tag:
+            return
+        name = alias or tag_name(tag)
+        real_name = None if is_real_name(self.alias_index, tag, name) else name
+        self._store_aliases(tag, self.alias_index.aliases(tag), real_name=real_name)
+
+    @Slot(object)
+    def on_alias_as_tag_name_requested(self, proxy_index):
+        """Rename a tag to one of its aliases, keeping its name as an alias."""
+        tag, alias = self._tag_and_alias(proxy_index)
+        if not tag or not alias:
+            return
+        parent = tag.rsplit("/", 1)[0] if "/" in tag else ""
+        self._rename_tag(tag, new_tag=f"{parent}/{alias}" if parent else alias,
+                         keep_old_name=True)
+
+    @Slot(object)
+    def on_convert_to_alias_requested(self, proxy_index):
+        """Merge a tag into another one, keeping its name as an alias."""
+        tag, _alias = self._tag_and_alias(proxy_index)
+        if tag:
+            self._rename_tag(tag, new_tag="", keep_old_name=True,
+                             title=i18nc("@title:window", "Convert into Alias"))
+
     @Slot(object)
     def on_rename_all_requested(self, proxy_index):
         self.on_rename_requested(proxy_index, all_files=True)
@@ -1230,6 +1597,8 @@ class TagEditWidget(QWidget):
             lambda changed_tag, _has_info:
                 self._refresh_tag_info_style(changed_tag)
         )
+        dialog.aliases_changed.connect(
+            lambda changed_tag: self._refresh_aliases([changed_tag]))
         self.markdown_editor = dialog.editor
         dialog.show()
 
@@ -1379,9 +1748,12 @@ class TagEditWidget(QWidget):
             self.reset_expansion()
 
     def handle_search(self, text):
-        """Filters the tag tree based on the search bar text."""
-        self.proxy_model.setFilterCaseSensitivity(Qt.CaseInsensitive)
-        self.proxy_model.setFilterFixedString(text)
+        """Filters the tag tree based on the search bar text.
+
+        Case, accents and katakana versus hiragana are ignored, and a person
+        is also found by any of their aliases.
+        """
+        self.proxy_model.set_filter_text(text)
         if text:
             self.tree_view.expandAll()
         else:
@@ -2620,7 +2992,8 @@ class FaceNameInputWidget(QWidget):
         if not entered_name:
             return
 
-        matches = self.name_to_tags_map.get(entered_name, [])
+        matches = self.name_to_tags_map.get(entered_name) or \
+            getattr(self, "_normalized_names", {}).get(normalize_name(entered_name), [])
         final_tag = None
 
         if len(matches) == 0:
@@ -2804,6 +3177,24 @@ class FaceNameInputWidget(QWidget):
         for short_name in sorted(list(all_person_short_names)):
             if short_name not in display_names:
                 display_names.append(short_name)
+
+        # Aliases name their tag too: "Anita" and "Anita → Ana García" (the
+        # text offered by the completer) both give Person/Ana García.
+        valid_tags = {tag for tags in self.name_to_tags_map.values() for tag in tags}
+        alias_index = stored_alias_index()
+        for tag in sorted(set(alias_index.tags()) & valid_tags):
+            for text, alias in alias_display_names(alias_index, tag):
+                for key in (text, alias):
+                    tags = self.name_to_tags_map.setdefault(key, [])
+                    if tag not in tags:
+                        tags.append(tag)
+                display_names.append(text)
+        # The same names compared ignoring case, accents and katakana versus
+        # hiragana, for names typed instead of chosen.
+        self._normalized_names = {}
+        for key, tags in self.name_to_tags_map.items():
+            matches = self._normalized_names.setdefault(normalize_name(key), [])
+            matches.extend(tag for tag in tags if tag not in matches)
 
         self._update_models(display_names)
 

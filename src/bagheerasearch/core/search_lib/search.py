@@ -14,7 +14,9 @@ from pathlib import Path
 from stat import S_ISDIR
 from typing import Dict, Any, Iterator, Optional, Union
 
-from ...tools.baloo_tools import (get_dates, get_info, get_mime_type, get_xattr_terms)
+from ...tools.alias_tools import expand_tag_aliases
+from ...tools.baloo_tools import (
+    BalooTools, get_dates, get_info, get_mime_type, get_xattr_terms)
 from ..query_parser_lib import parse_date
 
 from pyparsing import (
@@ -30,6 +32,28 @@ PROP_ANALYSIS_PATTERN = re.compile(
     r"\"[^\"]*\"|'[^']*'|\b(\w+)[ \t]*(?:==|!=|!:|>=|<=|=|>|<|:)",
     re.IGNORECASE
 )
+
+
+def with_alias_tags(tags: list, alias_index) -> list:
+    """Add to the tags of a file the aliases of those tags.
+
+    The aliases are expanded like the tags themselves (every word, and
+    without accents; see BalooTools._expand_tags), so HAVING clauses compare
+    them as if the file had them as tags.
+
+    Args:
+        tags: The expanded tags of a file (see BalooTools.get_xattr_terms).
+        alias_index: The aliases (see alias_tools.AliasIndex), or None.
+
+    Returns:
+        The tags plus the alias terms.
+    """
+    if not tags or not alias_index:
+        return tags
+    aliases = [alias for tag in tags for alias in alias_index.aliases(tag)]
+    if not aliases:
+        return tags
+    return sorted(set(tags) | set(BalooTools._expand_tags(aliases)))
 
 
 def analyze_query_properties(text: str) -> dict:
@@ -281,10 +305,25 @@ def _get_evaluator() -> EvaluateExpression:
 
 
 class BagheeraSearcher:
-    """Class to handle Baloo searches and interact with the C wrapper."""
+    """Class to handle Baloo searches and interact with the C wrapper.
 
-    def __init__(self, lib_path: Optional[Union[str, Path]] = None) -> None:
+    With an alias index, a person is found by any of their names: tags terms
+    whose value is an alias also look for the tags with that alias (see
+    expand_tag_aliases), and HAVING clauses see the aliases of the tags of
+    each file (see with_alias_tags).
+    """
+
+    def __init__(self, lib_path: Optional[Union[str, Path]] = None,
+                 alias_index=None) -> None:
+        """Load the Baloo wrapper.
+
+        Args:
+            lib_path: Path of the wrapper library; searched for when None.
+            alias_index: The aliases (see alias_tools.AliasIndex and
+                load_alias_index), or None to search the tags as written.
+        """
         self.ids_processed: set[int] = set()
+        self.alias_index = alias_index
         self.baloo_lib = self._load_baloo_wrapper(lib_path)
 
     def _load_baloo_wrapper(self, custom_path: Optional[Union[str, Path]]) \
@@ -381,7 +420,10 @@ class BagheeraSearcher:
         if needs['property']:
             info.update({k.lower(): v for k, v in get_info(file_id).items()})
         if needs['xattr']:
-            info.update({k.lower(): v for k, v in get_xattr_terms(file_id).items()})
+            terms = get_xattr_terms(file_id)
+            if self.alias_index and terms.get('tags'):
+                terms['tags'] = with_alias_tags(terms['tags'], self.alias_index)
+            info.update({k.lower(): v for k, v in terms.items()})
         if needs['mimetype']:
             info.update({k.lower(): v for k, v in get_mime_type(file_id).items()})
         if needs['dates']:
@@ -429,6 +471,10 @@ class BagheeraSearcher:
         """
         Parses the query text to identify and handle properties.
         Returns a modified query string suitable for Baloo.
+
+        Every query sent to Baloo goes through here (main query, folders and
+        subqueries). Tags terms that name an alias also look for the tags
+        with that alias (see expand_tag_aliases).
         """
         # # Define operators, ordered with multi-character operators first to prevent partial matches
         # operators = r">=|<=|!=|!:|=|>|<|:"
@@ -438,7 +484,7 @@ class BagheeraSearcher:
 
         # query_text = re.sub(pattern, 'UserComment', query_text)
 
-        return query_text
+        return expand_tag_aliases(query_text, self.alias_index)
 
     def search_combined(
         self,

@@ -54,6 +54,7 @@ from .constants import (
 from .i18n import i18nc
 
 from .imageviewer import ImageViewer
+from .aliasui import stored_alias_index
 from .metadatamanager import load_common_metadata
 from .utils import call_abandonable, check_paths
 
@@ -2919,7 +2920,10 @@ class ImageScanner(QThread):
                 logger.error("Arguments error: %s", e)
                 return
             try:
-                searcher = BagheeraSearcher()
+                # People are found by any of their names. The store keeps its
+                # LMDB environment open and LMDB does not allow opening it
+                # twice in a process, so the aliases come from the store.
+                searcher = BagheeraSearcher(alias_index=stored_alias_index())
                 for item in searcher.search(query_text, main_options, other_options):
                     if not self._is_running:
                         break
