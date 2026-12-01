@@ -23,7 +23,7 @@ from PySide6.QtGui import QImage
 from .constants import (APP_CONFIG, APP_DATA_DIR, IMAGE_EXTENSIONS,
                         DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS,
                         FAISS_EMBEDDINGS_DB_PATH)
-from .utils import filter_hidden_entries
+from .imagelibrary import iter_library_images
 
 logger = logging.getLogger(__name__)
 
@@ -581,28 +581,6 @@ class FAISSSimilarSearchWorker(QThread):
         self._is_running = False
         self.wait()
 
-    def _is_allowed(self, path):
-        """
-        Checks whether a path passes the blacklist/whitelist rules.
-
-        Blacklisted paths and their subtrees are always excluded; a path is
-        allowed only if it equals or is contained in a whitelisted entry.
-
-        Args:
-            path (str): Path to check.
-
-        Returns:
-            bool: True if the path is allowed, False otherwise.
-        """
-        abs_p = os.path.abspath(os.path.normpath(path))
-        for b in self.blacklist:
-            if abs_p == b or abs_p.startswith(b + os.sep):
-                return False
-        for w in self.whitelist:
-            if abs_p == w or abs_p.startswith(w + os.sep):
-                return True
-        return False
-
     def _get_all_images(self):
         """
         Collects all image files allowed under the whitelisted paths.
@@ -612,8 +590,9 @@ class FAISSSimilarSearchWorker(QThread):
         the original display order); files that no longer exist on disk or do
         not have a supported image extension are skipped.
 
-        Blacklisted subtrees are pruned in place during the directory walk;
-        non-directory whitelist entries are included when they are images.
+        Otherwise the whitelist and blacklist folders are walked with the
+        rule shared by every library feature (see imagelibrary): the closest
+        entry decides, and whitelisted image files are included too.
 
         Returns:
             list: Unique absolute paths of the allowed images.
@@ -623,29 +602,10 @@ class FAISSSimilarSearchWorker(QThread):
                     if os.path.isfile(path) and
                     os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS]
 
-        images = []
-        for root_path in self.whitelist:
-            if not os.path.isdir(root_path):
-                if os.path.isfile(root_path) and os.path.splitext(root_path)[1].lower() in IMAGE_EXTENSIONS:
-                    if not self.scan_hidden_files and os.path.basename(root_path).startswith("."):
-                        continue
-                    if not self._is_allowed(root_path):
-                        continue
-                    images.append(os.path.abspath(root_path))
-                continue
-            for root, dirs, files in os.walk(root_path):
-                filter_hidden_entries(
-                    dirs, files, self.scan_hidden_dirs, self.scan_hidden_files)
-                # Prune blacklisted subdirectories in-place
-                dirs[:] = [d for d in dirs if self._is_allowed(os.path.join(root, d))]
-
-                for f in files:
-                    ext = os.path.splitext(f)[1].lower()
-                    if ext in IMAGE_EXTENSIONS:
-                        full_path = os.path.join(root, f)
-                        if self._is_allowed(full_path):
-                            images.append(os.path.abspath(full_path))
-        return list(set(images))
+        return list(iter_library_images(
+            (self.whitelist, self.blacklist, self.scan_hidden_dirs,
+             self.scan_hidden_files),
+            should_stop=lambda: not self._is_running))
 
     def _init_db(self):
         """

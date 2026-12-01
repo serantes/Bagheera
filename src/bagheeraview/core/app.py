@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QRadioButton, QButtonGroup, QListView,
     QStyledItemDelegate, QStyle, QDialog, QKeySequenceEdit, QDialogButtonBox,
     QPlainTextEdit, QCheckBox, QGroupBox, QScrollArea, QGridLayout,
-    QStyleOptionButton, QToolTip
+    QStyleOptionButton, QToolTip, QStackedWidget
 )
 from PySide6.QtGui import (
     QDesktopServices, QFont, QFontMetrics, QIcon, QTransform, QImageReader, QImageIOHandler,
@@ -98,6 +98,9 @@ from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
 from .batchregions import BatchRegionsDialog
+from .regionbrowser import RegionBrowser
+from .regionutils import region_type_for_tag
+from .regioncrops import region_thumbnail_margin
 from .propertiesdialog import PropertiesDialog
 from .geomapwidget import GeoMapWidget
 from .widgets import (
@@ -111,7 +114,7 @@ from .metadatamanager import (
 )
 from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
-from .utils import filter_hidden_entries
+from .imagelibrary import iter_library_images, library_settings
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +259,18 @@ def _find_item_data_index(window, path):
         rebuilt[data[i][0]] = i
     window._found_items_index = rebuilt
     return rebuilt.get(path)
+
+
+def _notify_region_browser(window, method, *args):
+    """Call a RegionBrowser method if the window has a region browser.
+
+    Several tests drive MainWindow methods with lightweight stand-ins that
+    have no region browser.
+    """
+    browser = getattr(window, "region_browser", None)
+    if browser is not None:
+        return getattr(browser, method)(*args)
+    return None
 
 
 def _get_item_data(window, path):
@@ -675,10 +690,10 @@ class AppShortcutController(QObject):
             "save_layout": self.main_win.save_layout,
             "load_layout": self.main_win.load_layout_dialog,
             "open_folder": self.main_win.open_current_folder,
-            "move_to_trash":
-                lambda: self.main_win.delete_current_image(permanent=None),
-            "delete_permanently":
-                lambda: self.main_win.delete_current_image(permanent=True),
+            "move_to_trash": lambda: self._unless_region_view(
+                lambda: self.main_win.delete_current_image(permanent=None)),
+            "delete_permanently": lambda: self._unless_region_view(
+                lambda: self.main_win.delete_current_image(permanent=True)),
             "rename_image": self._rename_image,
             "hard_refresh_content": self.main_win.hard_refresh_content,
             "refresh_content": self.main_win.refresh_content,
@@ -689,9 +704,12 @@ class AppShortcutController(QObject):
             "zoom_in": lambda: self._handle_zoom(Qt.Key_Plus),
             "toggle_faces": self._toggle_faces,
             "zoom_out": lambda: self._handle_zoom(Qt.Key_Minus),
-            "select_all": self.main_win.select_all_thumbnails,
-            "select_none": self.main_win.select_none_thumbnails,
-            "invert_selection": self.main_win.invert_selection_thumbnails,
+            "select_all": lambda: self._region_view_or(
+                "select_all", self.main_win.select_all_thumbnails),
+            "select_none": lambda: self._region_view_or(
+                "select_none", self.main_win.select_none_thumbnails),
+            "invert_selection": lambda: self._region_view_or(
+                "invert_selection", self.main_win.invert_selection_thumbnails),
             "show_tags_tab": lambda: self.main_win.open_sidebar_tab(
                 self.main_win.tag_edit_widget),
             "show_info_tab": lambda: self.main_win.open_sidebar_tab(
@@ -706,6 +724,8 @@ class AppShortcutController(QObject):
                 getattr(self.main_win, "layouts_tab", None)),
             "show_maps_tab": lambda: self.main_win.open_sidebar_tab(
                 self.main_win.maps_tab),
+            "show_regions_tab": lambda: self.main_win.open_sidebar_tab(
+                getattr(self.main_win, "regions_tab", None)),
         }
 
     def _register_shortcuts(self):
@@ -804,6 +824,37 @@ class AppShortcutController(QObject):
 
     # --- Action Handlers ---
 
+    def _active_viewer(self):
+        return next((w for w in QApplication.topLevelWidgets()
+                     if isinstance(w, ImageViewer) and w.isActiveWindow()),
+                    None)
+
+    def _region_view_has_keys(self):
+        """Return whether keys go to the region view of the main window."""
+        is_active = getattr(self.main_win, "is_region_view_active", None)
+        if not callable(is_active) or is_active() is not True:
+            return False
+        return self._active_viewer() is None
+
+    def _region_view_or(self, region_action, fallback):
+        """Run a region browser action when it has the keys, else fallback."""
+        if self._region_view_has_keys():
+            getattr(self.main_win.region_browser, region_action)()
+        else:
+            fallback()
+
+    def _unless_region_view(self, action):
+        """Run a file action unless the region view has the keys.
+
+        File actions work on the image selection, which is hidden while
+        regions are shown.
+        """
+        if self._region_view_has_keys():
+            self.main_win.status_lbl.setText(i18nc(
+                "@info:status", "This action is not available in the region view."))
+            return
+        action()
+
     def _quit_app(self):
         self.main_win.perform_shutdown()
         QApplication.quit()
@@ -822,6 +873,9 @@ class AppShortcutController(QObject):
                               and w.isActiveWindow()), None)
         if active_viewer:
             active_viewer.rename_current_image()
+        elif self._region_view_has_keys():
+            # F2 renames the current region in the region view.
+            self.main_win.region_browser.rename_selected()
         elif self.main_win.thumbnail_view.selectedIndexes():
             self.main_win.rename_selected_images()
 
@@ -835,6 +889,12 @@ class AppShortcutController(QObject):
             else:
                 active_viewer.controller.last()
             active_viewer.load_and_fit_image()
+
+        is_region_view = getattr(self.main_win, "is_region_view_active", None)
+        if callable(is_region_view) and is_region_view() is True:
+            if active_viewer is None:
+                self.main_win.region_browser.go_home_end(key)
+            return
 
         if self.main_win.proxy_model.rowCount() > 0:
             if key == Qt.Key_End \
@@ -876,6 +936,8 @@ class AppShortcutController(QObject):
                 active_viewer.next_image()
             else:
                 active_viewer.prev_image()
+        elif self._region_view_has_keys():
+            self.main_win.region_browser.page_nav(key)
         elif self.main_win.isVisible():
             self.main_win.handle_page_nav(key)
 
@@ -1128,9 +1190,8 @@ class ThumbnailDelegate(QStyledItemDelegate):
         self.main_win.thumbnail_view.style().drawControl(
             QStyle.CE_PushButton, option, painter, self.main_win.thumbnail_view)
 
-    def paint_thumbnail(self, painter, option, index):
-        """Draws a thumbnail item with image, text, rating, and tags."""
-        thumb_size = self.main_win.current_thumb_size
+    def _thumbnail_pixmap(self, index, thumb_size):
+        """Return the pixmap painted for a thumbnail item."""
         # Ask the cache for the tier the main window generates for this size
         # (MainWindow._get_tier_for_size), not for the raw slider value: the
         # cache maps sizes to tiers differently (e.g. 160 px -> 256 there,
@@ -1187,9 +1248,38 @@ class ThumbnailDelegate(QStyledItemDelegate):
                         else:
                             source_pixmap = self.placeholder_icon.pixmap(
                                 thumb_size, thumb_size)
+        return source_pixmap
 
-        filename = index.data(Qt.DisplayRole)
+    def _thumbnail_texts(self, index):
+        """Return the primary text (file name) and secondary text (tags)."""
         tags = index.data(TAGS_ROLE) or []
+        return (index.data(Qt.DisplayRole) or "",
+                ", ".join(t.split('/')[-1] for t in tags))
+
+    def _paint_thumbnail_badges(self, painter, index, pixmap_rect, img_bbox,
+                                source_pixmap):
+        """Draw the badges over a thumbnail (the GPS marker)."""
+        path = index.data(PATH_ROLE)
+        mtime = index.data(MTIME_ROLE)
+        gps_status = index.data(GPS_STATUS_ROLE)
+        if gps_status is None:
+            self.main_win.request_gps_status(path, mtime)
+        elif gps_status:
+            icon_anchor = pixmap_rect if not source_pixmap.isNull() else img_bbox
+            badge_rect = QRect(
+                icon_anchor.right() - 23, icon_anchor.top() + 3, 20, 20)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 145))
+            painter.drawEllipse(badge_rect)
+            self.gps_icon.paint(
+                painter, badge_rect.adjusted(2, 2, -2, -2),
+                Qt.AlignCenter)
+
+    def paint_thumbnail(self, painter, option, index):
+        """Draws a thumbnail item with image, text, rating, and tags."""
+        thumb_size = self.main_win.current_thumb_size
+        source_pixmap = self._thumbnail_pixmap(index, thumb_size)
+        filename, tags_text = self._thumbnail_texts(index)
         rating = index.data(RATING_ROLE) or 0
 
         # --- Rectangles and Styles ---
@@ -1212,19 +1302,8 @@ class ThumbnailDelegate(QStyledItemDelegate):
         pixmap_rect.moveCenter(img_bbox.center())
         painter.drawPixmap(pixmap_rect, source_pixmap)
 
-        gps_status = index.data(GPS_STATUS_ROLE)
-        if gps_status is None:
-            self.main_win.request_gps_status(path, mtime)
-        elif gps_status:
-            icon_anchor = pixmap_rect if not source_pixmap.isNull() else img_bbox
-            badge_rect = QRect(
-                icon_anchor.right() - 23, icon_anchor.top() + 3, 20, 20)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 145))
-            painter.drawEllipse(badge_rect)
-            self.gps_icon.paint(
-                painter, badge_rect.adjusted(2, 2, -2, -2),
-                Qt.AlignCenter)
+        self._paint_thumbnail_badges(painter, index, pixmap_rect, img_bbox,
+                                     source_pixmap)
 
         # Start drawing text below the thumbnail
         text_y = full_rect.y() + thumb_size + 8
@@ -1300,8 +1379,6 @@ class ThumbnailDelegate(QStyledItemDelegate):
                                                 THUMBNAILS_TAGS_COLOR_DEFAULT)
                 painter.setPen(QColor(tags_color_str))
 
-            display_tags = [t.split('/')[-1] for t in tags]
-            tags_text = ", ".join(display_tags)
             tags_rect = QRect(full_rect.x() + 4, text_y,
                               full_rect.width() - 8, rect_height)
             elided_tags = fm.elidedText(tags_text, Qt.ElideRight,
@@ -1377,6 +1454,88 @@ class ThumbnailDelegate(QStyledItemDelegate):
         height += 5  # bottom padding
         width = thumb_size + 10
         return QSize(width, height)
+
+
+class RegionThumbnailDelegate(ThumbnailDelegate):
+    """Draws the region thumbnails of the region browser.
+
+    Region thumbnails come from the region thumbnail cache instead of the
+    image thumbnail cache; the primary text is the region name and the
+    secondary text the image file name. Group headers are plain bands.
+    """
+
+    def __init__(self, main_win, view):
+        """Initialize the delegate.
+
+        Args:
+            main_win (MainWindow): The main window.
+            view (QListView): The region list view.
+        """
+        super().__init__(main_win)
+        self.view = view
+
+    def _thumbnail_pixmap(self, index, thumb_size):
+        """Return the region thumbnail scaled to the current size."""
+        row = index.model().row_at(index.row())
+        if row is None or row.region is None:
+            return self.placeholder_icon.pixmap(thumb_size, thumb_size)
+        mtime_key = int(row.mtime * 1000) if row.mtime else 0
+        cache_key = f"rcrop_{row.key}_{mtime_key}_{thumb_size}"
+        pixmap = QPixmapCache.find(cache_key)
+        if pixmap and not pixmap.isNull():
+            return pixmap
+        image = self.main_win.region_browser.crop_cache.get(
+            row.key, row.path, row.mtime, row.region)
+        if image is None or image.isNull():
+            return self.placeholder_icon.pixmap(thumb_size, thumb_size)
+        if image.width() > thumb_size or image.height() > thumb_size:
+            image = image.scaled(thumb_size, thumb_size, Qt.KeepAspectRatio,
+                                 Qt.SmoothTransformation)
+        pixmap = QPixmap.fromImage(image)
+        QPixmapCache.insert(cache_key, pixmap)
+        return pixmap
+
+    def _thumbnail_texts(self, index):
+        """Return the region name and the image file name."""
+        return (index.data(Qt.DisplayRole) or "",
+                os.path.basename(index.data(PATH_ROLE) or ""))
+
+    def _paint_thumbnail_badges(self, painter, index, pixmap_rect, img_bbox,
+                                source_pixmap):
+        """Region thumbnails have no badges."""
+
+    def paint_header(self, painter, option, index):
+        """Draw a group header: a band with the tag and its region count."""
+        painter.fillRect(option.rect, option.palette.alternateBase())
+        text_color = option.palette.text().color()
+        separator = QColor(text_color)
+        separator.setAlpha(80)
+        painter.setPen(separator)
+        line_y = option.rect.center().y()
+        painter.drawLine(option.rect.left(), line_y, option.rect.right(), line_y)
+        font = painter.font()
+        font.setBold(True)
+        painter.setFont(font)
+        label = index.data(DIR_ROLE) or ""
+        fm = painter.fontMetrics()
+        text_w = min(fm.horizontalAdvance(label) + 20, option.rect.width())
+        text_rect = QRect(option.rect.center().x() - text_w // 2,
+                          option.rect.top(), text_w, option.rect.height())
+        painter.fillRect(text_rect, option.palette.alternateBase())
+        painter.setPen(text_color)
+        painter.drawText(text_rect, Qt.AlignCenter,
+                         fm.elidedText(label, Qt.ElideMiddle, text_w))
+
+    def sizeHint(self, option, index):
+        """Headers span the whole width of the region view."""
+        if index and index.isValid() and \
+                index.data(ITEM_TYPE_ROLE) == 'header':
+            return QSize(self.view.viewport().width() - 5, self.HEADER_HEIGHT)
+        return super().sizeHint(option, index)
+
+    def helpEvent(self, event, view, option, index):
+        """Show the default tooltips (no header controls)."""
+        return QStyledItemDelegate.helpEvent(self, event, view, option, index)
 
 
 class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
@@ -1901,7 +2060,23 @@ class MainWindow(QMainWindow):
         self.thumbnail_scrubber.hide()
         thumbnail_area_layout.addWidget(self.thumbnail_view, 1)
         thumbnail_area_layout.addWidget(self.thumbnail_scrubber)
-        layout.addWidget(thumbnail_area, 1)
+
+        # The region browser shows region thumbnails in its own page, so the
+        # image thumbnail view keeps its state while regions are shown.
+        self.region_browser = RegionBrowser(
+            self, cache,
+            thread_pool_manager.get_pool() if thread_pool_manager else None,
+            self)
+        self.region_browser.selection_changed.connect(
+            self._update_selection_widgets)
+        self.region_delegate = RegionThumbnailDelegate(
+            self, self.region_browser.view)
+        self.region_browser.view.setItemDelegate(self.region_delegate)
+        self.central_stack = QStackedWidget()
+        self.central_stack.addWidget(thumbnail_area)
+        self.central_stack.addWidget(self.region_browser.page)
+        self._thumbnail_area = thumbnail_area
+        layout.addWidget(self.central_stack, 1)
 
         # Bottom bar with status and controls
         bot = QHBoxLayout()
@@ -2059,6 +2234,10 @@ class MainWindow(QMainWindow):
         # Tab 3 of Browse
         self.history_tab = QWidget()
         self.browse_tabs.addTab(self.history_tab, i18nc("@title:tab", "History"))
+
+        # Tab 4 of Browse: regions by type and tag
+        self.regions_tab = QWidget()
+        self.browse_tabs.addTab(self.regions_tab, i18nc("@title:tab", "Regions"))
 
         # Tabs are grouped into Metadata and Browse, followed by Layouts and Maps.
         self.sidebar_tabs.addTab(self.metadata_tabs, i18nc("@title:tab", "Metadata"))
@@ -2256,6 +2435,8 @@ class MainWindow(QMainWindow):
                 self.shortcut_controller.refresh_bookmark_shortcuts)
         elif tab is self.history_tab:
             content = HistoryWidget(self)
+        elif tab is self.regions_tab:
+            content = self.region_browser.create_tree_widget()
         elif tab is getattr(self, "layouts_tab", None):
             content = LayoutsWidget(self)
         elif tab is self.maps_tab:
@@ -2335,6 +2516,9 @@ class MainWindow(QMainWindow):
         self.tags_list.verticalHeader().setVisible(False)
         self.tags_list.setSelectionMode(QAbstractItemView.NoSelection)
         self.tags_list.itemChanged.connect(self.on_tag_changed)
+        self.tags_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tags_list.customContextMenuRequested.connect(
+            self._show_tags_list_context_menu)
         filter_layout.addWidget(self.tags_list)
 
         self.filter_stats_lbl = QLabel()
@@ -3033,46 +3217,16 @@ class MainWindow(QMainWindow):
         self.start_duplicate_detection(force_full=force_full, custom_paths=paths)
 
     def _gather_files_for_duplicates(self):
-        """Helper to collect image paths based on whitelist and blacklist settings."""
-        whitelist_str = APP_CONFIG.get("duplicate_whitelist", "")
-        blacklist_str = APP_CONFIG.get("duplicate_blacklist", "")
+        """Collect the library images (whitelist and blacklist settings).
 
-        whitelist = [os.path.abspath(os.path.expanduser(p.strip()))
-                     for p in whitelist_str.split(',') if p.strip()]
-        blacklist = [os.path.abspath(os.path.expanduser(p.strip()))
-                     for p in blacklist_str.split(',') if p.strip()]
-
-        if not whitelist:
+        Returns:
+            list[str] | None: The image paths (see imagelibrary), or None
+            when the whitelist is empty.
+        """
+        settings = library_settings()
+        if not settings[0]:
             return None
-
-        all_paths = []
-        blacklist_set = set(blacklist)
-        scan_hidden_dirs = APP_CONFIG.get(
-            "scan_hidden_dirs", SCANNER_SETTINGS_DEFAULTS["scan_hidden_dirs"])
-        scan_hidden_files = APP_CONFIG.get(
-            "scan_hidden_files", SCANNER_SETTINGS_DEFAULTS["scan_hidden_files"])
-
-        for root_path in whitelist:
-            if not os.path.exists(root_path):
-                continue
-
-            for root, dirs, files in os.walk(root_path):
-                abs_root = os.path.abspath(root)
-                filter_hidden_entries(
-                    dirs, files, scan_hidden_dirs, scan_hidden_files)
-                # Prune dirs to stop walking into blacklisted paths
-                dirs[:] = [d for d in dirs
-                           if os.path.join(abs_root, d) not in blacklist_set]
-
-                if abs_root in blacklist_set:
-                    continue
-
-                for f in files:
-                    if os.path.splitext(f)[1].lower() in IMAGE_EXTENSIONS:
-                        full_p = os.path.join(abs_root, f)
-                        if full_p not in blacklist_set:
-                            all_paths.append(full_p)
-        return all_paths
+        return list(iter_library_images(settings))
 
     def hashes_maintenance(self):
         """Performs maintenance tasks on the duplicate hash cache."""
@@ -3186,6 +3340,7 @@ class MainWindow(QMainWindow):
             self.shortcut_controller.show_help()
 
     def show_settings_dialog(self):
+        old_region_margin = region_thumbnail_margin()
         dlg = SettingsDialog(self)
         if dlg.exec():
             # Update settings that affect the main window immediately
@@ -3231,6 +3386,13 @@ class MainWindow(QMainWindow):
                 self.proxy_model.collapsed_groups.clear()
                 self.rebuild_view(full_reset=True)
             self._update_section_scrubber_visibility()
+
+            # Region browser: background, crop margin and region root tags
+            # (which decide how region names resolve to tags).
+            _notify_region_browser(self, "on_background_changed")
+            if region_thumbnail_margin() != old_region_margin:
+                _notify_region_browser(self, "on_margin_changed")
+            _notify_region_browser(self, "on_settings_changed")
 
     def open_sidebar_tab(self, widget):
         """Show the dock and select a tab, including nested Metadata/Browse tabs."""
@@ -3407,6 +3569,9 @@ class MainWindow(QMainWindow):
         # Close all viewers first to stop their preloader threads
         self.close_all_viewers()
 
+        # Stop the region index loader and the region thumbnail jobs
+        _notify_region_browser(self, "stop")
+
         # Close duplicate manager if open to stop its preloader threads
         if HAVE_IMAGEHASH:
             for widget in QApplication.topLevelWidgets():
@@ -3510,9 +3675,14 @@ class MainWindow(QMainWindow):
                 paths.append(item.data(PATH_ROLE))
         return paths
 
-    def get_visible_image_paths(self):
-        """Return a list of all currently visible image paths from the proxy model."""
-        if self._visible_paths_cache is not None:
+    def get_visible_image_paths(self, include_collapsed=False):
+        """Return a list of all currently visible image paths from the proxy model.
+
+        Args:
+            include_collapsed (bool): Also return the paths hidden in
+                collapsed groups (the result is then not cached).
+        """
+        if self._visible_paths_cache is not None and not include_collapsed:
             return self._visible_paths_cache
 
         # Optimization: Filter found_items_data in Python instead of iterating Qt model
@@ -3522,7 +3692,8 @@ class MainWindow(QMainWindow):
         include_tags = self.proxy_model.include_tags
         exclude_tags = self.proxy_model.exclude_tags
         match_mode = self.proxy_model.match_mode
-        collapsed_groups = self.proxy_model.collapsed_groups
+        collapsed_groups = set() if include_collapsed \
+            else self.proxy_model.collapsed_groups
 
         is_grouped = self._is_grouped_view()
 
@@ -3563,13 +3734,23 @@ class MainWindow(QMainWindow):
             if show and (not exclude_tags or exclude_tags.isdisjoint(tags)):
                 paths.append(path)
 
-        self._visible_paths_cache = paths
+        if not include_collapsed:
+            self._visible_paths_cache = paths
         return paths
 
     def keyPressEvent(self, e):
         """Handles key presses for grid navigation."""
         # If in the search input, do not process grid navigation keys
         if self.search_input.lineEdit().hasFocus():
+            return
+
+        if MainWindow.is_region_view_active(self):
+            # The region view handles its own keys; never move the hidden
+            # image selection.
+            if e.key() == Qt.Key_Escape:
+                self.region_browser.leave()
+            else:
+                self.region_browser.view.setFocus()
             return
 
         if self.proxy_model.rowCount() == 0:
@@ -4038,6 +4219,7 @@ class MainWindow(QMainWindow):
         # Remove from found_items_data to ensure consistency
         self.found_items_data = [x for x in self.found_items_data
                                  if x[0] not in paths]
+        _notify_region_browser(self, "notify_forget", paths)
         # Clean up group cache
         keys_to_remove = [k for k in self._group_info_cache if k[0] in paths]
         for k in keys_to_remove:
@@ -5023,6 +5205,9 @@ class MainWindow(QMainWindow):
 
             self.found_items_data[i] = (path, new_qi, new_mtime,
                                         new_tags, new_rating, new_inode, new_dev)
+            if tags is not None and tags != curr_tags:
+                # Regions store short names resolved against the file tags.
+                _notify_region_browser(self, "notify_tags_changed", [path])
 
     @staticmethod
     def _is_model_item_needed(item, target_paths, target_headers):
@@ -5711,11 +5896,24 @@ class MainWindow(QMainWindow):
             content.refresh_list()
         elif widget == self.history_tab:
             content.refresh_list()
+        self._update_regions_tab_state()
+
+    def _update_regions_tab_state(self):
+        """Tell the region browser whether the Regions tab is visible."""
+        browser = getattr(self, "region_browser", None)
+        if browser is None:
+            return
+        visible = bool(
+            self._sidebar_ready and self.main_dock.isVisible() and
+            self.sidebar_tabs.currentWidget() == self.browse_tabs and
+            self.browse_tabs.currentWidget() == self.regions_tab)
+        browser.set_tree_active(visible)
 
     def on_sidebar_tab_changed(self, _index=None):
         """Refresh active nested tabs and lazily activate Maps."""
         if not self._sidebar_ready:
             return
+        self._update_regions_tab_state()
         widget = self.sidebar_tabs.currentWidget()
         if widget == self.metadata_tabs:
             self.on_metadata_tab_changed(self.metadata_tabs.currentIndex())
@@ -5731,7 +5929,7 @@ class MainWindow(QMainWindow):
         if map_widget is not None:
             map_widget.set_active(is_map)
             if is_map:
-                map_widget.refresh(self.get_selected_paths())
+                map_widget.refresh(self._sidebar_selected_paths())
         if (self.main_dock.isVisible()
                 and widget is getattr(self, "layouts_tab", None)):
             self._ensure_sidebar_tab(widget)
@@ -5796,25 +5994,36 @@ class MainWindow(QMainWindow):
         if self._sidebar_ready:
             self.on_sidebar_tab_changed()
 
+    def _sidebar_selected_paths(self):
+        """Return the files the sidebar tabs show and edit.
+
+        These are the images of the selected regions while the region
+        thumbnails are shown (the image selection is hidden then), and the
+        selected images otherwise.
+        """
+        if MainWindow.is_region_view_active(self):
+            return self.region_browser.selected_paths()
+        return self.get_selected_paths()
+
+    def _sidebar_files_data(self):
+        """Return ``{path: tags}`` of the files the sidebar tabs edit."""
+        if MainWindow.is_region_view_active(self):
+            return self.region_browser.selected_files_data()
+        files_data = {}
+        for proxy_idx in self.thumbnail_view.selectedIndexes():
+            if self.proxy_model.data(proxy_idx, ITEM_TYPE_ROLE) != 'thumbnail':
+                continue
+            path = proxy_idx.data(PATH_ROLE)
+            if path:
+                files_data[path] = proxy_idx.data(TAGS_ROLE)
+        return files_data
+
     def update_tag_edit_widget(self):
         """Updates the tag editor widget with data from the currently selected files."""
         editor = self._sidebar_content.get(self.tag_edit_widget)
         if self._suppress_updates or editor is None:
             return
-        selected_indexes = self.thumbnail_view.selectedIndexes()
-        if not selected_indexes:
-            editor.set_files_data({})
-            return
-
-        files_data = {}
-        for proxy_idx in selected_indexes:
-            if self.proxy_model.data(proxy_idx, ITEM_TYPE_ROLE) != 'thumbnail':
-                continue
-            path = proxy_idx.data(PATH_ROLE)
-            tags = proxy_idx.data(TAGS_ROLE)
-            if path:
-                files_data[path] = tags
-        editor.set_files_data(files_data)
+        editor.set_files_data(self._sidebar_files_data())
 
     def get_available_tags(self):
         editor = self._sidebar_content.get(self.tag_edit_widget)
@@ -5833,7 +6042,7 @@ class MainWindow(QMainWindow):
         data."""
         if self._suppress_updates or self.info_widget not in self._sidebar_content:
             return
-        paths = self.get_selected_paths()
+        paths = self._sidebar_selected_paths()
         self.rating_widget.set_files(paths)
         self.comment_widget.set_files(paths)
 
@@ -5859,52 +6068,71 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 continue
 
+    def _model_item_of(self, path):
+        """Return the source model item of a path of the current set."""
+        persistent = self._path_to_model_index.get(path)
+        if persistent is None or not persistent.isValid():
+            return None
+        return self.thumbnail_model.itemFromIndex(QModelIndex(persistent))
+
     def on_tags_edited(self, tags_per_file=None):
-        """Callback to update model items after their tags have been edited."""
-        for proxy_idx in self.thumbnail_view.selectedIndexes():
-            if self.proxy_model.data(proxy_idx, ITEM_TYPE_ROLE) != 'thumbnail':
-                continue
-            source_idx = self.proxy_model.mapToSource(proxy_idx)
-            item = self.thumbnail_model.itemFromIndex(source_idx)
-            if item:
-                path = item.data(PATH_ROLE)
-                # Use provided tags if available, otherwise fallback to disk read
-                try:
-                    if isinstance(tags_per_file, dict) and path in tags_per_file:
-                        tags = tags_per_file[path]
-                    else:
-                        raw = os.getxattr(path, XATTR_NAME).decode('utf-8')
-                        tags = sorted(
-                            list(set(t.strip() for t in raw.split(',') if t.strip())))
-                    item.setData(tags, TAGS_ROLE)
+        """Update the files whose tags were edited in the tag editor.
 
-                    tooltip_text = f"{os.path.basename(path)}\n{path}"
-                    if tags:
-                        display_tags = [t.split('/')[-1] for t in tags]
-                        tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(
-                            display_tags)}"
-                    item.setToolTip(tooltip_text)
+        Args:
+            tags_per_file (dict | None): The new tags of each edited file.
+                When None, the tags of the files the sidebar edits are read
+                again from disk (e.g. after renaming a tag).
+
+        The edited files can be outside the current set: the tag editor
+        edits the images of the selected regions while the region
+        thumbnails are shown.
+        """
+        if not isinstance(tags_per_file, dict):
+            tags_per_file = dict.fromkeys(self._sidebar_selected_paths())
+        outside = []
+        for path, tags in tags_per_file.items():
+            if tags is None:
+                try:
+                    raw = os.getxattr(path, XATTR_NAME).decode('utf-8')
+                    tags = sorted(
+                        set(t.strip() for t in raw.split(',') if t.strip()))
                 except Exception:
-                    item.setData([], TAGS_ROLE)
-                tags = item.data(TAGS_ROLE) or []
+                    tags = []
+            item = self._model_item_of(path)
+            if item is None:
+                outside.append(path)
+                continue
+            item.setData(tags, TAGS_ROLE)
+            tooltip_text = f"{os.path.basename(path)}\n{path}"
+            if tags:
+                display_tags = [t.split('/')[-1] for t in tags]
+                tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(
+                    display_tags)}"
+            item.setToolTip(tooltip_text)
 
-                self._update_internal_data(path, tags=tags)
+            # Also tells the region browser when the tags changed.
+            self._update_internal_data(path, tags=tags)
 
-                # Update LMDB metadata cache (keep the current rating)
-                try:
-                    st = os.stat(path)
-                    rating = item.data(RATING_ROLE) or 0
-                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_ctime,
-                                            tags, rating, path)
-                except OSError:
-                    pass
+            # Update LMDB metadata cache (keep the current rating)
+            try:
+                st = os.stat(path)
+                rating = item.data(RATING_ROLE) or 0
+                self.cache.set_metadata(st.st_dev, st.st_ino, st.st_ctime,
+                                        tags, rating, path)
+            except OSError:
+                pass
 
-                # Update proxy filter cache immediately
-                self.proxy_model.add_to_cache(path, tags)
+            # Update proxy filter cache immediately
+            self.proxy_model.add_to_cache(path, tags)
 
-                # Notify the view that the data has changed
-                self.thumbnail_model.dataChanged.emit(
-                    source_idx, source_idx, [TAGS_ROLE])
+            # Notify the view that the data has changed
+            source_idx = item.index()
+            self.thumbnail_model.dataChanged.emit(
+                source_idx, source_idx, [TAGS_ROLE])
+        if outside:
+            # Files shown by the region browser only ("Only in displayed
+            # images" unchecked).
+            _notify_region_browser(self, "notify_tags_changed", outside)
 
         self.update_tag_list()
         self.apply_filters()
@@ -5916,38 +6144,44 @@ class MainWindow(QMainWindow):
             self._visible_paths_cache = None
             self.rebuild_timer.start()
 
-    def on_rating_edited(self):
-        """Callback to update a model item after its rating has been edited."""
-        # The rating widget acts on the selected files, so we iterate through them.
-        for proxy_idx in self.thumbnail_view.selectedIndexes():
-            if self.proxy_model.data(proxy_idx, ITEM_TYPE_ROLE) != 'thumbnail':
+    def on_rating_edited(self, paths=None):
+        """Update the files whose rating was edited in the information tab.
+
+        Args:
+            paths (list[str] | None): The edited files; when None, the
+                selected images.
+        """
+        if paths is None:
+            paths = self.get_selected_paths()
+        for path in paths:
+            item = self._model_item_of(path)
+            if item is None:
                 continue
-            source_idx = self.proxy_model.mapToSource(proxy_idx)
-            item = self.thumbnail_model.itemFromIndex(source_idx)
-            if item:
-                path = item.data(PATH_ROLE)
-                # Re-read rating from xattr to be sure of the value
-                new_rating = 0
-                try:
-                    raw_rating = os.getxattr(path, RATING_XATTR_NAME).decode('utf-8')
-                    new_rating = int(raw_rating)
-                except (OSError, ValueError, AttributeError):
-                    pass
+            # Re-read rating from xattr to be sure of the value
+            new_rating = 0
+            try:
+                raw_rating = os.getxattr(path, RATING_XATTR_NAME).decode('utf-8')
+                new_rating = int(raw_rating)
+            except (OSError, ValueError, AttributeError):
+                pass
 
-                # Update the model data, which will trigger a view update.
-                item.setData(new_rating, RATING_ROLE)
+            # Update the model data, which will trigger a view update.
+            item.setData(new_rating, RATING_ROLE)
 
-                # Update LMDB metadata cache
-                try:
-                    st = os.stat(path)
-                    tags = item.data(TAGS_ROLE) or []
-                    self.cache.set_metadata(
-                        st.st_dev, st.st_ino, st.st_ctime,
-                        tags, new_rating, path)
-                except OSError:
-                    pass
+            # Update LMDB metadata cache
+            try:
+                st = os.stat(path)
+                tags = item.data(TAGS_ROLE) or []
+                self.cache.set_metadata(
+                    st.st_dev, st.st_ino, st.st_ctime,
+                    tags, new_rating, path)
+            except OSError:
+                pass
 
-                self._update_internal_data(path, rating=new_rating)
+            self._update_internal_data(path, rating=new_rating)
+        # The region rows keep the rating of their file (e.g. to keep it
+        # when a region is renamed).
+        _notify_region_browser(self, "notify_tags_changed", list(paths))
 
     def update_tag_list(self):
         """Updates the list of available tags in the filter panel from all loaded
@@ -6020,6 +6254,25 @@ class MainWindow(QMainWindow):
                 should_show = search_text in item.text().lower()
                 self.tags_list.setRowHidden(row, not should_show)
 
+    def _show_tags_list_context_menu(self, position):
+        """Offer to show the regions of a region tag of the filter list."""
+        item = self.tags_list.itemAt(position)
+        if item is None:
+            return
+        tag_item = self.tags_list.item(item.row(), 0)
+        tag = tag_item.data(Qt.UserRole) if tag_item else None
+        region_type = region_type_for_tag(tag)
+        if not tag or region_type is None:
+            return
+        menu = QMenu(self.tags_list)
+        action = menu.addAction(
+            QIcon.fromTheme("edit-image-face-show"),
+            i18nc("@action:inmenu", "Show Regions of '%1'",
+                  tag.rsplit("/", 1)[-1]))
+        action.triggered.connect(
+            lambda: self.show_regions_of_tag(region_type, tag))
+        menu.exec(self.tags_list.viewport().mapToGlobal(position))
+
     def on_tag_changed(self, item):
         """Handles checkbox changes in the tag filter list."""
         # When a checkbox is checked, uncheck the other in the same row to make
@@ -6043,7 +6296,11 @@ class MainWindow(QMainWindow):
         """Callback to update dock widgets when the thumbnail selection changes."""
         self._update_selected_group_names()
         self.thumbnail_view.viewport().update()
+        self._update_selection_widgets()
 
+    def _update_selection_widgets(self):
+        """Show the selected files (see _sidebar_selected_paths) in the
+        tags, information and map tabs."""
         # Always update tag edit widget data so available_tags is kept fresh
         # for name autocompletion in viewers, even if the sidebar is hidden.
         self.update_tag_edit_widget()
@@ -6054,7 +6311,7 @@ class MainWindow(QMainWindow):
         # Refresh the map tab only when it is currently active (lazy refresh).
         map_widget = self._sidebar_content.get(self.maps_tab)
         if map_widget is not None and map_widget.is_active():
-            map_widget.refresh(self.get_selected_paths())
+            map_widget.refresh(self._sidebar_selected_paths())
 
     def _update_selected_group_names(self):
         """Cache group names containing selected headers or thumbnails."""
@@ -6329,6 +6586,7 @@ class MainWindow(QMainWindow):
 
         # Sync open viewers with the new list of visible paths
         self.update_viewers_filter(visible_paths)
+        _notify_region_browser(self, "schedule_scope_refresh")
 
     def update_viewers_filter(self, visible_paths):
         """Updates all open viewers with the new filtered list of visible paths."""
@@ -6339,6 +6597,9 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 # The widget was deleted, remove it from the list
                 self.viewers.remove(w)
+                continue
+            if getattr(w, "region_focus", None) is not None:
+                # Navigates the regions it was opened with, not the images.
                 continue
 
             # Get tags and rating for the current image in this viewer
@@ -6416,6 +6677,14 @@ class MainWindow(QMainWindow):
             if not path:
                 return
 
+            if getattr(viewer, "region_keys", None) is not None:
+                # Opened from the region browser: follow the region.
+                index = viewer.controller.index
+                if 0 <= index < len(viewer.region_keys) and \
+                        self.region_browser.is_active():
+                    self.region_browser.select_rid(viewer.region_keys[index])
+                return
+
             # First, try to select the image directly. This is the common case
             if self.find_and_select_path(path):
                 return  # Success, image was found and selected.
@@ -6488,13 +6757,27 @@ class MainWindow(QMainWindow):
             viewer.set_comparison_mode(len(paths))
         return viewer
 
-    def open_viewer_for_paths(self, paths, current_index=0):
-        """Opens a navigable viewer for paths at the selected index."""
+    def open_viewer_for_paths(self, paths, current_index=0, region_focus=None,
+                              region_keys=None):
+        """Opens a navigable viewer for paths at the selected index.
+
+        Args:
+            paths (list[str]): Paths to navigate.
+            current_index (int): Index of the path shown first.
+            region_focus (list[tuple[str, dict]] | None): One region per
+                path to highlight (viewer opened from the region browser);
+                a path then appears once per region.
+            region_keys (list[str] | None): Region row ids aligned with
+                ``region_focus``, to keep the region browser selection in
+                sync with the viewer.
+        """
         if not paths or not 0 <= current_index < len(paths):
             return
 
         viewer = ImageViewer(
             self.cache, paths, current_index, None, 0, self)
+        if region_focus:
+            viewer.set_region_focus(region_focus, region_keys)
         self._setup_viewer_sync(viewer)
         self.viewers.append(viewer)
         viewer.destroyed.connect(
@@ -6502,6 +6785,55 @@ class MainWindow(QMainWindow):
             if obj in self.viewers else None)
         viewer.show()
         return viewer
+
+    # --- Region browser support ---
+
+    def region_item_data(self, path):
+        """Return ``(mtime, tags, rating)`` of a file of the current set."""
+        item = _get_item_data(self, path)
+        if item is None:
+            return None
+        return item[2], item[3] or [], item[4] or 0
+
+    def region_scope_paths(self):
+        """Return the paths whose regions the region browser can show.
+
+        These are the images of the current set that pass the filters,
+        including those in collapsed groups.
+        """
+        return self.get_visible_image_paths(include_collapsed=True)
+
+    def show_region_page(self, show):
+        """Switch the central area between image and region thumbnails.
+
+        The grouping combo only applies to the image thumbnails, so it is
+        disabled while the regions are shown.
+        """
+        self.view_mode_combo.setEnabled(not show)
+        self.view_mode_combo.setToolTip(i18nc(
+            "@info:tooltip",
+            "Grouping does not apply to the region thumbnails.")
+            if show else "")
+        if show:
+            self.central_stack.setCurrentWidget(self.region_browser.page)
+            self.region_browser.view.setFocus()
+        else:
+            self.central_stack.setCurrentWidget(self._thumbnail_area)
+            self.thumbnail_view.setFocus()
+        # The sidebar edits the files of the selection that is shown.
+        self._update_selection_widgets()
+
+    def is_region_view_active(self):
+        """Return whether the region thumbnails are shown."""
+        return bool(_notify_region_browser(self, "is_active"))
+
+    def show_regions_of_tag(self, region_type, tag):
+        """Show the region thumbnails of a tag (from a menu)."""
+        if not self.isVisible():
+            self.toggle_visibility()
+        self.raise_()
+        self.activateWindow()
+        self.region_browser.show_tag(region_type, tag)
 
     def open_viewer_for_path(self, path):
         """Opens a navigable viewer for a visible path, or just that path."""
@@ -6586,9 +6918,11 @@ class MainWindow(QMainWindow):
 
         # Use cache for O(1) lookup in the source model
         path = os.path.abspath(os.path.expanduser(path))
+        in_model = False
         if path in self._path_to_model_index:
             p_idx = self._path_to_model_index[path]
             if p_idx.isValid():
+                in_model = True
                 item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
                 item.setData(tags, TAGS_ROLE)
                 item.setData(rating, RATING_ROLE)
@@ -6616,6 +6950,10 @@ class MainWindow(QMainWindow):
                     self.cache.set_metadata(st.st_dev, st.st_ino, st.st_ctime, tags, rating, path)
                 except OSError:
                     pass
+        if not in_model:
+            # A file outside the current set, e.g. shown by the region
+            # browser with "Only in displayed images" unchecked.
+            _notify_region_browser(self, "notify_tags_changed", [path])
 
         if refresh:
             self._refresh_after_metadata_change()
@@ -6787,6 +7125,7 @@ class MainWindow(QMainWindow):
     def on_sort_changed(self):
         """Callback for when the sort order dropdown changes."""
         self.rebuild_view(full_reset=True)
+        _notify_region_browser(self, "on_sort_changed")
         self.save_config()
         history = getattr(self, "_sidebar_content", {}).get(
             getattr(self, "history_tab", None))
@@ -6834,7 +7173,11 @@ class MainWindow(QMainWindow):
         else:
             self.thumbnail_view.setGridSize(new_hint)
         self.thumbnail_view.update()
-        self.setFocus()
+        _notify_region_browser(self, "on_thumb_size_changed")
+        if MainWindow.is_region_view_active(self):
+            self.region_browser.view.setFocus()
+        else:
+            self.setFocus()
 
     def generate_missing_thumbnails(self, size, force_thumbnail_refresh=False):
         """
@@ -6957,6 +7300,7 @@ class MainWindow(QMainWindow):
         if not 0 <= index < len(self._navigation_history):
             return
         self._store_navigation_state()
+        _notify_region_browser(self, "leave")
         previous_index = self._navigation_index
         previous_state = self._navigation_states[previous_index]
         self._navigation_index = index
@@ -7006,6 +7350,8 @@ class MainWindow(QMainWindow):
                 return False
 
         if record_history:
+            # A new search shows its images, not the regions of the old set.
+            _notify_region_browser(self, "leave")
             if flat_for_folder and _is_folder_term(term):
                 self._set_flat_for_new_path()
             self.add_to_history(term)
@@ -7435,7 +7781,9 @@ class MainWindow(QMainWindow):
 
     def open_current_folder(self):
         """Opens the directory of the selected image in the default file manager."""
-        path = self.get_current_selected_path()
+        path = self.region_browser.current_path() \
+            if MainWindow.is_region_view_active(self) \
+            else self.get_current_selected_path()
         if path:
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
 
@@ -8137,6 +8485,8 @@ class MainWindow(QMainWindow):
             return
 
         self.cache.clear_cache()
+        QPixmapCache.clear()
+        _notify_region_browser(self, "clear_crops")
         self.status_lbl.setText(i18nc("@label", "Thumbnail cache cleared."))
 
     def on_fs_file_created(self, path):
@@ -8345,6 +8695,8 @@ class MainWindow(QMainWindow):
                     int(old_mtime * 1000) == int(new_mtime * 1000):
                 QPixmapCache.clear()
             self.cache.invalidate_path(path)
+            # The regions may have changed too (read them again).
+            _notify_region_browser(self, "notify_file_modified", path)
 
             # Re-read metadata from disk
             res = load_common_metadata(path)
@@ -8509,21 +8861,26 @@ class MainWindow(QMainWindow):
         if new_dir != os.path.dirname(old_path):
             self.cache.invalidate_directory_cache(new_dir)
 
-        # Update other open viewers
+        # Update other open viewers (a viewer navigating regions lists a
+        # path once per region)
         for v in list(self.viewers):
             try:
+                if isinstance(v, ImageViewer) and v.isVisible():
+                    v.rename_region_focus_path(old_path, new_path)
                 if v is not source_viewer and isinstance(v, ImageViewer) and v.isVisible():
-                    if old_path in v.controller.image_list:
-                        try:
-                            idx = v.controller.image_list.index(old_path)
-                            v.controller.image_list[idx] = new_path
-                            if v.controller.index == idx:
-                                v.update_view(resize_win=False)
-                            v.populate_filmstrip()
-                        except ValueError:
-                            pass
+                    image_list = v.controller.image_list
+                    positions = [i for i, p in enumerate(image_list)
+                                 if p == old_path]
+                    for idx in positions:
+                        image_list[idx] = new_path
+                    if positions:
+                        if v.controller.index in positions:
+                            v.update_view(resize_win=False)
+                        v.populate_filmstrip()
             except RuntimeError:
                 continue
+
+        _notify_region_browser(self, "notify_rename", old_path, new_path)
 
         # rebuild_view(full_reset=False) garantiza que el orden se actualice
         # quirúrgicamente sin parpadeos ni re-escaneos de disco.

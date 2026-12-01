@@ -9,6 +9,10 @@ metadata operations.
 Classes:
     XmpManager: A class with static methods to interact with XMP metadata.
 
+Functions:
+    add_regions_saved_listener: Be notified after regions are written.
+    remove_regions_saved_listener: Stop being notified.
+
 Dependencies:
     - python-exiv2: The Python binding for the exiv2 library. The module will
       gracefully handle its absence by disabling its functionality.
@@ -18,6 +22,7 @@ Dependencies:
 import os
 import re
 import logging
+import weakref
 from .utils import preserve_mtime
 from .metadatamanager import (
     notify_baloo, mark_app_modified, _is_jpeg_segment_too_large)
@@ -28,6 +33,57 @@ except ImportError:
     exiv2 = None
 
 logger = logging.getLogger(__name__)
+
+# Callables notified with (path, regions) after a successful region write.
+# Bound methods are held through weak references so a listener does not
+# keep its object alive.
+_regions_saved_listeners = []
+
+
+def _listener_ref(listener):
+    if hasattr(listener, "__self__") and hasattr(listener, "__func__"):
+        return weakref.WeakMethod(listener)
+    return lambda: listener
+
+
+def add_regions_saved_listener(listener):
+    """Register a callable notified after regions are written to a file.
+
+    The listener is called as ``listener(path, regions)`` from the thread
+    that wrote the regions, with a copy of the region dictionaries. Every
+    region write of the application goes through XmpManager.save_regions,
+    so this is the single place where region changes can be observed.
+
+    Args:
+        listener (Callable[[str, list], None]): The callable. A bound
+            method is referenced weakly.
+    """
+    remove_regions_saved_listener(listener)
+    _regions_saved_listeners.append(_listener_ref(listener))
+
+
+def remove_regions_saved_listener(listener):
+    """Unregister a callable added with add_regions_saved_listener."""
+    _regions_saved_listeners[:] = [
+        ref for ref in _regions_saved_listeners
+        if ref() is not None and ref() != listener]
+
+
+def _notify_regions_saved(path, regions):
+    """Call the registered listeners; a failing listener is logged."""
+    for ref in list(_regions_saved_listeners):
+        listener = ref()
+        if listener is None:
+            remove_regions_saved_listener(None)
+            continue
+        try:
+            listener(path, [dict(region) for region in regions or ()])
+        except RuntimeError:
+            # The listener's Qt object was deleted.
+            _regions_saved_listeners[:] = [
+                r for r in _regions_saved_listeners if r is not ref]
+        except Exception:
+            logger.exception("Regions saved listener failed for %s", path)
 
 
 class XmpManager:
@@ -176,6 +232,7 @@ class XmpManager:
 
             notify_baloo(path)
             mark_app_modified(path)
+            _notify_regions_saved(path, regions)
             return True
         except Exception as e:
             if _is_jpeg_segment_too_large(e):

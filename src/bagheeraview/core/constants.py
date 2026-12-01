@@ -95,6 +95,16 @@ DUPLICATE_BKTREE_DB_NAME = b"bktree"
 DUPLICATE_HASH_TO_FILES_DB_NAME = b"hash_to_files"
 METADATA_DB_NAME = b"metadata"
 DIRECTORY_DB_NAME = b"directories"
+# Named databases of the thumbnail LMDB environment holding the regions read
+# from each file and the thumbnails cropped from them.
+REGIONS_DB_NAME = b"regions"
+REGION_CROPS_DB_NAME = b"region_crops"
+# "size" markers of the CacheWriter items that are not thumbnails (-1 is
+# file metadata and -2 a directory listing).
+CACHE_WRITE_REGIONS_MARKER = -3
+CACHE_WRITE_REGION_CROP_MARKER = -4
+# RAM budget for the decoded region thumbnails kept in memory.
+REGION_CROP_MEMORY_BYTES = 128 * 1024 * 1024
 PERSON_RECOGNITION_DB_NAME = b"person_recognition"
 DIRECTORY_TAG_INFO = os.path.join(APP_DATA_DIR, "tags information")
 TAG_INFO_TEMPLATE = "tag_info_template.md"
@@ -126,6 +136,18 @@ REGION_TAG_TYPES = (
     ("landmark_tags", "Landmark"),
 )
 REGION_ROOT_TAG_KEYS = tuple(key for key, _default in REGION_TAG_TYPES)
+
+# MWG region types (the "mwg-rs:Type" stored in the XMP data), in display
+# order, mapped to the configuration key holding their root tags.
+REGION_TYPE_TAG_KEYS = {
+    "Face": "person_tags",
+    "Pet": "pet_tags",
+    "Body": "body_tags",
+    "Object": "object_tags",
+    "Landmark": "landmark_tags",
+}
+# Region type assumed when the XMP data does not state one.
+DEFAULT_REGION_TYPE = "Face"
 
 
 def normalize_root_tags(value):
@@ -360,6 +382,12 @@ THUMBNAILS_TAGS_FONT_SIZE_DEFAULT = 7
 THUMBNAILS_FILENAME_LINES_DEFAULT = 1
 THUMBNAILS_FOLDER_NAME_LINES_DEFAULT = 1
 THUMBNAILS_TAGS_LINES_DEFAULT = 2
+# Largest side of the cached region thumbnails (aspect ratio is kept).
+REGION_THUMBNAIL_SIZE = 512
+# Margin added around each region when it is cropped, as a percentage of
+# the region size on each side.
+REGION_THUMBNAIL_MARGIN_DEFAULT = 0
+REGION_THUMBNAIL_MARGIN_MAX = 50
 VIEWER_WHEEL_SPEED_DEFAULT = 5
 VIEWER_AUTO_RESIZE_WINDOW_DEFAULT = True
 
@@ -496,6 +524,9 @@ DEVICE_ROLE = Qt.UserRole + 8
 IMAGE_DATA_ROLE = Qt.UserRole + 9
 GROUP_NAME_ROLE = Qt.UserRole + 10
 GPS_STATUS_ROLE = Qt.UserRole + 11
+# Region thumbnails: the region's cache key and its region dictionary.
+REGION_KEY_ROLE = Qt.UserRole + 12
+REGION_ROLE = Qt.UserRole + 13
 
 HAVE_IMAGEHASH = importlib.util.find_spec("imagehash") is not None
 
@@ -569,6 +600,7 @@ GLOBAL_ACTIONS = {
     "show_history_tab": (kli18nc("@action shortcut description", "Show History Tab"), "Tabs"),
     "show_layouts_tab": (kli18nc("@action shortcut description", "Show Layouts Tab"), "Tabs"),
     "show_maps_tab": (kli18nc("@action shortcut description", "Show Maps Tab"), "Tabs"),
+    "show_regions_tab": (kli18nc("@action shortcut description", "Show Regions Tab"), "Tabs"),
     "select_all": (kli18nc("@action shortcut description", "Select All"), "Selection"),
     "select_none": (kli18nc("@action shortcut description", "Select None"), "Selection"),
     "invert_selection": (kli18nc("@action shortcut description", "Invert Selection"), "Selection"),
@@ -603,6 +635,7 @@ DEFAULT_GLOBAL_SHORTCUTS = {
     "show_history_tab": (Qt.Key_H, Qt.ControlModifier | Qt.ShiftModifier, True),
     "show_layouts_tab": (Qt.Key_L, Qt.ControlModifier | Qt.ShiftModifier, True),
     "show_maps_tab": (Qt.Key_M, Qt.ControlModifier | Qt.ShiftModifier, True),
+    "show_regions_tab": (Qt.Key_R, Qt.ControlModifier | Qt.ShiftModifier, True),
     "select_all": (Qt.Key_A, Qt.ControlModifier, True),
     "select_none": (Qt.Key_A, Qt.ControlModifier | Qt.ShiftModifier, True),
     "invert_selection": (Qt.Key_I, Qt.ControlModifier, True),
@@ -633,6 +666,7 @@ VIEWER_ACTIONS = {
     "zoom_in": (kli18nc("@action shortcut description", "Zoom In"), "Transform"),
     "zoom_out": (kli18nc("@action shortcut description", "Zoom Out"), "Transform"),
     "reset_zoom": (kli18nc("@action shortcut description", "Reset Zoom (100%)"), "Transform"),
+    "zoom_to_region": (kli18nc("@action shortcut description", "Zoom to Highlighted Region"), "Transform"),
     "toggle_animation": (kli18nc("@action shortcut description", "Pause/Resume Animation"), "Playback"),
     "properties": (kli18nc("@action shortcut description", "Properties"), "File"),
     "toggle_visibility": (kli18nc("@action shortcut description", "Show/Hide Main Window"), "Window"),
@@ -672,6 +706,7 @@ DEFAULT_VIEWER_SHORTCUTS = {
     "zoom_in": (Qt.Key_Plus, Qt.NoModifier),
     "zoom_out": (Qt.Key_Minus, Qt.NoModifier),
     "reset_zoom": (Qt.Key_Z, Qt.NoModifier),
+    "zoom_to_region": (Qt.Key_Z, Qt.ShiftModifier),
     "toggle_animation": (Qt.Key_P, Qt.ShiftModifier),
     "properties": (Qt.Key_Return, Qt.AltModifier),
     "toggle_visibility": (Qt.Key_H, Qt.ControlModifier),

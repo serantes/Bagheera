@@ -43,7 +43,9 @@ from .imagecontroller import ImageController
 from .widgets import FaceNameInputWidget, TagSelectorDialog
 from .utils import PowerManager
 from .propertiesdialog import PropertiesDialog
-from .personrecognition import PersonRecognitionDB, extract_face_encoding
+from .personrecognition import (
+    PersonRecognitionDB, extract_face_encoding, update_person_recognition_for_region)
+from .regionutils import region_type_label
 
 
 logger = logging.getLogger(__name__)
@@ -102,18 +104,6 @@ def _kscreen_primary_screen(screens):
                     return screen
             raise ValueError(f"KDE primary screen {name!r} is not reported by Qt")
     raise ValueError("KDE did not report a primary screen")
-
-
-def region_type_label(region_type):
-    """Return the translated name of a region type such as "Face" or "Pet"."""
-    labels = {
-        "face": i18nc("@item:intext region type", "Face"),
-        "pet": i18nc("@item:intext region type", "Pet"),
-        "body": i18nc("@item:intext region type", "Body"),
-        "object": i18nc("@item:intext region type", "Object"),
-        "landmark": i18nc("@item:intext region type", "Landmark"),
-    }
-    return labels.get(str(region_type).lower(), str(region_type))
 
 
 def rating_menu_label(rating, font=None):
@@ -664,13 +654,54 @@ class FaceCanvas(QLabel):
 
         return nx, ny, nw, nh
 
+    def _paint_focused_region(self, painter, region):
+        """Highlight the region the viewer was opened for (region browser)."""
+        rect = self.map_from_source(region)
+        if rect.isEmpty():
+            return
+        # Dim the rest of the image so the region stands out.
+        shade = QPainterPath()
+        shade.addRect(QRectF(self.rect()))
+        shade.addRect(QRectF(rect))
+        shade.setFillRule(Qt.OddEvenFill)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 90))
+        painter.drawPath(shade)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor(0, 0, 0, 200), 5))
+        painter.drawRect(rect)
+        painter.setPen(QPen(self.palette().highlight().color(), 3))
+        painter.drawRect(rect)
+        if self.controller.show_regions:
+            return  # The region boxes already show the names.
+        name = str(region.get('name') or "").rsplit('/', 1)[-1]
+        if not name:
+            return
+        fm = painter.fontMetrics()
+        label = QRect(rect.left(), rect.top() - fm.height() - 4,
+                      fm.horizontalAdvance(name) + 8, fm.height() + 4)
+        if label.top() < 0:
+            label.moveTop(rect.bottom() + 1)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(self.palette().highlight())
+        painter.drawRect(label)
+        painter.setPen(self.palette().highlightedText().color())
+        painter.drawText(label, Qt.AlignCenter, name)
+
     def paintEvent(self, event):
         super().paintEvent(event)
-        if not self.controller.show_regions and not self.image_panel.crop_mode and not self.drawing:
+        viewer = self.image_panel.viewer
+        focused = viewer.focused_region_for_pane(self.image_panel) \
+            if hasattr(viewer, "focused_region_for_pane") else None
+        if not self.controller.show_regions and not self.image_panel.crop_mode and \
+                not self.drawing and focused is None:
             return
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+
+        if focused is not None and not self.image_panel.crop_mode:
+            self._paint_focused_region(painter, focused)
 
         # Draw existing faces
         face_color_str = APP_CONFIG.get("face_box_color", DEFAULT_FACE_BOX_COLOR)
@@ -1729,6 +1760,10 @@ class ImageViewer(QWidget):
 
         self._first_load = first_load
         self._is_persistent = persistent
+        # Region navigation (viewer opened from the region browser): one
+        # (path, region) entry and one row id per image list entry.
+        self.region_focus = None
+        self.region_keys = None
         self._awaiting_face_dialog_activation = False
         self._resize_after_face_dialog_activation = False
         self.crop_mode = False
@@ -2127,6 +2162,7 @@ class ImageViewer(QWidget):
             "zoom_in": lambda: self.zoom_manager.zoom(1.1),
             "zoom_out": lambda: self.zoom_manager.zoom(0.9),
             "reset_zoom": lambda: self.zoom_manager.zoom(1.0, reset=True),
+            "zoom_to_region": self.zoom_to_focused_region,
             "toggle_animation": self.toggle_animation_pause,
             "properties": self.show_properties,
             "toggle_visibility": self.toggle_main_window_visibility,
@@ -2671,7 +2707,12 @@ class ImageViewer(QWidget):
 
             try:
                 os.rename(old_path, new_path)
-                self.controller.image_list[self.controller.index] = new_path
+                # A viewer navigating regions lists a path once per region.
+                image_list = self.controller.image_list
+                for position, path in enumerate(image_list):
+                    if path == old_path:
+                        image_list[position] = new_path
+                self.rename_region_focus_path(old_path, new_path)
                 if self.main_win:
                     self.main_win.propagate_rename(old_path, new_path, self)
                 self.update_view(resize_win=False)
@@ -3055,6 +3096,16 @@ class ImageViewer(QWidget):
         if clicked_face.get("type", "Face") == "Face":
             action_remove_recognition = menu.addAction(
                 i18nc("@action:inmenu", "Delete person recognition data"))
+        action_show_regions = None
+        face_tag = clicked_face.get('name', '')
+        region_browser = getattr(getattr(self, "main_win", None),
+                                 "region_browser", None)
+        if region_browser is not None and face_tag and "/" in face_tag:
+            menu.addSeparator()
+            action_show_regions = menu.addAction(
+                QIcon.fromTheme("edit-image-face-show"),
+                i18nc("@action:inmenu", "Show All Regions of '%1'",
+                      face_tag.rsplit('/', 1)[-1]))
         res = menu.exec(event.globalPos())
 
         if res == action_del:
@@ -3071,6 +3122,9 @@ class ImageViewer(QWidget):
             self.rename_face(clicked_face)
         elif res == action_remove_recognition:
             self.remove_person_recognition_data(clicked_face)
+        elif res is not None and res == action_show_regions:
+            self.main_win.show_regions_of_tag(
+                clicked_face.get("type", "Face"), face_tag)
         return True
 
     def remove_region(self, region_to_remove):
@@ -3176,35 +3230,8 @@ class ImageViewer(QWidget):
         - Otherwise: stores/updates the face encoding + new_tag linked to this
           exact face region, without touching records of any other face.
         """
-        if not APP_CONFIG.get("person_recognition_enabled", False):
-            return
-
-        region_type = face_region.get('type', 'Face') if isinstance(face_region, dict) else 'Face'
-        if region_type != 'Face':
-            return
-
-        current_path = self.controller.get_current_path()
-        if not current_path:
-            return
-
-        face_encoding = extract_face_encoding(current_path, face_region)
-        if not face_encoding:
-            return
-
-        rec_db = PersonRecognitionDB.get_instance()
-        unrecognized_tag = APP_CONFIG.get("unrecognized_person_tag", "Persona desconocida")
-        source = {
-            "path": current_path,
-            "x": face_region.get("x"),
-            "y": face_region.get("y"),
-            "w": face_region.get("w"),
-            "h": face_region.get("h"),
-        }
-
-        if new_tag == unrecognized_tag:
-            rec_db.remove_face_by_source(current_path, source)
-        else:
-            rec_db.add_face(None, face_encoding, new_tag, source=source)
+        update_person_recognition_for_region(
+            self.controller.get_current_path(), face_region, new_tag)
 
     def toggle_main_window_visibility(self):
         """Toggles the visibility of the main window."""
@@ -3365,7 +3392,10 @@ class ImageViewer(QWidget):
                     {"text": i18nc("@action:inmenu", "Fit to Screen / Actual Size"),
                      "slot": self.zoom_manager.toggle_fit_to_screen,
                      "icon": "zoom-fit-best"},
-                ]},
+                ] + ([
+                    {"text": i18nc("@action:inmenu", "Zoom to Highlighted Region"),
+                     "action": "zoom_to_region", "icon": "zoom-select"},
+                ] if ImageViewer.focused_region(self) is not None else [])},
                 "separator",
                 {"text": i18nc("@action:inmenu", "Rename"),
                  "action": "rename", "icon": "edit-rename"},
@@ -3858,6 +3888,16 @@ class ImageViewer(QWidget):
             new_list (list): The updated list of image paths.
             deleted_idx (int): The index of the deleted image in the old list.
         """
+        if getattr(self, "region_focus", None) is not None:
+            # Keep the region entries aligned with the image list: every
+            # entry of a deleted path goes away.
+            remaining = set(new_list)
+            keep = [i for i, (path, _region) in enumerate(self.region_focus)
+                    if path in remaining]
+            self.region_focus = [self.region_focus[i] for i in keep]
+            if self.region_keys is not None:
+                self.region_keys = [self.region_keys[i] for i in keep]
+            new_list = [self.region_focus[i][0] for i in range(len(keep))]
         self.controller.update_list(new_list)
         if not self.controller.image_list:
             self.close()
@@ -3871,6 +3911,55 @@ class ImageViewer(QWidget):
         # Notify the main window that the image (and possibly index) has changed
         # so it can update its selection.
         self.index_changed.emit(self.controller.index)
+
+    # --- Region navigation ---
+
+    def set_region_focus(self, region_focus, region_keys=None):
+        """Navigate regions: highlight one region per image list entry.
+
+        Args:
+            region_focus (list[tuple[str, dict]] | None): ``(path, region)``
+                for each entry of the image list (a path appears once per
+                region), or None to stop highlighting.
+            region_keys (list[str] | None): Region row ids, aligned with
+                ``region_focus``, used to synchronize the region browser.
+        """
+        self.region_focus = list(region_focus) if region_focus else None
+        self.region_keys = list(region_keys) if region_keys and \
+            self.region_focus else None
+        for pane in self.panes:
+            pane.canvas.update()
+
+    def focused_region_for_pane(self, pane):
+        """Return the region highlighted in a pane, or None."""
+        if not getattr(self, "region_focus", None) or pane is None:
+            return None
+        controller = pane.controller
+        index = controller.index
+        if not 0 <= index < len(self.region_focus):
+            return None
+        path, region = self.region_focus[index]
+        if path != controller.get_current_path():
+            return None
+        return region
+
+    def focused_region(self):
+        """Return the region highlighted in the active pane, or None."""
+        return ImageViewer.focused_region_for_pane(
+            self, getattr(self, "active_pane", None))
+
+    def zoom_to_focused_region(self):
+        """Zoom and center the active pane on its highlighted region."""
+        region = self.focused_region()
+        if region is not None:
+            self.zoom_manager.zoom_to_rect(region)
+
+    def rename_region_focus_path(self, old_path, new_path):
+        """Follow a renamed file in the region entries."""
+        if not getattr(self, "region_focus", None):
+            return
+        self.region_focus = [(new_path if path == old_path else path, region)
+                             for path, region in self.region_focus]
 
     # --- Window Close ---
     def closeEvent(self, event):

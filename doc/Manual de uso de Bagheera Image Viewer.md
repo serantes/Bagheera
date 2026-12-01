@@ -129,7 +129,7 @@ Permite consultar y editar los datos generales de las imágenes seleccionadas.
 
 ### 3.2. Pestaña Explorar
 
-Agrupa las pestañas **Filtro**, **Marcadores** e **Historial**.
+Agrupa las pestañas **Filtro**, **Marcadores**, **Historial** y **Regiones**.
 
 #### Filtro
 
@@ -152,6 +152,7 @@ Permite acotar los resultados mostrados en la cuadrícula de miniaturas.
 * **Tabla de etiquetas**: Listado con las etiquetas detectadas en la colección.
   * **Columna Etiqueta**: Marca la casilla para incluir imágenes con esta etiqueta.
   * **Columna NOT**: Marca la casilla para **excluir** imágenes que tengan esta etiqueta (activar una casilla desmarca automáticamente la opuesta).
+  * **Clic derecho sobre una etiqueta de región** (una etiqueta bajo las etiquetas raíz de un tipo de región, como `Person/Juan`): la opción **Mostrar regiones de '...'** abre las miniaturas de las regiones de esa etiqueta.
 
 #### Marcadores
 
@@ -175,6 +176,21 @@ Guarda un registro de las búsquedas y carpetas abiertas recientemente.
 * **Borrar todo**: Vacía el historial por completo.
 * **Eliminar seleccionado**: Elimina el registro seleccionado.
 * **Eliminar anteriores**: Elimina la entrada seleccionada y todos los registros más antiguos.
+
+#### Regiones
+
+Muestra como miniaturas las regiones (rostros, mascotas, cuerpos, objetos y lugares) guardadas en las imágenes de la carpeta o búsqueda actual, en lugar de las miniaturas de las imágenes. Solo se usan las imágenes que pasan los filtros activos.
+
+* **Solo en las imágenes mostradas**: Marcada por defecto, las regiones salen de las imágenes de la carpeta o búsqueda actual, como se describe arriba. Si se desmarca, se muestran las regiones de todas las imágenes: por ahora, las de las carpetas de la lista blanca de detección de duplicados, salvo las de su lista negra (ver [Duplicados](#76-duplicados)), con los archivos y carpetas ocultos solo si lo indican las opciones del Escáner. Las carpetas se recorren de nuevo cada vez que se desmarca la opción o cambian esas opciones; la opción se recuerda entre sesiones.
+* **Árbol de regiones**: Muestra cada tipo de región con su número de regiones. Debajo aparecen las etiquetas a las que pertenecen, siguiendo la jerarquía de etiquetas, y una entrada **Sin nombre** con las regiones que no tienen nombre o cuyo nombre no coincide con ninguna etiqueta de la imagen. La primera vez las regiones se leen en segundo plano y quedan en la caché, así que las siguientes visitas son inmediatas; el progreso se muestra bajo el árbol.
+* **Buscar regiones**: Filtra el árbol por etiqueta.
+* **Al seleccionar una entrada**, la cuadrícula muestra las miniaturas de sus regiones (512 píxeles como máximo, manteniendo la proporción). Al seleccionar un tipo de región o una etiqueta con etiquetas por debajo, las regiones se agrupan por etiqueta. Las miniaturas siguen el control de tamaño y el orden de la ventana principal; el desplegable de agrupación de la barra de estado no se aplica a ellas y queda desactivado.
+* **Botón Imágenes / Esc**: Vuelve a mostrar las miniaturas de las imágenes, con la misma selección y posición de desplazamiento que antes.
+* **Doble clic o Intro**: Abre la imagen de la región en un visor que muestra la imagen completa con la región resaltada. **Siguiente** y **Anterior** pasan a la región siguiente o anterior (una imagen con varias regiones aparece una vez por región) y la selección de la vista de regiones sigue al visor.
+* **Menú contextual**: Abrir la imagen, mostrarla en las miniaturas de imágenes, renombrar la región, eliminar las regiones seleccionadas (tras confirmar) o copiar la ruta del archivo.
+* **Teclado**: Las flechas, Inicio, Fin, Re Pág y Av Pág recorren las regiones; **F2** renombra la región actual y los atajos de seleccionar todo, nada o invertir actúan sobre las regiones. Mientras se muestran regiones no se pueden borrar, mover ni renombrar archivos.
+* **Etiquetas, valoración y comentario de las regiones seleccionadas**: Mientras se muestran regiones, las pestañas **Etiquetas** e **Información** (y el mapa) actúan sobre las imágenes de las regiones seleccionadas, cada imagen una vez, en lugar de sobre la selección de imágenes. Por ejemplo, selecciona varias regiones, marca una etiqueta y pulsa **Aplicar cambios** para añadirla a todas sus imágenes.
+* **Los cambios se aplican al momento**: renombrar, mover o eliminar una región (aquí, en un visor o en el diálogo de renombrar etiquetas), editar etiquetas o los cambios hechos por otras aplicaciones actualizan solo las miniaturas afectadas. Una región renombrada conserva su miniatura en caché.
 
 ### 3.3. Pestaña Diseños
 
@@ -246,6 +262,8 @@ Permite identificar y marcar áreas de interés dentro de la fotografía.
 * **Mostrar / Ocultar regiones**: Muestra u oculta los rectángulos delimitadores de las regiones detectadas.
 * **Renombrar región**: Cambia la etiqueta asignada a una región.
 * **Eliminar región**: Borra una marca de región.
+* **Mostrar todas las regiones de '...'**: Abre en la ventana principal las miniaturas de las regiones de la etiqueta de la región (ver [Regiones](#regiones)).
+* **Ampliar la región resaltada** (Mayús+Z): Cuando el visor se abrió desde las miniaturas de regiones, amplía y centra la vista en la región resaltada.
 * **Eliminar datos de reconocimiento de personas** (solo rostros): Elimina el registro asociado a la región. Si no está vinculado directamente, vuelve a identificar el rostro y solo lo elimina si coincide con el nombre asignado.
 
 ### 4.7. Edición y manipulación
@@ -409,6 +427,7 @@ Configuración para la detección de rostros, mascotas, cuerpos u objetos:
 * **Historial de nombres**: Número de nombres recientes guardados en el autocompletado.
 * **Usar último nombre por defecto**: Rellena el cuadro de nombre automáticamente con la última etiqueta utilizada.
 * **Restablecer a 'Rostro' tras asignar**: Vuelve al modo predeterminado de selección de rostros tras haber añadido manualmente otro tipo de región (mascota, objeto, etc.).
+* **Margen de las miniaturas de región**: Espacio añadido alrededor de cada región en las miniaturas de la pestaña Regiones, como porcentaje del tamaño de la región (0 % por defecto). Al cambiarlo se vuelven a crear las miniaturas de las regiones.
 * **Descargar modelo**: Botón para descargar los modelos de IA necesarios para MediaPipe.
 
 ### 7.4. Miniaturas
@@ -435,8 +454,9 @@ Configuración para la detección de rostros, mascotas, cuerpos u objetos:
 * **Umbral de similitud IA**: Tolerancia del modelo de inteligencia artificial (del 70% al 100%).
 * **Confirmar borrado**: Pide confirmación antes de enviar un archivo duplicado a la papelera.
 * **Deducir parejas ignoradas**: Si se conservan A-B y B-C, ignora también A-C salvo que sea más parecida que ellas o un duplicado exacto (activado por defecto).
-* **Lista blanca**: Directorios incluidos en los análisis globales de duplicados.
-* **Lista negra**: Directorios omitidos en el análisis.
+* **Lista blanca**: Directorios incluidos al usar **Detectar en todo**, al detectar regiones en todas las imágenes, al buscar imágenes similares y al mostrar las regiones de todas las imágenes.
+* **Lista negra**: Directorios omitidos en esos mismos análisis.
+* **Cómo se combinan las dos listas**: Para cada imagen decide la carpeta más cercana de cualquiera de las dos listas: si es de la lista blanca se incluye y si es de la lista negra se excluye. Por ejemplo, con `/fotos` en la lista blanca, `/fotos/viejas` en la lista negra y `/fotos/viejas/mejores` otra vez en la lista blanca, se incluyen las imágenes de `/fotos/viejas/mejores` y no el resto de `/fotos/viejas`. Una carpeta que esté en las dos listas se excluye. Todas las funciones que usan estas listas siguen esta regla.
 * **Enviar a la papelera por defecto**: Define si la tecla `Supr` mueve las fotos a la papelera o las elimina definitivamente del disco duro.
 
 ## 8. Atajos de teclado

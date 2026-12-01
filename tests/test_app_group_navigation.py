@@ -306,6 +306,8 @@ def test_metadata_edits_preserve_selection_after_filter_refresh(
         update_viewers_filter=lambda visible_paths: None,
     )
     window.get_selected_paths = lambda: MainWindow.get_selected_paths(window)
+    window._model_item_of = lambda path: MainWindow._model_item_of(
+        window, path)
     window.restore_selection = lambda selected: MainWindow.restore_selection(
         window, selected)
     window.apply_filters = lambda: MainWindow.apply_filters(window)
@@ -330,7 +332,8 @@ def test_metadata_edits_preserve_selection_after_filter_refresh(
     rating = widgets.RatingWidget()
     rating.set_files(window.get_selected_paths())
     rating.on_star_clicked(2)
-    rating.rating_updated.connect(lambda: MainWindow.on_rating_edited(window))
+    rating.rating_updated.connect(
+        lambda edited: MainWindow.on_rating_edited(window, edited))
     rating.save_rating()
     window.apply_filters()
 

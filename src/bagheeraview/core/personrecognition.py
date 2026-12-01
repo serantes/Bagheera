@@ -14,8 +14,9 @@ or fails to produce an encoding for a particular crop, a self-contained
 mean-centred 32x32 grayscale descriptor is used as a fallback so that the
 feature extraction never depends on optional dependencies.
 
-Coordinates in ``face_region`` are normalized to the image dimensions (the
-same convention used by MediaPipe / face_recognition face detection in
+Coordinates in ``face_region`` are normalized to the dimensions of the image
+as the viewer shows it, with its EXIF orientation applied (the same
+convention used by MediaPipe / face_recognition face detection in
 :mod:`bagheeraview.core.imagecontroller`), so ``x`` and ``y`` represent the
 center of the region and ``w`` / ``h`` its width and height.
 """
@@ -36,6 +37,7 @@ from .constants import (
     PERSON_RECOGNITION_PATH, PERSON_RECOGNITION_DB_NAME, HAVE_FACE_RECOGNITION,
     _load_face_recognition as _import_face_recognition
 )
+from .regionutils import oriented_pil_image
 
 logger = logging.getLogger(__name__)
 
@@ -181,11 +183,10 @@ def extract_face_encoding(image_path, face_region):
         is invalid, the image cannot be read, or encoding fails.
 
     Notes:
-        The image is intentionally not EXIF-rotated, matching how face
-        regions are produced by the detection engines in
-        :mod:`bagheeraview.core.imagecontroller` (which operate on the raw
-        pixel data).  Applying an orientation flip here would misalign the
-        normalized region with the stored coordinates.
+        The face is cropped from the image with its EXIF orientation
+        applied, as the viewer shows it and the detection engines in
+        :mod:`bagheeraview.core.imagecontroller` see it, so rotated images
+        (portrait photos) give an upright face at the stored coordinates.
     """
     if not image_path or not face_region or not isinstance(face_region, dict):
         return None
@@ -193,7 +194,7 @@ def extract_face_encoding(image_path, face_region):
         return None
     try:
         with Image.open(image_path) as img:
-            return _encode_face_region(img, face_region)
+            return _encode_face_region(oriented_pil_image(img), face_region)
     except (OSError, ValueError) as exc:
         logger.error("Error extracting face encoding for %s: %s", image_path, exc)
         return None
@@ -202,7 +203,7 @@ def extract_face_encoding(image_path, face_region):
 def extract_face_encodings(image_path, face_regions):
     """Like :func:`extract_face_encoding` for several regions of one image.
 
-    The image is opened and decoded once for all regions.
+    The image is opened, decoded and oriented once for all regions.
 
     Returns:
         list: One encoding (or ``None``) per region, in the same order.
@@ -214,8 +215,9 @@ def extract_face_encodings(image_path, face_regions):
         return [None] * len(regions)
     try:
         with Image.open(image_path) as img:
-            img.load()
-            return [_encode_face_region(img, region)
+            oriented = oriented_pil_image(img)
+            oriented.load()
+            return [_encode_face_region(oriented, region)
                     if isinstance(region, dict) else None
                     for region in regions]
     except (OSError, ValueError) as exc:
@@ -875,3 +877,50 @@ class PersonRecognitionDB:
             return False
 
         return self.remove_face(face_id)
+
+
+def update_person_recognition_for_region(path, region, new_tag, config=None):
+    """Update the person recognition record of a face region after a rename.
+
+    - When ``new_tag`` is the configured unrecognized person tag, the record
+      created from this exact region (same image and region) is removed.
+    - Otherwise the face encoding is stored or updated with ``new_tag``,
+      linked to this exact region, without touching other faces.
+
+    Nothing is done when person recognition is disabled or the region is
+    not a face.
+
+    Args:
+        path (str): Image path.
+        region (dict): The region (normalized ``x``, ``y``, ``w``, ``h``
+            and ``type``).
+        new_tag (str): The new full tag of the region.
+        config (dict | None): Configuration to read (APP_CONFIG by default).
+    """
+    if config is None:
+        from .constants import APP_CONFIG
+        config = APP_CONFIG
+    if not config.get("person_recognition_enabled", False):
+        return
+    if not path or not isinstance(region, dict) or \
+            region.get('type', 'Face') != 'Face':
+        return
+
+    face_encoding = extract_face_encoding(path, region)
+    if not face_encoding:
+        return
+
+    rec_db = PersonRecognitionDB.get_instance()
+    unrecognized_tag = config.get("unrecognized_person_tag",
+                                  "Persona desconocida")
+    source = {
+        "path": path,
+        "x": region.get("x"),
+        "y": region.get("y"),
+        "w": region.get("w"),
+        "h": region.get("h"),
+    }
+    if new_tag == unrecognized_tag:
+        rec_db.remove_face_by_source(path, source)
+    else:
+        rec_db.add_face(None, face_encoding, new_tag, source=source)

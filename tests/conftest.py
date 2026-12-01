@@ -45,6 +45,21 @@ def _collect_garbage_on_main_thread():
     gc.collect()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_library_settings(monkeypatch):
+    """Keep the user's configuration from walking real folders.
+
+    APP_CONFIG is loaded from the user's configuration file. With "Only in
+    displayed images" unchecked there, every main window created by a test
+    would walk the user's whitelist folders (possibly slow mounts). Tests
+    that need the library set these values themselves.
+    """
+    from bagheeraview.core.constants import APP_CONFIG
+    monkeypatch.setitem(APP_CONFIG, "region_browser_displayed_only", True)
+    monkeypatch.setitem(APP_CONFIG, "duplicate_whitelist", "")
+    monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", "")
+
+
 PO_DIR = Path(__file__).resolve().parent.parent / "po"
 
 

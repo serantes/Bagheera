@@ -198,7 +198,7 @@ images.
 
 ### 3.2. Browse Tab
 
-The Browse tab contains Filter, Bookmarks, and History, in that order.
+The Browse tab contains Filter, Bookmarks, History, and Regions, in that order.
 
 #### Filter
 
@@ -233,6 +233,9 @@ This tab helps you filter the images displayed in the thumbnail grid.
   * **Tag Column**: Check the box to include images with this tag.
   * **NOT Column**: Check the box to exclude images with this tag. (Checking one
     will uncheck the other in the same row).
+  * **Right-click a region tag** (a tag below the root tags of a region type,
+    such as `Person/John`) and choose **Show Regions of '...'** to open the
+    region thumbnails of that tag.
 
 #### Bookmarks
 
@@ -265,6 +268,55 @@ Keeps a record of your past searches and opened files/directories.
 * **Delete Selected Button**: Removes the selected entry from history.
 * **Delete Older Button**: Removes the selected entry and all older entries from
   history.
+
+#### Regions
+
+Shows the regions (faces, pets, bodies, objects and landmarks) stored in the
+images of the current folder or search as thumbnails, instead of the image
+thumbnails. Only the images that pass the current filters are used.
+
+* **Only in displayed images**: Checked by default, the regions come from the
+  images of the current folder or search, as described above. When unchecked,
+  the regions of all the images are shown: for now, the images in the folders
+  of the duplicate detection whitelist, except those in its blacklist (see
+  [Duplicates](#76-duplicates)), including hidden files and folders only when
+  the Scanner settings say so. The folders are searched again each time the
+  option is unchecked or those settings change; the option is remembered
+  between sessions.
+* **Region Tree**: Lists each region type with its number of regions. Below it
+  are the tags the regions belong to, following the tag hierarchy, and an
+  **Unnamed** entry with the regions that have no name or whose name does not
+  match any tag of the image. The regions are read in the background the first
+  time and kept in the cache, so later visits are immediate; the progress is
+  shown below the tree.
+* **Search Regions**: Filters the tree by tag.
+* **Selecting an entry** replaces the thumbnail grid with the thumbnails of its
+  regions (512 pixels at most, keeping the aspect ratio). Selecting a region
+  type or a tag with tags below it groups the regions by tag. The thumbnails
+  follow the size slider and the sort order of the main window; the grouping
+  combo of the status bar does not apply to them and is disabled.
+* **Images Button / Esc**: Shows the image thumbnails again, with the same
+  selection and scroll position as before.
+* **Double-click or Enter**: Opens the image of the region in a viewer that
+  shows the whole image with the region highlighted. **Next** and **Previous**
+  go to the next and previous region (an image with several regions appears
+  once per region), and the selection in the region view follows the viewer.
+* **Context menu**: Open the image, show it in the image thumbnails, rename
+  the region, remove the selected regions (after confirmation), or copy the
+  file path.
+* **Keyboard**: Arrow keys, Home, End, Page Up and Page Down move through the
+  regions; **F2** renames the current region; the select all/none/invert
+  shortcuts act on the regions. Deleting, moving or renaming files is not
+  available while the regions are shown.
+* **Tags, rating and comment of the selected regions**: While the regions are
+  shown, the **Tags** and **Information** tabs (and the map) work on the images
+  of the selected regions, each image once, instead of the image selection.
+  For example, select several regions, check a tag and click **Apply Changes**
+  to add it to all their images.
+* **Changes are applied at once**: renaming, moving or removing a region (here,
+  in a viewer or in the Rename Tag dialog), editing tags, or changes made by
+  other applications update only the affected thumbnails. A renamed region
+  keeps its cached thumbnail.
 
 ### 3.3. Layouts Tab
 
@@ -374,6 +426,10 @@ Bagheera can detect and tag specific areas within your images.
   detected regions.
 * **Rename Region**: Rename an existing detected region.
 * **Delete Region**: Remove a detected region.
+* **Show All Regions of '...'**: Opens the region thumbnails of the region's
+  tag in the main window (see [Regions](#regions)).
+* **Zoom to Highlighted Region** (Shift+Z): When the viewer was opened from the
+  region thumbnails, zooms and centers the view on the highlighted region.
 
 ### 4.7. Image Manipulation
 
@@ -610,6 +666,9 @@ Configure settings related to face, pet, body, object, and landmark detection.
   last used name.
 * **Reset to 'Face' after selection**: Automatically switch back to 'Face' mode
   after adding a different region type (Pet, Body, etc.).
+* **Region thumbnail margin**: Space added around each region in the thumbnails
+  of the Regions tab, as a percentage of the region size (0% by default).
+  Changing it creates the region thumbnails again.
 * **Download Model**: Button to download required models for MediaPipe detection.
 
 ### 7.4. Thumbnails
@@ -654,12 +713,21 @@ Configure settings related to face, pet, body, object, and landmark detection.
 * **Deduce ignored pairs**: When A-B and B-C are kept, also ignore A-C unless it
   is more similar than them or an exact duplicate (enabled by default).
 * **Whitelist (folders to include)**: Comma-separated paths of folders to scan
-  when using 'Detect all' or searching for similar images. The scanner's hidden
-  directory and file settings apply within these folders. A folder explicitly
-  listed in the whitelist is scanned even if it is hidden; hidden directories
-  below it and hidden files still follow their respective settings.
+  when using 'Detect all', detecting regions in all the images, searching for
+  similar images, or showing the regions of all the images. The scanner's
+  hidden directory and file settings apply within these folders. A folder
+  explicitly listed in the whitelist is scanned even if it is hidden; hidden
+  directories below it and hidden files still follow their respective
+  settings.
 * **Blacklist (folders to exclude)**: Comma-separated paths of folders to ignore
-  during 'Detect all' scans.
+  in those same scans.
+* **How both lists combine**: For each image, the closest folder listed in
+  either list decides: the image is included when it is a whitelist folder
+  and excluded when it is a blacklist folder. For example, with `/photos` in
+  the whitelist, `/photos/old` in the blacklist and `/photos/old/best` in the
+  whitelist again, the images of `/photos/old/best` are included and the rest
+  of `/photos/old` is not. A folder listed in both lists is excluded. Every
+  feature that uses these lists follows this rule.
 * **Delete button sends to trash by default**: If checked, pressing the Delete
   key will move files to the trash. If unchecked, it will permanently delete
   them.

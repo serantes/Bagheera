@@ -59,6 +59,7 @@ from .tag_information_editor import TagInformationEditor
 
 logger = logging.getLogger(__name__)
 
+
 def read_available_baloo_tags():
     try:
         return list_baloo_tags()
@@ -483,6 +484,7 @@ class TagRenameDialog(QDialog):
                 self.edit_path.setEnabled(True)
                 return
 
+            changed_paths = []
             for idx, file_path in enumerate(self.found_files):
                 self.progress_bar.setValue(idx)
                 QApplication.processEvents()
@@ -511,6 +513,7 @@ class TagRenameDialog(QDialog):
                         final_tags = sorted(list(set(updated_tags)))
                         tags_str = ",".join(final_tags) if final_tags else None
                         XattrManager.set_attribute(file_path, XATTR_NAME, tags_str)
+                        changed_paths.append(file_path)
 
                     if matched_region_types and old_last_term != new_last_term:
                         faces = XmpManager.load_regions(file_path)
@@ -528,6 +531,21 @@ class TagRenameDialog(QDialog):
 
             self.progress_bar.setValue(total_files)
             QApplication.processEvents()
+
+            # Update the loaded images whose tags changed, not only the
+            # selected ones: their thumbnails and the region names resolved
+            # against their tags would be stale otherwise.
+            update = getattr(self.main_win, "update_metadata_for_path", None)
+            if changed_paths and callable(update):
+                try:
+                    for file_path in changed_paths:
+                        update(file_path, refresh=False)
+                    refresh = getattr(self.main_win,
+                                      "_refresh_after_metadata_change", None)
+                    if callable(refresh):
+                        refresh()
+                except Exception:
+                    logger.exception("Error refreshing renamed tags")
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -2185,7 +2203,7 @@ class RatingStar(QLabel):
 
 class RatingWidget(QWidget):
     """A widget to view and edit file ratings."""
-    rating_updated = Signal()
+    rating_updated = Signal(list)  # The edited paths.
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -2312,7 +2330,7 @@ class RatingWidget(QWidget):
                 XattrManager.set_attribute(path, RATING_XATTR_NAME, value_to_set)
             self.load_rating()
             self.btn_apply.hide()
-            self.rating_updated.emit()
+            self.rating_updated.emit(list(self.file_paths))
         except IOError as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
         finally:

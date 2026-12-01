@@ -17,6 +17,7 @@ import math
 from PySide6.QtCore import QThread, Signal, QMutex, QWaitCondition, QObject, Qt, QSize
 from PySide6.QtGui import QImage, QImageReader, QPixmap, QTransform
 from .xmpmanager import XmpManager
+from .regionutils import oriented_pil_image, resolve_region_tag
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, AVAILABLE_BODY_ENGINES,
     MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_PATH,
@@ -63,20 +64,39 @@ def _get_mediapipe():
     return _mediapipe_module, _mp_python, _mp_vision
 
 
+def load_oriented_rgb(path):
+    """Decode an image file for the region detectors.
+
+    The EXIF orientation is applied, as the viewer does, so the regions
+    found are relative to the image the viewer shows (rotated portrait
+    photos included).
+
+    Args:
+        path (str): Image path.
+
+    Returns:
+        numpy.ndarray: RGB pixels with shape (height, width, 3).
+
+    Raises:
+        OSError: The file cannot be read by Pillow.
+    """
+    import PIL.Image
+    import numpy as np
+    with PIL.Image.open(path) as pil_img:
+        return np.array(oriented_pil_image(pil_img).convert("RGB"))
+
+
 def _load_mp_image(path):
     """
     Safely creates a mediapipe.Image from an image file path.
-    Supports WebP and other formats by attempting PIL/Pillow loading first,
-    falling back to mp.Image.create_from_file if needed.
+    Supports WebP and other formats by attempting PIL/Pillow loading first
+    (with the EXIF orientation applied), falling back to
+    mp.Image.create_from_file if needed.
     """
     mp, _, _ = _get_mediapipe()
     try:
-        import PIL.Image
-        import numpy as np
-        with PIL.Image.open(path) as pil_img:
-            pil_img = pil_img.convert("RGB")
-            image_np = np.array(pil_img)
-            return mp.Image(image_format=mp.ImageFormat.SRGB, data=image_np)
+        image_np = load_oriented_rgb(path)
+        return mp.Image(image_format=mp.ImageFormat.SRGB, data=image_np)
     except Exception as e:
         logger.warning(f"PIL failed to load image '{path}' for MediaPipe, using fallback: {e}")
         return mp.Image.create_from_file(path)
@@ -429,17 +449,13 @@ class ImageController(QObject):
             short_name = region.get('name', '')
             # If name is a short name (no slash) and we have tags on the image
             if short_name and '/' not in short_name and self._current_tags:
-                # Find all full tags on the image that match this short name
-                possible_matches = [
-                    tag for tag in self._current_tags
-                    if tag.split('/')[-1] == short_name
-                ]
-
-                if len(possible_matches) >= 1:
-                    # If multiple matches, pick the first. This is an ambiguity,
-                    # but it's the best we can do. e.g. if image has both
-                    # 'Person/Joe' and 'Friends/Joe' and face is named 'Joe'.
-                    region['name'] = possible_matches[0]
+                # Use the image tag whose last level matches the short name.
+                # When several match (e.g. 'Person/Joe' and 'Friends/Joe'),
+                # the tags below the roots of the region type win.
+                full_tag = resolve_region_tag(
+                    short_name, region.get('type'), self._current_tags)
+                if full_tag:
+                    region['name'] = full_tag
 
             resolved_regions.append(region)
 
@@ -614,7 +630,7 @@ class ImageController(QObject):
 
         new_faces = []
         try:
-            image = face_recognition.load_image_file(path)
+            image = load_oriented_rgb(path)
             face_locations = face_recognition.face_locations(
                 image, number_of_times_to_upsample=0)
             h, w, _ = image.shape

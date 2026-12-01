@@ -12,6 +12,7 @@ Classes:
 """
 import os
 import re
+import time
 import urllib.request
 
 from PySide6.QtCore import Qt, QThread, Signal, QTimer, QRegularExpression
@@ -39,19 +40,27 @@ from .constants import (
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     VIEWER_AUTO_RESIZE_WINDOW_DEFAULT, VIEWER_WHEEL_SPEED_DEFAULT,
     find_duplicate_region_root, normalize_root_tags,
+    REGION_THUMBNAIL_MARGIN_DEFAULT, REGION_THUMBNAIL_MARGIN_MAX,
     save_app_config,
     HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,
     HAVE_FAISS_LIBS,
     DUPLICATE_CACHE_PATH, DUPLICATE_PENDING_DB_NAME
 )
 from .i18n import i18nc
-from .utils import filter_hidden_entries
+from .imagelibrary import iter_library_images
 
 
 class DuplicateFileCounter(QThread):
-    """Thread to count images in whitelist/blacklist without freezing UI."""
+    """Thread to count the library images without freezing the UI.
+
+    The images are listed as every library feature does (see imagelibrary),
+    with the lists and hidden options being edited in the dialog.
+    """
     count_updated = Signal(int)
     finished = Signal(int)
+
+    # Shortest time between two count updates, in seconds.
+    _UPDATE_INTERVAL = 0.2
 
     def __init__(self, whitelist, blacklist, extensions,
                  scan_hidden_dirs=False, scan_hidden_files=False):
@@ -69,28 +78,18 @@ class DuplicateFileCounter(QThread):
 
     def run(self):
         count = 0
-        for root_path in self.whitelist:
-            if self._abort:
-                break
-            if not os.path.exists(root_path):
-                continue
-            for root, dirs, files in os.walk(root_path):
-                if self._abort:
-                    break
-                filter_hidden_entries(
-                    dirs, files, self.scan_hidden_dirs, self.scan_hidden_files)
-                abs_root = os.path.abspath(root)
-                dirs[:] = [d for d in dirs
-                           if os.path.join(abs_root, d) not in self.blacklist]
-                if abs_root in self.blacklist:
-                    continue
-                for f in files:
-                    if self._abort:
-                        break
-                    if os.path.splitext(f)[1].lower() in self.extensions:
-                        if os.path.join(abs_root, f) not in self.blacklist:
-                            count += 1
+        last_update = time.monotonic()
+        settings = (self.whitelist, self.blacklist, self.scan_hidden_dirs,
+                    self.scan_hidden_files)
+        for _path in iter_library_images(settings, lambda: self._abort,
+                                         self.extensions):
+            count += 1
+            now = time.monotonic()
+            if now - last_update >= self._UPDATE_INTERVAL:
+                last_update = now
                 self.count_updated.emit(count)
+        if not self._abort:
+            self.count_updated.emit(count)
         self.finished.emit(count)
 
 
@@ -1173,8 +1172,24 @@ class SettingsDialog(QDialog):
             "@info:tooltip",
             "Automatically switch back to 'Face' mode after adding a different region type (Pet, Body, etc.)."))
         interface_sub_layout.addWidget(self.regions_reset_to_face_check)
+
+        region_margin_layout = QHBoxLayout()
+        region_margin_label = QLabel(i18nc("@label:spinbox", "Region thumbnail margin:"))
+        self.region_margin_spin = QSpinBox()
+        self.region_margin_spin.setRange(0, REGION_THUMBNAIL_MARGIN_MAX)
+        self.region_margin_spin.setSuffix(" %")
+        region_margin_tooltip = i18nc(
+            "@info:tooltip",
+            "Space added around each region in the thumbnails of the Regions tab, as a percentage of the region size. "
+            "Changing it creates the region thumbnails again.")
+        region_margin_label.setToolTip(region_margin_tooltip)
+        self.region_margin_spin.setToolTip(region_margin_tooltip)
+        region_margin_layout.addWidget(region_margin_label)
+        region_margin_layout.addWidget(self.region_margin_spin)
+        region_margin_layout.addStretch()
+        interface_sub_layout.addLayout(region_margin_layout)
         interface_sub_layout.addStretch()
-        self.regions_sub_tabs.addTab(interface_sub_tab, "Interface")
+        self.regions_sub_tabs.addTab(interface_sub_tab, i18nc("@title:tab", "Interface"))
 
         # --- Viewer Tab ---
         viewer_wheel_layout = QHBoxLayout()
@@ -1300,6 +1315,8 @@ class SettingsDialog(QDialog):
         object_use_last_name = APP_CONFIG.get("object_use_last_name", False)
         landmark_use_last_name = APP_CONFIG.get("landmark_use_last_name", False)
         regions_reset_to_face = APP_CONFIG.get("regions_reset_to_face", False)
+        region_margin = APP_CONFIG.get("region_thumbnail_margin",
+                                       REGION_THUMBNAIL_MARGIN_DEFAULT)
 
         thumbs_refresh_interval = APP_CONFIG.get(
             "thumbnails_refresh_interval", THUMBNAILS_REFRESH_INTERVAL_DEFAULT)
@@ -1461,6 +1478,10 @@ class SettingsDialog(QDialog):
         self.object_use_last_name_check.setChecked(object_use_last_name)
         self.landmark_use_last_name_check.setChecked(landmark_use_last_name)
         self.regions_reset_to_face_check.setChecked(regions_reset_to_face)
+        try:
+            self.region_margin_spin.setValue(int(region_margin))
+        except (TypeError, ValueError):
+            self.region_margin_spin.setValue(REGION_THUMBNAIL_MARGIN_DEFAULT)
 
         self.thumbs_refresh_spin.setValue(thumbs_refresh_interval)
         self.set_thumbs_bg_button_color(thumbs_bg_color)
@@ -1808,6 +1829,7 @@ class SettingsDialog(QDialog):
         APP_CONFIG["object_use_last_name"] = self.object_use_last_name_check.isChecked()
         APP_CONFIG["landmark_use_last_name"] = self.landmark_use_last_name_check.isChecked()
         APP_CONFIG["regions_reset_to_face"] = self.regions_reset_to_face_check.isChecked()
+        APP_CONFIG["region_thumbnail_margin"] = self.region_margin_spin.value()
 
         APP_CONFIG["thumbnails_bg_color"] = self.current_thumbs_bg_color
         APP_CONFIG["thumbnails_filename_color"] = self.current_thumbs_filename_color

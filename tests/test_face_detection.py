@@ -282,15 +282,77 @@ def test_face_recognition_does_not_upsample_and_filters_tiny_regions(
     img_path = str(tmp_path / "test.jpg")
     Image.new("RGB", (100, 100), color=(0, 255, 0)).save(img_path)
     mock_face_recognition = MagicMock()
-    mock_face_recognition.load_image_file.return_value = np.zeros((100, 100, 3))
     mock_face_recognition.face_locations.return_value = [(10, 49, 49, 10)]
+    pixels = np.zeros((100, 100, 3))
+    controller = ImageController([], -1)
+    try:
+        with patch("bagheeraview.core.imagecontroller._get_face_recognition",
+                   return_value=mock_face_recognition), \
+                patch("bagheeraview.core.imagecontroller.load_oriented_rgb",
+                      return_value=pixels):
+            assert controller._detect_faces_face_recognition(img_path) == []
+        mock_face_recognition.face_locations.assert_called_once_with(
+            pixels, number_of_times_to_upsample=0)
+    finally:
+        controller.cleanup()
+
+
+def _rotated_jpeg(path, orientation=6):
+    """Save a stored 40x80 portrait, top half red and bottom half blue.
+
+    With orientation 6 it is shown as an 80x40 landscape with the blue
+    half on the left.
+    """
+    stored = Image.new("RGB", (40, 80), (255, 0, 0))
+    stored.paste((0, 0, 255), (0, 40, 40, 80))
+    exif = Image.Exif()
+    exif[274] = orientation
+    stored.save(path, quality=95, exif=exif.tobytes())
+    return str(path)
+
+
+def test_detectors_see_the_image_as_the_viewer_shows_it(tmp_path):
+    path = _rotated_jpeg(tmp_path / "rotated.jpg")
+    pixels = imagecontroller.load_oriented_rgb(path)
+    assert pixels.shape == (40, 80, 3)
+    assert pixels[20, 10, 2] > 200 and pixels[20, 10, 0] < 60  # Blue left.
+    assert pixels[20, 70, 0] > 200 and pixels[20, 70, 2] < 60  # Red right.
+
+    mock_mp = MagicMock()
+    with patch("bagheeraview.core.imagecontroller._get_mediapipe",
+               return_value=(mock_mp, None, None)):
+        _load_mp_image(path)
+    assert mock_mp.Image.call_args.kwargs["data"].shape == (40, 80, 3)
+
+
+def test_face_recognition_detects_on_the_oriented_image(qapp, tmp_path):
+    path = _rotated_jpeg(tmp_path / "rotated.jpg")
+    mock_face_recognition = MagicMock()
+    mock_face_recognition.face_locations.return_value = []
     controller = ImageController([], -1)
     try:
         with patch("bagheeraview.core.imagecontroller._get_face_recognition",
                    return_value=mock_face_recognition):
-            assert controller._detect_faces_face_recognition(img_path) == []
-        mock_face_recognition.face_locations.assert_called_once_with(
-            mock_face_recognition.load_image_file.return_value,
-            number_of_times_to_upsample=0)
+            controller._detect_faces_face_recognition(path)
+        image = mock_face_recognition.face_locations.call_args.args[0]
+        assert image.shape == (40, 80, 3)
     finally:
         controller.cleanup()
+
+
+def test_face_encodings_crop_the_oriented_image(tmp_path, monkeypatch):
+    """The face encoded is the one the viewer shows at the region."""
+    path = _rotated_jpeg(tmp_path / "rotated.jpg")
+    seen = []
+
+    def encode(img, region):
+        seen.append((img.size, img.convert("RGB").getpixel((10, 20))))
+        return [0.0]
+
+    monkeypatch.setattr(personrecognition, "_encode_face_region", encode)
+    left = {"x": 0.25, "y": 0.5, "w": 0.25, "h": 0.5}
+    assert personrecognition.extract_face_encoding(path, left) == [0.0]
+    assert personrecognition.extract_face_encodings(path, [left]) == [[0.0]]
+    for size, (red, _green, blue) in seen:
+        assert size == (80, 40)
+        assert blue > 200 and red < 60

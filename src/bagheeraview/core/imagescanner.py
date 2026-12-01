@@ -47,7 +47,8 @@ from .constants import (
     APP_DATA_DIR, MIN_FREE_RAM_PERCENT, DISK_CACHE_MAX_BYTES,
     HAVE_BAGHEERASEARCH_LIB, IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS,
     SCANNER_SETTINGS_DEFAULTS, SEARCH_CMD, THUMBNAIL_SIZES,
-    METADATA_DB_NAME, DIRECTORY_DB_NAME
+    METADATA_DB_NAME, DIRECTORY_DB_NAME, REGIONS_DB_NAME, REGION_CROPS_DB_NAME,
+    CACHE_WRITE_REGIONS_MARKER, CACHE_WRITE_REGION_CROP_MARKER
 )
 from .i18n import i18nc
 
@@ -795,6 +796,8 @@ class ThumbnailCache(QObject):
         self._cancel_loading = False
         self._metadata_db = None
         self._directory_db = None
+        self._regions_db = None
+        self._region_crops_db = None
         self._broken_cache = {}  # (dev, inode, size) -> (mtime, error_msg)
         self._cache_bytes_size = 0
         self._last_memory_check = 0.0  # time.monotonic() of the last check
@@ -829,6 +832,9 @@ class ThumbnailCache(QObject):
             logger.info(f"LMDB cache opened: {CACHE_PATH}")
             self._metadata_db = self._lmdb_env.open_db(METADATA_DB_NAME, create=True)
             self._directory_db = self._lmdb_env.open_db(DIRECTORY_DB_NAME, create=True)
+            self._regions_db = self._lmdb_env.open_db(REGIONS_DB_NAME, create=True)
+            self._region_crops_db = self._lmdb_env.open_db(
+                REGION_CROPS_DB_NAME, create=True)
 
             # Start the async writer thread
             self._cache_writer = CacheWriter(self)
@@ -865,6 +871,8 @@ class ThumbnailCache(QObject):
 
         self._metadata_db = None
         self._directory_db = None
+        self._regions_db = None
+        self._region_crops_db = None
         self._db_handles.clear()
         if hasattr(self, '_lmdb_env') and self._lmdb_env:
             self._lmdb_env.close()
@@ -987,6 +995,100 @@ class ThumbnailCache(QObject):
                 txn.put(path.encode('utf-8'), val)
         except Exception:
             pass
+
+    @staticmethod
+    def _pack_path_record(stamp, path, payload):
+        """Pack a stamp, a path and a payload: stamp(8) + len(4) + path."""
+        path_bytes = (path or "").encode('utf-8')
+        return struct.pack('d', stamp) + struct.pack('I', len(path_bytes)) + \
+            path_bytes + bytes(payload)
+
+    @staticmethod
+    def _unpack_path_record(value):
+        """Return (stamp, path, payload) of a packed record, or None."""
+        if not value or len(value) < 12:
+            return None
+        value = bytes(value)
+        stamp = struct.unpack('d', value[:8])[0]
+        path_len = struct.unpack('I', value[8:12])[0]
+        if len(value) < 12 + path_len:
+            return None
+        path = value[12:12 + path_len].decode('utf-8', errors='replace')
+        return stamp, path, value[12 + path_len:]
+
+    def get_regions_record(self, file_key):
+        """Return the region list stored for a file.
+
+        Args:
+            file_key (str): The file identity key (see
+                regionutils.file_cache_key).
+
+        Returns:
+            tuple[float, str, bytes] | None: ``(stamp, path, payload)``,
+            where the stamp is the ``st_ctime`` the regions were read at.
+        """
+        if not self._lmdb_env or not self._regions_db:
+            return None
+        try:
+            with self._lmdb_env.begin(db=self._regions_db, write=False) as txn:
+                return self._unpack_path_record(txn.get(file_key.encode('utf-8')))
+        except lmdb.Error as e:
+            logger.debug(f"Error reading regions record {file_key}: {e}")
+            return None
+
+    def set_regions_record(self, dev_id, inode, stamp, path, payload):
+        """Queue the region list of a file for writing.
+
+        Args:
+            dev_id (int): Device id.
+            inode (int | bytes): Inode number (or its packed form).
+            stamp (float): ``st_ctime`` of the file the regions belong to.
+            path (str): File path (used to clean orphan entries).
+            payload (bytes): Serialized regions.
+        """
+        if not self._cache_writer:
+            return
+        inode_key = struct.pack('Q', inode) if isinstance(inode, int) else inode
+        self._cache_writer.enqueue(
+            (dev_id, inode_key, None, stamp, CACHE_WRITE_REGIONS_MARKER, path,
+             bytes(payload)), block=False)
+
+    def get_region_crop(self, crop_key):
+        """Return a stored region thumbnail.
+
+        Args:
+            crop_key (str): The region thumbnail key.
+
+        Returns:
+            tuple[float, str, bytes] | None: ``(mtime, path, png_bytes)``,
+            where the mtime is the ``st_mtime`` of the image it was cropped
+            from.
+        """
+        if not self._lmdb_env or not self._region_crops_db:
+            return None
+        try:
+            with self._lmdb_env.begin(db=self._region_crops_db,
+                                      write=False) as txn:
+                return self._unpack_path_record(txn.get(crop_key.encode('utf-8')))
+        except lmdb.Error as e:
+            logger.debug(f"Error reading region thumbnail {crop_key}: {e}")
+            return None
+
+    def set_region_crop(self, crop_key, mtime, path, png_bytes):
+        """Queue a region thumbnail for writing.
+
+        Args:
+            crop_key (str): The region thumbnail key.
+            mtime (float): ``st_mtime`` of the source image.
+            path (str): Source image path (used to clean orphan entries).
+            png_bytes (bytes): The encoded thumbnail.
+        """
+        if not self._cache_writer or not png_bytes:
+            return
+        self._cache_writer.enqueue(
+            (0, crop_key.encode('utf-8'), None, mtime,
+             CACHE_WRITE_REGION_CROP_MARKER, path, bytes(png_bytes)),
+            block=False)
 
     def invalidate_directory_cache(self, path):
         """Removes the file list cache for a specific directory from disk."""
@@ -1550,7 +1652,79 @@ class ThumbnailCache(QObject):
             except Exception as e:
                 logger.error(f"Error cleaning DB {db_name}: {e}")
 
+        if not (stop_check and stop_check()):
+            orphans_removed += self._clean_region_orphans(stop_check)
         return orphans_removed
+
+    @staticmethod
+    def _file_matches_key(path, file_key):
+        """Return whether a path still exists with the identity of a key."""
+        try:
+            st = os.stat(path)
+        except OSError:
+            return False
+        return file_key == f"{st.st_dev}-{struct.pack('Q', st.st_ino).hex()}"
+
+    def _clean_region_orphans(self, stop_check=None):
+        """Remove region lists and region thumbnails that are no longer used.
+
+        A region list is removed when its file is gone or is now another
+        file. A region thumbnail is removed in the same cases and also when
+        the region list of its file no longer has a region with its
+        geometry (the region was moved or deleted).
+
+        Returns:
+            int: The number of entries removed.
+        """
+        env = self._lmdb_env
+        if not env or not self._regions_db or not self._region_crops_db:
+            return 0
+        from .regionutils import regions_from_json
+
+        removed = 0
+        live_geoms = {}  # file key -> geometry keys of its indexed regions
+        try:
+            with env.begin(write=True) as txn:
+                # Collect first and delete afterwards: deleting while
+                # iterating moves the cursor and would skip entries.
+                stale = []
+                for key, value in txn.cursor(db=self._regions_db):
+                    if stop_check and stop_check():
+                        return removed
+                    file_key = bytes(key).decode('utf-8', errors='replace')
+                    record = self._unpack_path_record(value)
+                    if record is None or \
+                            not self._file_matches_key(record[1], file_key):
+                        stale.append(bytes(key))
+                        continue
+                    try:
+                        live_geoms[file_key] = {
+                            region.geom for region in regions_from_json(record[2])}
+                    except ValueError:
+                        stale.append(bytes(key))
+                for key in stale:
+                    txn.delete(key, db=self._regions_db)
+                removed += len(stale)
+
+                stale = []
+                for key, value in txn.cursor(db=self._region_crops_db):
+                    if stop_check and stop_check():
+                        return removed
+                    # Key: "<dev>-<inode hex>-<geometry>-m<margin>"
+                    parts = bytes(key).decode('utf-8', errors='replace').split('-')
+                    record = self._unpack_path_record(value)
+                    file_key = "-".join(parts[:2]) if len(parts) >= 4 else ""
+                    geoms = live_geoms.get(file_key)
+                    if record is None or not file_key or \
+                            not self._file_matches_key(record[1], file_key) or \
+                            (geoms is not None and parts[2] not in geoms):
+                        stale.append(bytes(key))
+                for key in stale:
+                    txn.delete(key, db=self._region_crops_db)
+                removed += len(stale)
+        except Exception as e:
+            logger.error(f"Error cleaning region cache: {e}")
+        return removed
 
     def clear_cache(self):
         """Clear both in-memory and LMDB cache."""
@@ -1577,11 +1751,24 @@ class ThumbnailCache(QObject):
         data_to_write = []
         meta_to_write = []
         dirs_to_write = []
+        regions_to_write = []
+        crops_to_write = []
 
         # 1. Prepare data (image encoding) outside the transaction lock
         # This is CPU intensive, better done without holding the DB lock if possible,
         # though LMDB write lock mostly blocks other writers.
         for item in batch:
+            if len(item) >= 7 and item[4] == CACHE_WRITE_REGIONS_MARKER:
+                dev_id, inode_key, _, stamp, _, path, payload = item[:7]
+                lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
+                regions_to_write.append(
+                    (lmdb_key, self._pack_path_record(stamp, path, payload)))
+                continue
+            if len(item) >= 7 and item[4] == CACHE_WRITE_REGION_CROP_MARKER:
+                _, crop_key, _, mtime, _, path, png_bytes = item[:7]
+                crops_to_write.append(
+                    (crop_key, self._pack_path_record(mtime, path, png_bytes)))
+                continue
             if len(item) >= 7 and item[4] == -1:  # Metadata Marker
                 dev_id, inode_key, _, mtime, _, _, (tags, rating, path) = item
                 lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
@@ -1628,7 +1815,8 @@ class ThumbnailCache(QObject):
             except Exception as e:
                 logger.error(f"Error converting image for LMDB: {e}")
 
-        if not data_to_write and not meta_to_write and not dirs_to_write:
+        if not data_to_write and not meta_to_write and not dirs_to_write \
+                and not regions_to_write and not crops_to_write:
             return
 
         # 2. Commit to DB in one transaction
@@ -1670,6 +1858,17 @@ class ThumbnailCache(QObject):
                     dir_db = env.open_db(DIRECTORY_DB_NAME, txn=txn, create=True)
                     for k, v in dirs_to_write:
                         txn.put(k, v, db=dir_db)
+
+                # Write region lists and region thumbnails
+                if regions_to_write:
+                    regions_db = env.open_db(REGIONS_DB_NAME, txn=txn, create=True)
+                    for k, v in regions_to_write:
+                        txn.put(k, v, db=regions_db)
+                if crops_to_write:
+                    crops_db = env.open_db(
+                        REGION_CROPS_DB_NAME, txn=txn, create=True)
+                    for k, v in crops_to_write:
+                        txn.put(k, v, db=crops_db)
 
         except Exception as e:
             logger.error(f"Error committing batch to LMDB: {e}")
