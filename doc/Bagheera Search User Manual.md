@@ -140,11 +140,11 @@ One of **Bagheera's** standout features is its **English Natural Language Date P
 Tags are stored with a path-like structure (e.g., `Person/Julia`).
 
 - **Searching**: Use `tags=Julia` to find anything tagged with "Julia" regardless of the parent category.
-- **Explicit Matching**: Use `tags="Person/Julia"` for exact path matches.
+- **Explicit Matching**: `tags="Person/Julia"` looks for the words of the path in that order. **Baloo** matches the words of the tags, not whole tags, so it also finds `Person/Julia Roberts`. For an exact match, filter with `HAVING`: `HAVING 'tags="Person/Julia"'`.
 
 ### Known Behaviors & Tips
 
-- **Space Handling**: To search for tags containing spaces (e.g., "María Callas"), you must use `tags=María_Callas` or search for the individual parts: `tags:Maria AND tags:Callas`. This is because the **Baloo engine** does not support spaces within the tag search.
+- **Space Handling**: To search for tags containing spaces (e.g., "María Callas"), quote the value, `tags:"María Callas"`, or use underscores: `tags=María_Callas`. You can also search for the individual parts: `tags:Maria AND tags:Callas`.
 - **Normalization**: Both **Baloo** and **Bagheera** automatically handle accents and diacritics. Searching for `tags:vacacion` will match "Vacación".
 
 ### Person Aliases
