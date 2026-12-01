@@ -785,6 +785,10 @@ class RegionTreeWidget(QWidget):
         """Rebuild the tree from region_tag_tree data, keeping its state."""
         self._expanded = {node for node, item in self._items.items()
                           if item.isExpanded()}
+        # The tree is rebuilt about once a second while regions are read,
+        # so it keeps its scroll position instead of jumping to the top.
+        scroll_bar = self.tree.verticalScrollBar()
+        scroll = scroll_bar.value()
         self._updating = True
         self.tree.setUpdatesEnabled(False)
         try:
@@ -835,6 +839,10 @@ class RegionTreeWidget(QWidget):
             if self._current_node in self._items:
                 self.tree.setCurrentItem(self._items[self._current_node])
             self._apply_filter(self.search_input.text())
+            # Lay the items out now, so the scroll range is that of the new
+            # tree (setting the current item may have scrolled too).
+            self.tree.doItemsLayout()
+            scroll_bar.setValue(scroll)
         finally:
             self.tree.setUpdatesEnabled(True)
             self._updating = False

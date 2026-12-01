@@ -31,7 +31,7 @@ import time
 from PySide6.QtCore import (
     QMutex, QObject, QThread, QTimer, QWaitCondition, Signal, Slot)
 
-from .imagelibrary import iter_library_images
+from .imagelibrary import iter_library_images_background
 from .metadatamanager import load_common_metadata
 from .regionutils import (
     FileRegions, file_cache_key, regions_from_dicts, regions_from_json,
@@ -442,14 +442,18 @@ class RegionIndex(QObject):
             self.forget([path])
             return
         parsed = regions_from_dicts(regions)
+        if self._store is not None:
+            self._store.set_regions_record(st.st_dev, st.st_ino, st.st_ctime,
+                                           path, regions_to_json(parsed))
+        if path not in self._files and path not in self._requested:
+            # Not followed (e.g. one of the files of a tag rename): the
+            # stored list is enough, its tags are read if it is requested.
+            return
         self._files[path] = _file_regions(path, st, parsed)
         if path in self._requested:
             self._requested.discard(path)
             self._expected.pop(path, None)
             self._loader.cancel([path])
-        if self._store is not None:
-            self._store.set_regions_record(st.st_dev, st.st_ino, st.st_ctime,
-                                           path, regions_to_json(parsed))
         self._mark_changed([path])
 
     def invalidate(self, path):
@@ -592,9 +596,9 @@ class RegionLibraryScanner(QThread):
     def abort(self):
         """Ask the scan to stop, without waiting for it.
 
-        The folder being listed is finished first, which can take a while
-        on slow network or cloud mounts, so callers in the GUI thread must
-        not wait (see cancel).
+        The thread ends within a fraction of a second, even while a folder
+        of a slow mount is being listed (see
+        imagelibrary.iter_library_images_background).
         """
         self._abort = True
 
@@ -611,8 +615,8 @@ class RegionLibraryScanner(QThread):
         total = 0
         started = _monotonic_ms()
         try:
-            for path in iter_library_images(self._settings,
-                                            lambda: self._abort):
+            for path in iter_library_images_background(
+                    self._settings, lambda: self._abort):
                 batch.append(path)
                 if len(batch) >= _SCANNER_BATCH_SIZE or \
                         _monotonic_ms() - started >= _SCANNER_BATCH_MS:

@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from threading import Event
 
@@ -29,7 +30,6 @@ def window(qapp):
         data=lambda row, role: rows[row][0] if role == ITEM_TYPE_ROLE
         else rows[row][1] if role == PATH_ROLE else None,
     )
-    window._gather_files_for_duplicates = lambda: ["/all.jpg", "/other.jpg", "/all.jpg"]
     window.face_names_history = []
     window.viewers = []
     window.batch_regions_dialog = None
@@ -41,17 +41,61 @@ def face(x=0.3):
     return {"x": x, "y": 0.3, "w": 0.2, "h": 0.2, "name": "", "type": "Face"}
 
 
-def test_scope_count_uses_visible_thumbnails_or_duplicate_scanner(window):
+def library(monkeypatch, whitelist):
+    """Use `whitelist` as the library of the dialog."""
+    monkeypatch.setattr(batchregions, "library_settings",
+                        lambda: (tuple(whitelist), (), False, False))
+
+
+def wait_for_listing(dialog):
+    deadline = time.monotonic() + 10
+    while dialog.is_listing() and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert not dialog.is_listing()
+
+
+def test_scope_count_uses_visible_thumbnails_or_library(window, tmp_path,
+                                                        monkeypatch):
+    for name in ("all.jpg", "sub/other.jpg", "notes.txt"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"x")
+    library(monkeypatch, [str(tmp_path)])
     dialog = batchregions.BatchRegionsDialog(window)
     assert dialog.paths == ["/a.jpg", "/b.jpg"]
     assert dialog.count_label.text().endswith("2")
+
+    # The library is listed in the background; Accept waits for it.
     dialog.displayed_check.setChecked(False)
-    assert dialog.paths == ["/all.jpg", "/other.jpg"]
+    assert dialog.is_listing()
+    assert not dialog.accept_button.isEnabled()
+    wait_for_listing(dialog)
+    assert dialog.paths == [str(tmp_path / "all.jpg"),
+                            str(tmp_path / "sub/other.jpg")]
     assert dialog.count_label.text().endswith("2")
-    window._gather_files_for_duplicates = lambda: None
+    assert dialog.accept_button.isEnabled()
+
+    library(monkeypatch, [])
     dialog.update_paths()
     assert dialog.paths is None
     assert dialog.count_label.text().endswith("0")
+
+
+def test_closing_the_dialog_stops_the_library_listing(window, tmp_path,
+                                                      monkeypatch):
+    (tmp_path / "a.jpg").write_bytes(b"x")
+    library(monkeypatch, [str(tmp_path)])
+    dialog = batchregions.BatchRegionsDialog(window)
+    dialog.show()
+    dialog.displayed_check.setChecked(False)
+    scanner = dialog._library_scanner
+    assert scanner is not None
+
+    dialog.reject()
+
+    assert not dialog.is_listing()
+    assert scanner.isFinished()
+    assert dialog.accept_button.isEnabled()
 
 
 def test_batch_regions_window_is_modeless_and_reused(window):
@@ -74,7 +118,7 @@ def test_pets_require_tag_and_missing_whitelist_warn(window, monkeypatch):
     dialog.region_combo.setCurrentIndex(1)
     dialog.start()
     assert warnings[-1] == i18nc("@label", "A forced tag is required for pets.")
-    window._gather_files_for_duplicates = lambda: None
+    library(monkeypatch, [])
     dialog.displayed_check.setChecked(False)
     dialog.start()
     assert warnings[-1] == i18nc("@label", "Whitelist is empty. Please configure it in Settings.")

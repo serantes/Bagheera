@@ -88,12 +88,18 @@ def _make_index(store=None):
     return index, changes
 
 
+def _save(index, path, regions):
+    """Follow a file (its read is requested) and report a save of it."""
+    index.ensure([path])
+    index.update_from_save(path, regions)
+
+
 def test_update_from_save_applies_written_regions_without_reading(
         qapp, image, xmp_regions):
     store = FakeStore()
     index, changes = _make_index(store)
     try:
-        index.update_from_save(image, [FACE, PET])
+        _save(index, image, [FACE, PET])
         index.flush()
         assert [r.name for r in index.get(image).regions] == ["Joe", "Rex"]
         assert changes == [[image]]
@@ -106,9 +112,30 @@ def test_update_from_save_applies_written_regions_without_reading(
         index.stop()
 
 
+def test_update_from_save_of_a_file_not_followed_only_stores_it(
+        qapp, image, xmp_regions, monkeypatch):
+    metadata_reads = []
+    monkeypatch.setattr(regionindex, "load_common_metadata",
+                        lambda path: metadata_reads.append(path))
+    store = FakeStore()
+    index, changes = _make_index(store)
+    try:
+        index.update_from_save(image, [FACE, PET])
+        index.flush()
+        assert index.get(image) is None
+        assert changes == []
+        assert metadata_reads == []
+        # The stored list is still valid when the file is read later.
+        assert len(store.records) == 1
+        assert xmp_regions["reads"] == 0
+    finally:
+        index.stop()
+
+
 def test_xmp_manager_notifies_the_index(qapp, image):
     index, changes = _make_index()
     try:
+        index.ensure([image])
         xmpmanager._notify_regions_saved(image, [FACE])
         QApplication.processEvents()
         index.flush()
@@ -145,7 +172,7 @@ def test_tags_changed_notifies_and_refreshes_the_stamp(qapp, image):
     store = FakeStore()
     index, changes = _make_index(store)
     try:
-        index.update_from_save(image, [FACE])
+        _save(index, image, [FACE])
         index.flush()
         changes.clear()
         time.sleep(0.01)
@@ -163,7 +190,7 @@ def test_tags_changed_notifies_and_refreshes_the_stamp(qapp, image):
 def test_forget_and_rename(qapp, image, tmp_path):
     index, changes = _make_index()
     try:
-        index.update_from_save(image, [FACE])
+        _save(index, image, [FACE])
         index.flush()
         moved = str(tmp_path / "moved.jpg")
         os.rename(image, moved)
@@ -218,7 +245,7 @@ def test_invalidate_reads_a_file_again(qapp, image, xmp_regions):
     changed = []
     index.files_changed.connect(changed.extend)
     try:
-        index.update_from_save(image, [FACE])
+        _save(index, image, [FACE])
         index.flush()
         changed.clear()
         xmp_regions["regions"][image] = [FACE, PET]
@@ -284,7 +311,7 @@ def test_tags_changed_reads_the_tags_again(qapp, image, xmp_regions,
     index, changes = _make_index()
     try:
         file_tags[image] = ["Person/Joe"]
-        index.update_from_save(image, [FACE])
+        _save(index, image, [FACE])
         assert index.item_data(image)[1] == ["Person/Joe"]
         file_tags[image] = ["Person/Joseph"]
         index.tags_changed([image])

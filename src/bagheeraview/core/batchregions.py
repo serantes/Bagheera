@@ -2,7 +2,7 @@
 import logging
 import os
 
-from PySide6.QtCore import QThread, QTimer, Qt
+from PySide6.QtCore import QThread, QTimer, Qt, Slot
 from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
@@ -15,12 +15,14 @@ from .constants import (
 )
 from .i18n import i18nc
 from .imagecontroller import ImageController
+from .imagelibrary import library_settings
 from .imageviewer import FaceNameDialog
 from .metadatamanager import load_common_metadata
 from .personrecognition import (
     FACE_REGION_IOU_THRESHOLD, PersonRecognitionDB, _regions_iou,
     extract_face_encodings,
 )
+from .regionindex import RegionLibraryScanner
 from .widgets import TagSelectorDialog
 from .xmpmanager import XmpManager
 from . import xmpmanager
@@ -64,6 +66,10 @@ class BatchRegionsDialog(QDialog):
         self.running = False
         self.cancelled = False
         self.position = 0
+        # Background listing of the library images (see update_paths).
+        self._library_scanner = None
+        self._library_generation = 0
+        self._library_paths = []
 
         self.setWindowTitle(i18nc("@title:window", "Regions"))
         self.setMinimumWidth(500)
@@ -111,8 +117,15 @@ class BatchRegionsDialog(QDialog):
             self.tag_edit.setText(dialog.get_selected_tag())
 
     def update_paths(self):
+        """Collect the images to search: the displayed ones or the library.
+
+        The library images are listed in the background, since walking the
+        library folders can take minutes on slow mounts; Accept is disabled
+        until they are all known.
+        """
         if self.running:
             return
+        self.stop_listing()
         if self.displayed_check.isChecked():
             model = self.main_win.proxy_model
             paths = []
@@ -122,18 +135,76 @@ class BatchRegionsDialog(QDialog):
                     path = model.data(index, PATH_ROLE)
                     if path:
                         paths.append(path)
-        else:
-            paths = self.main_win._gather_files_for_duplicates()
+            self._set_paths(paths)
+            return
+        settings = library_settings()
+        if not settings[0]:
+            self._set_paths(None)  # The whitelist is empty.
+            return
+        self.paths = []
+        self._library_paths = []
+        self._library_generation += 1
+        scanner = RegionLibraryScanner(settings, self._library_generation,
+                                       self)
+        scanner.paths_found.connect(self._on_library_paths)
+        scanner.scan_finished.connect(self._on_library_scanned)
+        self._library_scanner = scanner
+        self._show_count(0)
+        self.progress_bar.setRange(0, 0)  # Busy while listing.
+        self.accept_button.setEnabled(False)
+        scanner.start()
+
+    def is_listing(self):
+        """Return whether the library images are still being listed."""
+        return self._library_scanner is not None
+
+    def stop_listing(self):
+        """Stop listing the library images (ends at once, see the scanner)."""
+        scanner, self._library_scanner = self._library_scanner, None
+        if scanner is None:
+            return
+        self._library_generation += 1
+        scanner.cancel()
+        scanner.deleteLater()
+        self.accept_button.setEnabled(not self.running)
+
+    @Slot(list, int)
+    def _on_library_paths(self, paths, generation):
+        if generation != self._library_generation:
+            return
+        self._library_paths.extend(paths)
+        self._show_count(len(self._library_paths))
+
+    @Slot(int, int)
+    def _on_library_scanned(self, generation, _total):
+        if generation != self._library_generation:
+            return
+        scanner, self._library_scanner = self._library_scanner, None
+        if scanner is not None:
+            scanner.deleteLater()
+        self.accept_button.setEnabled(True)
+        self._set_paths(self._library_paths)
+        self._library_paths = []
+
+    def _set_paths(self, paths):
         self.paths = list(dict.fromkeys(paths)) if paths is not None else None
         count = len(self.paths) if self.paths is not None else 0
-        self.count_label.setText(i18nc("@label", "Number of images to search: %1", count))
+        self._show_count(count)
         self.progress_bar.setRange(0, max(count, 1))
         self.progress_bar.setValue(0)
 
+    def _show_count(self, count):
+        self.count_label.setText(i18nc("@label", "Number of images to search: %1", count))
+
     def start(self):
-        if self.running:
+        if self.running or self.is_listing():
             return
-        self.update_paths()
+        # The displayed images may have changed; the library is listed again
+        # only when it was not configured (it is listed when shown).
+        if self.displayed_check.isChecked() or self.paths is None:
+            self.update_paths()
+            if self.is_listing():
+                return
         if self.paths is None:
             QMessageBox.warning(
                 self, i18nc("@title:window", "Warning"),
@@ -336,6 +407,21 @@ class BatchRegionsDialog(QDialog):
             self.cancelled = True
         else:
             super().reject()
+
+    def done(self, result):
+        """Close the dialog, stopping the library listing."""
+        self.stop_listing()
+        super().done(result)
+
+    def stop(self):
+        """Stop the background work (application shutdown)."""
+        self.stop_listing()
+        self.cancelled = True
+        worker = self.worker
+        if worker is not None and worker.isRunning():
+            # One image is being searched; its thread must not outlive the
+            # dialog.
+            worker.wait()
 
     def closeEvent(self, event):
         if self.running:

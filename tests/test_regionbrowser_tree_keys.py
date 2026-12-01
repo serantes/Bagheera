@@ -180,3 +180,33 @@ def test_navigation_keys_win_over_application_shortcuts(widget):
     assert not overrides_shortcut(widget.tree, Qt.Key_End, Qt.ShiftModifier)
     # A plain tree leaves Home and End to the shortcuts.
     assert not overrides_shortcut(QTreeWidget(), Qt.Key_Home)
+
+
+def test_refresh_keeps_the_scroll_position(qapp):
+    """The tree is rebuilt about once a second while regions are read."""
+    tags = {f"Person/P{number:03d}": 1 for number in range(200)}
+    data = {"Face": {"total": 200, "unnamed": 0,
+                     "tags": {"Person": 200, **tags}}}
+    tree_widget = RegionTreeWidget()
+    tree_widget.resize(300, 300)
+    tree_widget.show()
+    try:
+        tree_widget.set_data(data)
+        tree_widget._items[PERSON].setExpanded(True)
+        go_to_node = ("Face", "Person/P005", False)
+        tree_widget.tree.setCurrentItem(tree_widget._items[go_to_node])
+        tree_widget._current_node = go_to_node
+        qapp.processEvents()
+        scroll_bar = tree_widget.tree.verticalScrollBar()
+        assert scroll_bar.maximum() > 120
+        scroll_bar.setValue(120)
+
+        tree_widget.set_data(data)
+        qapp.processEvents()
+
+        assert scroll_bar.value() == 120
+        assert current(tree_widget) == go_to_node
+    finally:
+        tree_widget.close()
+        tree_widget.deleteLater()
+        qapp.processEvents()

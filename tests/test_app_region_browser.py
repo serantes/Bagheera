@@ -11,7 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import (
-    app, filesystemwatcher, imagescanner, metadatamanager, regionindex,
+    app, filesystemwatcher, imagelibrary, imagescanner, metadatamanager, regionindex,
     regionutils)
 from bagheeraview.core.constants import (
     CACHE_WRITE_REGION_CROP_MARKER, CACHE_WRITE_REGIONS_MARKER)
@@ -407,7 +407,7 @@ def test_leaving_the_library_does_not_wait_for_a_slow_folder(
         release.wait(10)  # A folder being listed (cannot be interrupted).
         yield from ()
 
-    monkeypatch.setattr(regionindex, "iter_library_images", slow_walk)
+    monkeypatch.setattr(imagelibrary, "iter_library_images", slow_walk)
     monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", str(tmp_path))
     browser = _open_regions_tab(window)
     try:
@@ -416,10 +416,12 @@ def test_leaving_the_library_does_not_wait_for_a_slow_folder(
         started = time.monotonic()
         browser.tree.displayed_only_check.setChecked(True)
         assert time.monotonic() - started < 1.0
-        assert len(browser._retired_scanners) == 1
+        # The scanner leaves the folder listing behind and ends at once, so
+        # stopping the browser (application shutdown) does not wait either.
+        assert _wait_for(lambda: not browser._retired_scanners, timeout=2.0)
+        assert not release.is_set()  # Still listing the folder.
     finally:
         release.set()
-    assert _wait_for(lambda: not browser._retired_scanners)
 
 
 @pytest.fixture

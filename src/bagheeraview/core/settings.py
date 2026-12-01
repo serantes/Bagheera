@@ -47,7 +47,7 @@ from .constants import (
     DUPLICATE_CACHE_PATH, DUPLICATE_PENDING_DB_NAME
 )
 from .i18n import i18nc
-from .imagelibrary import iter_library_images
+from .imagelibrary import iter_library_images_background
 
 
 class DuplicateFileCounter(QThread):
@@ -81,8 +81,10 @@ class DuplicateFileCounter(QThread):
         last_update = time.monotonic()
         settings = (self.whitelist, self.blacklist, self.scan_hidden_dirs,
                     self.scan_hidden_files)
-        for _path in iter_library_images(settings, lambda: self._abort,
-                                         self.extensions):
+        # The background walk lets stop() return at once, even while a
+        # folder of a slow mount is being listed.
+        for _path in iter_library_images_background(
+                settings, lambda: self._abort, self.extensions):
             count += 1
             now = time.monotonic()
             if now - last_update >= self._UPDATE_INTERVAL:

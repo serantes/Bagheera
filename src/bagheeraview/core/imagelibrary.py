@@ -24,11 +24,19 @@ Functions:
     library_settings: Lists and hidden settings of the configuration.
     is_path_allowed: Whether the lists include a path.
     iter_library_images: Image paths of the library.
+    iter_library_images_background: The same, listed in a daemon thread so
+        that a stop request is honored at once.
 """
 import os
+import queue
+import threading
 
 from .constants import APP_CONFIG, IMAGE_EXTENSIONS, SCANNER_SETTINGS_DEFAULTS
 from .utils import filter_hidden_entries
+
+# Longest time iter_library_images_background takes to notice a stop request.
+_BACKGROUND_POLL_SECONDS = 0.1
+_WALK_DONE = object()
 
 
 def _normalize(path):
@@ -155,3 +163,66 @@ def iter_library_images(settings, should_stop=None, extensions=None):
                 path = os.path.join(root, name)
                 if path not in excluded and path not in included:
                     yield path
+
+
+class _WalkError:
+    """Exception raised by the background walk, re-raised by the consumer."""
+
+    def __init__(self, exc):
+        self.exc = exc
+
+
+def iter_library_images_background(settings, should_stop, extensions=None):
+    """Yield the image paths of the library, listed in a daemon thread.
+
+    iter_library_images notices a stop request only between folders, and
+    listing one large folder of a slow network or cloud mount can take
+    minutes. Here the folders are listed by a daemon thread, so this
+    generator ends within a fraction of a second of ``should_stop``
+    returning True, and a QThread consuming it can be waited for. The
+    abandoned walk ends on its own when the folder listing returns.
+
+    Args:
+        settings (tuple): See iter_library_images.
+        should_stop (Callable[[], bool]): Polled from both threads; the
+            iteration ends soon after it returns True.
+        extensions (Collection[str] | None): See iter_library_images.
+
+    Yields:
+        str: Absolute image paths, in the order of iter_library_images.
+
+    Raises:
+        Exception: Any error raised by the walk.
+    """
+    results = queue.SimpleQueue()
+    # Set when the consumer is done, even if it stopped iterating early.
+    abandoned = threading.Event()
+
+    def stopped():
+        return abandoned.is_set() or should_stop()
+
+    def walk():
+        try:
+            for path in iter_library_images(settings, stopped, extensions):
+                if stopped():
+                    break
+                results.put(path)
+        except Exception as exc:  # noqa: BLE001 - re-raised by the consumer
+            results.put(_WalkError(exc))
+        finally:
+            results.put(_WALK_DONE)
+
+    threading.Thread(target=walk, name="LibraryWalk", daemon=True).start()
+    try:
+        while not should_stop():
+            try:
+                item = results.get(timeout=_BACKGROUND_POLL_SECONDS)
+            except queue.Empty:
+                continue
+            if item is _WALK_DONE:
+                return
+            if isinstance(item, _WalkError):
+                raise item.exc
+            yield item
+    finally:
+        abandoned.set()

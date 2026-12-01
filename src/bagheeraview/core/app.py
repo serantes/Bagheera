@@ -115,7 +115,7 @@ from .metadatamanager import (
 )
 from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
-from .imagelibrary import iter_library_images, library_settings
+from .imagelibrary import library_settings
 
 logger = logging.getLogger(__name__)
 
@@ -3195,39 +3195,22 @@ class MainWindow(QMainWindow):
         self.batch_regions_dialog.activateWindow()
 
     def detect_all_duplicates(self, force_full=False):
-        """Gathers files from whitelist (respecting blacklist) and runs detector."""
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            paths = self._gather_files_for_duplicates()
-        finally:
-            QApplication.restoreOverrideCursor()
+        """Detect the duplicates among the library images.
 
-        if paths is None:
+        The library is the whitelist minus the blacklist (see imagelibrary).
+        The detection thread lists its images, since walking the library
+        folders can take minutes on slow mounts.
+        """
+        settings = library_settings()
+        if not settings[0]:
             QMessageBox.warning(
                 self, i18nc("@title:window", "Warning"),
                 i18nc("@info", "Whitelist is empty. Please configure it in Settings."))
             return
 
-        if not paths:
-            QMessageBox.information(
-                self, i18nc("@title:window", "Duplicate Detection"), i18nc("@info", "No duplicates found."))
-            return
-
         # By default, we use optimized (incremental) mode to avoid repeating
         # comparisons.
-        self.start_duplicate_detection(force_full=force_full, custom_paths=paths)
-
-    def _gather_files_for_duplicates(self):
-        """Collect the library images (whitelist and blacklist settings).
-
-        Returns:
-            list[str] | None: The image paths (see imagelibrary), or None
-            when the whitelist is empty.
-        """
-        settings = library_settings()
-        if not settings[0]:
-            return None
-        return list(iter_library_images(settings))
+        self.start_duplicate_detection(force_full=force_full, library=settings)
 
     def hashes_maintenance(self):
         """Performs maintenance tasks on the duplicate hash cache."""
@@ -3572,6 +3555,9 @@ class MainWindow(QMainWindow):
 
         # Stop the region index loader and the region thumbnail jobs
         _notify_region_browser(self, "stop")
+        batch_regions_dialog = getattr(self, "batch_regions_dialog", None)
+        if batch_regions_dialog is not None:
+            batch_regions_dialog.stop()
 
         # Close duplicate manager if open to stop its preloader threads
         if HAVE_IMAGEHASH:
@@ -9074,20 +9060,32 @@ class MainWindow(QMainWindow):
             msg_box.setStandardButtons(QMessageBox.Ok)
             msg_box.exec()
 
-    def start_duplicate_detection(self, force_full=False, custom_paths=None):
-        """Initiates the duplicate image detection process."""
+    def start_duplicate_detection(self, force_full=False, custom_paths=None,
+                                  library=None):
+        """Initiates the duplicate image detection process.
+
+        Args:
+            force_full (bool): Compare every image again.
+            custom_paths (list[str] | None): Images to compare; the loaded
+                images by default.
+            library (tuple | None): Library settings whose images the
+                detection thread lists and compares (see DuplicateDetector).
+        """
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
                                     i18nc("@info", "Duplicate detection is already in progress."))
             return
 
         # Get all image paths currently known to the application or provided list
-        paths_to_scan = custom_paths \
-            if custom_paths is not None else self.get_all_image_paths()
-        if not paths_to_scan:
-            QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
-                                    i18nc("@info", "No images loaded to detect duplicates."))
-            return
+        if library is not None:
+            paths_to_scan = []
+        else:
+            paths_to_scan = custom_paths \
+                if custom_paths is not None else self.get_all_image_paths()
+            if not paths_to_scan:
+                QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
+                                        i18nc("@info", "No images loaded to detect duplicates."))
+                return
 
         # Get settings from APP_CONFIG
         method = APP_CONFIG.get("duplicate_method", "histogram_hashing")
@@ -9098,7 +9096,8 @@ class MainWindow(QMainWindow):
             self.thread_pool_manager, method, threshold, force_full=force_full,
             ai_enabled=(bool(APP_CONFIG.get("duplicate_ai_enabled", True))
                         and HAVE_FAISS_LIBS),
-            ai_threshold=APP_CONFIG.get("duplicate_ai_threshold", 80))
+            ai_threshold=APP_CONFIG.get("duplicate_ai_threshold", 80),
+            library=library)
 
         self.duplicate_detector.progress_update.connect(
             self.on_duplicate_detection_progress)

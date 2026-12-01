@@ -219,7 +219,12 @@ class XmpManager:
                     for i, region in enumerate(regions):
                         # The index for XMP arrays is 1-based.
                         base = f"Xmp.mwg-rs.Regions/mwg-rs:RegionList[{i+1}]"
-                        xmp[f"{base}/mwg-rs:Name"] = region.get('name', 'Unknown')  # Default to 'Unknown' if name is missing
+                        # A region without a name (MWG allows it) is written
+                        # without one, so it reads back as the region given to
+                        # the listeners of _notify_regions_saved.
+                        name = region.get('name')
+                        if name is not None:
+                            xmp[f"{base}/mwg-rs:Name"] = str(name)
                         xmp[f"{base}/mwg-rs:Type"] = region.get('type', 'Face')  # Default to 'Face' if type is missing
                         area_base = f"{base}/mwg-rs:Area"
                         xmp[f"{area_base}/stArea:x"] = str(region.get('x', 0))

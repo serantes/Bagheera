@@ -1,15 +1,20 @@
 """Library folders: one whitelist/blacklist rule for every feature."""
 import os
 import random
+import threading
+import time
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core.app import MainWindow
+from bagheeraview.core import imagelibrary
 from bagheeraview.core.constants import APP_CONFIG, IMAGE_EXTENSIONS
+from bagheeraview.core.duplicatecache import DuplicateDetector
 from bagheeraview.core.faiss_worker import FAISSSimilarSearchWorker
 from bagheeraview.core.imagelibrary import (
-    is_path_allowed, iter_library_images, library_settings, parse_folder_list)
+    is_path_allowed, iter_library_images, iter_library_images_background,
+    library_settings, parse_folder_list)
+from bagheeraview.core.regionindex import RegionLibraryScanner
 from bagheeraview.core.settings import DuplicateFileCounter
 
 
@@ -124,9 +129,10 @@ def test_every_feature_lists_the_same_images(qapp, tmp_path, monkeypatch):
     expected = ["a.jpg", "skip/keep/e.jpg", "sub/b.jpg"]
     root = str(tmp_path)
 
-    # Duplicate detection and batch region detection.
-    assert _names(MainWindow._gather_files_for_duplicates(None), root) == \
-        expected
+    # Duplicate detection.
+    detector = DuplicateDetector([], None, None, library=library_settings())
+    assert detector._list_library()
+    assert _names(detector.paths_to_scan, root) == expected
     # Image count of the settings dialog.
     counter = DuplicateFileCounter(whitelist, set(blacklist),
                                    IMAGE_EXTENSIONS)
@@ -138,5 +144,82 @@ def test_every_feature_lists_the_same_images(qapp, tmp_path, monkeypatch):
     worker = FAISSSimilarSearchWorker(
         str(tmp_path / "a.jpg"), 80, ",".join(whitelist), ",".join(blacklist))
     assert _names(worker._get_all_images(), root) == expected
-    # Region browser (all the images).
+    # Region browser and batch region detection (all the images).
     assert _names(iter_library_images(library_settings()), root) == expected
+
+
+def test_background_walk_lists_the_same_images(tmp_path):
+    _make(tmp_path, ["a.jpg", "sub/b.jpg", "skip/d.jpg", "skip/keep/e.jpg",
+                     "notes.txt"])
+    settings = ((str(tmp_path), str(tmp_path / "skip/keep")),
+                (str(tmp_path / "skip"),), False, False)
+
+    assert list(iter_library_images_background(settings, lambda: False)) == \
+        list(iter_library_images(settings))
+
+
+def test_background_walk_stops_while_a_folder_is_listed(monkeypatch):
+    listing = threading.Event()
+    release = threading.Event()
+
+    def slow_walk(_settings, _should_stop, _extensions):
+        yield "/library/first.jpg"
+        listing.set()
+        release.wait(10)  # A folder of a slow mount being listed.
+        yield "/library/late.jpg"
+
+    monkeypatch.setattr(imagelibrary, "iter_library_images", slow_walk)
+    stop = threading.Event()
+    walk = iter_library_images_background(None, stop.is_set)
+    try:
+        assert next(walk) == "/library/first.jpg"
+        assert listing.wait(5)
+        stop.set()
+        started = time.monotonic()
+        assert list(walk) == []
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
+
+
+def test_background_walk_raises_the_walk_errors(monkeypatch):
+    def broken_walk(_settings, _should_stop, _extensions):
+        yield "/library/first.jpg"
+        raise OSError("unreadable folder")
+
+    monkeypatch.setattr(imagelibrary, "iter_library_images", broken_walk)
+    walk = iter_library_images_background(None, lambda: False)
+
+    assert next(walk) == "/library/first.jpg"
+    with pytest.raises(OSError, match="unreadable folder"):
+        next(walk)
+
+
+@pytest.mark.parametrize(
+    ("make_thread", "stop"),
+    [(lambda: RegionLibraryScanner((("/library",), (), False, False), 1),
+      "cancel"),
+     (lambda: DuplicateFileCounter(["/library"], set(), IMAGE_EXTENSIONS),
+      "stop")],
+    ids=["region-browser", "settings-count"])
+def test_library_threads_stop_while_a_folder_is_listed(
+        qapp, monkeypatch, make_thread, stop):
+    listing = threading.Event()
+    release = threading.Event()
+
+    def slow_walk(_settings, _should_stop, _extensions):
+        listing.set()
+        release.wait(10)  # A folder of a slow mount being listed.
+        yield "/library/late.jpg"
+
+    monkeypatch.setattr(imagelibrary, "iter_library_images", slow_walk)
+    thread = make_thread()
+    try:
+        thread.start()
+        assert listing.wait(5)
+        started = time.monotonic()
+        getattr(thread, stop)()  # Waits for the thread.
+        assert thread.isFinished()
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()

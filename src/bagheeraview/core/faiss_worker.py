@@ -23,7 +23,7 @@ from PySide6.QtGui import QImage
 from .constants import (APP_CONFIG, APP_DATA_DIR, IMAGE_EXTENSIONS,
                         DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS,
                         FAISS_EMBEDDINGS_DB_PATH)
-from .imagelibrary import iter_library_images
+from .imagelibrary import iter_library_images_background
 
 logger = logging.getLogger(__name__)
 
@@ -602,10 +602,12 @@ class FAISSSimilarSearchWorker(QThread):
                     if os.path.isfile(path) and
                     os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS]
 
-        return list(iter_library_images(
+        # The background walk lets stop() return at once, even while a
+        # folder of a slow mount is being listed.
+        return list(iter_library_images_background(
             (self.whitelist, self.blacklist, self.scan_hidden_dirs,
              self.scan_hidden_files),
-            should_stop=lambda: not self._is_running))
+            lambda: not self._is_running))
 
     def _init_db(self):
         """

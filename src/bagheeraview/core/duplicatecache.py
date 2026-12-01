@@ -44,6 +44,7 @@ from .constants import (
     HAVE_FAISS_LIBS, FAISS_EMBEDDINGS_DB_PATH
 )
 from .i18n import i18nc
+from .imagelibrary import iter_library_images_background
 
 logger = logging.getLogger(__name__)
 
@@ -2299,9 +2300,20 @@ class DuplicateDetector(QThread):
                  method="histogram_hashing", threshold=90, force_full=False,
                  color_check=True,
                  color_threshold=COLOR_HIST_MIN_CORRELATION,
-                 ai_enabled=False, ai_threshold=DUPLICATE_AI_THRESHOLD_DEFAULT):
+                 ai_enabled=False, ai_threshold=DUPLICATE_AI_THRESHOLD_DEFAULT,
+                 library=None):
+        """Initialize the detector (call start() to run it).
+
+        Args:
+            library (tuple | None): Library settings (see
+                imagelibrary.library_settings). When given, the thread lists
+                the library images itself and uses them in place of
+                ``paths_to_scan``: walking the library folders can take
+                minutes on slow mounts.
+        """
         super().__init__()
         self.paths_to_scan = paths_to_scan
+        self.library = library
         self.duplicate_cache = duplicate_cache
         self.pool_manager = pool_manager
         self.method = method
@@ -2555,7 +2567,33 @@ class DuplicateDetector(QThread):
                             "until they change.", len(failed_paths))
             self.duplicate_cache.set_hash_failures(failures)
 
+    def _list_library(self):
+        """List the library images into ``paths_to_scan`` (library mode).
+
+        Returns:
+            bool: Whether the detection goes on. False when it was cancelled
+            or the library has no image; both cases are already reported.
+        """
+        # Nothing has been processed yet, so a cancelled listing leaves the
+        # completed-scan record valid (see _discard_unsafe_scan_record).
+        self._keep_scan_record = True
+        self.progress_update.emit(
+            0, 0, i18nc("@info:status", "Listing the library images..."))
+        paths = list(dict.fromkeys(iter_library_images_background(
+            self.library, lambda: not self._is_running)))
+        if not self._is_running:
+            self.detection_finished.emit()
+            return False
+        if not paths:
+            self.duplicates_found.emit([])
+            self.detection_finished.emit()
+            return False
+        self.paths_to_scan = paths
+        return True
+
     def _run_detection(self):
+        if self.library is not None and not self._list_library():
+            return
         # Ensure all paths are absolute and normalized at the start
         self.paths_to_scan = [os.path.abspath(os.path.normpath(p))
                               for p in self.paths_to_scan]

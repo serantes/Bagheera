@@ -1,15 +1,23 @@
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core.app import MainWindow
 from bagheeraview.core.constants import APP_CONFIG, IMAGE_EXTENSIONS
+from bagheeraview.core.duplicatecache import DuplicateDetector
 from bagheeraview.core.faiss_worker import FAISSSimilarSearchWorker
+from bagheeraview.core.imagelibrary import library_settings
 from bagheeraview.core.settings import DuplicateFileCounter, SettingsDialog
 
 
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+def _duplicate_detection_images():
+    """List the library as the detection of all the duplicates does."""
+    detector = DuplicateDetector([], None, None, library=library_settings())
+    assert detector._list_library()
+    return detector.paths_to_scan
 
 
 @pytest.mark.parametrize("scan_dirs", [False, True])
@@ -48,7 +56,7 @@ def test_whitelist_scans_respect_hidden_settings(
         if scan_files:
             expected.add(str(paths[3]))
 
-    gathered = MainWindow._gather_files_for_duplicates(None)
+    gathered = _duplicate_detection_images()
     counter = DuplicateFileCounter(
         whitelist, blacklist, IMAGE_EXTENSIONS, scan_dirs, scan_files)
     counts = []
@@ -87,7 +95,7 @@ def test_hidden_directory_explicitly_whitelisted_below_visible_root(
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_dirs", False)
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_files", False)
 
-    assert MainWindow._gather_files_for_duplicates(None) == [str(image)]
+    assert _duplicate_detection_images() == [str(image)]
     worker = FAISSSimilarSearchWorker(
         str(image), 80, ",".join(whitelist), "")
     assert worker._get_all_images() == [str(image)]
