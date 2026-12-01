@@ -1,0 +1,135 @@
+"""Checking files without mistaking an unmounted drive for deleted files."""
+import os
+import threading
+import time
+
+import pytest
+
+from bagheeraview.core.utils import (
+    call_abandonable, check_paths, folder_is_available)
+
+
+@pytest.fixture
+def library(tmp_path):
+    """A folder with one file left, a deleted file and unreachable ones."""
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    (folder / "kept.jpg").touch()
+    # An unmounted drive usually leaves an empty mount point...
+    (tmp_path / "unmounted").mkdir()
+    return {
+        "kept": str(folder / "kept.jpg"),
+        "deleted": str(folder / "deleted.jpg"),
+        "folder": str(folder),
+        "empty_folder": str(tmp_path / "unmounted" / "a.jpg"),
+        # ... or no folder at all.
+        "no_folder": str(tmp_path / "gone" / "b.jpg"),
+    }
+
+
+def test_folder_is_available(tmp_path):
+    (tmp_path / "full").mkdir()
+    (tmp_path / "full" / "x").touch()
+    (tmp_path / "empty").mkdir()
+
+    assert folder_is_available(str(tmp_path / "full"))
+    assert not folder_is_available(str(tmp_path / "empty"))
+    assert not folder_is_available(str(tmp_path / "missing"))
+
+
+def test_check_paths(library):
+    progress = []
+
+    checked = check_paths(library.values(),
+                          progress=lambda done, total: progress.append((done, total)))
+
+    assert checked.gone == {library["deleted"]}
+    assert checked.unavailable == {library["empty_folder"], library["no_folder"]}
+    assert checked.exists(library["kept"]) and not checked.is_dir(library["kept"])
+    assert checked.is_dir(library["folder"])
+    st = os.stat(library["kept"])
+    assert checked.identity(library["kept"]) == (st.st_dev, st.st_ino)
+    assert checked.identity(library["deleted"]) is None
+    assert not checked.is_gone(library["empty_folder"])
+    assert progress[-1] == (5, 5)
+
+
+def test_check_paths_can_be_stopped(library):
+    assert check_paths(library.values(), should_stop=lambda: True) is None
+
+
+def test_check_paths_symbolic_links(tmp_path):
+    (tmp_path / "other.jpg").touch()
+    link = tmp_path / "link.jpg"
+    link.symlink_to(tmp_path / "missing.jpg")
+
+    assert check_paths([str(link)]).is_gone(str(link))
+    assert check_paths([str(link)], follow_symlinks=False).exists(str(link))
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores permissions")
+def test_check_paths_errors_are_not_deletions(tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "a.jpg").touch()
+    (tmp_path / "other.jpg").touch()
+    locked.chmod(0)
+    try:
+        checked = check_paths([str(locked / "a.jpg")])
+    finally:
+        locked.chmod(0o700)
+
+    assert checked.unavailable == {str(locked / "a.jpg")}
+    assert not checked.gone
+
+
+def test_call_abandonable_returns_the_result_and_relays_progress():
+    progress = []
+
+    def function(_stopped, report):
+        report(1, 2)
+        report(2, 2)
+        return "done"
+
+    assert call_abandonable(function, lambda: False,
+                            lambda *args: progress.append(args)) == (True, "done")
+    assert progress == [(1, 2), (2, 2)]
+
+
+def test_call_abandonable_raises_the_error():
+    def function(_stopped, _report):
+        raise RuntimeError("failed")
+
+    with pytest.raises(RuntimeError, match="failed"):
+        call_abandonable(function, lambda: False)
+
+
+def test_call_abandonable_does_not_wait_for_a_blocked_call():
+    release = threading.Event()
+    started = threading.Event()
+    stop = threading.Event()
+    seen_stop = []
+
+    def blocked(stopped, _report):
+        # A status call on a disconnected mount that does not return.
+        started.set()
+        release.wait(10)
+        seen_stop.append(stopped())
+        return "late"
+
+    def stop_soon():
+        started.wait(5)
+        stop.set()
+
+    threading.Thread(target=stop_soon, daemon=True).start()
+    begin = time.monotonic()
+    try:
+        assert call_abandonable(blocked, stop.is_set) == (False, None)
+        assert time.monotonic() - begin < 2
+    finally:
+        release.set()
+    deadline = time.monotonic() + 5
+    while not seen_stop and time.monotonic() < deadline:
+        time.sleep(0.01)
+    # The abandoned call learns that nobody waits for it any more.
+    assert seen_stop == [True]

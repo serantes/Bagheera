@@ -87,11 +87,12 @@ from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
 if HAVE_IMAGEHASH:
-    from .duplicatecache import DuplicateCache, DuplicateDetector
+    from .duplicatecache import DuplicateCache, DuplicateDetector, HashesMaintenance
     from .duplicatedialog import DuplicateManagerDialog
 else:
     DuplicateCache = None
     DuplicateDetector = None
+    HashesMaintenance = None
 from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation)
@@ -3222,16 +3223,74 @@ class MainWindow(QMainWindow):
         # comparisons.
         self.start_duplicate_detection(force_full=force_full, library=settings)
 
+    def _hashes_maintenance_running(self):
+        """Return whether the hashes maintenance thread is running."""
+        worker = getattr(self, "hashes_maintenance_worker", None)
+        return worker is not None and worker.isRunning()
+
+    def _warn_hashes_maintenance_running(self):
+        """Tell the user that the hash cache is busy with its maintenance."""
+        QMessageBox.information(
+            self, i18nc("@title:window", "Duplicate Detection"),
+            i18nc("@info", "Hashes maintenance is running. Try again when it finishes."))
+
     def hashes_maintenance(self):
-        """Performs maintenance tasks on the duplicate hash cache."""
+        """Remove the hashes of deleted files and rebuild the duplicate index.
+
+        Runs in the background (see HashesMaintenance): the files may be on
+        slow mounts. The hashes of files in folders that are not available
+        (e.g. an unmounted drive) are kept.
+        """
         if not self.duplicate_cache:
             return
+        if self._hashes_maintenance_running():
+            self.status_lbl.setText(i18nc("@info:status", "Hashes maintenance is running."))
+            return
+        if self.duplicate_detector and self.duplicate_detector.isRunning():
+            QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
+                                    i18nc("@info", "Duplicate detection is already in progress."))
+            return
 
+        self.status_lbl.setText(i18nc("@info:status", "Checking hashes..."))
+        worker = HashesMaintenance(self.duplicate_cache)
+        worker.progress.connect(self._on_hashes_maintenance_progress)
+        worker.rebuilding_index.connect(self._on_hashes_maintenance_rebuilding)
+        worker.maintenance_finished.connect(self._on_hashes_maintenance_finished)
+        worker.maintenance_failed.connect(self._on_hashes_maintenance_failed)
+        worker.finished.connect(self._on_hashes_maintenance_worker_finished)
+        self.hashes_maintenance_worker = worker
+        worker.start()
+
+    def _on_hashes_maintenance_progress(self, done, total):
+        """Show the progress of the hashes maintenance."""
+        self.status_lbl.setText(i18nc("@info:status", "Checking hashes (%1/%2)...", done, total))
+
+    def _on_hashes_maintenance_rebuilding(self):
+        """Show that the duplicate index is being rebuilt."""
         self.status_lbl.setText(i18nc("@label", "Repairing duplicate index..."))
-        QApplication.processEvents()
-        count = self.clean_duplicate_hashes(notify_user=False)
-        self.repair_duplicate_index(notify_user=False)
-        self.status_lbl.setText(i18nc("@label", "Ready") + f" (Cleaned {count} stale hash entries)")
+
+    def _on_hashes_maintenance_finished(self, removed):
+        """Report the result of the hashes maintenance."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18ncp(
+            "@info:status", "Removed %1 stale hash entry.", "Removed %1 stale hash entries.", removed))
+
+    def _on_hashes_maintenance_failed(self, message):
+        """Report that the hashes maintenance failed."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18nc("@label", "Ready"))
+        QMessageBox.warning(
+            self, i18nc("@title:window", "Duplicate Detection"),
+            i18nc("@info", "Hashes maintenance failed: %1", message))
+
+    def _on_hashes_maintenance_worker_finished(self):
+        """Release the hashes maintenance thread once it has exited."""
+        worker = getattr(self, "hashes_maintenance_worker", None)
+        self.hashes_maintenance_worker = None
+        if worker is not None:
+            worker.deleteLater()
 
     def clean_duplicate_hashes(self, notify_user: bool = True):
         if self.duplicate_cache:
@@ -3244,6 +3303,9 @@ class MainWindow(QMainWindow):
     def repair_duplicate_index(self, notify_user: bool = True):
         """Regenerates the BK-Tree and reverse index."""
         if not self.duplicate_cache:
+            return
+        if self._hashes_maintenance_running():
+            self._warn_hashes_maintenance_running()
             return
 
         if self.duplicate_detector and self.duplicate_detector.isRunning():
@@ -3281,6 +3343,9 @@ class MainWindow(QMainWindow):
 
     def clear_duplicate_hashes(self):
         if not self.duplicate_cache:
+            return
+        if self._hashes_maintenance_running():
+            self._warn_hashes_maintenance_running()
             return
 
         confirm = QMessageBox(self)
@@ -3464,21 +3529,45 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, i18nc("@title:window", "Error"), "\n".join(failures))
 
     def cache_maintenance(self):
-        """Performs maintenance tasks on the cache."""
-        removed_count = self.clean_stale_directory_cache(rebuild_view=False, notify_user=False)
-        removed_count += self.clean_stale_metadata_cache(rebuild_view=False, notify_user=False)
-        self.status_lbl.setText(f"Cleaned {removed_count} stale metadata and directory entries.")
-        self.rebuild_view()
+        """Remove the cache entries of deleted files and folders.
+
+        The folder, metadata, thumbnail and region caches are cleaned in the
+        background (see CacheCleaner): the files may be on slow mounts. The
+        entries of files in folders that are not available (e.g. an
+        unmounted drive) are kept.
+        """
         self.clean_thumbnail_cache()
-        pass
+
+    def _cache_cleaner_running(self):
+        """Return whether the cache maintenance thread is running."""
+        cleaner = getattr(self, "cache_cleaner", None)
+        return cleaner is not None and cleaner.isRunning()
 
     def clean_thumbnail_cache(self):
         """Starts a background thread to clean invalid entries from the cache."""
+        if self._cache_cleaner_running():
+            self.status_lbl.setText(i18nc("@info:status", "Cache maintenance is running."))
+            return
         self.status_lbl.setText(i18nc("@label", "Cleaning cache..."))
         self.cache_cleaner = CacheCleaner(self.cache)
+        self.cache_cleaner.progress.connect(self._on_cache_cleaner_progress)
         self.cache_cleaner.finished_clean.connect(self.on_cache_cleaned)
+        self.cache_cleaner.clean_failed.connect(self._on_cache_clean_failed)
         self.cache_cleaner.finished.connect(self._on_cache_cleaner_finished)
         self.cache_cleaner.start()
+
+    def _on_cache_cleaner_progress(self, done, total):
+        """Show the progress of the cache maintenance."""
+        self.status_lbl.setText(i18nc("@info:status", "Cleaning cache (%1/%2)...", done, total))
+
+    def _on_cache_clean_failed(self, message):
+        """Report that the cache maintenance failed."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18nc("@label", "Ready"))
+        QMessageBox.warning(
+            self, i18nc("@title:window", "Error"),
+            i18nc("@info", "Cache maintenance failed: %1", message))
 
     def clean_stale_metadata_cache(self, rebuild_view: bool = True, notify_user: bool = True):
         """Starts a background thread to clean stale metadata entries."""
@@ -3502,7 +3591,12 @@ class MainWindow(QMainWindow):
 
     def on_cache_cleaned(self, count):
         """Slot for when the cache cleaning is finished."""
+        if getattr(self, "_is_shutting_down", False):
+            return
         self.status_lbl.setText(i18nc("@label", "Cache cleaned. Removed %1 invalid entries.", count))
+        if count:
+            # Folder and metadata entries may be gone.
+            self.rebuild_view()
 
     def _on_cache_cleaner_finished(self):
         """Clears the cleaner reference only when the thread has truly exited."""
@@ -3655,23 +3749,24 @@ class MainWindow(QMainWindow):
             self.thumbnail_generator.stop()
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             self.duplicate_detector.stop()
-        # Returns within a fraction of a second, even while a slow mount is
-        # being checked: the files are checked by an abandonable thread.
-        recognition_checker = getattr(self, "recognition_checker", None)
-        if recognition_checker is not None:
-            recognition_checker.request_stop()
+        # The maintenance threads return within a fraction of a second, even
+        # while a slow mount is being checked: the files are checked by
+        # abandonable threads (see utils.call_abandonable).
+        maintenance_threads = [
+            thread for thread in (getattr(self, "recognition_checker", None),
+                                  getattr(self, "cache_cleaner", None),
+                                  getattr(self, "hashes_maintenance_worker", None))
+            if thread is not None]
+        for thread in maintenance_threads:
+            thread.request_stop()
 
         # Create a list of threads to wait for
-        threads_to_wait = []
-        if recognition_checker is not None and recognition_checker.isRunning():
-            threads_to_wait.append(recognition_checker)
+        threads_to_wait = [thread for thread in maintenance_threads
+                           if thread.isRunning()]
         if self.scanner and self.scanner.isRunning():
             threads_to_wait.append(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
             threads_to_wait.append(self.thumbnail_generator)
-        if hasattr(self, 'cache_cleaner') and self.cache_cleaner \
-           and self.cache_cleaner.isRunning():
-            threads_to_wait.append(self.cache_cleaner)
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             threads_to_wait.append(self.duplicate_detector)
 
@@ -8567,6 +8662,12 @@ class MainWindow(QMainWindow):
 
     def clear_thumbnail_cache(self):
         """Clears the entire in-memory and on-disk thumbnail cache."""
+        if self._cache_cleaner_running():
+            # The maintenance thread reads the cache that would be removed.
+            QMessageBox.information(
+                self, i18nc("@title:window", "Confirm Clear Cache"),
+                i18nc("@info", "Cache maintenance is running. Try again when it finishes."))
+            return
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Warning)
         confirm.setWindowTitle(i18nc("@title:window", "Confirm Clear Cache"))
@@ -9165,6 +9266,9 @@ class MainWindow(QMainWindow):
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
                                     i18nc("@info", "Duplicate detection is already in progress."))
+            return
+        if self._hashes_maintenance_running():
+            self._warn_hashes_maintenance_running()
             return
 
         # Get all image paths currently known to the application or provided list

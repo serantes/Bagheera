@@ -29,6 +29,7 @@ import subprocess
 import time
 import argparse
 import collections
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 from contextlib import contextmanager
@@ -54,6 +55,7 @@ from .i18n import i18nc
 
 from .imageviewer import ImageViewer
 from .metadatamanager import load_common_metadata
+from .utils import call_abandonable, check_paths
 
 if HAVE_BAGHEERASEARCH_LIB:
     from bagheerasearch.core.app import build_search_request, parse_search_arguments
@@ -1202,71 +1204,178 @@ class ThumbnailCache(QObject):
                 self._cache_bytes_size -= img.sizeInBytes()
         self._path_to_inode.pop(oldest_path, None)
 
+    # ------------------------------------------------------------------
+    # Maintenance: entries of files and folders that no longer exist.
+    #
+    # Each cleanup reads its entries first, without touching the file
+    # system; the paths are then checked with no transaction open (see
+    # utils.check_paths, which keeps the entries of folders that are not
+    # available, e.g. an unmounted drive); and the stale entries are
+    # deleted in a short write transaction, once their path is confirmed
+    # unchanged. CacheCleaner checks the paths of every cleanup at once.
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _metadata_entry_path(value):
+        """Return the path of a raw metadata entry.
+
+        Raises:
+            Exception: When the entry is corrupted.
+        """
+        # Value format: mtime(8) + rating(1) + path_len(4) + path + tags
+        if len(value) < 13:
+            raise ValueError("Metadata entry too short")
+        path_len = struct.unpack('I', value[9:13])[0]
+        return bytes(value[13:13 + path_len]).decode('utf-8')
+
+    @staticmethod
+    def _same_entry_path(value, path, entry_path):
+        """Return whether a raw entry still holds a path.
+
+        A corrupted entry counts as the same: it is deleted anyway.
+        """
+        try:
+            return entry_path(value) == path
+        except Exception:
+            return True
+
+    def _collect_metadata_entries(self, stop_check=None):
+        """Read the metadata entries to check.
+
+        Returns:
+            tuple[dict[bytes, str], list[bytes]] | None: Entry key to path,
+            and the keys of the corrupted entries; ``None`` when stopped.
+        """
+        entries, corrupted = {}, []
+        if not self._lmdb_env or not self._metadata_db:
+            return entries, corrupted
+        with self._lmdb_env.begin(db=self._metadata_db, write=False) as txn:
+            for key, value in txn.cursor():
+                if stop_check and stop_check():
+                    return None
+                try:
+                    entries[bytes(key)] = self._metadata_entry_path(value)
+                except Exception:
+                    corrupted.append(bytes(key))
+        return entries, corrupted
+
+    def _remove_stale_metadata(self, collected, checked):
+        """Delete the metadata entries whose file is gone, and corrupted ones.
+
+        Args:
+            collected (tuple): As returned by _collect_metadata_entries.
+            checked (PathCheck): The check of their paths.
+
+        Returns:
+            int: Number of removed entries.
+        """
+        entries, corrupted = collected
+        doomed = [key for key, path in entries.items() if checked.is_gone(path)]
+        removed = 0
+        if (doomed or corrupted) and self._lmdb_env and self._metadata_db:
+            with self._lmdb_env.begin(db=self._metadata_db, write=True) as txn:
+                for key in corrupted:
+                    removed += bool(txn.delete(key))
+                for key in doomed:
+                    value = txn.get(key)
+                    if value is not None and self._same_entry_path(
+                            value, entries[key], self._metadata_entry_path):
+                        removed += bool(txn.delete(key))
+        if removed:
+            logger.info(f"Cleaned up {removed} stale metadata entries.")
+        return removed
+
     def clean_stale_metadata(self, stop_check=None):
         """
         Removes metadata entries from the database for files that no longer exist.
+
+        The entries of files in folders that are not available (e.g. an
+        unmounted drive) are kept.
+
+        Args:
+            stop_check (Callable[[], bool] | None): Nothing is removed once
+                it returns True.
+
+        Returns:
+            int: Number of removed entries.
         """
-        if not self._lmdb_env or not self._metadata_db:
+        collected = self._collect_metadata_entries(stop_check)
+        if collected is None:
             return 0
+        checked = check_paths(collected[0].values(), stop_check)
+        if checked is None:
+            return 0
+        return self._remove_stale_metadata(collected, checked)
 
-        removed_count = 0
-        keys_to_delete = []
+    def _collect_directory_entries(self, stop_check=None):
+        """Read the directory cache entries to check.
 
-        with self._lmdb_env.begin(db=self._metadata_db, write=False) as txn:
-            cursor = txn.cursor()
-            for key, value in cursor:
+        Returns:
+            tuple[dict[bytes, str], list[bytes]] | None: Entry key to folder
+            path, and the keys of the corrupted entries; ``None`` when
+            stopped.
+        """
+        entries, corrupted = {}, []
+        if not self._lmdb_env or not self._directory_db:
+            return entries, corrupted
+        with self._lmdb_env.begin(db=self._directory_db, write=False) as txn:
+            for key, value in txn.cursor():
                 if stop_check and stop_check():
-                    return removed_count
-                if len(value) < 13:
-                    keys_to_delete.append(key)
-                    continue
+                    return None
                 try:
-                    # Value format: mtime(8) + rating(1) + path_len(4) + path + tags
-                    path_len = struct.unpack('I', value[9:13])[0]
-                    path = value[13:13+path_len].decode('utf-8')
+                    if len(value) < 8:
+                        raise ValueError("Directory entry too short")
+                    entries[bytes(key)] = bytes(key).decode('utf-8')
+                except (ValueError, UnicodeDecodeError):
+                    corrupted.append(bytes(key))
+        return entries, corrupted
 
-                    if not os.path.exists(path):
-                        keys_to_delete.append(key)
-                except Exception:
-                    keys_to_delete.append(key)  # Corrupted entry
+    def _remove_stale_directories(self, collected, checked):
+        """Delete the entries of folders that are gone, and corrupted ones.
 
-        if keys_to_delete:
-            with self._lmdb_env.begin(db=self._metadata_db, write=True) as txn:
-                for key in keys_to_delete:
-                    txn.delete(key)
-                    removed_count += 1
-            logger.info(f"Cleaned up {removed_count} stale metadata entries.")
-        return removed_count
+        A path that is now a file is gone too.
+
+        Args:
+            collected (tuple): As returned by _collect_directory_entries.
+            checked (PathCheck): The check of their paths.
+
+        Returns:
+            int: Number of removed entries.
+        """
+        entries, corrupted = collected
+        doomed = [key for key, path in entries.items()
+                  if checked.is_gone(path)
+                  or (checked.exists(path) and not checked.is_dir(path))]
+        removed = 0
+        if (doomed or corrupted) and self._lmdb_env and self._directory_db:
+            with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
+                for key in corrupted + doomed:
+                    removed += bool(txn.delete(key))
+        if removed:
+            logger.info(f"Cleaned up {removed} stale directory cache entries.")
+        return removed
 
     def clean_stale_directories(self, stop_check=None):
         """
         Removes directory cache entries for directories that no longer exist.
+
+        The entries of folders whose parent is not available (e.g. an
+        unmounted drive) are kept.
+
+        Args:
+            stop_check (Callable[[], bool] | None): Nothing is removed once
+                it returns True.
+
+        Returns:
+            int: Number of removed entries.
         """
-        if not self._lmdb_env or not self._directory_db:
+        collected = self._collect_directory_entries(stop_check)
+        if collected is None:
             return 0
-
-        removed_count = 0
-        keys_to_delete = []
-
-        with self._lmdb_env.begin(db=self._directory_db, write=False) as txn:
-            cursor = txn.cursor()
-            for key, value in cursor:
-                if stop_check and stop_check():
-                    return removed_count
-                if len(value) < 8:
-                    keys_to_delete.append(key)
-                    continue
-                path = key.decode('utf-8')
-                if not os.path.isdir(path):
-                    keys_to_delete.append(key)
-
-        if keys_to_delete:
-            with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
-                for key in keys_to_delete:
-                    txn.delete(key)
-                    removed_count += 1
-            logger.info(f"Cleaned up {removed_count} stale directory cache entries.")
-        return removed_count
+        checked = check_paths(collected[0].values(), stop_check)
+        if checked is None:
+            return 0
+        return self._remove_stale_directories(collected, checked)
 
     def _get_tier_for_size(self, requested_size):
         """Determines the ideal thumbnail tier based on the requested size."""
@@ -1555,16 +1664,26 @@ class ThumbnailCache(QObject):
         finally:
             self._disk_cache_lock.unlock()
 
-    def remove_if_missing(self, paths_to_check):
-        """Remove cache entries for files that no longer exist on disk."""
-        to_remove = []
+    def remove_if_missing(self, paths_to_check, checked=None):
+        """Remove cache entries for files that no longer exist on disk.
 
+        The files in folders that are not available (e.g. an unmounted
+        drive) are kept.
+
+        Args:
+            paths_to_check: Unused: every file in the memory cache is
+                checked.
+            checked (PathCheck | None): A check made in advance (see
+                CacheCleaner); the files are checked now when ``None``.
+
+        Returns:
+            int: Number of removed entries.
+        """
         with self._read_lock():
             cached_paths = list(self._thumbnail_cache.keys())
-
-        for path in cached_paths:
-            if not os.path.exists(path):
-                to_remove.append(path)
+        if checked is None:
+            checked = check_paths(cached_paths)
+        to_remove = [path for path in cached_paths if checked.is_gone(path)]
 
         if to_remove:
             entries_to_delete = []
@@ -1585,145 +1704,298 @@ class ThumbnailCache(QObject):
 
         return len(to_remove)
 
+    @staticmethod
+    def _thumbnail_entry_path(value):
+        """Return the path stored in a raw thumbnail entry, or ``None``."""
+        if len(value) < 16 or bytes(value[8:12]) not in (
+                THUMBNAIL_CACHE_HEADER, LEGACY_THUMBNAIL_CACHE_HEADER):
+            return None
+        path_len = struct.unpack('I', value[12:16])[0]
+        if not path_len:
+            return None
+        return bytes(value[16:16 + path_len]).decode('utf-8', errors='ignore')
+
+    def _collect_thumbnail_entries(self, stop_check=None):
+        """Read the thumbnail entries to check.
+
+        Returns:
+            dict | None: Database name to ``(device id, entries)``, where each
+            entry is ``(key, path, inode)``; ``None`` when stopped.
+        """
+        collected = {}
+        if not self._lmdb_env:
+            return collected
+        # Named databases, one per device and size: "dev_{id}_{size}".
+        try:
+            with self._lmdb_env.begin(write=False) as txn:
+                db_names = [bytes(key) for key, _ in txn.cursor()
+                            if key.startswith(b'dev_')]
+        except Exception as e:
+            logger.error(f"Error listing DBs: {e}")
+            return collected
+
+        for db_name in db_names:
+            if stop_check and stop_check():
+                return None
+            try:
+                parts = db_name.decode('utf-8').split('_')
+                db_dev = int(parts[1]) if len(parts) >= 3 else 0
+                db = self._lmdb_env.open_db(db_name, create=False)
+                entries = []
+                # Buffers: only the header of each thumbnail is copied.
+                with self._lmdb_env.begin(db=db, write=False,
+                                          buffers=True) as txn:
+                    for key, value in txn.cursor():
+                        if stop_check and stop_check():
+                            return None
+                        if len(key) != 8:
+                            continue
+                        path = self._thumbnail_entry_path(value)
+                        if path:
+                            entries.append((bytes(key), path,
+                                            struct.unpack('Q', key)[0]))
+                collected[db_name] = (db_dev, entries)
+            except Exception as e:
+                logger.error(f"Error reading DB {db_name}: {e}")
+        return collected
+
+    def _remove_stale_thumbnails(self, collected, checked, stop_check=None):
+        """Delete the thumbnails whose file is gone or is now another file.
+
+        Args:
+            collected (dict): As returned by _collect_thumbnail_entries.
+            checked (PathCheck): The check of their paths.
+            stop_check (Callable[[], bool] | None): Polled between databases.
+
+        Returns:
+            int: Number of removed entries.
+        """
+        removed = 0
+        for db_name, (db_dev, entries) in collected.items():
+            if stop_check and stop_check():
+                break
+            doomed = []
+            for key, path, inode in entries:
+                identity = checked.identity(path)
+                if identity is not None:
+                    if identity != (db_dev, inode):
+                        doomed.append((key, path))
+                elif checked.is_gone(path):
+                    doomed.append((key, path))
+            if not doomed:
+                continue
+            try:
+                db = self._lmdb_env.open_db(db_name, create=False)
+                with self._lmdb_env.begin(db=db, write=True) as txn:
+                    for key, path in doomed:
+                        value = txn.get(key)
+                        if value is not None and \
+                                self._thumbnail_entry_path(value) == path:
+                            removed += bool(txn.delete(key))
+            except Exception as e:
+                logger.error(f"Error cleaning DB {db_name}: {e}")
+        return removed
+
     def clean_orphans(self, stop_check=None):
         """
         Scans the LMDB database for entries where the original file no longer exists.
-        This is a heavy operation and should be run in a background thread.
+
+        Thumbnails, region lists and region thumbnails of files that are gone
+        or are now another file are removed. The entries of files in folders
+        that are not available (e.g. an unmounted drive) are kept. This is a
+        heavy operation and should be run in a background thread.
+
+        Args:
+            stop_check (Callable[[], bool] | None): Nothing more is removed
+                once it returns True.
+
+        Returns:
+            int: Number of removed entries.
         """
-        if not self._lmdb_env:
+        thumbnails = self._collect_thumbnail_entries(stop_check)
+        regions = (self._collect_region_entries(stop_check)
+                   if thumbnails is not None else None)
+        if regions is None:
             return 0
-
-        orphans_removed = 0
-
-        # 1. Get all named databases (one per device/size)
-        db_names = []
-        try:
-            with self._lmdb_env.begin(write=False) as txn:
-                cursor = txn.cursor()
-                for key, _ in cursor:
-                    if key.startswith(b'dev_'):
-                        db_names.append(key)
-        except Exception as e:
-            logger.error(f"Error listing DBs: {e}")
+        paths = {entry[1] for _dev, entries in thumbnails.values()
+                 for entry in entries}
+        paths.update(regions.paths())
+        checked = check_paths(paths, stop_check)
+        if checked is None:
             return 0
-
-        # 2. Iterate each DB and check paths
-        for db_name in db_names:
-            if stop_check and stop_check():
-                return orphans_removed
-
-            try:
-                # Parse device ID from name "dev_{id}_{size}"
-                parts = db_name.decode('utf-8').split('_')
-                if len(parts) >= 3:
-                    db_dev = int(parts[1])
-                else:
-                    db_dev = 0
-
-                # Parse device ID from name "dev_{id}_{size}"
-                # We open the DB to scan its keys
-                with self._lmdb_env.begin(write=True) as txn:
-                    db = self._lmdb_env.open_db(db_name, txn=txn, create=False)
-                    cursor = txn.cursor(db=db)
-                    for key, value in cursor:
-                        if stop_check and stop_check():
-                            return orphans_removed
-
-                        if len(value) >= 16 and value[8:12] in (
-                                THUMBNAIL_CACHE_HEADER, LEGACY_THUMBNAIL_CACHE_HEADER):
-                            path_len = struct.unpack('I', value[12:16])[0]
-                            if not path_len:
-                                continue
-                            path_bytes = value[16:16+path_len]
-                            path = path_bytes.decode('utf-8', errors='ignore')
-
-                            should_delete = False
-                            try:
-                                st = os.stat(path)
-                                key_inode = struct.unpack('Q', key)[0]
-                                if st.st_dev != db_dev or st.st_ino != key_inode:
-                                    should_delete = True
-                            except OSError:
-                                should_delete = True
-
-                            if should_delete:
-                                cursor.delete()
-                                orphans_removed += 1
-            except Exception as e:
-                logger.error(f"Error cleaning DB {db_name}: {e}")
-
+        removed = self._remove_stale_thumbnails(thumbnails, checked, stop_check)
         if not (stop_check and stop_check()):
-            orphans_removed += self._clean_region_orphans(stop_check)
-        return orphans_removed
+            removed += self._remove_stale_regions(regions, checked)
+        return removed
 
-    @staticmethod
-    def _file_matches_key(path, file_key):
-        """Return whether a path still exists with the identity of a key."""
+    def _collect_region_entries(self, stop_check=None):
+        """Read the region lists and region thumbnails to check.
+
+        Returns:
+            _RegionEntries | None: The entries; ``None`` when stopped.
+        """
+        collected = _RegionEntries()
+        env = self._lmdb_env
+        if not env or not self._regions_db or not self._region_crops_db:
+            return collected
+        from .regionutils import regions_from_json
+
         try:
-            st = os.stat(path)
-        except OSError:
-            return False
-        return file_key == f"{st.st_dev}-{struct.pack('Q', st.st_ino).hex()}"
+            with env.begin(write=False) as txn:
+                for key, value in txn.cursor(db=self._regions_db):
+                    if stop_check and stop_check():
+                        return None
+                    record = self._unpack_path_record(value)
+                    if record is None:
+                        collected.corrupted_regions.append(bytes(key))
+                        continue
+                    try:
+                        geoms = {region.geom
+                                 for region in regions_from_json(record[2])}
+                    except Exception:
+                        geoms = None  # Unreadable: removed below.
+                    collected.regions.append((
+                        bytes(key), bytes(key).decode('utf-8', errors='replace'),
+                        record[1], geoms))
+                for key, value in txn.cursor(db=self._region_crops_db):
+                    if stop_check and stop_check():
+                        return None
+                    # Key: "<dev>-<inode hex>-<geometry>-m<margin>"
+                    parts = bytes(key).decode('utf-8', errors='replace').split('-')
+                    record = self._unpack_path_record(value)
+                    if record is None or len(parts) < 4:
+                        collected.corrupted_crops.append(bytes(key))
+                        continue
+                    collected.crops.append(
+                        (bytes(key), "-".join(parts[:2]), record[1], parts[2]))
+        except Exception as e:
+            logger.error(f"Error reading region cache: {e}")
+            return _RegionEntries()
+        return collected
+
+    def _remove_stale_regions(self, collected, checked):
+        """Delete the region lists and region thumbnails no longer used.
+
+        A region list is stale when it cannot be read, or when its file is
+        gone or is now another file. A region thumbnail is stale in the same
+        cases and also when the region list of its file no longer has a
+        region with its geometry (the region was moved or deleted). Entries
+        of files that could not be checked (e.g. on an unmounted drive) are
+        kept.
+
+        Args:
+            collected (_RegionEntries): As returned by
+                _collect_region_entries.
+            checked (PathCheck): The check of their paths.
+
+        Returns:
+            int: Number of removed entries.
+        """
+        def same_file(path, file_key):
+            """True for the same file, False when gone or replaced, else None."""
+            identity = checked.identity(path)
+            if identity is not None:
+                return file_key == \
+                    f"{identity[0]}-{struct.pack('Q', identity[1]).hex()}"
+            return False if checked.is_gone(path) else None
+
+        stale_regions = [(key, None) for key in collected.corrupted_regions]
+        live_geoms = {}  # file key -> geometry keys of its indexed regions
+        for key, file_key, path, geoms in collected.regions:
+            if geoms is None or same_file(path, file_key) is False:
+                stale_regions.append((key, path))
+            else:
+                live_geoms[file_key] = geoms
+        stale_crops = [(key, None) for key in collected.corrupted_crops]
+        for key, file_key, path, geom in collected.crops:
+            geoms = live_geoms.get(file_key)
+            if same_file(path, file_key) is False or \
+                    (geoms is not None and geom not in geoms):
+                stale_crops.append((key, path))
+        if not stale_regions and not stale_crops:
+            return 0
+
+        removed = 0
+        try:
+            with self._lmdb_env.begin(write=True) as txn:
+                for db, stale in ((self._regions_db, stale_regions),
+                                  (self._region_crops_db, stale_crops)):
+                    for key, path in stale:
+                        value = txn.get(key, db=db)
+                        if value is None:
+                            continue
+                        # Rewritten for another file since it was read.
+                        record = self._unpack_path_record(value)
+                        if path is not None and record is not None and \
+                                record[1] != path:
+                            continue
+                        removed += bool(txn.delete(key, db=db))
+        except Exception as e:
+            logger.error(f"Error cleaning region cache: {e}")
+        return removed
 
     def _clean_region_orphans(self, stop_check=None):
         """Remove region lists and region thumbnails that are no longer used.
 
-        A region list is removed when its file is gone or is now another
-        file. A region thumbnail is removed in the same cases and also when
-        the region list of its file no longer has a region with its
-        geometry (the region was moved or deleted).
+        See _remove_stale_regions. The entries of files in folders that are
+        not available (e.g. an unmounted drive) are kept.
 
         Returns:
             int: The number of entries removed.
         """
-        env = self._lmdb_env
-        if not env or not self._regions_db or not self._region_crops_db:
+        collected = self._collect_region_entries(stop_check)
+        if collected is None:
             return 0
-        from .regionutils import regions_from_json
+        checked = check_paths(collected.paths(), stop_check)
+        if checked is None:
+            return 0
+        return self._remove_stale_regions(collected, checked)
 
-        removed = 0
-        live_geoms = {}  # file key -> geometry keys of its indexed regions
-        try:
-            with env.begin(write=True) as txn:
-                # Collect first and delete afterwards: deleting while
-                # iterating moves the cursor and would skip entries.
-                stale = []
-                for key, value in txn.cursor(db=self._regions_db):
-                    if stop_check and stop_check():
-                        return removed
-                    file_key = bytes(key).decode('utf-8', errors='replace')
-                    record = self._unpack_path_record(value)
-                    if record is None or \
-                            not self._file_matches_key(record[1], file_key):
-                        stale.append(bytes(key))
-                        continue
-                    try:
-                        live_geoms[file_key] = {
-                            region.geom for region in regions_from_json(record[2])}
-                    except ValueError:
-                        stale.append(bytes(key))
-                for key in stale:
-                    txn.delete(key, db=self._regions_db)
-                removed += len(stale)
+    def collect_maintenance_entries(self, stop_check=None):
+        """Read every entry the cache maintenance checks.
 
-                stale = []
-                for key, value in txn.cursor(db=self._region_crops_db):
-                    if stop_check and stop_check():
-                        return removed
-                    # Key: "<dev>-<inode hex>-<geometry>-m<margin>"
-                    parts = bytes(key).decode('utf-8', errors='replace').split('-')
-                    record = self._unpack_path_record(value)
-                    file_key = "-".join(parts[:2]) if len(parts) >= 4 else ""
-                    geoms = live_geoms.get(file_key)
-                    if record is None or not file_key or \
-                            not self._file_matches_key(record[1], file_key) or \
-                            (geoms is not None and parts[2] not in geoms):
-                        stale.append(bytes(key))
-                for key in stale:
-                    txn.delete(key, db=self._region_crops_db)
-                removed += len(stale)
-        except Exception as e:
-            logger.error(f"Error cleaning region cache: {e}")
+        Only the caches are read: the files are checked afterwards (see
+        CacheCleaner and apply_maintenance).
+
+        Returns:
+            CacheMaintenanceEntries | None: The entries; ``None`` when
+            stopped.
+        """
+        metadata = self._collect_metadata_entries(stop_check)
+        directories = (self._collect_directory_entries(stop_check)
+                       if metadata is not None else None)
+        thumbnails = (self._collect_thumbnail_entries(stop_check)
+                      if directories is not None else None)
+        regions = (self._collect_region_entries(stop_check)
+                   if thumbnails is not None else None)
+        if regions is None:
+            return None
+        with self._read_lock():
+            memory = list(self._thumbnail_cache.keys())
+        return CacheMaintenanceEntries(metadata, directories, memory,
+                                       thumbnails, regions)
+
+    def apply_maintenance(self, entries, checked, stop_check=None):
+        """Remove the stale entries found by checking ``entries.paths()``.
+
+        Args:
+            entries (CacheMaintenanceEntries): As returned by
+                collect_maintenance_entries.
+            checked (PathCheck): The check of their paths.
+            stop_check (Callable[[], bool] | None): Nothing more is removed
+                once it returns True.
+
+        Returns:
+            int: Number of removed entries.
+        """
+        removed = self._remove_stale_directories(entries.directories, checked)
+        removed += self._remove_stale_metadata(entries.metadata, checked)
+        removed += self.remove_if_missing([], checked)
+        if not (stop_check and stop_check()):
+            removed += self._remove_stale_thumbnails(entries.thumbnails,
+                                                     checked, stop_check)
+        if not (stop_check and stop_check()):
+            removed += self._remove_stale_regions(entries.regions, checked)
         return removed
 
     def clear_cache(self):
@@ -2064,30 +2336,117 @@ class ThumbnailCache(QObject):
             yield False
 
 
+@dataclass
+class _RegionEntries:
+    """Region lists and region thumbnails read by the cache maintenance.
+
+    Attributes:
+        regions (list): ``(key, file key, path, geometry keys)`` of each
+            region list; the geometry keys are ``None`` when unreadable.
+        crops (list): ``(key, file key, path, geometry key)`` of each region
+            thumbnail.
+        corrupted_regions (list[bytes]): Keys of unreadable region lists.
+        corrupted_crops (list[bytes]): Keys of unreadable region thumbnails.
+    """
+    regions: list = field(default_factory=list)
+    crops: list = field(default_factory=list)
+    corrupted_regions: list = field(default_factory=list)
+    corrupted_crops: list = field(default_factory=list)
+
+    def paths(self):
+        """Return the paths of the files the entries belong to."""
+        return {entry[2] for entry in self.regions} | \
+            {entry[2] for entry in self.crops}
+
+
+@dataclass
+class CacheMaintenanceEntries:
+    """Every entry read by the cache maintenance (see ThumbnailCache).
+
+    Attributes:
+        metadata (tuple): Metadata entries and corrupted keys.
+        directories (tuple): Folder entries and corrupted keys.
+        memory (list[str]): Paths in the memory cache.
+        thumbnails (dict): Thumbnail entries per database.
+        regions (_RegionEntries): Region lists and region thumbnails.
+    """
+    metadata: tuple
+    directories: tuple
+    memory: list
+    thumbnails: dict
+    regions: _RegionEntries
+
+    def paths(self):
+        """Return every file and folder path the maintenance checks."""
+        paths = set(self.metadata[0].values())
+        paths.update(self.directories[0].values())
+        paths.update(self.memory)
+        for _dev, entries in self.thumbnails.values():
+            paths.update(entry[1] for entry in entries)
+        paths.update(self.regions.paths())
+        return paths
+
+
 class CacheCleaner(QThread):
-    """Background thread to remove cache entries for deleted files."""
+    """Background thread removing the cache entries of deleted files.
+
+    It cleans the folder, metadata, thumbnail and region caches. The entries
+    of files in folders that are not available (e.g. an unmounted drive) are
+    kept (see utils.check_paths). The files are checked by an abandonable
+    daemon thread with no cache transaction open (see
+    utils.call_abandonable), so stop() returns at once even while a slow or
+    disconnected mount is being checked.
+
+    Signals:
+        finished_clean (int): Number of removed entries. Not emitted when
+            stopped.
+        progress (int, int): Paths checked so far and total.
+        clean_failed (str): Error message.
+    """
     finished_clean = Signal(int)
+    progress = Signal(int, int)
+    clean_failed = Signal(str)
 
     def __init__(self, cache):
         super().__init__()
+        self.setObjectName("CacheCleanerThread")
         self.cache = cache
         self._is_running = True
 
+    def request_stop(self):
+        """Ask the thread to stop, without waiting for it."""
+        self._is_running = False
+
     def stop(self):
         """Signals the thread to stop."""
-        self._is_running = False
+        self.request_stop()
         self.wait()
+
+    def _stopped(self):
+        return not self._is_running
 
     def run(self):
         self.setPriority(QThread.IdlePriority)
         if not self._is_running:
             return
-        # Perform deep cleaning of LMDB
-        removed_count = self.cache.remove_if_missing([])
+        try:
+            entries = self.cache.collect_maintenance_entries(self._stopped)
+            if entries is None:
+                return
+            done, checked = call_abandonable(
+                lambda stopped, progress: check_paths(
+                    entries.paths(), stopped, progress),
+                self._stopped, self.progress.emit, name="CacheCheck")
+            if not done or checked is None or self._stopped():
+                return
+            removed_count = self.cache.apply_maintenance(entries, checked,
+                                                         self._stopped)
+        except Exception as exc:  # noqa: BLE001 - reported to the user
+            logger.exception("Cache maintenance failed")
+            self.clean_failed.emit(str(exc))
+            return
         if self._is_running:
-            removed_count += self.cache.clean_orphans(
-                stop_check=lambda: not self._is_running)
-        self.finished_clean.emit(removed_count)
+            self.finished_clean.emit(removed_count)
 
 
 class ThumbnailGenerator(QThread):

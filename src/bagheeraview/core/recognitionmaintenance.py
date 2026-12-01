@@ -10,24 +10,22 @@ reference faces behind. This module finds them so they can be deleted.
 A missing file only proves that the image was deleted when its folder is
 available: an unmounted drive or network share usually leaves an empty
 mount point, or no folder at all, and its images look deleted. Reference
-faces in such folders are reported apart and kept unless the user asks.
+faces in such folders are reported apart and kept unless the user asks
+(see utils.check_paths).
 
 Checking a file can block for minutes on a slow or disconnected network or
 cloud mount, so the checks run in a daemon thread that the worker can
-abandon (as imagelibrary.iter_library_images_background does).
+abandon (see utils.call_abandonable).
 
 Classes:
     SourceCheck: The result of checking the images of the reference faces.
     ReferenceFaceChecker: Background thread running the check.
 
 Functions:
-    classify_source_paths: Split image paths into missing and unavailable.
     check_reference_faces: Check the images of a set of reference faces.
     confirm_reference_faces_deletion: Ask which reference faces to delete.
 """
 import logging
-import os
-import queue
 import threading
 from dataclasses import dataclass, field
 
@@ -35,15 +33,9 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QCheckBox, QMessageBox
 
 from .i18n import i18nc, i18ncp
-from .utils import folder_is_available
+from .utils import call_abandonable, check_paths
 
 logger = logging.getLogger(__name__)
-
-# How often the worker looks for results and stop requests, in seconds.
-_POLL_SECONDS = 0.1
-
-# Number of images checked between two progress reports.
-_PROGRESS_EVERY = 25
 
 
 @dataclass
@@ -64,69 +56,29 @@ class SourceCheck:
     images: int = 0
 
 
-def classify_source_paths(paths, should_stop=None, progress=None):
-    """Split image paths into missing and unavailable ones.
-
-    Existing images are left out. A missing image is "missing" when its
-    folder is available (see utils.folder_is_available) and "unavailable"
-    otherwise. Each folder is checked once.
-
-    Args:
-        paths (Iterable[str]): Absolute image paths.
-        should_stop (Callable[[], bool] | None): Polled between images; the
-            check ends early when it returns True.
-        progress (Callable[[int, int], None] | None): Called with the number
-            of images checked and the total, every few images and at the end.
-
-    Returns:
-        tuple[set[str], set[str]] | None: ``(missing, unavailable)``, or
-        ``None`` when stopped.
-    """
-    # Sorted, so the images of a folder are checked together.
-    paths = sorted(set(paths))
-    total = len(paths)
-    missing = set()
-    unavailable = set()
-    folders = {}
-    for done, path in enumerate(paths, start=1):
-        if should_stop is not None and should_stop():
-            return None
-        if not os.path.lexists(path):
-            folder = os.path.dirname(path)
-            available = folders.get(folder)
-            if available is None:
-                available = folders[folder] = folder_is_available(folder)
-            (missing if available else unavailable).add(path)
-        if progress is not None and (done % _PROGRESS_EVERY == 0
-                                     or done == total):
-            progress(done, total)
-    return missing, unavailable
-
-
 def check_reference_faces(sources, should_stop=None, progress=None):
     """Check whether the images of some reference faces still exist.
 
     Args:
         sources (Mapping[str, str]): Face identifier to image path, as
             returned by PersonRecognitionDB.source_paths.
-        should_stop (Callable[[], bool] | None): See classify_source_paths.
-        progress (Callable[[int, int], None] | None): See
-            classify_source_paths.
+        should_stop (Callable[[], bool] | None): See utils.check_paths.
+        progress (Callable[[int, int], None] | None): See utils.check_paths.
 
     Returns:
         SourceCheck | None: The faces whose image is missing or unavailable,
         or ``None`` when stopped.
     """
-    classified = classify_source_paths(sources.values(), should_stop,
-                                       progress)
-    if classified is None:
+    # A symbolic link to an image counts as long as the link exists.
+    checked = check_paths(sources.values(), should_stop, progress,
+                          follow_symlinks=False)
+    if checked is None:
         return None
-    missing, unavailable = classified
     return SourceCheck(
         missing={face_id: path for face_id, path in sources.items()
-                 if path in missing},
+                 if checked.is_gone(path)},
         unavailable={face_id: path for face_id, path in sources.items()
-                     if path in unavailable},
+                     if path in checked.unavailable},
         images=len(set(sources.values())))
 
 
@@ -177,43 +129,18 @@ class ReferenceFaceChecker(QThread):
             self.check_failed.emit(str(exc))
             return
 
-        messages = queue.SimpleQueue()
-        # Set when this thread is done, even if the check is still running.
-        abandoned = threading.Event()
-
-        def stopped():
-            return abandoned.is_set() or self._stop_event.is_set()
-
-        def check():
-            try:
-                result = check_reference_faces(
-                    sources, stopped,
-                    lambda done, total: messages.put(("progress", done, total)))
-                messages.put(("done", result))
-            except Exception as exc:  # noqa: BLE001 - reported to the user
-                logger.exception("Could not check the reference faces")
-                messages.put(("error", str(exc)))
-
-        threading.Thread(target=check, name="ReferenceFaceCheck",
-                         daemon=True).start()
         try:
-            while not self._stop_event.is_set():
-                try:
-                    message = messages.get(timeout=_POLL_SECONDS)
-                except queue.Empty:
-                    continue
-                kind = message[0]
-                if kind == "progress":
-                    self.progress.emit(message[1], message[2])
-                elif kind == "done":
-                    if message[1] is not None and not self._stop_event.is_set():
-                        self.check_finished.emit(message[1])
-                    return
-                else:
-                    self.check_failed.emit(message[1])
-                    return
-        finally:
-            abandoned.set()
+            done, result = call_abandonable(
+                lambda stopped, progress: check_reference_faces(
+                    sources, stopped, progress),
+                self._stop_event.is_set, self.progress.emit,
+                name="ReferenceFaceCheck")
+        except Exception as exc:  # noqa: BLE001 - reported to the user
+            logger.exception("Could not check the reference faces")
+            self.check_failed.emit(str(exc))
+            return
+        if done and result is not None and not self._stop_event.is_set():
+            self.check_finished.emit(result)
 
 
 def confirm_reference_faces_deletion(parent, result):

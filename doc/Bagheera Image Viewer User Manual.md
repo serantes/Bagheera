@@ -520,7 +520,9 @@ points icon or similar) in the top bar.
 * **Clear cache (X items, Y MB, Z MB on disk)**: Clears the entire in-memory and
   on-disk thumbnail cache. This action is irreversible.
 * **Cache maintenance**: Removes cache entries for files that no longer exist,
-  along with outdated metadata and directory entries.
+  along with outdated metadata and directory entries. It runs in the
+  background, with its progress in the status bar. The entries of files in
+  folders that are not available, such as a disconnected drive, are kept.
 
 ### 6.2. Duplicate Detection
 
@@ -537,9 +539,10 @@ points icon or similar) in the top bar.
 * **Review ignored**: Opens a dialog to review and manage previously ignored
   duplicate pairs.
 * **Hashes maintenance**: Removes stale hash entries from the duplicate database
-  and rebuilds the internal index (BK-Tree) used for duplicate detection. The
-  entries of files in folders that are not available, such as a disconnected
-  drive, are kept.
+  and rebuilds the internal index (BK-Tree) used for duplicate detection. It
+  runs in the background, with its progress in the status bar. The entries of
+  files in folders that are not available, such as a disconnected drive, are
+  kept.
 * **Clear hashes (X items, Y MB on disk)**: Deletes the entire duplicate hash
   database. This action is irreversible.
 

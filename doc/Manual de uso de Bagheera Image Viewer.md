@@ -332,7 +332,7 @@ Se accede mediante el icono de menú (tres puntos o barras horizontales) situado
 ### 6.1. Gestión de caché
 
 * **Borrar caché**: Elimina todas las miniaturas guardadas en memoria RAM y en el disco duro. Esta acción no se puede deshacer.
-* **Mantenimiento de caché**: Elimina miniaturas huérfanas de archivos que han sido borrados o movidos fuera de la aplicación.
+* **Mantenimiento de caché**: Elimina miniaturas huérfanas de archivos que han sido borrados o movidos fuera de la aplicación, junto con los datos antiguos de metadatos y carpetas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan las entradas de archivos en carpetas no disponibles, como una unidad desconectada.
 
 ### 6.2. Detección de duplicados
 
@@ -343,7 +343,7 @@ Se accede mediante el icono de menú (tres puntos o barras horizontales) situado
 * **Detectar en todo**: Escanea las carpetas incluidas en la lista blanca de Ajustes en busca de duplicados (omitirá las carpetas de la lista negra).
 * **Forzar análisis completo de todo**: Recalcula las huellas de todas las carpetas de la lista blanca.
 * **Revisar ignorados**: Abre una ventana para gestionar las parejas de duplicados marcadas previamente como "ignoradas".
-* **Mantenimiento de huellas**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*). Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
+* **Mantenimiento de huellas**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*). Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
 * **Borrar base de datos de huellas**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
 
 ### 6.2.1. Gestor de duplicados

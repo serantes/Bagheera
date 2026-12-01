@@ -9,8 +9,7 @@ from bagheeraview.core import recognitionmaintenance
 from bagheeraview.core.personrecognition import PersonRecognitionDB
 from bagheeraview.core.recognitionmaintenance import (
     ReferenceFaceChecker, SourceCheck, check_reference_faces,
-    classify_source_paths, confirm_reference_faces_deletion)
-from bagheeraview.core.utils import folder_is_available
+    confirm_reference_faces_deletion)
 
 REGION = {"x": 0.5, "y": 0.5, "w": 0.4, "h": 0.4}
 
@@ -29,31 +28,6 @@ def library(tmp_path):
         "empty_folder": str(empty / "a.jpg"),
         "no_folder": str(tmp_path / "gone" / "b.jpg"),
     }
-
-
-def test_folder_is_available(tmp_path):
-    (tmp_path / "full").mkdir()
-    (tmp_path / "full" / "x").touch()
-    (tmp_path / "empty").mkdir()
-
-    assert folder_is_available(str(tmp_path / "full"))
-    assert not folder_is_available(str(tmp_path / "empty"))
-    assert not folder_is_available(str(tmp_path / "missing"))
-
-
-def test_classify_source_paths(library):
-    progress = []
-
-    missing, unavailable = classify_source_paths(
-        library.values(), progress=lambda done, total: progress.append((done, total)))
-
-    assert missing == {library["deleted"]}
-    assert unavailable == {library["empty_folder"], library["no_folder"]}
-    assert progress[-1] == (4, 4)
-
-
-def test_classify_source_paths_can_be_stopped(library):
-    assert classify_source_paths(library.values(), should_stop=lambda: True) is None
 
 
 def test_check_reference_faces_maps_the_faces(library):

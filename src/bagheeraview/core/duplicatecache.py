@@ -45,7 +45,7 @@ from .constants import (
 )
 from .i18n import i18nc
 from .imagelibrary import iter_library_images_background
-from .utils import folder_is_available
+from .utils import call_abandonable, check_paths
 
 logger = logging.getLogger(__name__)
 
@@ -2139,62 +2139,114 @@ class DuplicateCache(QObject):
                         continue
         return results
 
-    def clean_stale_hashes(self):
-        """
-        Removes hash entries from the database for files that no longer exist on disk.
+    @staticmethod
+    def _hash_entry_path(value_bytes):
+        """Return the path of a raw hash entry, or ``None`` when it has none.
 
-        A missing file is only taken as deleted when its folder is available
-        (see utils.folder_is_available): the entries of an unmounted drive or
-        network share are kept, so they are not recalculated when it comes
-        back.
+        Raises:
+            Exception: When the entry is corrupted.
+        """
+        # value_bytes is "hash|mtime|path|last_dist"; split directly on
+        # bytes, limiting to 3 splits max.
+        parts = value_bytes.split(b'|', 3)
+        if len(parts) < 3:
+            return None
+        if b'\0' in parts[2]:
+            raise ValueError("Path with a null byte")
+        return os.fsdecode(parts[2])
+
+    def stale_hash_candidates(self):
+        """Read the hash entries whose file the maintenance has to check.
+
+        Only the database is read, so the lock is held briefly; the files are
+        checked afterwards without it (see remove_stale_hashes).
+
+        Returns:
+            tuple[dict[bytes, str], list[bytes]]: Entry key to file path, and
+            the keys of the corrupted entries.
+        """
+        entries = {}
+        corrupted = []
+        if not self._lmdb_env or self._hash_db is None:
+            return entries, corrupted
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                for key, value_bytes in txn.cursor(db=self._hash_db):
+                    try:
+                        path = self._hash_entry_path(value_bytes)
+                    except Exception:
+                        corrupted.append(bytes(key))
+                        continue
+                    if path:
+                        entries[bytes(key)] = path
+        return entries, corrupted
+
+    def remove_stale_hashes(self, entries, corrupted, checked):
+        """Delete the hash entries whose file is gone, and the corrupted ones.
+
+        Files in folders that are not available (see utils.check_paths) are
+        kept, so they are not hashed again when the drive comes back. An
+        entry that now holds another path (the file was hashed again while
+        it was checked) is kept too.
+
+        Args:
+            entries (dict[bytes, str]): As returned by stale_hash_candidates.
+            corrupted (list[bytes]): As returned by stale_hash_candidates.
+            checked (PathCheck): The check of the paths of ``entries``.
 
         Returns:
             int: Number of removed entries.
         """
-        if not self._lmdb_env or self._hash_db is None:
-            return 0
-
-        keys_to_delete = []
-        kept_unavailable = 0
-        # Availability of each folder holding a missing file, checked once.
-        folders = {}
-        with QMutexLocker(self._db_lock):
-            with self._lmdb_env.begin(write=False) as txn:
-                cursor = txn.cursor(db=self._hash_db)
-                lexists = os.path.lexists
-                delete_key = keys_to_delete.append
-                for key, value_bytes in cursor:
-                    try:
-                        # value_bytes is "hash|mtime|path|last_dist"
-                        # Split directly on bytes, limiting to 3 splits max
-                        parts = value_bytes.split(b'|', 3)
-                        if len(parts) >= 3:
-                            # lexists checks the symlink itself, not its target
-                            if not lexists(parts[2]):
-                                folder = os.path.dirname(parts[2])
-                                available = folders.get(folder)
-                                if available is None:
-                                    available = folders[folder] = \
-                                        folder_is_available(folder)
-                                if available:
-                                    delete_key(key)
-                                else:
-                                    kept_unavailable += 1
-                    except Exception:
-                        delete_key(key)  # Corrupted entry
-                        continue
-
-            if keys_to_delete:
+        doomed = [key for key, path in entries.items() if checked.is_gone(path)]
+        unavailable = sum(1 for path in entries.values()
+                          if path in checked.unavailable)
+        removed = 0
+        if (doomed or corrupted) and self._lmdb_env and \
+                self._hash_db is not None:
+            with QMutexLocker(self._db_lock):
                 with self._lmdb_env.begin(write=True) as txn:
-                    for k in keys_to_delete:
-                        txn.delete(k, db=self._hash_db)
-                logger.info(f"Cleaned up {len(keys_to_delete)} stale hash "
-                            "entries (files deleted externally)")
-        if kept_unavailable:
+                    for key in corrupted:
+                        removed += bool(txn.delete(key, db=self._hash_db))
+                    for key in doomed:
+                        value_bytes = txn.get(key, db=self._hash_db)
+                        try:
+                            same = value_bytes is not None and \
+                                self._hash_entry_path(value_bytes) == entries[key]
+                        except Exception:
+                            same = True  # Corrupted since it was read
+                        if same:
+                            removed += bool(txn.delete(key, db=self._hash_db))
+        if removed:
+            logger.info(f"Cleaned up {removed} stale hash entries "
+                        "(files deleted externally)")
+        if unavailable:
             logger.info("Kept %d hash entries of files in folders that are "
-                        "not available (e.g. an unmounted drive)",
-                        kept_unavailable)
-        return len(keys_to_delete)
+                        "not available (e.g. an unmounted drive)", unavailable)
+        return removed
+
+    def clean_stale_hashes(self, should_stop=None):
+        """
+        Removes hash entries from the database for files that no longer exist on disk.
+
+        A missing file is only taken as deleted when its folder is available
+        (see utils.check_paths): the entries of an unmounted drive or network
+        share are kept, so they are not recalculated when it comes back. The
+        files are checked without holding the database lock.
+
+        Args:
+            should_stop (Callable[[], bool] | None): Polled while the files
+                are checked; nothing is removed when it returns True.
+
+        Returns:
+            int: Number of removed entries.
+        """
+        entries, corrupted = self.stale_hash_candidates()
+        # lstat: a symbolic link counts while the link itself exists.
+        checked = check_paths(entries.values(), should_stop,
+                              follow_symlinks=False)
+        if checked is None:
+            return 0
+        return self.remove_stale_hashes(entries, corrupted, checked)
 
     def get_all_hashes_with_paths(self):
         """Retrieves all hashes from the database along with their associated paths and
@@ -2303,6 +2355,72 @@ class DuplicateCache(QObject):
                                 txn.put(key,
                                         "|".join(parts).encode('utf-8'),
                                         db=db_handle)
+
+
+class HashesMaintenance(QThread):
+    """Background thread removing the hashes of deleted files.
+
+    It then rebuilds the duplicate index (BK-Tree). The files are checked by
+    an abandonable daemon thread without holding the database lock (see
+    utils.call_abandonable), so neither the window nor stop() wait for a
+    slow or disconnected mount.
+
+    Signals:
+        progress (int, int): Files checked so far and total.
+        rebuilding_index: The index is being rebuilt.
+        maintenance_finished (int): Number of removed hash entries. Not
+            emitted when stopped.
+        maintenance_failed (str): Error message.
+    """
+    progress = Signal(int, int)
+    rebuilding_index = Signal()
+    maintenance_finished = Signal(int)
+    maintenance_failed = Signal(str)
+
+    def __init__(self, cache, parent=None):
+        """Initialize the thread.
+
+        Args:
+            cache (DuplicateCache): The duplicate cache to clean.
+            parent (QObject | None): Parent object.
+        """
+        super().__init__(parent)
+        self.setObjectName("HashesMaintenanceThread")
+        self._cache = cache
+        self._stop_event = threading.Event()
+
+    def request_stop(self):
+        """Ask the thread to stop, without waiting for it."""
+        self._stop_event.set()
+
+    def stop(self):
+        """Stop the thread and wait for it to finish."""
+        self.request_stop()
+        self.wait()
+
+    def run(self):
+        """Remove the hashes of deleted files and rebuild the index."""
+        stopped = self._stop_event.is_set
+        try:
+            entries, corrupted = self._cache.stale_hash_candidates()
+            done, checked = call_abandonable(
+                lambda stop, progress: check_paths(
+                    entries.values(), stop, progress, follow_symlinks=False),
+                stopped, self.progress.emit, name="HashesCheck")
+            if not done or checked is None or stopped():
+                return
+            removed = self._cache.remove_stale_hashes(entries, corrupted,
+                                                      checked)
+            if stopped():
+                return
+            self.rebuilding_index.emit()
+            self._cache.regenerate_bktree()
+        except Exception as exc:  # noqa: BLE001 - reported to the user
+            logger.exception("Hashes maintenance failed")
+            self.maintenance_failed.emit(str(exc))
+            return
+        if not stopped():
+            self.maintenance_finished.emit(removed)
 
 
 class DuplicateDetector(QThread):
