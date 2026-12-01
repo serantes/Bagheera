@@ -6,7 +6,8 @@ import time
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QModelIndex
+from PySide6.QtCore import QModelIndex, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import (
@@ -297,6 +298,41 @@ def _wait_for_library(browser):
                      and not browser.index.is_loading())
     browser.index.flush()
     QApplication.processEvents()
+
+
+def test_tree_keeps_the_focus_while_browsed_with_the_keyboard(window, photos):
+    paths, _regions = photos
+    _load(window, paths, {paths[0]: ["Person/Joe"],
+                          paths[1]: ["Person/Joe", "Person/Ann"]})
+    browser = _open_regions_tab(window)
+    assert _wait_for(lambda: not browser.index.is_loading())
+    browser.index.flush()
+    browser._refresh_tree()
+    window.show()
+    window.activateWindow()
+    tree = browser.tree.tree
+    tree.setFocus()
+    assert _wait_for(tree.hasFocus)
+    # The tree makes its first node current when it gets the focus.
+    assert browser.selection() == RegionSelection("Face")
+    assert window.is_region_view_active()
+    assert tree.hasFocus()
+
+    QTest.keyClick(tree, Qt.Key_Down)
+    QTest.keyClick(tree, Qt.Key_Right)
+    assert browser.selection() == RegionSelection("Face", "Person/Ann")
+    # End and Home are the "last image" and "first image" shortcuts out of
+    # the tree.
+    QTest.keyClick(tree, Qt.Key_End)
+    assert browser.selection() == RegionSelection("Face", "Person/Joe")
+    QTest.keyClick(tree, Qt.Key_Left)
+    assert browser.selection() == RegionSelection("Face", "Person")
+    QTest.keyClick(tree, Qt.Key_Home)
+    assert browser.selection() == RegionSelection("Face")
+    assert tree.hasFocus()
+
+    QTest.keyClick(tree, Qt.Key_Return)
+    assert browser.view.hasFocus()
 
 
 def test_all_regions_of_the_library(window, photos, tmp_path, monkeypatch):

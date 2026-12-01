@@ -6807,7 +6807,9 @@ class MainWindow(QMainWindow):
         """Switch the central area between image and region thumbnails.
 
         The grouping combo only applies to the image thumbnails, so it is
-        disabled while the regions are shown.
+        disabled while the regions are shown. Showing the regions leaves the
+        focus to the region browser, which keeps it in the region tree while
+        the tree is browsed with the keyboard.
         """
         self.view_mode_combo.setEnabled(not show)
         self.view_mode_combo.setToolTip(i18nc(
@@ -6816,7 +6818,6 @@ class MainWindow(QMainWindow):
             if show else "")
         if show:
             self.central_stack.setCurrentWidget(self.region_browser.page)
-            self.region_browser.view.setFocus()
         else:
             self.central_stack.setCurrentWidget(self._thumbnail_area)
             self.thumbnail_view.setFocus()

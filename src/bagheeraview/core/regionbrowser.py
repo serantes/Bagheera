@@ -24,6 +24,7 @@ Classes:
     RegionListModel: The region thumbnails of a selection.
     RegionListView: List view of the region thumbnails.
     RegionBrowserPage: Central page with a header bar and the view.
+    RegionTreeView: Tree of region nodes browsed with the keyboard.
     RegionTreeWidget: Sidebar tree of region types and tags.
     RegionBrowser: Controller connecting the index, cache, model and UI.
 
@@ -38,8 +39,8 @@ import time
 from bisect import bisect_left
 
 from PySide6.QtCore import (
-    QAbstractListModel, QItemSelection, QItemSelectionModel, QModelIndex,
-    QObject, QSize, Qt, QTimer, Signal, Slot)
+    QAbstractListModel, QEvent, QItemSelection, QItemSelectionModel,
+    QModelIndex, QObject, QSize, Qt, QTimer, Signal, Slot)
 from PySide6.QtGui import QAction, QFont, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QListView,
@@ -638,6 +639,80 @@ class RegionBrowserPage(QWidget):
         self.status_label.setText(text)
 
 
+class RegionTreeView(QTreeWidget):
+    """Tree of region nodes browsed with the keyboard.
+
+    Up and Down move to the previous and next visible node, Left to the
+    parent, Right expands the node and moves to its first child, and Home
+    and End go to the first and last visible node. These keys are always
+    accepted, so they never reach the main window (which would move the
+    focus or the image selection), and they win over the application
+    shortcuts (Home and End go to the first and last image) while the tree
+    has the focus. Return and Enter emit return_pressed.
+
+    Signals:
+        return_pressed(): Return or Enter pressed.
+    """
+    return_pressed = Signal()
+
+    _CURSOR_ACTIONS = {
+        Qt.Key_Up: QAbstractItemView.MoveUp,
+        Qt.Key_Down: QAbstractItemView.MoveDown,
+        Qt.Key_Home: QAbstractItemView.MoveHome,
+        Qt.Key_End: QAbstractItemView.MoveEnd,
+    }
+    _NAVIGATION_KEYS = frozenset((*_CURSOR_ACTIONS, Qt.Key_Left, Qt.Key_Right))
+    _RETURN_KEYS = frozenset((Qt.Key_Return, Qt.Key_Enter))
+
+    @staticmethod
+    def _is_plain(event, keys):
+        """Return whether the event is one of keys, without modifiers."""
+        # Keypad keys carry the keypad modifier.
+        modifiers = event.modifiers() & ~Qt.KeypadModifier
+        return event.key() in keys and modifiers == Qt.NoModifier
+
+    def event(self, event):
+        """Claim the navigation keys before the application shortcuts."""
+        if event.type() == QEvent.ShortcutOverride and \
+                self._is_plain(event, self._NAVIGATION_KEYS):
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event):
+        """Move between the nodes with the arrows, Home and End."""
+        if self._is_plain(event, self._RETURN_KEYS):
+            event.accept()
+            self.return_pressed.emit()
+            return
+        if not self._is_plain(event, self._NAVIGATION_KEYS):
+            super().keyPressEvent(event)
+            return
+        event.accept()
+        target = self._navigation_target(event.key())
+        if target is not None and target is not self.currentItem():
+            self.setCurrentItem(target)
+            self.scrollToItem(target)
+
+    def _navigation_target(self, key):
+        """Return the item a navigation key moves to, or None."""
+        if key in self._CURSOR_ACTIONS:
+            # The view skips the hidden (filtered) and collapsed nodes.
+            index = self.moveCursor(self._CURSOR_ACTIONS[key], Qt.NoModifier)
+            return self.itemFromIndex(index) if index.isValid() else None
+        current = self.currentItem()
+        if current is None:
+            return None
+        if key == Qt.Key_Left:
+            return current.parent()
+        child = next((current.child(position)
+                      for position in range(current.childCount())
+                      if not current.child(position).isHidden()), None)
+        if child is not None:
+            current.setExpanded(True)
+        return child
+
+
 class RegionTreeWidget(QWidget):
     """Sidebar tree of region types, tags and unnamed regions.
 
@@ -645,9 +720,12 @@ class RegionTreeWidget(QWidget):
         selection_requested(object): A RegionSelection chosen by the user.
         displayed_only_toggled(bool): The "Only in displayed images" option
             changed.
+        thumbnails_requested(): Return or Enter pressed in the tree, to move
+            to the region thumbnails.
     """
     selection_requested = Signal(object)
     displayed_only_toggled = Signal(bool)
+    thumbnails_requested = Signal()
 
     def __init__(self, displayed_only=True, parent=None):
         """Initialize the widget.
@@ -678,12 +756,13 @@ class RegionTreeWidget(QWidget):
         self.search_input.textChanged.connect(self._apply_filter)
         layout.addWidget(self.search_input)
 
-        self.tree = QTreeWidget()
+        self.tree = RegionTreeView()
         self.tree.setHeaderHidden(True)
         self.tree.setColumnCount(1)
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tree.currentItemChanged.connect(self._on_current_item_changed)
         self.tree.itemClicked.connect(self._on_item_clicked)
+        self.tree.return_pressed.connect(self.thumbnails_requested)
         layout.addWidget(self.tree, 1)
 
         self.status_label = QLabel()
@@ -1071,6 +1150,7 @@ class RegionBrowser(QObject):
             self.tree = RegionTreeWidget(self._displayed_only)
             self.tree.selection_requested.connect(self.show_selection)
             self.tree.displayed_only_toggled.connect(self.set_displayed_only)
+            self.tree.thumbnails_requested.connect(self.focus_view)
             self.tree.select_node(self.selection() if self._active else None)
             self._update_status()
         return self.tree
@@ -1141,7 +1221,15 @@ class RegionBrowser(QObject):
                           if self.model.row_at(row).kind == "region"), 0)
             self.view.setCurrentIndex(self.model.index(first, 0))
         self.view.scrollToTop()
-        self.view.setFocus()
+        # Keep the focus in the tree while it is browsed with the keyboard;
+        # Return there hands it to the region thumbnails.
+        if self.tree is None or not self.tree.tree.hasFocus():
+            self.view.setFocus()
+
+    def focus_view(self):
+        """Give the focus to the region thumbnails, when they are shown."""
+        if self._active:
+            self.view.setFocus()
 
     def show_tag(self, region_type, tag):
         """Open the Regions tab and show the regions of a tag."""
