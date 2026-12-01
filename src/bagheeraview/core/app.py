@@ -107,7 +107,8 @@ from .widgets import (
     CircularProgressBar, MiddleElidedLabel,
     TagEditWidget, LayoutsWidget, LayoutSelectionDialog, HistoryWidget,
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
-    read_available_baloo_tags, run_bookmark
+    read_available_baloo_tags, run_bookmark, tag_group_mode, tag_group_mode_root,
+    view_mode_index
 )
 from .metadatamanager import (
     MetadataManager, XattrManager, load_common_metadata
@@ -1562,8 +1563,8 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
         self.group_by_month = False
         self.group_by_year = False
         self.group_by_rating = False
-        # Region tag setting key (e.g. "person_tags") when grouping by tags,
-        # and the effective root tags of that region type.
+        # Region tag setting key (e.g. "person_tags") or "tag:<tag>" mode
+        # when grouping by tags, and the effective root tags of that mode.
         self.group_by_tags = None
         self.group_tag_roots = ()
         self.collapsed_groups = set()
@@ -5338,7 +5339,14 @@ class MainWindow(QMainWindow):
         proxy.group_by_month = (index == 4)
         proxy.group_by_year = (index == 5)
         proxy.group_by_rating = (index == 6)
-        tag_key = VIEW_MODE_TAG_KEYS.get(self.view_mode_combo.itemData(index))
+        mode = self.view_mode_combo.itemData(index)
+        custom_root = tag_group_mode_root(mode)
+        if custom_root is not None:
+            # The chosen tag acts as the only root of a region type.
+            proxy.group_by_tags = mode
+            proxy.group_tag_roots = (custom_root,)
+            return
+        tag_key = VIEW_MODE_TAG_KEYS.get(mode)
         proxy.group_by_tags = tag_key
         proxy.group_tag_roots = (tuple(get_region_roots(tag_key))
                                  if tag_key else ())
@@ -7003,11 +7011,13 @@ class MainWindow(QMainWindow):
 
     def _set_view_mode(self, mode):
         """Select a view mode by its data without rescanning the old content."""
-        index = self.view_mode_combo.findData(mode)
+        previous = self.view_mode_combo.currentData()
+        index = view_mode_index(self.view_mode_combo, mode)
         if index < 0:
             logger.warning("Unknown view mode: %r", mode)
             return
-        if self.view_mode_combo.currentIndex() != index:
+        # Reusing the current tag entry for another tag keeps the index.
+        if self.view_mode_combo.currentIndex() != index or previous != mode:
             with QSignalBlocker(self.view_mode_combo):
                 self.view_mode_combo.setCurrentIndex(index)
             self.on_view_mode_changed(index, rescan=False)
@@ -7527,7 +7537,14 @@ class MainWindow(QMainWindow):
         self.slider.setValue(self.current_thumb_size)
         self.size_label.setText(f"{self.current_thumb_size}px")
         self.sort_combo.setCurrentIndex(d.get("sort_order", 0))
-        self.view_mode_combo.setCurrentIndex(d.get("view_mode", 0))
+        view_mode_tag = d.get("view_mode_tag")
+        if view_mode_tag:
+            view_mode_index(self.view_mode_combo, tag_group_mode(view_mode_tag))
+        view_mode = d.get("view_mode", 0)
+        if not isinstance(view_mode, int) or \
+                not 0 <= view_mode < self.view_mode_combo.count():
+            view_mode = 0
+        self.view_mode_combo.setCurrentIndex(view_mode)
         self.show_viewer_status_bar = d.get("show_viewer_status_bar", True)
         self.filmstrip_position = d.get("filmstrip_position", "bottom")
         self.show_filmstrip = d.get("show_filmstrip", False)
@@ -7636,6 +7653,8 @@ class MainWindow(QMainWindow):
         APP_CONFIG["thumb_size"] = self.current_thumb_size
         APP_CONFIG["sort_order"] = self.sort_combo.currentIndex()
         APP_CONFIG["view_mode"] = self.view_mode_combo.currentIndex()
+        APP_CONFIG["view_mode_tag"] = tag_group_mode_root(
+            self.view_mode_combo.currentData()) or ""
         APP_CONFIG["show_viewer_status_bar"] = self.show_viewer_status_bar
         APP_CONFIG["filmstrip_position"] = self.filmstrip_position
         APP_CONFIG["show_filmstrip"] = self.show_filmstrip

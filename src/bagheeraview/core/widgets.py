@@ -174,6 +174,78 @@ def _update_config_for_tag_rename(old_tag, new_tag, main_win):
         APP_CONFIG["mru_tags"] = renamed_quick_tags
 
 
+# Grouping combo values that group by the tags below one chosen tag, which
+# acts as the only root: "tag:Person/Family".
+TAG_GROUP_MODE_PREFIX = "tag:"
+
+
+def tag_group_mode(tag):
+    """Return the grouping combo value that groups by the tags below `tag`."""
+    return f"{TAG_GROUP_MODE_PREFIX}{tag}"
+
+
+def tag_group_mode_root(mode):
+    """Return the root tag of a grouping combo value, or None for other modes."""
+    if isinstance(mode, str) and mode.startswith(TAG_GROUP_MODE_PREFIX):
+        return mode[len(TAG_GROUP_MODE_PREFIX):] or None
+    return None
+
+
+def tag_group_mode_text(tag):
+    """Return the grouping combo text of the mode that groups below `tag`."""
+    return i18nc("@item:inlistbox", "Separate by Tag '%1'", tag)
+
+
+def view_mode_index(combo, mode):
+    """Return the index of a grouping mode in the grouping combo.
+
+    The combo holds at most one entry that groups below a chosen tag: a new
+    tag reuses that entry, and it is added the first time it is needed.
+
+    Args:
+        combo (QComboBox): The main window grouping combo.
+        mode (str): The grouping value (e.g. "folder" or "tag:Person").
+
+    Returns:
+        int: The index of the mode, or -1 if it is unknown.
+    """
+    tag = tag_group_mode_root(mode)
+    if tag is None:
+        return combo.findData(mode)
+    text = tag_group_mode_text(tag)
+    index = next((i for i in range(combo.count())
+                  if tag_group_mode_root(combo.itemData(i)) is not None), -1)
+    if index < 0:
+        combo.addItem(text, mode)
+        index = combo.count() - 1
+    else:
+        combo.setItemText(index, text)
+        combo.setItemData(index, mode)
+    combo.setItemData(index, text, Qt.ToolTipRole)
+    return index
+
+
+def select_view_mode(main_win, mode):
+    """Select a grouping mode in the main window, regrouping the thumbnails.
+
+    Reusing the current tag entry for another tag keeps the combo index, so
+    no change signal fires; the regrouping is requested directly then.
+
+    Returns:
+        bool: Whether the mode is known.
+    """
+    combo = main_win.view_mode_combo
+    previous = combo.currentData()
+    index = view_mode_index(combo, mode)
+    if index < 0:
+        return False
+    if combo.currentIndex() != index:
+        combo.setCurrentIndex(index)
+    elif previous != mode:
+        main_win.on_view_mode_changed(index)
+    return True
+
+
 class TagTreeView(QTreeView):
     """Custom TreeView supporting Ctrl+Click to force-mark changes.
 
@@ -190,6 +262,7 @@ class TagTreeView(QTreeView):
     add_to_quick_tags_requested = Signal(object)
     remove_from_quick_tags_requested = Signal(object)
     tag_info_requested = Signal(object)
+    group_by_tag_requested = Signal(object)
 
     def mousePressEvent(self, event):
         """Handles mouse press events to implement Ctrl+Click toggling.
@@ -245,6 +318,11 @@ class TagTreeView(QTreeView):
 
                 menu.addSeparator()
 
+                group_by_tag_action = menu.addAction(
+                    QIcon.fromTheme("view-group"), i18nc("@action:inmenu", "Separate by this tag"))
+
+                menu.addSeparator()
+
                 add_to_quick_tags_action = menu.addAction(
                     QIcon.fromTheme("bookmark-new"), i18nc("@action:inmenu", "Add tag to quick tags"))
                 remove_from_quick_tags_action = menu.addAction(
@@ -280,6 +358,8 @@ class TagTreeView(QTreeView):
                     self.rename_viewed_requested.emit(index)
                 elif action == tag_info_action:
                     self.tag_info_requested.emit(index)
+                elif action == group_by_tag_action:
+                    self.group_by_tag_requested.emit(index)
                 else:
                     super().contextMenuEvent(event)
 
@@ -637,6 +717,7 @@ class TagEditWidget(QWidget):
         self.tree_view.add_to_quick_tags_requested.connect(self.on_add_to_quick_tags_requested)
         self.tree_view.remove_from_quick_tags_requested.connect(self.on_remove_from_quick_tags_requested)
         self.tree_view.tag_info_requested.connect(self.on_tag_info_requested)
+        self.tree_view.group_by_tag_requested.connect(self.on_group_by_tag_requested)
 
     def set_files_data(self, files_data):
         """Sets the files whose tags are to be edited.
@@ -1151,6 +1232,17 @@ class TagEditWidget(QWidget):
         )
         self.markdown_editor = dialog.editor
         dialog.show()
+
+    @Slot(object)
+    def on_group_by_tag_requested(self, proxy_index):
+        """Groups the thumbnails by the tags below the chosen tag.
+
+        The chosen tag acts as the only root of a region type: each image
+        goes to the group of its deepest tags below it.
+        """
+        tag = self._get_tag_path_from_proxy_index(proxy_index)
+        if tag and self.main_win:
+            select_view_mode(self.main_win, tag_group_mode(tag))
 
     @Slot(object)
     def on_tag_info_double_clicked(self, proxy_index):
@@ -1802,6 +1894,10 @@ def run_bookmark(main_win, bookmark):
             value = bookmark.get(key)
             if value is None or value == "":
                 continue
+            if key == "group":
+                if not select_view_mode(main_win, value):
+                    logger.warning("Unknown bookmark %s: %r", key, value)
+                continue
             index = combo.findData(value)
             if index < 0:
                 logger.warning("Unknown bookmark %s: %r", key, value)
@@ -1943,9 +2039,15 @@ class BookmarksWidget(QWidget):
 
     def _set_option_item(self, row, column, value, combo):
         index = combo.findData(value) if value is not None else -1
-        if value is not None and index < 0:
+        tag = tag_group_mode_root(value)
+        if value is not None and index < 0 and tag is None:
             logger.warning("Unknown bookmark option: %r", value)
-        text = combo.itemText(index) if index >= 0 else str(value or "")
+        if index >= 0:
+            text = combo.itemText(index)
+        elif tag is not None:
+            text = tag_group_mode_text(tag)
+        else:
+            text = str(value or "")
         item = QTableWidgetItem(text)
         item.setData(Qt.UserRole, value)
         item.setToolTip(text)
@@ -2079,7 +2181,9 @@ class BookmarksWidget(QWidget):
             value = self.table.item(row, column).data(Qt.UserRole)
             index = combo.findData(value)
             if index < 0:
-                combo.addItem(str(value), value)
+                tag = tag_group_mode_root(value)
+                combo.addItem(str(value) if tag is None
+                              else tag_group_mode_text(tag), value)
                 index = combo.count() - 1
             combo.setCurrentIndex(index)
             form.addRow(label, combo)
