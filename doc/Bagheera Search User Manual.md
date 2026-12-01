@@ -291,6 +291,7 @@ Additionally, you can use:
 
 - **Case Sensitivity**: All text comparisons are case-insensitive unless `==` is used.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
+- **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
 - **Tag Levels**: Comparisons are performed against the full tag path and each individual level. A file tagged `Person/María Callas` matches `Maria`, `María`, `Callas`, `Person`, and the full string changing spaces for underscores.
 - **Character Limit**: Unlike **Baloo**, the 3-character minimum limit for string values is not enforced within `having` options.
 - **Unicode characters**: If the query contains Unicode characters, double quotes are required. For example, if your tag is `María` or `マリア`, you must write `HAVING 'tags="マリア" tags="María"'` or the query will not return any results.
