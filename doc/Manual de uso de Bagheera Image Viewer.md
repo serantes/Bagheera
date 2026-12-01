@@ -378,15 +378,20 @@ La columna **Grupo** reúne las imágenes parecidas entre sí (A-B, B-C, A-C...)
 
 Las etiquetas de resolución y tamaño muestran en distinto color cuál de los dos archivos ofrece mejor calidad en cada apartado.
 
-### 6.3. Ajustes
+### 6.3. Regiones
+
+* **Buscar personas y mascotas**: Abre el diálogo de detección por lotes, que detecta regiones de rostros y mascotas en varias imágenes a la vez.
+* **Mantenimiento del reconocimiento de personas**: Revisa las caras de referencia del reconocimiento de personas (las caras con nombre que se usan para reconocer a la gente) y propone eliminar las que pertenecen a imágenes que ya no existen, por ejemplo porque se borraron o se movieron con otro programa. Las caras de imágenes en carpetas no disponibles, como una unidad desconectada, se indican aparte y se conservan salvo que elijas eliminarlas también. La comprobación se hace en segundo plano y no se elimina nada sin confirmación. Al renombrar, mover o borrar imágenes desde Bagheera, sus caras de referencia se actualizan solas.
+
+### 6.4. Ajustes
 
 Abre el panel de configuración general (ver Sección 7).
 
-### 6.4. Idioma
+### 6.5. Idioma
 
 Permite cambiar el idioma de la aplicación. Requiere reiniciar Bagheera para aplicar los cambios de forma completa.
 
-### 6.5. Acerca de
+### 6.6. Acerca de
 
 Muestra la versión de la aplicación y la información del autor.
 

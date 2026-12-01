@@ -26,6 +26,27 @@ def filter_hidden_entries(dirs, files, scan_hidden_dirs, scan_hidden_files):
         files[:] = [name for name in files if not name.startswith(".")]
 
 
+def folder_is_available(folder):
+    """Return whether a folder exists and has at least one entry.
+
+    A missing file only proves that it was deleted when its folder is
+    available: an unmounted drive or network share usually leaves an empty
+    mount point, or no folder at all, and every file in it looks deleted.
+    Cleanups of entries whose file no longer exists check the folder first.
+
+    Args:
+        folder (str | bytes): Folder path.
+
+    Returns:
+        bool: ``True`` when the folder can be listed and is not empty.
+    """
+    try:
+        with os.scandir(folder) as entries:
+            return next(entries, None) is not None
+    except OSError:
+        return False
+
+
 class PowerManager:
     _inhibit_counter = 0
     _inhibit_cookie = None

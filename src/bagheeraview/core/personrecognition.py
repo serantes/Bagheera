@@ -7,6 +7,9 @@ This module provides two main pieces of functionality:
   single face region of an image.
 * :class:`PersonRecognitionDB`: an LMDB-backed persistence layer that maps
   face encodings to person tags and performs nearest-neighbour matching.
+* :func:`relocate_face_sources` and :func:`remove_face_sources`: keep the
+  image each reference face comes from in step with the images the
+  application renames, moves or deletes.
 
 The primary encoding path uses the optional ``face_recognition`` library
 (dlib 128-D vectors) when it is installed.  When the library is unavailable,
@@ -71,6 +74,11 @@ FACE_REGION_IOU_THRESHOLD = 0.7
 
 #: Guard so the singleton factory is safe to call from several threads.
 _instance_lock = threading.Lock()
+
+#: Largest number of image paths matched against the raw stored records.
+#: Renaming, moving or deleting a few images then never decodes every stored
+#: encoding; more paths load the whole cache, which is decoded only once.
+_RAW_MATCH_MAX_PATHS = 32
 
 
 def _default_tolerance(encoding_dim):
@@ -151,6 +159,21 @@ def _regions_iou(region_a, region_b):
 # Lazy, process-wide import of the optional face_recognition dependency.
 _face_recognition_module = None
 _face_recognition_checked = False
+
+
+def _source_path(record):
+    """Return the normalized path of the image a stored record comes from.
+
+    Args:
+        record (dict or None): A stored face record.
+
+    Returns:
+        str or None: The absolute image path, or ``None`` when the record
+        does not store its origin.
+    """
+    source = record.get("source") if isinstance(record, dict) else None
+    path = source.get("path") if isinstance(source, dict) else None
+    return os.path.abspath(path) if path else None
 
 
 def _load_face_recognition():
@@ -878,6 +901,227 @@ class PersonRecognitionDB:
 
         return self.remove_face(face_id)
 
+    # ------------------------------------------------------------------
+    # Source maintenance
+    # ------------------------------------------------------------------
+
+    def _ready_locked(self):
+        """Open the database if needed; caller must hold ``self._lock``.
+
+        Returns:
+            bool: ``True`` when the database can be used.
+        """
+        if not self._lmdb_env or not self._db:
+            self._open_db_locked()
+        return bool(self._lmdb_env and self._db)
+
+    def _records_from_paths_locked(self, paths):
+        """Return the records created from any of ``paths``.
+
+        The caller must hold ``self._lock``. While the in-memory cache is
+        not loaded and there are few paths, only the stored records whose
+        raw JSON contains one of the paths are decoded, so renaming or
+        deleting one image does not decode every stored encoding.
+
+        Args:
+            paths (set[str]): Normalized absolute image paths.
+
+        Returns:
+            dict[str, dict]: Face identifier (the record key) to record.
+        """
+        if self._cache_loaded or len(paths) > _RAW_MATCH_MAX_PATHS:
+            self._ensure_cache_locked()
+            return {face_id: record for face_id, record in self._records.items()
+                    if _source_path(record) in paths}
+
+        # The records are written by json.dumps, which escapes non-ASCII
+        # characters; the unescaped form is matched too for safety.
+        needles = set()
+        for path in paths:
+            needles.add(json.dumps(path).encode("ascii"))
+            needles.add(json.dumps(path, ensure_ascii=False).encode("utf-8"))
+        found = {}
+        with self._lmdb_env.begin(db=self._db, write=False) as txn:
+            for key, value in txn.cursor():
+                if not any(needle in value for needle in needles):
+                    continue
+                try:
+                    record = json.loads(value.decode("utf-8"))
+                    face_id = key.decode("utf-8")
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if _source_path(record) in paths:
+                    found[face_id] = record
+        return found
+
+    def _delete_records_locked(self, face_ids):
+        """Delete records by identifier; caller must hold ``self._lock``.
+
+        Args:
+            face_ids (Iterable[str]): Identifiers of the records to delete.
+
+        Returns:
+            int: Number of deleted records.
+        """
+        face_ids = list(face_ids)
+        if not face_ids:
+            return 0
+        deleted = []
+        try:
+            with self._lmdb_env.begin(db=self._db, write=True) as txn:
+                for face_id in face_ids:
+                    if txn.delete(face_id.encode("utf-8")):
+                        deleted.append(face_id)
+        except lmdb.Error as exc:
+            logger.error("Error deleting person recognition records: %s", exc)
+            return 0
+
+        for face_id in deleted:
+            self._records.pop(face_id, None)
+            for dim_map in self._encodings.values():
+                dim_map.pop(face_id, None)
+        if deleted:
+            self._invalidate_stack_locked()
+        return len(deleted)
+
+    def source_paths(self):
+        """Return the image each stored face was created from.
+
+        Returns:
+            dict[str, str]: Face identifier to absolute image path, for the
+            records that store their origin.
+        """
+        with self._lock:
+            if not self._ready_locked():
+                return {}
+            self._ensure_cache_locked()
+            result = {}
+            for face_id, record in self._records.items():
+                path = _source_path(record)
+                if path:
+                    result[face_id] = path
+            return result
+
+    def relocate_sources(self, moves):
+        """Make the faces of renamed or moved images follow them.
+
+        A face whose image was replaced by one of the moved images (its path
+        is the destination of a move, and it is not moved itself) is deleted:
+        the image it was created from no longer exists.
+
+        Args:
+            moves (Mapping[str, str]): Old image path to new image path.
+
+        Returns:
+            int: Number of faces that now point to their new image path.
+        """
+        moves = {os.path.abspath(old): os.path.abspath(new)
+                 for old, new in moves.items() if old and new}
+        moves = {old: new for old, new in moves.items() if old != new}
+        if not moves:
+            return 0
+
+        with self._lock:
+            if not self._ready_locked():
+                return 0
+            affected = self._records_from_paths_locked(
+                set(moves) | set(moves.values()))
+            updates = {}
+            replaced = []
+            for face_id, record in affected.items():
+                new_path = moves.get(_source_path(record))
+                if new_path is None:
+                    replaced.append(face_id)
+                    continue
+                updates[face_id] = {
+                    **record,
+                    "source": {**record["source"], "path": new_path},
+                }
+            if not updates and not replaced:
+                return 0
+
+            try:
+                with self._lmdb_env.begin(db=self._db, write=True) as txn:
+                    for face_id in replaced:
+                        txn.delete(face_id.encode("utf-8"))
+                    for face_id, record in updates.items():
+                        txn.put(face_id.encode("utf-8"),
+                                json.dumps(record).encode("utf-8"))
+            except lmdb.Error as exc:
+                logger.error("Error relocating person recognition records: %s",
+                             exc)
+                return 0
+
+            if self._cache_loaded:
+                for face_id in replaced:
+                    self._records.pop(face_id, None)
+                    for dim_map in self._encodings.values():
+                        dim_map.pop(face_id, None)
+                if replaced:
+                    self._invalidate_stack_locked()
+                # Only the origin changed: the encodings stay as they are.
+                for face_id, record in updates.items():
+                    if face_id in self._records:
+                        self._records[face_id] = record
+            if updates:
+                logger.info("Moved %d person recognition record(s) to their "
+                            "new image path", len(updates))
+            if replaced:
+                logger.info("Removed %d person recognition record(s) of "
+                            "replaced images", len(replaced))
+            return len(updates)
+
+    def remove_sources(self, paths):
+        """Delete the faces created from any of the given images.
+
+        Args:
+            paths (Iterable[str]): Image paths.
+
+        Returns:
+            int: Number of deleted records.
+        """
+        paths = {os.path.abspath(path) for path in paths if path}
+        if not paths:
+            return 0
+        with self._lock:
+            if not self._ready_locked():
+                return 0
+            deleted = self._delete_records_locked(
+                self._records_from_paths_locked(paths))
+            if deleted:
+                logger.info("Removed %d person recognition record(s) of "
+                            "deleted images", deleted)
+            return deleted
+
+    def remove_faces(self, faces):
+        """Delete faces that still come from the image they were found with.
+
+        Used after checking the images in the background: a face whose image
+        path changed since then (the image was renamed or moved meanwhile)
+        is kept.
+
+        Args:
+            faces (Mapping[str, str]): Face identifier to image path.
+
+        Returns:
+            int: Number of deleted records.
+        """
+        expected = {face_id: os.path.abspath(path)
+                    for face_id, path in faces.items() if face_id and path}
+        if not expected:
+            return 0
+        with self._lock:
+            if not self._ready_locked():
+                return 0
+            self._ensure_cache_locked()
+            doomed = [face_id for face_id, path in expected.items()
+                      if _source_path(self._records.get(face_id)) == path]
+            deleted = self._delete_records_locked(doomed)
+            if deleted:
+                logger.info("Removed %d person recognition record(s) of "
+                            "missing images", deleted)
+            return deleted
+
 
 def update_person_recognition_for_region(path, region, new_tag, config=None):
     """Update the person recognition record of a face region after a rename.
@@ -924,3 +1168,67 @@ def update_person_recognition_for_region(path, region, new_tag, config=None):
         rec_db.remove_face_by_source(path, source)
     else:
         rec_db.add_face(None, face_encoding, new_tag, source=source)
+
+
+def person_recognition_db_exists():
+    """Return whether the person recognition database exists on disk.
+
+    Returns:
+        bool: ``True`` when the LMDB data file has been created.
+    """
+    return os.path.isfile(os.path.join(PERSON_RECOGNITION_PATH, "data.mdb"))
+
+
+def stored_person_recognition_db():
+    """Return the shared database only when it already exists.
+
+    Unlike :meth:`PersonRecognitionDB.get_instance`, this never creates an
+    empty database for users who have never used person recognition.
+
+    Returns:
+        PersonRecognitionDB or None: The shared instance, or ``None``.
+    """
+    if PersonRecognitionDB._instance is None and \
+            not person_recognition_db_exists():
+        return None
+    return PersonRecognitionDB.get_instance()
+
+
+def relocate_face_sources(moves):
+    """Make the reference faces of renamed or moved images follow them.
+
+    Called by the application after it renames or moves images. Errors are
+    logged and never interrupt the file operation that triggered the call.
+
+    Args:
+        moves (Mapping[str, str]): Old image path to new image path.
+
+    Returns:
+        int: Number of faces that now point to their new image path.
+    """
+    try:
+        rec_db = stored_person_recognition_db()
+        return rec_db.relocate_sources(moves) if rec_db is not None else 0
+    except Exception:
+        logger.exception("Could not move the person recognition records")
+        return 0
+
+
+def remove_face_sources(paths):
+    """Delete the reference faces of images deleted by the application.
+
+    Errors are logged and never interrupt the deletion that triggered the
+    call.
+
+    Args:
+        paths (Iterable[str]): Paths of the deleted images.
+
+    Returns:
+        int: Number of deleted records.
+    """
+    try:
+        rec_db = stored_person_recognition_db()
+        return rec_db.remove_sources(paths) if rec_db is not None else 0
+    except Exception:
+        logger.exception("Could not delete the person recognition records")
+        return 0

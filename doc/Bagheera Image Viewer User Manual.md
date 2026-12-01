@@ -603,16 +603,29 @@ show a dash. Groups are limited to 20 images (`duplicate_group_max_size` in the
 configuration file, 0 = no limit), joining the most similar pairs first, so a
 chain of slightly different images does not end up in a single huge group.
 
-### 6.3. Settings
+### 6.3. Regions
+
+* **Scan for persons & pets**: Opens the batch detection dialog, which detects
+  face and pet regions in several images at once.
+* **Person recognition maintenance**: Checks the reference faces of person
+  recognition (the named faces used to recognize people) and offers to delete
+  the ones whose image no longer exists, for example because it was deleted or
+  moved with another program. Faces of images in folders that are not
+  available, such as a disconnected drive, are reported apart and kept unless
+  you choose to delete them too. The check runs in the background and nothing
+  is deleted without confirmation. Renaming, moving or deleting images from
+  Bagheera keeps their reference faces up to date on its own.
+
+### 6.4. Settings
 
 Opens the Settings dialog (see Section 7).
 
-### 6.4. Language
+### 6.5. Language
 
 Allows you to change the application's display language. A restart is required
 for changes to take full effect.
 
-### 6.5. About
+### 6.6. About
 
 Displays information about the Bagheera Image Viewer, including its version and
 author.

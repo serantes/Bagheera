@@ -98,6 +98,10 @@ from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
 from .batchregions import BatchRegionsDialog
+from .personrecognition import (
+    relocate_face_sources, remove_face_sources, stored_person_recognition_db)
+from .recognitionmaintenance import (
+    ReferenceFaceChecker, confirm_reference_faces_deletion)
 from .regionbrowser import RegionBrowser
 from .regionutils import region_type_for_tag
 from .regioncrops import region_thumbnail_margin
@@ -3097,6 +3101,12 @@ class MainWindow(QMainWindow):
         regions_action = regions_menu.addAction(i18nc("@action:inmenu", "Scan for persons && pets"))
         regions_action.triggered.connect(self.show_batch_regions)
 
+        regions_menu.addSeparator()
+
+        recognition_maintenance_action = regions_menu.addAction(
+            QIcon.fromTheme("edit-clear-all"), i18nc("@action:inmenu", "Person recognition maintenance"))
+        recognition_maintenance_action.triggered.connect(self.person_recognition_maintenance)
+
         detect_current_action = duplicates_menu.addAction(
             QIcon.fromTheme("document-duplicate"), i18nc("@action:inmenu", "Current search detection"))
         detect_current_action.triggered.connect(self.start_duplicate_detection)
@@ -3498,6 +3508,75 @@ class MainWindow(QMainWindow):
         """Clears the cleaner reference only when the thread has truly exited."""
         self.cache_cleaner = None
 
+    def person_recognition_maintenance(self):
+        """Delete the reference faces whose image no longer exists.
+
+        The images are checked by a background thread (they may be on slow
+        mounts); the reference faces found are deleted only after the user
+        confirms it.
+        """
+        checker = getattr(self, "recognition_checker", None)
+        if checker is not None and checker.isRunning():
+            self.status_lbl.setText(i18nc(
+                "@info:status", "Person recognition maintenance is already running."))
+            return
+        rec_db = stored_person_recognition_db()
+        if rec_db is None:
+            self.status_lbl.setText(i18nc("@info:status", "There is no person recognition data."))
+            return
+
+        self.status_lbl.setText(i18nc("@info:status", "Checking person recognition data..."))
+        checker = ReferenceFaceChecker(rec_db)
+        checker.progress.connect(self._on_recognition_check_progress)
+        checker.check_finished.connect(self._on_recognition_check_finished)
+        checker.check_failed.connect(self._on_recognition_check_failed)
+        checker.finished.connect(self._on_recognition_checker_finished)
+        self.recognition_checker = checker
+        checker.start()
+
+    def _on_recognition_check_progress(self, done, total):
+        """Show the progress of the person recognition maintenance."""
+        self.status_lbl.setText(i18nc(
+            "@info:status", "Checking person recognition data (%1/%2)...", done, total))
+
+    def _on_recognition_check_finished(self, result):
+        """Ask whether to delete the reference faces whose image is gone.
+
+        Args:
+            result (SourceCheck): The faces whose image is missing or in an
+                unavailable folder.
+        """
+        if getattr(self, "_is_shutting_down", False):
+            # Delivered while the shutdown waits for the threads.
+            return
+        if not result.missing and not result.unavailable:
+            self.status_lbl.setText(i18nc("@info:status", "Person recognition data is up to date."))
+            return
+        faces = confirm_reference_faces_deletion(self, result)
+        rec_db = stored_person_recognition_db() if faces else None
+        if rec_db is None:
+            self.status_lbl.setText(i18nc("@label", "Ready"))
+            return
+        removed = rec_db.remove_faces(faces)
+        self.status_lbl.setText(i18ncp(
+            "@info:status", "Deleted %1 reference face.", "Deleted %1 reference faces.", removed))
+
+    def _on_recognition_check_failed(self, message):
+        """Report that the person recognition maintenance could not run."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18nc("@label", "Ready"))
+        QMessageBox.warning(
+            self, i18nc("@title:window", "Person Recognition Maintenance"),
+            i18nc("@info", "Could not check the person recognition data: %1", message))
+
+    def _on_recognition_checker_finished(self):
+        """Release the maintenance thread once it has exited."""
+        checker = getattr(self, "recognition_checker", None)
+        self.recognition_checker = None
+        if checker is not None:
+            checker.deleteLater()
+
     def load_more_images(self):
         """Requests the scanner to load the next batch of images."""
         batch_size = APP_CONFIG.get(
@@ -3576,9 +3655,16 @@ class MainWindow(QMainWindow):
             self.thumbnail_generator.stop()
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             self.duplicate_detector.stop()
+        # Returns within a fraction of a second, even while a slow mount is
+        # being checked: the files are checked by an abandonable thread.
+        recognition_checker = getattr(self, "recognition_checker", None)
+        if recognition_checker is not None:
+            recognition_checker.request_stop()
 
         # Create a list of threads to wait for
         threads_to_wait = []
+        if recognition_checker is not None and recognition_checker.isRunning():
+            threads_to_wait.append(recognition_checker)
         if self.scanner and self.scanner.isRunning():
             threads_to_wait.append(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
@@ -4167,6 +4253,9 @@ class MainWindow(QMainWindow):
         if not paths:
             return
 
+        # The faces recognized from these images can no longer be checked.
+        remove_face_sources(paths)
+
         # Notify open viewers of the deletion, once per viewer
         for w in QApplication.topLevelWidgets():
             if not isinstance(w, ImageViewer) or not w.isVisible():
@@ -4337,6 +4426,7 @@ class MainWindow(QMainWindow):
                 try:
                     shutil.move(path, new_path)
                     moved_count += 1
+                    relocate_face_sources({path: new_path})
 
                     # Notify open viewers of the deletion
                     for w in QApplication.topLevelWidgets():
@@ -8810,6 +8900,7 @@ class MainWindow(QMainWindow):
         """Propagates a file rename across the application."""
         old_path = os.path.abspath(old_path)
         new_path = os.path.abspath(new_path)
+        relocate_face_sources({old_path: new_path})
 
         self._visible_paths_cache = None
         # Update found_items_data to ensure consistency on future rebuilds

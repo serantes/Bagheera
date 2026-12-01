@@ -60,6 +60,22 @@ def _isolate_library_settings(monkeypatch):
     monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", "")
 
 
+@pytest.fixture(autouse=True)
+def _isolate_person_recognition(monkeypatch, tmp_path):
+    """Keep tests away from the user's person recognition database.
+
+    Renaming, moving and deleting images update the reference faces of the
+    shared database. The default database path points to a folder of the
+    test that does not exist, so those updates do nothing unless a test
+    creates the database there.
+    """
+    from bagheeraview.core import personrecognition
+    monkeypatch.setattr(personrecognition, "PERSON_RECOGNITION_PATH",
+                        str(tmp_path / "person_recognition"))
+    monkeypatch.setattr(personrecognition.PersonRecognitionDB, "_instance",
+                        None)
+
+
 PO_DIR = Path(__file__).resolve().parent.parent / "po"
 
 
