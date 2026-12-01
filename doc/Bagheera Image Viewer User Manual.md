@@ -537,7 +537,9 @@ points icon or similar) in the top bar.
 * **Review ignored**: Opens a dialog to review and manage previously ignored
   duplicate pairs.
 * **Hashes maintenance**: Removes stale hash entries from the duplicate database
-  and rebuilds the internal index (BK-Tree) used for duplicate detection.
+  and rebuilds the internal index (BK-Tree) used for duplicate detection. The
+  entries of files in folders that are not available, such as a disconnected
+  drive, are kept.
 * **Clear hashes (X items, Y MB on disk)**: Deletes the entire duplicate hash
   database. This action is irreversible.
 

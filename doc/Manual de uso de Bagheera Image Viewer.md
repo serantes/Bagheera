@@ -343,7 +343,7 @@ Se accede mediante el icono de menú (tres puntos o barras horizontales) situado
 * **Detectar en todo**: Escanea las carpetas incluidas en la lista blanca de Ajustes en busca de duplicados (omitirá las carpetas de la lista negra).
 * **Forzar análisis completo de todo**: Recalcula las huellas de todas las carpetas de la lista blanca.
 * **Revisar ignorados**: Abre una ventana para gestionar las parejas de duplicados marcadas previamente como "ignoradas".
-* **Mantenimiento de huellas**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*).
+* **Mantenimiento de huellas**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*). Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
 * **Borrar base de datos de huellas**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
 
 ### 6.2.1. Gestor de duplicados

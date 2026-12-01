@@ -45,6 +45,7 @@ from .constants import (
 )
 from .i18n import i18nc
 from .imagelibrary import iter_library_images_background
+from .utils import folder_is_available
 
 logger = logging.getLogger(__name__)
 
@@ -2141,11 +2142,22 @@ class DuplicateCache(QObject):
     def clean_stale_hashes(self):
         """
         Removes hash entries from the database for files that no longer exist on disk.
+
+        A missing file is only taken as deleted when its folder is available
+        (see utils.folder_is_available): the entries of an unmounted drive or
+        network share are kept, so they are not recalculated when it comes
+        back.
+
+        Returns:
+            int: Number of removed entries.
         """
         if not self._lmdb_env or self._hash_db is None:
             return 0
 
         keys_to_delete = []
+        kept_unavailable = 0
+        # Availability of each folder holding a missing file, checked once.
+        folders = {}
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=False) as txn:
                 cursor = txn.cursor(db=self._hash_db)
@@ -2159,7 +2171,15 @@ class DuplicateCache(QObject):
                         if len(parts) >= 3:
                             # lexists checks the symlink itself, not its target
                             if not lexists(parts[2]):
-                                delete_key(key)
+                                folder = os.path.dirname(parts[2])
+                                available = folders.get(folder)
+                                if available is None:
+                                    available = folders[folder] = \
+                                        folder_is_available(folder)
+                                if available:
+                                    delete_key(key)
+                                else:
+                                    kept_unavailable += 1
                     except Exception:
                         delete_key(key)  # Corrupted entry
                         continue
@@ -2170,6 +2190,10 @@ class DuplicateCache(QObject):
                         txn.delete(k, db=self._hash_db)
                 logger.info(f"Cleaned up {len(keys_to_delete)} stale hash "
                             "entries (files deleted externally)")
+        if kept_unavailable:
+            logger.info("Kept %d hash entries of files in folders that are "
+                        "not available (e.g. an unmounted drive)",
+                        kept_unavailable)
         return len(keys_to_delete)
 
     def get_all_hashes_with_paths(self):
