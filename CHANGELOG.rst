@@ -5,11 +5,37 @@ Changelog
 Unreleased
 ==========
 
+Version 1.3.0
+=============
+
+- Added a Regions tab to the Browse sidebar that shows the regions stored in
+  the images as thumbnails, by region type and tag, for the displayed images
+  or the whole library; the region tree can be browsed with the keyboard.
+- Added grouping of the thumbnails by region tags (Separate by Person, Pet,
+  Body, Object or Landmark) and by the tags below any tag chosen in the tag
+  tree (Separate by this tag).
+- Search navigation restores the grouping, sort order and filters of each
+  entry; selecting a file opens it through its folder, and new folder
+  searches start in flat grouping. Added a setting for the number of lines
+  of folder thumbnail names.
 - Duplicate manager: keeping two pairs that share an image (A-B, B-C) now
   also ignores the third pair (A-C) unless it is more similar or an exact
   duplicate; this can be disabled in Settings. Mutually similar images are
   shown as groups, and the new Keep Group action (G) ignores a whole group
-  at once.
+  at once. Keep Both can be undone.
+- Listing the library folders (duplicate detection, batch region detection,
+  the region browser and the settings image count) no longer blocks the
+  interface and stops at once, even on slow network or cloud mounts.
+- Regions without a name are saved without one instead of as "Unknown".
+- Faster thumbnail views, duplicate detection and deletions; map, Wikipedia
+  and Markdown image loading no longer runs on the interface thread.
+- Translations follow the KDE gettext standard, including the keyboard
+  shortcut descriptions, with complete Spanish and Galician catalogs.
+- BagheeraSearch: in ``HAVING``, a file without a property only matches
+  ``!=`` and ``!:`` comparisons, so ``rating<4`` no longer returns unrated
+  files (use ``rating=""`` or ``NOT rating>0``). ``HAVING`` accepts Unicode
+  identifiers, limit and offset apply after ``HAVING``, and the Baloo sort
+  options are no longer swapped.
 
 Version 1.2.0
 =============
