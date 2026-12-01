@@ -145,7 +145,7 @@ Tags are stored with a path-like structure (e.g., `Person/Julia`).
 ### Known Behaviors & Tips
 
 - **Space Handling**: To search for tags containing spaces (e.g., "María Callas"), you must use `tags=María_Callas` or search for the individual parts: `tags:Maria AND tags:Callas`. This is because the **Baloo engine** does not support spaces within the tag search.
-- **Normalization**:  Both **Baloo** and **Bagheera** automatically handle accents and diacritics. Searching for `tags:vacacion` will match "Vacación".
+- **Normalization**: Both **Baloo** and **Bagheera** automatically handle accents and diacritics. Searching for `tags:vacacion` will match "Vacación".
 
 ### Person Aliases
 
@@ -168,15 +168,15 @@ Search** reads them and finds a person by any of their names:
 
 The following types, to use in `--type` option or `type` property, are supported:
 
-* Archive
-* Folder
-* Audio
-* Video
-* Image
-* Document
-  * Spreadsheet
-  * Presentation
-* Text
+- Archive
+- Folder
+- Audio
+- Video
+- Image
+- Document
+  - Spreadsheet
+  - Presentation
+- Text
 
 ---
 
@@ -185,110 +185,115 @@ The following types, to use in `--type` option or `type` property, are supported
 Properties are grouped by file type for easier reference.
 
 ### All Files
-* filename
-* mimetype (Note: You cannot search for full strings like `"text/plain"`. Search for individual words: `mimetype:text AND mimetype:plain`)
-* modified (Formatted as yyyy-MM-dd. Note: use always '==' instead of '=' to avoid hour/minute/seconds comparison)
-* rating
-* tags
-* type
-* userComment (Note: Search for individual words: `userComment:ready AND userComment:script` because **Baloo engine** does not support quoted strings within the `userComment` search)
+
+- filename
+- mimetype (Note: You cannot search for full strings like `"text/plain"`. Search for individual words: `mimetype:text AND mimetype:plain`)
+- modified (Formatted as yyyy-MM-dd. Note: use always '==' instead of '=' to avoid hour/minute/seconds comparison)
+- rating
+- tags
+- type
+- userComment (Note: Search for individual words: `userComment:ready AND userComment:script` because **Baloo engine** does not support quoted strings within the `userComment` search)
 
 ### Audio
-* Album
-* AlbumArtist
-* Artist
-* BitRate
-* Channels
-* Comment
-* Composer
-* Duration (Value in seconds; e.g., `'duration > 300'` for files longer than 5 minutes)
-* Genre
-* Lyricist
-* ReleaseYear
-* SampleRate
-* TrackNumber
+
+- Album
+- AlbumArtist
+- Artist
+- BitRate
+- Channels
+- Comment
+- Composer
+- Duration (Value in seconds; e.g., `'duration > 300'` for files longer than 5 minutes)
+- Genre
+- Lyricist
+- ReleaseYear
+- SampleRate
+- TrackNumber
 
 ### Documents
-* Author
-* Copyright
-* CreationDate (Formatted as yyyy-MM-dd. Note: inconsistent in **Baloo** with '==' comparison; use only in `having` options to obtain reliable results).
-* Generator
-* Keywords
-* Language
-* LineCount
-* PageCount
-* Publisher
-* Subject
-* Title
-* WordCount
+
+- Author
+- Copyright
+- CreationDate (Formatted as yyyy-MM-dd. Note: inconsistent in **Baloo** with '==' comparison; use only in `having` options to obtain reliable results).
+- Generator
+- Keywords
+- Language
+- LineCount
+- PageCount
+- Publisher
+- Subject
+- Title
+- WordCount
 
 ### Media
-* AspectRatio
-* FrameRate
-* Height
-* Width
+
+- AspectRatio
+- FrameRate
+- Height
+- Width
 
 ### Images
-* ImageDateTime (Formatted as yyyy-MM-dd. Note: inconsistent in **Baloo** with '==' comparison; use only in `having` options to obtain reliable results).
-* ImageMake
-* ImageModel
-* ImageOrientation
-* PhotoApertureValue
-* PhotoDateTimeOriginal
-* PhotoExposureBiasValue
-* PhotoExposureTime
-* PhotoFlash
-* PhotoFNumber
-* PhotoFocalLength
-* PhotoFocalLengthIn35mmFilm
-* PhotoGpsAltitude
-* PhotoGpsLatitude
-* PhotoGpsLongitude
-* PhotoISOSpeedRatings
-* PhotoMeteringMode
-* PhotoPixelXDimension
-* PhotoPixelYDimension
-* PhotoSaturation
-* PhotoSharpness
-* PhotoWhiteBalance
+
+- ImageDateTime (Formatted as yyyy-MM-dd. Note: inconsistent in **Baloo** with '==' comparison; use only in `having` options to obtain reliable results).
+- ImageMake
+- ImageModel
+- ImageOrientation
+- PhotoApertureValue
+- PhotoDateTimeOriginal
+- PhotoExposureBiasValue
+- PhotoExposureTime
+- PhotoFlash
+- PhotoFNumber
+- PhotoFocalLength
+- PhotoFocalLengthIn35mmFilm
+- PhotoGpsAltitude
+- PhotoGpsLatitude
+- PhotoGpsLongitude
+- PhotoISOSpeedRatings
+- PhotoMeteringMode
+- PhotoPixelXDimension
+- PhotoPixelYDimension
+- PhotoSaturation
+- PhotoSharpness
+- PhotoWhiteBalance
 
 ### Other available properties
 
 The following properties are undocumented but available in the source code. They may or may not work, but are worth trying:
 
-* AssistiveAlternateDescription
-* Arranger
-* AudioCodec
-* ColorSpace
-* Compilation
-* Conductor
-* Description
-* DiscNumber
-* Ensemble
-* Label
-* License
-* Location
-* Lyrics
-* Manufacturer
-* Model
-* Opus
-* OriginUrl
-* OriginEmailSubject
-* OriginEmailSender
-* OriginEmailMessageId
-* Performer
-* PixelFormat
-* ReplayGainAlbumPeak
-* ReplayGainAlbumGain
-* ReplayGainTrackPeak
-* ReplayGainTrackGain
-* TranslationUnitsTotal
-* TranslationUnitsWithTranslation
-* TranslationUnitsWithDraftTranslation
-* TranslationLastAuthor
-* TranslationLastUpDate
-* TranslationTemplateDate
-* VideoCodec
+- AssistiveAlternateDescription
+- Arranger
+- AudioCodec
+- ColorSpace
+- Compilation
+- Conductor
+- Description
+- DiscNumber
+- Ensemble
+- Label
+- License
+- Location
+- Lyrics
+- Manufacturer
+- Model
+- Opus
+- OriginUrl
+- OriginEmailSubject
+- OriginEmailSender
+- OriginEmailMessageId
+- Performer
+- PixelFormat
+- ReplayGainAlbumPeak
+- ReplayGainAlbumGain
+- ReplayGainTrackPeak
+- ReplayGainTrackGain
+- TranslationUnitsTotal
+- TranslationUnitsWithTranslation
+- TranslationUnitsWithDraftTranslation
+- TranslationLastAuthor
+- TranslationLastUpDate
+- TranslationTemplateDate
+- VideoCodec
 
 ---
 
@@ -304,7 +309,7 @@ Additionally, you can use:
 - Property-to-property comparison (e.g., `width > height`).
 - `created`: A **Bagheera-specific** property for file creation dates (Formatted as `yyyy-MM-dd`).
 
-### Important Remarks:
+### Important Remarks
 
 - **Case Sensitivity**: All text comparisons are case-insensitive unless `==` is used.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
@@ -389,4 +394,3 @@ Ensure **Baloo** is enabled and has finished indexing, use `balooctl status` or 
 ### Dependency Issues
 
 Bagheera requires the compiled C++ wrapper `libbaloo_wrapper.so`. If the tool fails to start, ensure you have the `KF6Baloo` and `Qt6Core` development headers installed and reinstall the package to trigger the `setup.py` compilation.
-

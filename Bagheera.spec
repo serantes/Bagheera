@@ -108,10 +108,19 @@ and an image viewer optimized for KDE and Baloo.
 - Restore grouping, sort order and filters when navigating searches.
 - Migrate translations to the KDE gettext standard.
 - Never block the interface while listing the library folders.
+- Add person aliases and a real name, also used by the searches.
+- Add person recognition maintenance and keep reference faces up to date.
+- Run cache and hashes maintenance in the background, sparing unmounted drives.
+
+* Sat Nov 21 2026 Ignacio Serantes <kde@aynoa.es> - 1.2.0
+- Add search navigation with history and Baloo tag selection.
+- Add batch face and pet detection and region data removal.
+- Add similar-image search and AI vector similarity for duplicate detection.
+- Improve thumbnail, image loading and startup performance.
 
 * Sat Nov 14 2026 Ignacio Serantes <kde@aynoa.es> - 1.1.0
 - Add HAVING and SUBQUERY syntax and update the graphical applications.
 - Improve desktop integration and GPU availability checks.
 
-* Wed Nov 1 2026 Ignacio Serantes <kde@aynoa.es> - 1.0.0
+* Sun Nov 1 2026 Ignacio Serantes <kde@aynoa.es> - 1.0.0
 - Initial release.

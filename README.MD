@@ -19,11 +19,17 @@ developed and planned tools are:
 - **Image Similarity Search:** Powered by FAISS for fast feature vector matching.
 - **Person Identification:** Facial detection and recognition using deep learning
   embeddings.
+- **Person Aliases:** Other names of a person (a nickname, a former or stage
+  name, the name in another script) and the name marked as the real one,
+  kept by Bagheera and never written to the images. They are shown under the
+  person's tag, name faces and find people in searches.
 - **Batch Regions:** The main menu's Regions section detects faces or pets in
   displayed images or in the duplicate scanner's whitelist (excluding its
   blacklist). Faces use the usual recognition and unknown-person settings;
   an optional forced tag overrides recognition. Pets require a forced tag.
-  Cancellation stops after the current image's detection.
+  Cancellation stops after the current image's detection. The same section
+  offers person recognition maintenance, which deletes the reference faces
+  of images that no longer exist.
 - **Geolocation:** OpenStreetMap map tab for viewing, assigning, and copying
   image GPS locations. Search by decimal or DMS coordinates, complete Google
   Plus Code, or place name using Nominatim. A map click outside edit mode

@@ -14,6 +14,18 @@ Version 1.3.0
 - Added grouping of the thumbnails by region tags (Separate by Person, Pet,
   Body, Object or Landmark) and by the tags below any tag chosen in the tag
   tree (Separate by this tag).
+- Added person aliases: other names of a person (a nickname, a former or
+  stage name, the name in another script), with one of the names marked as
+  the real name. Bagheera keeps them; they are not written to the images.
+  They appear under their tag in the tag tree and the region browser, whose
+  filters find any name ignoring case, accents and katakana versus hiragana;
+  they can be used to name faces, and are edited from the tag menu and the
+  tag information editor. Renaming a tag can keep the old name as an alias,
+  and renaming onto an existing tag merges both.
+- Added Person recognition maintenance to the Regions menu: it deletes, after
+  confirmation, the reference faces whose image no longer exists. Renaming,
+  moving or deleting images in the application keeps their reference faces
+  up to date.
 - Search navigation restores the grouping, sort order and filters of each
   entry; selecting a file opens it through its folder, and new folder
   searches start in flat grouping. Added a setting for the number of lines
@@ -26,6 +38,10 @@ Version 1.3.0
 - Listing the library folders (duplicate detection, batch region detection,
   the region browser and the settings image count) no longer blocks the
   interface and stops at once, even on slow network or cloud mounts.
+- Cache maintenance and hashes maintenance run in the background, with their
+  progress in the status bar; they keep the entries of drives that are not
+  mounted instead of deleting them, and no longer delay closing the
+  application.
 - Regions without a name are saved without one instead of as "Unknown".
 - Faster thumbnail views, duplicate detection and deletions; map, Wikipedia
   and Markdown image loading no longer runs on the interface thread.
@@ -36,6 +52,10 @@ Version 1.3.0
   files (use ``rating=""`` or ``NOT rating>0``). ``HAVING`` accepts Unicode
   identifiers, limit and offset apply after ``HAVING``, and the Baloo sort
   options are no longer swapped.
+- BagheeraSearch and BagheeraGui find a person by any of their names: a
+  ``tags`` term with an alias also searches the tags with that alias, and
+  ``HAVING`` sees the aliases of the tags of each file. ``--no-aliases``
+  searches the tags as written, and ``-v`` shows the expanded query.
 
 Version 1.2.0
 =============

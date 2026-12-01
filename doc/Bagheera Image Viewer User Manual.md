@@ -8,7 +8,7 @@ integration with Baloo, KDE's file indexing service. Bagheera provides a
 virtualized thumbnail grid, advanced filtering capabilities, duplicate
 detection, and a feature-rich image viewer.
 
-### Key Features:
+### Key Features
 
 * **Thumbnail Grid**: Browse large image collections with a responsive,
   virtualized view.
@@ -147,7 +147,7 @@ The Metadata tab contains Tags and Information, in that order.
 This tab allows you to view and edit tags associated with the currently
 selected images.
 
-![Bagheera Image Viewer - Tags Tab Overview](BagheeraView - tags.png)
+![Bagheera Image Viewer - Tags Tab Overview](./BagheeraView%20-%20tags.png)
 
 * **Visual Overview**: The screenshot above shows the **Tags** tab in action under
   the **Metadata** dock panel. In the central grid, multiple images are selected
@@ -227,7 +227,7 @@ The Browse tab contains Filter, Bookmarks, History, and Regions, in that order.
 
 This tab helps you filter the images displayed in the thumbnail grid.
 
-![Bagheera Image Viewer - Filter Tab Overview](BagheeraView - filter.png)
+![Bagheera Image Viewer - Filter Tab Overview](./BagheeraView%20-%20filter.png)
 
 * **Visual Overview**: The screenshot above shows the **Filter** tab inside the
   **Browse** dock panel. In the file extension filter panel, `.jpg`, `.nef`, and
@@ -364,7 +364,7 @@ different display-server or monitor configurations may need manual adjustment.
 The Maps tab displays GPS locations for the currently selected images. It
 requires QtWebEngine and an internet connection to load the map.
 
-![Bagheera Image Viewer - Maps tab and main interface overview](BagheeraView - maps.png)
+![Bagheera Image Viewer - Maps tab and main interface overview](./BagheeraView%20-%20maps.png)
 
 * **Visual Overview**: The screenshot above demonstrates Bagheera Image Viewer in
   action. At the top, the search bar displays an active filter (`tags=Travel
@@ -786,9 +786,9 @@ The shortcuts are categorized into "Global" (affecting the main window) and
 
 In the "Keyboard Shortcuts" dialog:
 
-1.  Double-click on an action's shortcut to edit it.
-2.  Press the desired key combination.
-3.  If a conflict is detected, you will be warned and can choose to override
+1. Double-click on an action's shortcut to edit it.
+2. Press the desired key combination.
+3. If a conflict is detected, you will be warned and can choose to override
     the existing shortcut.
 
 ## 9. Command Line Usage
