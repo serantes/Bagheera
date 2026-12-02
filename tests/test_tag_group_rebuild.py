@@ -120,3 +120,35 @@ def test_new_scan_batch_is_visible_despite_cached_visible_list(
     window.collect_found_images([(second, None, 1.0, [], 0, None, None)])
 
     assert window.get_visible_image_paths() == [first, second]
+
+
+def test_incremental_rebuild_moves_headers_like_a_full_one(window, tmp_path):
+    """Headers found later in the model are moved into place.
+
+    Their rows are looked up in an index built once per rebuild (a scan of
+    the rows below each misplaced header was quadratic with many groups).
+    """
+    names = [f"{index:02d}.jpg" for index in range(12)]
+    paths = {}
+    for name in names:
+        (tmp_path / name).write_bytes(b"")
+        paths[name] = str(tmp_path / name)
+    window.view_mode_combo.setCurrentIndex(
+        window.view_mode_combo.findData("tags_person"))
+
+    def load(tags_of):
+        window.found_items_data = [
+            (paths[name], None, 1.0, [tags_of(i)], 0, None, None)
+            for i, name in enumerate(names)]
+
+    load(lambda i: f"Person/G{i % 4}")
+    window.rebuild_view(full_reset=True)
+
+    # Every image changes group, and the groups sort in another order.
+    load(lambda i: f"Person/G{3 - (i % 4)}" if i % 3 else f"Person/H{i % 2}")
+    window.rebuild_view()
+    incremental = _rows(window)
+    window.rebuild_view(full_reset=True)
+
+    assert incremental == _rows(window)
+    assert sum(kind == "T" for kind, _name in incremental) == len(names)

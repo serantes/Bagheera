@@ -5842,6 +5842,10 @@ class MainWindow(QMainWindow):
                 target_headers_set = {t[1][0] for t in target_structure
                                       if isinstance(t, tuple)
                                       and len(t) == 2 and t[0] == 'HEADER'}
+                # Header rows of the model by group, built when a header is
+                # first out of place: finding each one with a scan of the
+                # rows below was quadratic with many groups (days of years).
+                header_rows = None
 
                 while target_idx < total_targets:
                     target = target_structure[target_idx]
@@ -5892,13 +5896,13 @@ class MainWindow(QMainWindow):
                         if p_idx and p_idx.isValid() and p_idx.row() > model_idx:
                             found_model_row = p_idx.row()
                     elif isinstance(target, tuple) and target[0] == 'HEADER':
-                        target_group_name = target[1][0]
-                        for r in range(model_idx + 1, self.thumbnail_model.rowCount()):
-                            it = self.thumbnail_model.item(r)
-                            if it and it.data(ITEM_TYPE_ROLE) == 'header' and \
-                               it.data(GROUP_NAME_ROLE) == target_group_name:
-                                found_model_row = r
-                                break
+                        if header_rows is None:
+                            header_rows = self._header_rows_by_group()
+                        found_model_row = min(
+                            (index.row() for index in
+                             header_rows.get(target[1][0], ())
+                             if index.isValid() and index.row() > model_idx),
+                            default=-1)
 
                     if found_model_row != -1:
                         # Move existing row to current position.
@@ -6013,6 +6017,25 @@ class MainWindow(QMainWindow):
                self.browse_tabs.currentWidget() == self.filter_widget:
                 if not self.filter_refresh_timer.isActive():
                     self.filter_refresh_timer.start()
+
+    def _header_rows_by_group(self):
+        """Return the header rows of the thumbnail model by group name.
+
+        The references follow the rows moved, inserted and removed while the
+        model is synchronized (see _RowRef).
+
+        Returns:
+            dict[str, list[_RowRef]]: Group name to its header rows, in row
+            order.
+        """
+        rows = {}
+        model = self.thumbnail_model
+        for row in range(model.rowCount()):
+            item = model.item(row)
+            if item is not None and item.data(ITEM_TYPE_ROLE) == 'header':
+                rows.setdefault(item.data(GROUP_NAME_ROLE), []).append(
+                    _RowRef(item))
+        return rows
 
     def _move_thumbnail_model_row(self, source_row, target_row):
         """Move one row of the thumbnail model to an earlier position.
