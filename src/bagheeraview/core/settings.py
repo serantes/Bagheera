@@ -50,7 +50,8 @@ from .constants import (
 from .i18n import i18nc
 from .utils import stop_thread
 from .imagelibrary import iter_library_images_background
-from .modeldownload import download_model, model_is_valid
+from .modeldownload import (
+    ModelOperationCancelled, download_model, model_is_valid_cancellable)
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +159,47 @@ class ModelDownloader(QThread):
                 self.download_complete.emit(False, str(e))
 
 
+class ModelStatusChecker(QThread):
+    """Validates the MediaPipe models without blocking the dialog.
+
+    The first validation of a model reads and hashes the whole file, which
+    can take long on slow storage.
+    """
+    status_ready = Signal(object, object)  # face valid, pet valid (or None)
+
+    def __init__(self, face_model, pet_model):
+        """Args are ``(path, sha256)`` tuples, or None to skip a model."""
+        super().__init__()
+        self.face_model = face_model
+        self.pet_model = pet_model
+        self._abort = False
+
+    def request_stop(self):
+        self._abort = True
+
+    def _check(self, model):
+        if model is None:
+            return None
+        path, expected_sha256 = model
+        try:
+            return model_is_valid_cancellable(
+                path, expected_sha256, lambda: self._abort)
+        except ModelOperationCancelled:
+            raise
+        except Exception:
+            logger.exception("Could not check MediaPipe model %s", path)
+            return False
+
+    def run(self):
+        try:
+            face = self._check(self.face_model)
+            pet = self._check(self.pet_model)
+        except ModelOperationCancelled:
+            return
+        if not self._abort:
+            self.status_ready.emit(face, pet)
+
+
 class SettingsDialog(QDialog):
     """A dialog to configure application settings."""
 
@@ -191,6 +233,7 @@ class SettingsDialog(QDialog):
         self.current_thumbs_tooltip_fg_color = THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT
         self.downloader_thread = None
         self.counter_thread = None
+        self.model_checker = None
 
         self._initial_duplicate_threshold = None
         self._last_confirmed_duplicate_threshold = None
@@ -1670,36 +1713,17 @@ class SettingsDialog(QDialog):
             self.set_thumbs_tooltip_bg_button_color(color.name())
 
     def update_mediapipe_status(self):
-        """Checks for MediaPipe model file and updates UI accordingly."""
-        def available(path, expected_sha256):
-            try:
-                return model_is_valid(path, expected_sha256)
-            except OSError:
-                logger.exception("Could not check MediaPipe model %s", path)
-                return False
+        """Checks the MediaPipe model files and updates the UI accordingly.
 
-        # --- Faces ---
+        The models are validated in the background (see ModelStatusChecker);
+        the engine choices and download buttons change when it finishes.
+        """
+        face_model = pet_model = None
         if self.face_engine_combo and "mediapipe" in AVAILABLE_FACE_ENGINES:
-            model_exists = available(MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_SHA256)
-            mediapipe_index = self.face_engine_combo.findText("mediapipe")
-
-            if mediapipe_index != -1:
-                item = self.face_engine_combo.model().item(mediapipe_index)
-                if item:
-                    item.setEnabled(model_exists)
-
-            if self.download_model_btn:
-                self.download_model_btn.setVisible(not model_exists)
-
-            if self.face_engine_combo.currentText() == "mediapipe" and not model_exists:
-                for i in range(self.face_engine_combo.count()):
-                    if self.face_engine_combo.model().item(i).isEnabled():
-                        self.face_engine_combo.setCurrentIndex(i)
-                        break
+            face_model = (MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_SHA256)
         elif self.download_model_btn:
             self.download_model_btn.hide()
 
-        # --- Pets ---
         if not AVAILABLE_PET_ENGINES:
             self.pet_engine_combo.setEnabled(False)
             self.pet_tags_edit.setEnabled(False)
@@ -1708,12 +1732,51 @@ class SettingsDialog(QDialog):
             if self.download_pet_model_btn:
                 self.download_pet_model_btn.hide()
         elif "mediapipe" in AVAILABLE_PET_ENGINES:
-            pet_model_exists = available(
-                MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_SHA256)
-            if self.download_pet_model_btn:
-                self.download_pet_model_btn.setVisible(not pet_model_exists)
+            pet_model = (MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_SHA256)
         elif self.download_pet_model_btn:
             self.download_pet_model_btn.hide()
+
+        self._stop_model_checker()
+        if face_model is None and pet_model is None:
+            return
+        checker = ModelStatusChecker(face_model, pet_model)
+        checker.status_ready.connect(self._apply_mediapipe_status)
+        checker.finished.connect(self._on_model_checker_finished)
+        self.model_checker = checker
+        checker.start()
+
+    def _apply_mediapipe_status(self, face_valid, pet_valid):
+        if self.sender() is not self.model_checker:
+            return  # an earlier check
+        if face_valid is not None:
+            mediapipe_index = self.face_engine_combo.findText("mediapipe")
+            if mediapipe_index != -1:
+                item = self.face_engine_combo.model().item(mediapipe_index)
+                if item:
+                    item.setEnabled(face_valid)
+
+            if self.download_model_btn:
+                self.download_model_btn.setVisible(not face_valid)
+
+            if self.face_engine_combo.currentText() == "mediapipe" and not face_valid:
+                for i in range(self.face_engine_combo.count()):
+                    if self.face_engine_combo.model().item(i).isEnabled():
+                        self.face_engine_combo.setCurrentIndex(i)
+                        break
+        if pet_valid is not None and self.download_pet_model_btn:
+            self.download_pet_model_btn.setVisible(not pet_valid)
+
+    def _on_model_checker_finished(self):
+        if self.sender() is self.model_checker:
+            self.model_checker = None
+
+    def _stop_model_checker(self):
+        checker = self.model_checker
+        self.model_checker = None
+        if checker is not None and checker.isRunning():
+            # Not waited for: a blocked validation is abandoned, and its
+            # result is ignored (see _apply_mediapipe_status).
+            stop_thread(checker, timeout_ms=0)
 
     def start_model_download(self):
         """Starts the background thread to download the MediaPipe model."""
@@ -2060,11 +2123,13 @@ class SettingsDialog(QDialog):
     def done(self, r):
         self._stop_downloader_thread()
         self._stop_counter_thread()
+        self._stop_model_checker()
         super().done(r)
 
     def closeEvent(self, event):
         self._stop_downloader_thread()
         self._stop_counter_thread()
+        self._stop_model_checker()
         super().closeEvent(event)
 
     def add_quick_tag(self):

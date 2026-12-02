@@ -55,14 +55,19 @@ def test_settings_offers_download_for_invalid_pinned_models(qtbot, tmp_path, mon
     monkeypatch.setattr(settings, "MEDIAPIPE_FACE_MODEL_SHA256", digest)
     monkeypatch.setattr(settings, "MEDIAPIPE_OBJECT_MODEL_SHA256", digest)
     dialog = SettingsDialog()
-    try:
+
+    def check():
         dialog.update_mediapipe_status()
+        qtbot.waitUntil(lambda: dialog.model_checker is None, timeout=5000)
+
+    try:
+        check()
         assert not dialog.download_model_btn.isHidden()
         assert not dialog.download_pet_model_btn.isHidden()
         assert not dialog.face_engine_combo.model().item(0).isEnabled()
         face.write_bytes(valid)
         pet.write_bytes(valid)
-        dialog.update_mediapipe_status()
+        check()
         assert dialog.download_model_btn.isHidden()
         assert dialog.download_pet_model_btn.isHidden()
         assert dialog.face_engine_combo.model().item(0).isEnabled()
@@ -246,3 +251,41 @@ def test_duplicate_detector_reanalyzes_when_threshold_changed(tmp_path):
         assert len(results2) == 1
         assert cache.is_pending_scan_completed(70) is True
         cache.lmdb_close()
+
+
+def test_settings_checks_models_without_blocking_the_dialog(qtbot, tmp_path, monkeypatch):
+    import threading
+    import time
+    from bagheeraview.core import modeldownload
+
+    face = tmp_path / "face.tflite"
+    face.write_bytes(b"xxxxTFL3valid")
+    monkeypatch.setattr(settings, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+    monkeypatch.setattr(settings, "AVAILABLE_PET_ENGINES", [])
+    monkeypatch.setattr(settings, "MEDIAPIPE_FACE_MODEL_PATH", str(face))
+    started, release = threading.Event(), threading.Event()
+
+    def blocked(_path, _sha256):
+        # The first read of a model on a disconnected mount.
+        started.set()
+        release.wait(10)
+        return True
+
+    monkeypatch.setattr(modeldownload, "model_is_valid", blocked)
+    dialog = SettingsDialog()
+    try:
+        qtbot.waitUntil(started.is_set, timeout=5000)
+        checker = dialog.model_checker
+        shown = not dialog.download_model_btn.isHidden()
+        begin = time.monotonic()
+        dialog.close()
+        assert time.monotonic() - begin < 1
+        assert dialog.model_checker is None
+        # The abandoned check ends soon, without updating the dialog.
+        release.set()
+        qtbot.waitUntil(lambda: not checker.isRunning(), timeout=5000)
+        qtbot.wait(50)
+        assert (not dialog.download_model_btn.isHidden()) == shown
+    finally:
+        release.set()
+        dialog.close()

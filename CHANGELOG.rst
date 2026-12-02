@@ -23,6 +23,8 @@ Unreleased
 - Cancelling a model download, or closing its settings dialog during a
   blocked network read or model validation, no longer waits for that operation.
   Abandoned reads cannot publish a model or hold its download lock.
+  The settings dialog checks the installed models in the background, so
+  opening it no longer waits for a model on slow storage.
 - Similar-image searches preserve embeddings on unavailable storage, load
   only vectors in scope, and do not truncate large GPU result sets. An
   invalidated embedding cannot be replaced by an older in-flight inference.
