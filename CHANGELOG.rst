@@ -43,6 +43,8 @@ Unreleased
   filmstrip no longer repeatedly sorts all pending thumbnails on navigation.
   The filmstrip is virtualized: opening a folder of 100,000 images builds it
   in about a tenth of a second instead of several seconds.
+  It loads the thumbnails near the current or visible image and keeps at
+  most 96 MiB of them, instead of eventually holding every thumbnail.
   Checking pending and ignored pairs no longer holds the duplicate-cache lock
   during filesystem reads, and can be cancelled. Embedding cache invalidation
   no longer holds the duplicate-cache lock and can be cancelled while waiting

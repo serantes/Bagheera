@@ -10,6 +10,7 @@ Classes:
 """
 import os
 import subprocess
+from collections import OrderedDict
 import json
 import logging
 import uuid
@@ -250,13 +251,16 @@ class FilmstripLoader(QThread):
     """Thread to load filmstrip thumbnails asynchronously."""
     thumbnail_loaded = Signal(int, str, QImage)
 
-    def __init__(self, cache, items_to_load, icon_size):
+    def __init__(self, cache, items_to_load, icon_size, radius=None):
         super().__init__()
         self.cache = cache
         # items_to_load is a list of (index, path) tuples
         self.items = items_to_load
         self.icon_size = icon_size
+        # Rows farther than this from the target are left unloaded.
+        self.radius = radius
         self.target_index = 0
+        self.center = 0
         self._abort = False
 
     def set_target_index(self, index):
@@ -273,7 +277,10 @@ class FilmstripLoader(QThread):
             while pending.remaining:
                 if self._abort:
                     return
-                index, path = pending.pop_nearest(self.target_index)
+                target = self.target_index
+                index, path = pending.pop_nearest(target)
+                if self.radius is not None and abs(index - target) > self.radius:
+                    return
                 self.msleep(1)
                 try:
                     completed, st = io_worker.call(
@@ -441,6 +448,11 @@ class FastTagMenu(QMenu):
 
 FILMSTRIP_PATH_ROLE = Qt.UserRole
 FILMSTRIP_LOADED_ROLE = Qt.UserRole + 1
+# Memory kept for filmstrip thumbnails; the least recently shown are
+# dropped first and loaded again when they come back into view.
+FILMSTRIP_MAX_ICON_BYTES = 96 * 1024 * 1024
+# Rows loaded on each side of the current or visible image, at most.
+FILMSTRIP_LOAD_RADIUS = 500
 
 
 class FilmstripModel(QIdentityProxyModel):
@@ -451,7 +463,8 @@ class FilmstripModel(QIdentityProxyModel):
     them out, and answering from Python made a large folder take seconds.
     Python only answers ``data`` for the rows painted. Thumbnails are kept
     by path, so a path shown in several rows or kept across a rebuild shares
-    its icon.
+    its icon. Their memory is bounded by ``max_bytes``: the least recently
+    painted are dropped first and their rows show the fallback icon again.
     """
 
     def __init__(self, fallback_icon, parent=None):
@@ -460,7 +473,10 @@ class FilmstripModel(QIdentityProxyModel):
         self.setSourceModel(self._source)
         self.paths = []
         self._rows = {}
-        self._icons = {}
+        # path -> (icon, bytes), least recently used first.
+        self._icons = OrderedDict()
+        self._icon_bytes = 0
+        self.max_bytes = FILMSTRIP_MAX_ICON_BYTES
         self._fallback_icon = fallback_icon
         self._size_hint = QSize()
 
@@ -472,7 +488,12 @@ class FilmstripModel(QIdentityProxyModel):
         if not index.isValid() or not 0 <= row < len(self.paths):
             return None
         if role == Qt.DecorationRole:
-            return self._icons.get(self.paths[row], self._fallback_icon)
+            path = self.paths[row]
+            entry = self._icons.get(path)
+            if entry is None:
+                return self._fallback_icon
+            self._icons.move_to_end(path)
+            return entry[0]
         if role == FILMSTRIP_PATH_ROLE:
             return self.paths[row]
         if role == FILMSTRIP_LOADED_ROLE:
@@ -495,6 +516,10 @@ class FilmstripModel(QIdentityProxyModel):
             for row, path in enumerate(self.paths):
                 rows.setdefault(path, []).append(row)
         self._rows = rows
+
+    def rows_of(self, path):
+        """Return the rows showing ``path``."""
+        return self._rows_of(path)
 
     def _rows_of(self, path):
         rows = self._rows.get(path)
@@ -529,8 +554,10 @@ class FilmstripModel(QIdentityProxyModel):
             return
         self.paths = paths
         self._index_rows()
-        self._icons = {path: icon for path, icon in self._icons.items()
-                       if path in self._rows}
+        rows = self._rows
+        self._icons = OrderedDict(
+            (path, entry) for path, entry in self._icons.items() if path in rows)
+        self._icon_bytes = sum(entry[1] for entry in self._icons.values())
         self._source.setStringList(paths)
 
     def path(self, row):
@@ -542,15 +569,29 @@ class FilmstripModel(QIdentityProxyModel):
 
     def icon(self, row):
         path = self.path(row)
-        return None if path is None else self._icons.get(path, self._fallback_icon)
+        if path is None:
+            return None
+        entry = self._icons.get(path)
+        return self._fallback_icon if entry is None else entry[0]
 
-    def unloaded_rows(self):
-        """Return ``(row, path)`` for the rows still showing the fallback."""
+    @property
+    def icon_bytes(self):
+        """Memory used by the thumbnails kept, in bytes."""
+        return self._icon_bytes
+
+    def unloaded_rows(self, first=0, last=None):
+        """Return ``(row, path)`` for the rows still showing the fallback.
+
+        Args:
+            first (int): First row to consider.
+            last (int | None): Last row to consider, inclusive; ``None`` is
+                the last row.
+        """
+        first = max(first, 0)
+        last = len(self.paths) - 1 if last is None else min(last, len(self.paths) - 1)
         icons = self._icons
-        if not icons:
-            return list(enumerate(self.paths))
-        return [(row, path) for row, path in enumerate(self.paths)
-                if path not in icons]
+        return [(row, self.paths[row]) for row in range(first, last + 1)
+                if self.paths[row] not in icons]
 
     def has_path(self, path):
         return path in self._rows
@@ -560,7 +601,20 @@ class FilmstripModel(QIdentityProxyModel):
         rows = self._rows_of(path)
         if not rows:
             return
-        self._icons[path] = QIcon(QPixmap.fromImage(image))
+        old = self._icons.pop(path, None)
+        if old is not None:
+            self._icon_bytes -= old[1]
+        size = max(image.sizeInBytes(), 1)
+        self._icons[path] = (QIcon(QPixmap.fromImage(image)), size)
+        self._icon_bytes += size
+        self._emit_changed(rows)
+        # The thumbnail just added is kept even if it alone is too large.
+        while self._icon_bytes > self.max_bytes and len(self._icons) > 1:
+            evicted, (_icon, evicted_size) = self._icons.popitem(last=False)
+            self._icon_bytes -= evicted_size
+            self._emit_changed(self._rows_of(evicted))
+
+    def _emit_changed(self, rows):
         roles = [Qt.DecorationRole, FILMSTRIP_LOADED_ROLE]
         for row in rows:
             index = self.index(row, 0)
@@ -568,12 +622,11 @@ class FilmstripModel(QIdentityProxyModel):
 
     def discard_thumbnail(self, path):
         """Forget the thumbnail of ``path`` so it is loaded again."""
-        if self._icons.pop(path, None) is None:
+        entry = self._icons.pop(path, None)
+        if entry is None:
             return
-        for row in self._rows_of(path):
-            index = self.index(row, 0)
-            self.dataChanged.emit(
-                index, index, [Qt.DecorationRole, FILMSTRIP_LOADED_ROLE])
+        self._icon_bytes -= entry[1]
+        self._emit_changed(self._rows_of(path))
 
 
 class FilmStripWidget(QListView):
@@ -1959,6 +2012,8 @@ class ImageViewer(QWidget):
         self.crop_mode = False
         self._wheel_scroll_accumulator = 0
         self.filmstrip_loader = None
+        # Rows whose thumbnails are loaded and kept (see _load_filmstrip_window).
+        self._filmstrip_window = (0, -1)
         if self.cache:
             self.cache.thumbnail_loaded.connect(self._on_filmstrip_cache_loaded)
 
@@ -1999,6 +2054,9 @@ class ImageViewer(QWidget):
         self.filmstrip = FilmStripWidget(self)
         self.filmstrip.setSpacing(2)
         self.filmstrip.clicked.connect(self.on_filmstrip_clicked)
+        # Thumbnails are loaded around the visible part as the user scrolls.
+        self.filmstrip.viewport_changed.connect(
+            lambda: self._load_filmstrip_window())
 
         self.status_bar_container = QWidget()
         self.status_bar_container.setStyleSheet("background-color: #222; color: #aaa; "
@@ -2409,21 +2467,74 @@ class ImageViewer(QWidget):
             stop_thread(self.filmstrip_loader, timeout_ms=0)
 
         model.set_paths(new_list)
-
-        items_to_load = model.unloaded_rows()
-        if items_to_load:
-            self.filmstrip_loader = FilmstripLoader(
-                self.cache, items_to_load, self.filmstrip.iconSize().width())
-            self.filmstrip_loader.set_target_index(self.controller.index)
-            self.filmstrip_loader.thumbnail_loaded.connect(
-                self._on_filmstrip_thumb_loaded)
-            self.filmstrip_loader.start()
+        self.filmstrip_loader = None
+        self._load_filmstrip_window(self.controller.index)
 
         self.filmstrip.viewport_changed.emit()
         # Defer selection sync to ensure the view has updated its layout
         # and bounds, fixing issues where the wrong item seems selected or scrolled to.
         QTimer.singleShot(
             0, lambda: self.sync_filmstrip_selection(self.controller.index))
+
+    def _filmstrip_load_radius(self):
+        """Rows loaded on each side, so that the window fits in memory."""
+        side = max(self.filmstrip.iconSize().width(),
+                   self.filmstrip.iconSize().height(), 1)
+        per_icon = side * side * 4
+        fitting = self.filmstrip.model().max_bytes // (3 * per_icon)
+        return max(1, min(FILMSTRIP_LOAD_RADIUS, fitting))
+
+    def _filmstrip_center(self):
+        """Row at the middle of the visible filmstrip, or None."""
+        viewport = self.filmstrip.viewport()
+        if not viewport.isVisible():
+            return None
+        index = self.filmstrip.indexAt(viewport.rect().center())
+        return index.row() if index.isValid() else None
+
+    def _load_filmstrip_window(self, center=None):
+        """Load the unloaded thumbnails near ``center``.
+
+        A running loader is only retargeted; when it ends, loading resumes
+        around the new position if it moved. Without a center, the middle
+        of the visible filmstrip, or else the current image, is used.
+        """
+        if self.filmstrip.isHidden() or not self.controller:
+            return
+        if center is None:
+            center = self._filmstrip_center()
+            if center is None:
+                center = self.controller.index
+        loader = self.filmstrip_loader
+        radius = self._filmstrip_load_radius()
+        self._filmstrip_window = (center - radius, center + radius)
+        if loader is not None and loader.isRunning():
+            loader.set_target_index(center)
+            return
+        if loader is not None and loader.center == center:
+            # Already loaded around here; rows that failed are not retried.
+            return
+        model = self.filmstrip.model()
+        items = model.unloaded_rows(center - radius, center + radius)
+        if not items:
+            return
+        loader = FilmstripLoader(
+            self.cache, items, self.filmstrip.iconSize().width(), radius)
+        loader.center = center
+        loader.set_target_index(center)
+        loader.thumbnail_loaded.connect(self._on_filmstrip_thumb_loaded)
+        loader.finished.connect(self._on_filmstrip_loader_finished)
+        self.filmstrip_loader = loader
+        loader.start()
+
+    @Slot()
+    def _on_filmstrip_loader_finished(self):
+        loader = self.sender()
+        if loader is None or loader is not self.filmstrip_loader:
+            return
+        # Loading continues around where the user moved meanwhile.
+        if loader.target_index != loader.center:
+            self._load_filmstrip_window(loader.target_index)
 
     @Slot(int, str, QImage)
     def _on_filmstrip_thumb_loaded(self, index, path, image):
@@ -2435,7 +2546,9 @@ class ImageViewer(QWidget):
     @Slot(str, int)
     def _on_filmstrip_cache_loaded(self, path, _size):
         model = self.filmstrip.model()
-        if not model.has_path(path):
+        first, last = self._filmstrip_window
+        # Thumbnails generated far away would only push out the nearby ones.
+        if not any(first <= row <= last for row in model.rows_of(path)):
             return
         result = self.cache.get_thumbnail(
             path, self.filmstrip.iconSize().width(), async_load=True)
@@ -2472,9 +2585,8 @@ class ImageViewer(QWidget):
             self.filmstrip.setCurrentIndex(model_index)
             self.filmstrip.scrollTo(model_index, QAbstractItemView.PositionAtCenter)
 
-            # Update loader priority if running
-            if self.filmstrip_loader and self.filmstrip_loader.isRunning():
-                self.filmstrip_loader.set_target_index(index)
+            # Load the thumbnails around the new position first.
+            self._load_filmstrip_window(index)
 
     def on_filmstrip_clicked(self, model_index):
         """

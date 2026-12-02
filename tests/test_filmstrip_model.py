@@ -87,3 +87,37 @@ def test_appended_repeated_path_shares_its_thumbnail(qapp):
 
     assert model.is_loaded(0) and model.is_loaded(2) and not model.is_loaded(1)
     assert _color(model, 2) == Qt.red
+
+
+def test_thumbnail_memory_is_bounded_least_recently_shown_first(qapp):
+    model = FilmstripModel(QIcon())
+    model.set_paths(["/a", "/b", "/c", "/d"])
+    per_image = _image(Qt.red).sizeInBytes()
+    model.max_bytes = 3 * per_image
+    evicted = []
+    model.dataChanged.connect(
+        lambda first, _last, _roles: evicted.append(first.row())
+        if not model.is_loaded(first.row()) else None)
+    for path in ("/a", "/b", "/c"):
+        model.set_thumbnail(path, _image(Qt.red))
+    # Painting /a makes it recent, so /b is dropped for /d.
+    model.index(0, 0).data(Qt.DecorationRole)
+    model.set_thumbnail("/d", _image(Qt.blue))
+
+    assert model.icon_bytes == 3 * per_image
+    assert [model.is_loaded(row) for row in range(4)] == [True, False, True, True]
+    assert evicted == [1]
+    assert model.unloaded_rows() == [(1, "/b")]
+    model.discard_thumbnail("/a")
+    assert model.icon_bytes == 2 * per_image
+    model.set_paths(["/d"])
+    assert model.icon_bytes == per_image
+
+
+def test_unloaded_rows_can_be_limited_to_a_range(qapp):
+    model = FilmstripModel(QIcon())
+    model.set_paths([f"/{n}" for n in range(10)])
+    model.set_thumbnail("/4", _image(Qt.red))
+    assert model.unloaded_rows(3, 5) == [(3, "/3"), (5, "/5")]
+    assert model.unloaded_rows(-5, 1) == [(0, "/0"), (1, "/1")]
+    assert model.unloaded_rows(8, 50) == [(8, "/8"), (9, "/9")]
