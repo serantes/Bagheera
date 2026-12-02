@@ -279,6 +279,42 @@ def _notify_region_browser(window, method, *args):
     return None
 
 
+def _queue_moved_file(window, old_path, new_path):
+    """Remember a moved file for the reference faces and the duplicate cache.
+
+    Chained moves (A to B, then B to C) are merged into one (A to C). See
+    _flush_moved_files.
+    """
+    moves = getattr(window, "_pending_moves", None)
+    if moves is None:
+        moves = window._pending_moves = {}
+    for source, target in moves.items():
+        if target == old_path:
+            moves[source] = new_path
+            return
+    moves[old_path] = new_path
+
+
+def _flush_moved_files(window):
+    """Update the reference faces and duplicate cache of the moved files.
+
+    Both find the records of a file by reading their whole database, so the
+    moves are applied together: an external bulk rename sends one event per
+    file, and one database pass per file kept the interface busy.
+    """
+    moves = getattr(window, "_pending_moves", None)
+    if not moves:
+        return
+    window._pending_moves = {}
+    relocate_face_sources(moves)
+    duplicate_cache = getattr(window, "duplicate_cache", None)
+    if duplicate_cache:
+        try:
+            duplicate_cache.rename_entries(moves)
+        except Exception:
+            logger.exception("Could not move the duplicate cache entries")
+
+
 def _get_item_data(window, path):
     """The found_items_data tuple for `path`, or None."""
     index = _find_item_data_index(window, path)
@@ -1962,6 +1998,10 @@ class MainWindow(QMainWindow):
         self._rename_rebuild_timer.setInterval(100)
         self._rename_rebuild_timer.timeout.connect(
             lambda: self.rebuild_view(full_reset=False))
+        # Moved files waiting for _flush_moved_files (external renames).
+        self._pending_moves = {}
+        self._rename_rebuild_timer.timeout.connect(
+            lambda: _flush_moved_files(self))
         self._pending_fs_modified = set()
         self._fs_modified_timer = QTimer(self)
         self._fs_modified_timer.setSingleShot(True)
@@ -3722,6 +3762,9 @@ class MainWindow(QMainWindow):
         self._thumbnail_priority_timer.stop()
         if hasattr(self, "_section_scrubber_timer"):
             self._section_scrubber_timer.stop()
+        if hasattr(self, "_rename_rebuild_timer"):
+            self._rename_rebuild_timer.stop()
+        _flush_moved_files(self)
 
         # Close all viewers first to stop their preloader threads
         self.close_all_viewers()
@@ -4348,6 +4391,8 @@ class MainWindow(QMainWindow):
         if not paths:
             return
 
+        # Pending moves first: a renamed file may be the one deleted.
+        _flush_moved_files(self)
         # The faces recognized from these images can no longer be checked.
         remove_face_sources(paths)
 
@@ -4381,9 +4426,15 @@ class MainWindow(QMainWindow):
             self.thumbnail_model.removeRows(rows[end - 1], end - position)
             position = end
 
+        if self.duplicate_cache:
+            # The files are already gone, so their identities come from the
+            # thumbnail list (the cache looks the others up by path).
+            identities = dict.fromkeys(paths)
+            for item in self.found_items_data:
+                if item[0] in identities and len(item) > 6:
+                    identities[item[0]] = (item[6], item[5])
+            self.duplicate_cache.forget_files(identities)
         for path in paths:
-            if self.duplicate_cache:
-                self.duplicate_cache.remove_hash_for_path(path)
             self._known_paths.discard(path)
             # Also drops the path from the tag and name filter indexes.
             self.proxy_model.remove_from_cache(path)
@@ -4521,7 +4572,7 @@ class MainWindow(QMainWindow):
                 try:
                     shutil.move(path, new_path)
                     moved_count += 1
-                    relocate_face_sources({path: new_path})
+                    _queue_moved_file(self, path, new_path)
 
                     # Notify open viewers of the deletion
                     for w in QApplication.topLevelWidgets():
@@ -4561,6 +4612,7 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"), i18nc("@info", "Could not move file: %1", e))
         finally:
+            _flush_moved_files(self)
             self.thumbnail_view.setUpdatesEnabled(True)
             self.rebuild_view()
             if moved_count > 0:
@@ -8854,7 +8906,7 @@ class MainWindow(QMainWindow):
 
         if is_old_img and is_new_img:
             if old_path in self._known_paths:
-                self.propagate_rename(old_path, new_path)
+                self.propagate_rename(old_path, new_path, defer=True)
             else:
                 self.on_fs_file_created(new_path)
         elif is_old_img:
@@ -8997,11 +9049,22 @@ class MainWindow(QMainWindow):
         # might not be emitted for every item inside.
         self.on_fs_directory_modified(new_path)
 
-    def propagate_rename(self, old_path, new_path, source_viewer=None):
-        """Propagates a file rename across the application."""
+    def propagate_rename(self, old_path, new_path, source_viewer=None,
+                         defer=False):
+        """Propagates a file rename across the application.
+
+        Args:
+            old_path (str): The path before the rename (no longer on disk).
+            new_path (str): The new path.
+            source_viewer (ImageViewer | None): The viewer that renamed it.
+            defer (bool): Update the reference faces and the duplicate cache
+                with the next moves (external renames come one by one).
+        """
         old_path = os.path.abspath(old_path)
         new_path = os.path.abspath(new_path)
-        relocate_face_sources({old_path: new_path})
+        _queue_moved_file(self, old_path, new_path)
+        if not defer:
+            _flush_moved_files(self)
 
         self._visible_paths_cache = None
         # Update found_items_data to ensure consistency on future rebuilds
@@ -9018,8 +9081,6 @@ class MainWindow(QMainWindow):
             self._known_paths.add(new_path)
 
             # Clean up group cache since the key (path) has changed
-            if self.duplicate_cache:
-                self.duplicate_cache.rename_entry(old_path, new_path)
             cache_key = (old_path, item_data[2], item_data[4])
             if cache_key in self._group_info_cache:
                 del self._group_info_cache[cache_key]

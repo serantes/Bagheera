@@ -1360,6 +1360,123 @@ class DuplicateCache(QObject):
                 dev_id, inode_key_bytes, self._pending_db)
         return True
 
+    def _identities_by_path(self, paths):
+        """Find the stored identities of paths that no longer exist.
+
+        The in-memory cache is looked at first; the hash database is read
+        once for the remaining paths.
+
+        Args:
+            paths (set[str]): Normalized absolute paths.
+
+        Returns:
+            dict[str, tuple[int, bytes]]: Path to ``(dev, inode bytes)``.
+        """
+        found = {}
+        with QReadLocker(self._hash_cache_lock):
+            for identity, entry in self._hash_cache.items():
+                if entry and entry[2] in paths:
+                    found[entry[2]] = identity
+        missing = paths - set(found)
+        if not missing or not self._lmdb_env or self._hash_db is None:
+            return found
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                for key, value in txn.cursor(db=self._hash_db):
+                    try:
+                        path = self._hash_entry_path(value)
+                        if path is None:
+                            continue
+                        path = os.path.abspath(os.path.normpath(path))
+                        if path not in missing:
+                            continue
+                        dev, inode_hex = bytes(key).decode('ascii').rsplit('-', 1)
+                        found[path] = (int(dev), bytes.fromhex(inode_hex))
+                    except (ValueError, UnicodeDecodeError):
+                        continue
+                    missing.discard(path)
+                    if not missing:
+                        break
+        return found
+
+    def forget_files(self, files):
+        """Remove the entries of files the application deleted.
+
+        It is called after the deletion, so the identity of a file cannot be
+        read from it: the caller gives it when known (the thumbnail list keeps
+        it), and it is looked up by path otherwise. The hash entries, their
+        reverse index entries and the pending and ignored pairs of the files
+        are removed in a single transaction. An entry whose stored path is not
+        the deleted one (its inode was reused by another file) is kept.
+
+        Args:
+            files (Mapping[str, tuple | None]): Deleted path to its
+                ``(st_dev, st_ino)`` identity (the inode as an integer or as
+                its packed bytes), or ``None`` when unknown.
+
+        Returns:
+            int: Number of removed hash entries.
+        """
+        if not files or not self._lmdb_env or self._hash_db is None:
+            return 0
+        identities = {}
+        unknown = set()
+        for path, identity in files.items():
+            path = os.path.abspath(os.path.normpath(path))
+            if identity and identity[0] and identity[1] is not None:
+                dev, inode = identity[0], identity[1]
+                if isinstance(inode, int):
+                    inode = struct.pack('Q', inode)
+                identities[path] = (int(dev), bytes(inode))
+            else:
+                unknown.add(path)
+        if unknown:
+            identities.update(self._identities_by_path(unknown))
+        if not identities:
+            return 0
+
+        removed = []
+        file_ids = set()
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                for path, (dev, inode) in identities.items():
+                    key = self._get_lmdb_key(dev, inode)
+                    value = txn.get(key, db=self._hash_db)
+                    if value is None:
+                        file_ids.add(key)  # Pairs may exist without a hash.
+                        continue
+                    try:
+                        stored = self._hash_entry_path(value)
+                        if stored is not None and \
+                                os.path.abspath(os.path.normpath(stored)) != path:
+                            continue  # The inode now belongs to another file.
+                        hash_str = bytes(value).decode('utf-8').split('|', 1)[0]
+                        txn.delete(self._hash_str_to_bytes(hash_str), key,
+                                   db=self._hash_to_files_db)
+                    except (ValueError, UnicodeDecodeError):
+                        pass  # Corrupted entry: only the entry is removed.
+                    txn.delete(key, db=self._hash_db)
+                    file_ids.add(key)
+                    removed.append((dev, inode))
+                if self._pending_db is not None:
+                    self._remove_pending_for_identities(txn, file_ids)
+                if self._exceptions_db is not None:
+                    doomed = []
+                    for key in txn.cursor(db=self._exceptions_db).iternext(
+                            values=False):
+                        parts = bytes(key).split(b'-')
+                        if len(parts) == 4 and (
+                                b'-'.join(parts[:2]) in file_ids or
+                                b'-'.join(parts[2:]) in file_ids):
+                            doomed.append(bytes(key))
+                    for key in doomed:
+                        txn.delete(key, db=self._exceptions_db)
+        if removed:
+            with QWriteLocker(self._hash_cache_lock):
+                for identity in removed:
+                    self._hash_cache.pop(identity, None)
+        return len(removed)
+
     def _get_pair_lmdb_key_from_ids(self, dev1, inode1, dev2, inode2):
         # Ensure canonical order for exception keys
         key_parts = sorted([f"{dev1}-{inode1.hex()}", f"{dev2}-{inode2.hex()}"])
@@ -2278,83 +2395,105 @@ class DuplicateCache(QObject):
         return all_hashes
 
     def rename_entry(self, old_path, new_path):
+        """Follow a file that the application renamed or moved.
+
+        See rename_entries.
+
+        Args:
+            old_path (str): The path before the move (it no longer exists).
+            new_path (str): The current path.
+
+        Returns:
+            bool: True when the entry now has the new path.
         """
-        Updates the cache entry for a file that has been renamed or moved.
-        This involves deleting the old (dev, inode) entry and adding a new one
-        with the new (dev, inode) and path, preserving the hash value.
+        return self.rename_entries({old_path: new_path}) == 1
+
+    def rename_entries(self, moves):
+        """Follow files that the application renamed or moved.
+
+        It is called after the moves, when only the new paths exist. A move
+        within a file system keeps the inode, so the entry of the new
+        identity is the one of the old path: its path is updated, and so are
+        the paths stored in the pending and ignored pairs (their keys are
+        identities and stay valid). Every file is updated in a single
+        transaction. After a move to another file system the file is a new
+        one: the next detection hashes it, and the hashes maintenance removes
+        the entry of the old path.
+
+        Args:
+            moves (Mapping[str, str]): Old path to new path.
+
+        Returns:
+            int: Number of entries that now have their new path.
         """
-        old_dev, old_inode_key_bytes = self._get_inode_info(old_path)
-        new_dev, new_inode_key_bytes = self._get_inode_info(new_path)
+        if not moves or not self._lmdb_env or self._hash_db is None:
+            return 0
+        # file id -> (dev, inode, hash, mtime, old path, new path)
+        renamed = {}
+        for old_path, new_path in moves.items():
+            old_path = os.path.abspath(os.path.normpath(old_path))
+            new_path = os.path.abspath(os.path.normpath(new_path))
+            if old_path == new_path:
+                continue
+            dev, inode = self._get_inode_info(new_path)
+            if not inode:
+                continue
+            hash_value, mtime, stored_path = self.get_hash_and_path(dev, inode)
+            if hash_value and stored_path == old_path:
+                renamed[self._get_lmdb_key(dev, inode)] = (
+                    dev, inode, hash_value, mtime, old_path, new_path)
+        if not renamed:
+            return 0
 
-        if not old_inode_key_bytes or not new_inode_key_bytes or not self._lmdb_env:
-            return False
-
-        # If the (dev, inode) pair is the same, only the path in the value needs
-        # updating.
-        # This happens if the file is renamed within the same filesystem.
-        if (old_dev, old_inode_key_bytes) == (new_dev, new_inode_key_bytes):
-            hash_value, mtime, _ = self.get_hash_and_path(old_dev, old_inode_key_bytes)
-            if hash_value:  # noqa: E501
-
-                self.add_hash_for_path(new_path, hash_value, mtime)
-                self._update_pair_paths(old_path, new_path, self._pending_db)
-                self._update_pair_paths(old_path, new_path, self._exceptions_db)
-                return True
-            return False
-
-        # If (dev, inode) changed (cross-filesystem move), we need to:
-        # 1. Get the hash from the old entry.
-        # 2. Remove the old entry.
-        # 3. Add a new entry with the new (dev, inode) and path, using the old hash.
-        hash_value, mtime, _ = self.get_hash_and_path(old_dev, old_inode_key_bytes)
-        if hash_value:
-            # Avoid deleting relationships when renaming (only update path)
-            # Avoid deleting relationships when renaming (only update path)
-            self.remove_hash_for_path(old_path, clear_relationships=False)
-            # Adds new (dev, inode) entry
-            self.add_hash_for_path(new_path, hash_value, mtime)
-            self._update_pair_paths(old_path, new_path, self._pending_db)
-            self._update_pair_paths(old_path, new_path, self._exceptions_db)
-            return True
-        return False
-
-    def _update_pair_paths(self, old_path, new_path, db_handle):
-        """Updates stored paths in a pair-based DB value when a file is renamed."""
-        if not self._lmdb_env or db_handle is None:
-            return
-
-        # Optimization: Pre-calculate the inode ID to filter keys during iteration.
-        # Scanning only keys is much faster than retrieving associated values from disk.
-        # Scanning only keys is much faster than retrieving associated values from disk.
-        dev, ino = self._get_inode_info(old_path)
-        if not ino:
-            return
-        file_id_bytes = f"{dev}-{ino.hex()}".encode('utf-8')
-
+        paths = {file_id: entry[4:] for file_id, entry in renamed.items()}
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=True) as txn:
-                cursor = txn.cursor(db=db_handle)
-                # iternext(values=False) iterates only the index keys, avoiding
-                # unnecessary I/O.
-                for key in cursor.iternext(values=False):  # noqa: E501
+                for file_id, entry in renamed.items():
+                    hash_value, mtime, new_path = entry[2], entry[3], entry[5]
+                    # Same hash: the reverse index and BK-tree stay valid.
+                    txn.put(file_id,
+                            f"{hash_value}|{mtime}|{new_path}".encode('utf-8'),
+                            db=self._hash_db)
+                for db_handle in (self._pending_db, self._exceptions_db):
+                    if db_handle is not None:
+                        self._rename_pair_paths_locked(txn, db_handle, paths)
+        with QWriteLocker(self._hash_cache_lock):
+            for dev, inode, hash_value, mtime, _old, new_path in \
+                    renamed.values():
+                self._hash_cache[(dev, inode)] = (hash_value, mtime, new_path)
+        return len(renamed)
 
-                    if file_id_bytes in key:
-                        value_bytes = txn.get(key, db=db_handle)
-                        if not value_bytes:
-                            continue
+    @staticmethod
+    def _rename_pair_paths_locked(txn, db_handle, paths):
+        """Replace the paths stored in the pairs of some file identities.
 
-                        val_str = value_bytes.decode('utf-8')
-                        parts = val_str.split('|')  # noqa: E501
+        The caller holds ``_db_lock`` and the write transaction ``txn``.
 
-                        if len(parts) >= 2:
-                            p1, p2 = parts[0], parts[1]  # noqa: E501
-                            if p1 == old_path or p2 == old_path:
-                                # Update only the path that changed
-                                parts[0] = new_path if p1 == old_path else p1
-                                parts[1] = new_path if p2 == old_path else p2
-                                txn.put(key,
-                                        "|".join(parts).encode('utf-8'),
-                                        db=db_handle)
+        Args:
+            txn (lmdb.Transaction): Write transaction.
+            db_handle: The pending or exceptions database.
+            paths (dict[bytes, tuple[str, str]]): ``"<dev>-<inode hex>"`` of
+                each file to its old and new path.
+        """
+        keys = []
+        for key in txn.cursor(db=db_handle).iternext(values=False):
+            parts = bytes(key).split(b'-')
+            if len(parts) == 4 and (b'-'.join(parts[:2]) in paths or
+                                    b'-'.join(parts[2:]) in paths):
+                keys.append(bytes(key))
+        replacements = dict(paths.values())
+        for key in keys:
+            value_bytes = txn.get(key, db=db_handle)
+            if not value_bytes:
+                continue
+            try:
+                parts = bytes(value_bytes).decode('utf-8').split('|')
+            except UnicodeDecodeError:
+                continue
+            if len(parts) < 2 or not replacements.keys() & set(parts[:2]):
+                continue
+            parts[:2] = [replacements.get(part, part) for part in parts[:2]]
+            txn.put(key, "|".join(parts).encode('utf-8'), db=db_handle)
 
 
 class HashesMaintenance(QThread):
