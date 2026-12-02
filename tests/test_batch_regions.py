@@ -3,13 +3,14 @@ from types import SimpleNamespace
 from threading import Event
 
 import pytest
+import numpy as np
 from PySide6.QtCore import QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
 
 from bagheeraview.core import batchregions
 from bagheeraview.core.app import MainWindow
-from bagheeraview.core import imagecontroller, widgets
+from bagheeraview.core import imagecontroller, modeldownload, personrecognition, widgets
 from bagheeraview.core import xmpmanager
 from bagheeraview.core.constants import ITEM_TYPE_ROLE, PATH_ROLE
 from bagheeraview.core.i18n import i18nc
@@ -53,6 +54,13 @@ def wait_for_listing(dialog):
         QApplication.processEvents()
         time.sleep(0.01)
     assert not dialog.is_listing()
+
+
+def wait_for_event(event, timeout=2):
+    deadline = time.monotonic() + timeout
+    while not event.is_set() and time.monotonic() < deadline:
+        QTest.qWait(10)
+    return event.is_set()
 
 
 def test_scope_count_uses_visible_thumbnails_or_library(window, tmp_path,
@@ -294,9 +302,9 @@ def test_batch_runs_detection_and_completes(window, monkeypatch):
     monkeypatch.setattr(batchregions.XmpManager, "load_regions",
                         lambda _path, strict=False: [])
     monkeypatch.setattr(batchregions.ImageController, "detect_faces",
-                        lambda self, strict=False: [face()])
+                        lambda self, strict=False, should_stop=None: [face()])
     monkeypatch.setattr(batchregions, "extract_face_encodings",
-                        lambda _path, regions: [[42] for _ in regions])
+                        lambda _path, regions, should_stop=None: [[42] for _ in regions])
     saved = []
     monkeypatch.setattr(dialog, "save_detections",
                         lambda path, regions, encodings: saved.append(
@@ -351,7 +359,7 @@ def test_batch_snapshots_current_view_until_processing_finishes(window, monkeypa
                         lambda _path, strict=False: [])
     started, release = Event(), Event()
 
-    def detect(_self, strict=False):
+    def detect(_self, strict=False, should_stop=None):
         started.set()
         release.wait(5)
         return [face()]
@@ -403,18 +411,22 @@ def test_manual_face_name_is_recorded_for_recognition(window, monkeypatch):
 def test_cancel_waits_for_current_detection_without_saving(window, monkeypatch):
     dialog = batchregions.BatchRegionsDialog(window)
     dialog.tag_edit.setText("People/Forced")
+    monkeypatch.setitem(batchregions.APP_CONFIG, "person_recognition_enabled", True)
     monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["face_recognition"])
     monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
     monkeypatch.setattr(batchregions.XmpManager, "load_regions",
                         lambda _path, strict=False: [])
     started, release = Event(), Event()
 
-    def detect(_self, strict=False):
+    def detect(_self, strict=False, should_stop=None):
         started.set()
         release.wait(5)
         return [face()]
 
     monkeypatch.setattr(batchregions.ImageController, "detect_faces", detect)
+    encoded = []
+    monkeypatch.setattr(batchregions, "extract_face_encodings",
+                        lambda *_args: encoded.append(True))
     saved = []
     monkeypatch.setattr(dialog, "save_detections",
                         lambda *args: saved.append(args))
@@ -432,7 +444,507 @@ def test_cancel_waits_for_current_detection_without_saving(window, monkeypatch):
     assert not dialog.running
     assert dialog.result() == QDialog.Rejected
     assert saved == []
+    assert encoded == []
     assert dialog.tag_button.isEnabled()
+
+
+@pytest.mark.parametrize("action", ["reject", "close", "shutdown"])
+def test_cancel_does_not_wait_for_blocked_xmp_read(window, monkeypatch, action):
+    dialog = batchregions.BatchRegionsDialog(window)
+    dialog.show()
+    monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["face_recognition"])
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+    started, release, read_finished = Event(), Event(), Event()
+    detected, saved = [], []
+
+    def load_regions(_path, strict=False):
+        started.set()
+        release.wait(5)
+        read_finished.set()
+        return []
+
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions", load_regions)
+    monkeypatch.setattr(batchregions.ImageController, "detect_faces",
+                        lambda *_args, **_kwargs: detected.append(True) or [face()])
+    monkeypatch.setattr(dialog, "save_detections",
+                        lambda *_args: saved.append(True))
+    dialog.start()
+    try:
+        assert started.wait(2)
+        before = time.monotonic()
+        if action == "shutdown":
+            dialog.stop()
+        else:
+            getattr(dialog, action)()
+        while dialog.running and time.monotonic() - before < 1:
+            QTest.qWait(10)
+        assert time.monotonic() - before < 1
+        assert not dialog.running
+        assert dialog.controller is None
+        assert not read_finished.is_set()
+        assert dialog.result() == QDialog.Rejected
+
+        release.set()
+        assert read_finished.wait(2)
+        QTest.qWait(20)
+        assert detected == []
+        assert saved == []
+    finally:
+        release.set()
+        if dialog.worker is not None and dialog.worker.isRunning():
+            dialog.worker.wait(6000)
+        QApplication.processEvents()
+        if dialog.controller is not None:
+            dialog.finish()
+
+
+def test_shutdown_does_not_wait_for_blocked_encoding_image_read(window, monkeypatch):
+    from PIL import Image
+
+    dialog = batchregions.BatchRegionsDialog(window)
+    monkeypatch.setitem(batchregions.APP_CONFIG, "person_recognition_enabled", True)
+    monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["face_recognition"])
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions",
+                        lambda _path, strict=False: [])
+    monkeypatch.setattr(batchregions.ImageController, "detect_faces",
+                        lambda *_args, **_kwargs: [face()])
+    started, release, read_finished = Event(), Event(), Event()
+    encoded, saved = [], []
+
+    def read_image(_path):
+        started.set()
+        release.wait(5)
+        read_finished.set()
+        return Image.new("RGB", (10, 10))
+
+    monkeypatch.setattr(personrecognition, "_read_encoding_image", read_image)
+    monkeypatch.setattr(personrecognition, "_encode_face_region",
+                        lambda *_args: encoded.append(True))
+    monkeypatch.setattr(dialog, "save_detections",
+                        lambda *_args: saved.append(True))
+    dialog.start()
+    try:
+        assert started.wait(2)
+        before = time.monotonic()
+        dialog.stop()
+        while dialog.running and time.monotonic() - before < 1:
+            QTest.qWait(10)
+        assert time.monotonic() - before < 1
+        assert not dialog.running
+        assert dialog.controller is None
+        assert not read_finished.is_set()
+        release.set()
+        assert read_finished.wait(2)
+        QTest.qWait(20)
+        assert encoded == []
+        assert saved == []
+    finally:
+        release.set()
+        if dialog.worker is not None and dialog.worker.isRunning():
+            dialog.worker.wait(6000)
+        QApplication.processEvents()
+        if dialog.controller is not None:
+            dialog.finish()
+
+
+@pytest.mark.parametrize("engine", ["face_recognition", "mediapipe_face", "mediapipe_pet"])
+def test_shutdown_does_not_wait_for_blocked_detector_image_read(window, monkeypatch, engine):
+    dialog = batchregions.BatchRegionsDialog(window)
+    monkeypatch.setitem(batchregions.APP_CONFIG, "person_recognition_enabled", False)
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions",
+                        lambda _path, strict=False: [])
+    monkeypatch.setattr(modeldownload, "model_is_valid", lambda *_args: True)
+    started, release, read_finished = Event(), Event(), Event()
+    inferred, saved = [], []
+
+    def read_image(_path):
+        started.set()
+        release.wait(5)
+        read_finished.set()
+        return np.zeros((200, 200, 3)) if engine == "face_recognition" else object()
+
+    if engine == "face_recognition":
+        monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", [engine])
+        monkeypatch.setattr(imagecontroller, "AVAILABLE_FACE_ENGINES", [engine])
+        monkeypatch.setattr(imagecontroller, "_get_face_recognition",
+                            lambda: SimpleNamespace(
+                                face_locations=lambda *_args, **_kwargs: inferred.append(True) or []))
+        monkeypatch.setattr(imagecontroller, "load_oriented_rgb", read_image)
+    else:
+        region_type = "Pet" if engine == "mediapipe_pet" else "Face"
+        if region_type == "Pet":
+            dialog.region_combo.setCurrentIndex(dialog.region_combo.findData("Pet"))
+            dialog.tag_edit.setText("Pets/Cat")
+            monkeypatch.setattr(batchregions, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+            monkeypatch.setattr(imagecontroller, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+        else:
+            monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+            monkeypatch.setattr(imagecontroller, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+        monkeypatch.setitem(batchregions.APP_CONFIG,
+                            "pet_detection_engine" if region_type == "Pet"
+                            else "face_detection_engine", "mediapipe")
+        factory = SimpleNamespace(
+            BaseOptions=lambda **_kwargs: object())
+        vision = SimpleNamespace(
+            FaceDetectorOptions=lambda **_kwargs: object(),
+            ObjectDetectorOptions=lambda **_kwargs: object(),
+            FaceDetector=object(), ObjectDetector=object())
+        monkeypatch.setattr(imagecontroller, "_get_mediapipe",
+                            lambda: (object(), factory, vision))
+        detector = SimpleNamespace(detect=lambda _image: inferred.append(True))
+        monkeypatch.setattr(imagecontroller, "_cached_detector",
+                            lambda *_args: detector)
+        monkeypatch.setattr(imagecontroller, "_load_mp_image", read_image)
+    monkeypatch.setattr(dialog, "save_detections",
+                        lambda *_args: saved.append(True))
+    dialog.start()
+    try:
+        assert wait_for_event(started)
+        before = time.monotonic()
+        dialog.stop()
+        while dialog.running and time.monotonic() - before < 1:
+            QTest.qWait(10)
+        assert time.monotonic() - before < 1
+        assert not dialog.running
+        assert dialog.controller is None
+        assert not read_finished.is_set()
+        release.set()
+        assert read_finished.wait(2)
+        QTest.qWait(20)
+        assert inferred == []
+        assert saved == []
+    finally:
+        release.set()
+        if dialog.worker is not None and dialog.worker.isRunning():
+            dialog.worker.wait(6000)
+        QApplication.processEvents()
+        if dialog.controller is not None:
+            dialog.finish()
+
+
+@pytest.mark.parametrize("region_type", ["Face", "Pet"])
+def test_shutdown_does_not_wait_for_blocked_detector_model_validation(
+        window, monkeypatch, region_type):
+    dialog = batchregions.BatchRegionsDialog(window)
+    monkeypatch.setitem(batchregions.APP_CONFIG, "person_recognition_enabled", False)
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions",
+                        lambda _path, strict=False: [])
+    if region_type == "Pet":
+        dialog.region_combo.setCurrentIndex(dialog.region_combo.findData("Pet"))
+        dialog.tag_edit.setText("Pets/Cat")
+        monkeypatch.setattr(batchregions, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+        monkeypatch.setattr(imagecontroller, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+    else:
+        monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+        monkeypatch.setattr(imagecontroller, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+    monkeypatch.setitem(batchregions.APP_CONFIG,
+                        "pet_detection_engine" if region_type == "Pet"
+                        else "face_detection_engine", "mediapipe")
+    monkeypatch.setattr(imagecontroller, "_get_mediapipe",
+                        lambda: (object(), object(), object()))
+    started, release, validation_finished = Event(), Event(), Event()
+    created, saved, errors = [], [], []
+    calls = []
+
+    def validate(*_args):
+        calls.append(True)
+        if len(calls) == 1:
+            return True
+        started.set()
+        release.wait(5)
+        validation_finished.set()
+        return True
+
+    monkeypatch.setattr(modeldownload, "model_is_valid", validate)
+    monkeypatch.setattr(imagecontroller, "_cached_detector",
+                        lambda *_args: created.append(True))
+    monkeypatch.setattr(dialog, "save_detections",
+                        lambda *_args: saved.append(True))
+    monkeypatch.setattr(QMessageBox, "critical",
+                        lambda *_args: errors.append(_args))
+    dialog.start()
+    try:
+        assert wait_for_event(started)
+        before = time.monotonic()
+        dialog.stop()
+        while dialog.running and time.monotonic() - before < 1:
+            QTest.qWait(10)
+        assert time.monotonic() - before < 1
+        assert not dialog.running
+        assert dialog.controller is None
+        assert not validation_finished.is_set()
+        release.set()
+        assert validation_finished.wait(2)
+        QTest.qWait(20)
+        assert created == []
+        assert saved == []
+        assert errors == []
+    finally:
+        release.set()
+        if dialog.worker is not None and dialog.worker.isRunning():
+            dialog.worker.wait(6000)
+        QApplication.processEvents()
+        if dialog.controller is not None:
+            dialog.finish()
+
+
+@pytest.mark.parametrize("region_type", ["Face", "Pet"])
+@pytest.mark.parametrize("action", ["reject", "close", "shutdown"])
+def test_initial_model_validation_can_be_cancelled(
+        window, monkeypatch, region_type, action):
+    dialog = batchregions.BatchRegionsDialog(window)
+    dialog.show()
+    if region_type == "Pet":
+        dialog.region_combo.setCurrentIndex(dialog.region_combo.findData("Pet"))
+        dialog.tag_edit.setText("Pets/Cat")
+        monkeypatch.setattr(batchregions, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+    else:
+        monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+    started, release, validation_finished, responsive = Event(), Event(), Event(), Event()
+    calls, detected, warnings = [], [], []
+
+    def validate(*_args):
+        calls.append(True)
+        started.set()
+        release.wait(5)
+        validation_finished.set()
+        return True
+
+    monkeypatch.setattr(modeldownload, "model_is_valid", validate)
+    monkeypatch.setattr(batchregions.ImageController, "detect_faces",
+                        lambda *_args, **_kwargs: detected.append(True))
+    monkeypatch.setattr(batchregions.ImageController, "detect_pets",
+                        lambda *_args, **_kwargs: detected.append(True))
+    monkeypatch.setattr(QMessageBox, "warning",
+                        lambda *_args: warnings.append(_args))
+    monkeypatch.setattr(QMessageBox, "critical",
+                        lambda *_args: warnings.append(_args))
+    before = time.monotonic()
+    dialog.start()
+    try:
+        assert time.monotonic() - before < 1
+        assert started.wait(2)
+        assert dialog.running
+        assert dialog.controller is None
+        assert not dialog.accept_button.isEnabled()
+        assert not dialog.region_combo.isEnabled()
+        dialog.start()
+        assert len(calls) == 1
+        QTimer.singleShot(0, responsive.set)
+        assert wait_for_event(responsive)
+
+        before = time.monotonic()
+        if action == "shutdown":
+            dialog.stop()
+        else:
+            getattr(dialog, action)()
+        while dialog.running and time.monotonic() - before < 1:
+            QTest.qWait(10)
+        assert time.monotonic() - before < 1
+        assert not dialog.running
+        assert dialog.controller is None
+        assert dialog.result() == QDialog.Rejected
+        assert not validation_finished.is_set()
+        release.set()
+        assert validation_finished.wait(2)
+        QTest.qWait(20)
+        assert detected == []
+        assert warnings == []
+    finally:
+        release.set()
+        if dialog.worker is not None and dialog.worker.isRunning():
+            dialog.worker.wait(6000)
+        QApplication.processEvents()
+        if dialog.controller is not None:
+            dialog.finish()
+
+
+@pytest.mark.parametrize("region_type", ["Face", "Pet"])
+@pytest.mark.parametrize("result", [False, OSError("model read failed")])
+def test_initial_model_validation_reports_failure_and_reenables_dialog(
+        window, monkeypatch, region_type, result):
+    dialog = batchregions.BatchRegionsDialog(window)
+    dialog.show()
+    if region_type == "Pet":
+        dialog.region_combo.setCurrentIndex(dialog.region_combo.findData("Pet"))
+        dialog.tag_edit.setText("Pets/Cat")
+        monkeypatch.setattr(batchregions, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+    else:
+        monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+
+    def validate(*_args):
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(modeldownload, "model_is_valid", validate)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        lambda *_args: warnings.append(_args[-1]))
+    dialog.start()
+    for _ in range(200):
+        if not dialog.running:
+            break
+        QTest.qWait(10)
+    assert not dialog.running
+    assert dialog.controller is None
+    assert dialog.isVisible()
+    assert dialog.accept_button.isEnabled()
+    assert dialog.region_combo.isEnabled()
+    assert dialog.progress_bar.maximum() == 2
+    assert len(warnings) == 1
+    if isinstance(result, Exception):
+        assert "model read failed" in warnings[0]
+    dialog.close()
+
+
+@pytest.mark.parametrize("region_type", ["Face", "Pet"])
+def test_initial_model_validation_preserves_batch_snapshot(
+        window, monkeypatch, region_type):
+    rows = [("thumbnail", "/first.jpg"), ("thumbnail", "/second.jpg")]
+    window.proxy_model = SimpleNamespace(
+        rowCount=lambda: len(rows), index=lambda row, _: row,
+        data=lambda row, role: rows[row][0] if role == ITEM_TYPE_ROLE
+        else rows[row][1] if role == PATH_ROLE else None,
+    )
+    dialog = batchregions.BatchRegionsDialog(window)
+    if region_type == "Pet":
+        dialog.region_combo.setCurrentIndex(dialog.region_combo.findData("Pet"))
+        dialog.tag_edit.setText("Pets/Cat")
+        monkeypatch.setattr(batchregions, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+    else:
+        monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions",
+                        lambda _path, strict=False: [])
+    monkeypatch.setitem(batchregions.APP_CONFIG, "person_recognition_enabled", False)
+    started, release = Event(), Event()
+
+    def validate(*_args):
+        started.set()
+        release.wait(5)
+        return True
+
+    monkeypatch.setattr(modeldownload, "model_is_valid", validate)
+    monkeypatch.setattr(batchregions.ImageController, "detect_faces",
+                        lambda *_args, **_kwargs: [face()])
+    monkeypatch.setattr(batchregions.ImageController, "detect_pets",
+                        lambda *_args, **_kwargs: [dict(face(), type="Pet")])
+    saved = []
+    monkeypatch.setattr(dialog, "save_detections",
+                        lambda path, *_args: saved.append(path))
+    dialog.start()
+    try:
+        assert started.wait(2)
+        rows[:] = [("thumbnail", "/later.jpg")]
+        dialog.update_paths()
+        assert dialog.paths == ["/first.jpg", "/second.jpg"]
+        release.set()
+        for _ in range(200):
+            if not dialog.running:
+                break
+            QTest.qWait(10)
+        assert not dialog.running
+        assert saved == ["/first.jpg", "/second.jpg"]
+        assert dialog.result() == QDialog.Accepted
+    finally:
+        release.set()
+        if dialog.worker is not None and dialog.worker.isRunning():
+            dialog.worker.wait(6000)
+        QApplication.processEvents()
+        if dialog.controller is not None:
+            dialog.finish()
+
+
+def test_cancelled_initial_validation_does_not_affect_restarted_batch(window, monkeypatch):
+    dialog = batchregions.BatchRegionsDialog(window)
+    dialog.show()
+    monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+    monkeypatch.setitem(batchregions.APP_CONFIG, "person_recognition_enabled", False)
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions",
+                        lambda _path, strict=False: [])
+    monkeypatch.setattr(batchregions.ImageController, "detect_faces",
+                        lambda *_args, **_kwargs: [face()])
+    started, release, old_finished = Event(), Event(), Event()
+    calls, saved, warnings = [], [], []
+
+    def validate(*_args):
+        calls.append(True)
+        if len(calls) == 1:
+            started.set()
+            release.wait(5)
+            old_finished.set()
+            return False
+        return True
+
+    monkeypatch.setattr(modeldownload, "model_is_valid", validate)
+    monkeypatch.setattr(dialog, "save_detections",
+                        lambda path, *_args: saved.append(path))
+    monkeypatch.setattr(QMessageBox, "warning",
+                        lambda *_args: warnings.append(_args))
+    dialog.start()
+    try:
+        assert started.wait(2)
+        dialog.reject()
+        for _ in range(200):
+            if not dialog.running:
+                break
+            QTest.qWait(10)
+        assert not dialog.running
+        assert not old_finished.is_set()
+
+        dialog.show()
+        dialog.start()
+        for _ in range(200):
+            if not dialog.running:
+                break
+            QTest.qWait(10)
+        assert not dialog.running
+        assert saved == ["/a.jpg", "/b.jpg"]
+        assert dialog.result() == QDialog.Accepted
+        release.set()
+        assert old_finished.wait(2)
+        QTest.qWait(20)
+        assert saved == ["/a.jpg", "/b.jpg"]
+        assert warnings == []
+    finally:
+        release.set()
+        if dialog.worker is not None and dialog.worker.isRunning():
+            dialog.worker.wait(6000)
+        QApplication.processEvents()
+        if dialog.controller is not None:
+            dialog.finish()
+
+
+def test_batch_xmp_read_error_is_reported(window, monkeypatch):
+    dialog = batchregions.BatchRegionsDialog(window)
+    monkeypatch.setattr(batchregions, "AVAILABLE_FACE_ENGINES", ["face_recognition"])
+    monkeypatch.setattr(batchregions.xmpmanager, "exiv2", object())
+
+    def fail(_path, strict=False):
+        raise OSError("unreadable image")
+
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions", fail)
+    errors = []
+    monkeypatch.setattr(QMessageBox, "critical",
+                        lambda *_args: errors.append(_args[-1]))
+    dialog.start()
+    try:
+        for _ in range(200):
+            if not dialog.running:
+                break
+            QTest.qWait(10)
+        assert not dialog.running
+        assert len(errors) == 1
+        assert "unreadable image" in errors[0]
+    finally:
+        if dialog.controller is not None:
+            dialog.finish()
 
 
 def test_strict_detection_surfaces_engine_error(qapp, monkeypatch):

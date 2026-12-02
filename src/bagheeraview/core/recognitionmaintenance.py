@@ -33,7 +33,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QCheckBox, QMessageBox
 
 from .i18n import i18nc, i18ncp
-from .utils import call_abandonable, check_paths
+from .utils import call_abandonable, check_paths, stop_thread
 
 logger = logging.getLogger(__name__)
 
@@ -116,9 +116,8 @@ class ReferenceFaceChecker(QThread):
         self._stop_event.set()
 
     def stop(self):
-        """Stop the thread and wait for it to finish."""
-        self.request_stop()
-        self.wait()
+        """Stop the thread and wait for it, for a bounded time."""
+        stop_thread(self)
 
     def run(self):
         """Check the images of every reference face."""

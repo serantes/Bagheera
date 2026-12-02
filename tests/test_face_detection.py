@@ -2,13 +2,13 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 import numpy as np
 import pytest
 from unittest.mock import MagicMock, patch
 from PIL import Image
 
-from bagheeraview.core import constants, imagecontroller, personrecognition
+from bagheeraview.core import constants, imagecontroller, modeldownload, personrecognition
 from bagheeraview.core.imagecontroller import (
     ImageController,
     _get_mediapipe,
@@ -214,7 +214,7 @@ def test_detect_faces_mediapipe_webp(qapp, tmp_path):
         mock_mp.Image.return_value = mock_mp_image
 
         with patch("bagheeraview.core.imagecontroller._get_mediapipe", return_value=(mock_mp, mock_python, mock_vision)), \
-             patch("os.path.exists", return_value=True), \
+             patch("bagheeraview.core.modeldownload.model_is_valid", return_value=True), \
              patch("bagheeraview.core.imagecontroller._load_mp_image", return_value=mock_mp_image):
 
             faces = controller._detect_faces_mediapipe(img_path)
@@ -222,6 +222,46 @@ def test_detect_faces_mediapipe_webp(qapp, tmp_path):
             assert faces[0]["type"] == "Face"
             assert faces[0]["w"] == 0.63
             assert faces[0]["h"] == 0.63
+    finally:
+        controller.cleanup()
+
+
+def test_invalid_mediapipe_model_is_not_loaded(qapp, monkeypatch):
+    vision = MagicMock()
+    monkeypatch.setattr(imagecontroller, "_get_mediapipe",
+                        lambda: (MagicMock(), MagicMock(), vision))
+    monkeypatch.setattr(modeldownload, "model_is_valid",
+                        lambda *_: False)
+    controller = ImageController([], -1)
+    try:
+        with pytest.raises(ValueError, match="missing or invalid"):
+            controller._detect_faces_mediapipe("/photo.jpg", strict=True)
+        vision.FaceDetector.create_from_options.assert_not_called()
+    finally:
+        controller.cleanup()
+
+
+@pytest.mark.parametrize("region_type", ["face", "pet"])
+@pytest.mark.parametrize("invalid", [False, OSError("model read failed")])
+def test_cancellable_detector_reports_invalid_or_unreadable_model(
+        qapp, monkeypatch, region_type, invalid):
+    monkeypatch.setattr(imagecontroller, "_get_mediapipe",
+                        lambda: (object(), object(), object()))
+
+    def validate(*_args):
+        if isinstance(invalid, Exception):
+            raise invalid
+        return invalid
+
+    monkeypatch.setattr(modeldownload, "model_is_valid", validate)
+    controller = ImageController([], -1)
+    try:
+        detect = (controller._detect_faces_mediapipe if region_type == "face"
+                  else controller._detect_pets_mediapipe)
+        exception = OSError if isinstance(invalid, Exception) else ValueError
+        with pytest.raises(exception, match="model read failed" if exception is OSError
+                           else "missing or invalid"):
+            detect("/photo.jpg", strict=True, should_stop=lambda: False)
     finally:
         controller.cleanup()
 
@@ -252,7 +292,7 @@ def test_detect_faces_mediapipe_filters_tiny_regions(qapp, tmp_path):
 
         with patch("bagheeraview.core.imagecontroller._get_mediapipe",
                    return_value=(mock_mp, mock_python, mock_vision)), \
-             patch("os.path.exists", return_value=True), \
+             patch("bagheeraview.core.modeldownload.model_is_valid", return_value=True), \
              patch("bagheeraview.core.imagecontroller._load_mp_image",
                    return_value=mock_mp_image):
             assert controller._detect_faces_mediapipe(img_path) == []
@@ -340,6 +380,103 @@ def test_face_recognition_detects_on_the_oriented_image(qapp, tmp_path):
         controller.cleanup()
 
 
+def test_cancel_after_face_inference_does_not_try_another_engine(qapp, monkeypatch):
+    cancelled = False
+    fallback = MagicMock()
+
+    def infer(*_args, **_kwargs):
+        nonlocal cancelled
+        cancelled = True
+        return []
+
+    monkeypatch.setattr(imagecontroller, "AVAILABLE_FACE_ENGINES",
+                        ["face_recognition", "mediapipe"])
+    monkeypatch.setitem(imagecontroller.APP_CONFIG, "face_detection_engine",
+                        "face_recognition")
+    monkeypatch.setattr(imagecontroller, "_get_face_recognition",
+                        lambda: MagicMock(face_locations=infer))
+    monkeypatch.setattr(imagecontroller, "load_oriented_rgb",
+                        lambda _path: np.zeros((100, 100, 3)))
+    controller = ImageController(["/photo.jpg"], 0)
+    monkeypatch.setattr(controller, "_detect_faces_mediapipe", fallback)
+    try:
+        with pytest.raises(imagecontroller.DetectionCancelled):
+            controller.detect_faces(strict=True, should_stop=lambda: cancelled)
+        fallback.assert_not_called()
+    finally:
+        controller.cleanup()
+
+
+@pytest.mark.parametrize("engine", ["face_recognition", "mediapipe_face", "mediapipe_pet"])
+def test_cancellable_detector_preserves_successful_results(qapp, monkeypatch, engine):
+    inference = MagicMock()
+    if engine == "face_recognition":
+        monkeypatch.setattr(imagecontroller, "AVAILABLE_FACE_ENGINES", [engine])
+        monkeypatch.setitem(imagecontroller.APP_CONFIG, "face_detection_engine", engine)
+        inference.return_value = [(10, 130, 130, 10)]
+        monkeypatch.setattr(imagecontroller, "_get_face_recognition",
+                            lambda: SimpleNamespace(face_locations=inference))
+        monkeypatch.setattr(imagecontroller, "load_oriented_rgb",
+                            lambda _path: np.zeros((200, 200, 3)))
+    else:
+        is_pet = engine == "mediapipe_pet"
+        monkeypatch.setattr(imagecontroller,
+                            "AVAILABLE_PET_ENGINES" if is_pet else "AVAILABLE_FACE_ENGINES",
+                            ["mediapipe"])
+        monkeypatch.setitem(imagecontroller.APP_CONFIG,
+                            "pet_detection_engine" if is_pet else "face_detection_engine",
+                            "mediapipe")
+        monkeypatch.setattr(modeldownload, "model_is_valid", lambda *_args: True)
+        python = SimpleNamespace(BaseOptions=lambda **_kwargs: object())
+        vision = SimpleNamespace(
+            FaceDetectorOptions=lambda **_kwargs: object(),
+            ObjectDetectorOptions=lambda **_kwargs: object(),
+            FaceDetector=object(), ObjectDetector=object())
+        monkeypatch.setattr(imagecontroller, "_get_mediapipe",
+                            lambda: (object(), python, vision))
+        bbox = SimpleNamespace(origin_x=10, origin_y=10, width=120, height=120)
+        inference.return_value = SimpleNamespace(
+            detections=[SimpleNamespace(bounding_box=bbox)])
+        monkeypatch.setattr(imagecontroller, "_cached_detector",
+                            lambda *_args: SimpleNamespace(detect=inference))
+        monkeypatch.setattr(imagecontroller, "_load_mp_image",
+                            lambda _path: SimpleNamespace(width=200, height=200))
+
+    controller = ImageController(["/photo.jpg"], 0)
+    try:
+        detect = controller.detect_pets if engine == "mediapipe_pet" else controller.detect_faces
+        regions = detect(strict=True, should_stop=lambda: False)
+        assert len(regions) == 1
+        assert regions[0]["type"] == ("Pet" if engine == "mediapipe_pet" else "Face")
+        assert regions[0]["w"] == 0.6
+        inference.assert_called_once()
+    finally:
+        controller.cleanup()
+
+
+def test_cancellable_face_read_errors_still_trigger_engine_fallback(qapp, monkeypatch):
+    monkeypatch.setattr(imagecontroller, "AVAILABLE_FACE_ENGINES",
+                        ["face_recognition", "mediapipe"])
+    monkeypatch.setitem(imagecontroller.APP_CONFIG, "face_detection_engine",
+                        "face_recognition")
+    monkeypatch.setattr(imagecontroller, "_get_face_recognition", MagicMock())
+
+    def fail(_path):
+        raise OSError("read failed")
+
+    monkeypatch.setattr(imagecontroller, "load_oriented_rgb", fail)
+    expected = [{"type": "Face"}]
+    fallback = MagicMock(return_value=expected)
+    controller = ImageController(["/photo.jpg"], 0)
+    monkeypatch.setattr(controller, "_detect_faces_mediapipe", fallback)
+    try:
+        assert controller.detect_faces(
+            strict=True, should_stop=lambda: False) == expected
+        fallback.assert_called_once()
+    finally:
+        controller.cleanup()
+
+
 def test_face_encodings_crop_the_oriented_image(tmp_path, monkeypatch):
     """The face encoded is the one the viewer shows at the region."""
     path = _rotated_jpeg(tmp_path / "rotated.jpg")
@@ -353,6 +490,37 @@ def test_face_encodings_crop_the_oriented_image(tmp_path, monkeypatch):
     left = {"x": 0.25, "y": 0.5, "w": 0.25, "h": 0.5}
     assert personrecognition.extract_face_encoding(path, left) == [0.0]
     assert personrecognition.extract_face_encodings(path, [left]) == [[0.0]]
+    assert personrecognition.extract_face_encodings(
+        path, [left], should_stop=lambda: False) == [[0.0]]
     for size, (red, _green, blue) in seen:
         assert size == (80, 40)
         assert blue > 200 and red < 60
+
+
+def test_face_encoding_cancellation_stops_before_next_face(tmp_path, monkeypatch):
+    path = _rotated_jpeg(tmp_path / "rotated.jpg")
+    cancelled = False
+    encoded = []
+
+    def encode(_image, region):
+        nonlocal cancelled
+        encoded.append(region)
+        cancelled = True
+        return [0.0]
+
+    monkeypatch.setattr(personrecognition, "_encode_face_region", encode)
+    region = {"x": 0.25, "y": 0.5, "w": 0.25, "h": 0.5}
+    assert personrecognition.extract_face_encodings(
+        path, [region, region], should_stop=lambda: cancelled) is None
+    assert encoded == [region]
+
+
+def test_face_encoding_read_failure_is_logged_with_cancellable_read(
+        monkeypatch, caplog):
+    def fail(_path):
+        raise OSError("read failed")
+
+    monkeypatch.setattr(personrecognition, "_read_encoding_image", fail)
+    assert personrecognition.extract_face_encodings(
+        "/image.jpg", [{}], should_stop=lambda: False) == [None]
+    assert "read failed" in caplog.text

@@ -1,6 +1,7 @@
 """Batch detection of face and pet regions."""
 import logging
 import os
+import threading
 
 from PySide6.QtCore import QThread, QTimer, Qt, Slot
 from PySide6.QtGui import QImageReader, QPixmap
@@ -12,17 +13,20 @@ from PySide6.QtWidgets import (
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, ITEM_TYPE_ROLE,
     MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_PATH, PATH_ROLE,
+    MEDIAPIPE_FACE_MODEL_SHA256, MEDIAPIPE_OBJECT_MODEL_SHA256,
 )
 from .i18n import i18nc
-from .imagecontroller import ImageController
+from .imagecontroller import DetectionCancelled, ImageController
 from .imagelibrary import library_settings
 from .imageviewer import FaceNameDialog
 from .metadatamanager import load_common_metadata
+from .modeldownload import ModelOperationCancelled, model_is_valid_cancellable
 from .personrecognition import (
     FACE_REGION_IOU_THRESHOLD, PersonRecognitionDB, _regions_iou,
     extract_face_encodings,
 )
 from .regionindex import RegionLibraryScanner
+from .utils import call_abandonable, stop_thread
 from .widgets import TagSelectorDialog
 from .xmpmanager import XmpManager
 from . import xmpmanager
@@ -61,6 +65,29 @@ def face_preview_image(path, region):
     return image.copy(x, y, w, h)
 
 
+class ModelValidationThread(QThread):
+    def __init__(self, path, digest, parent=None):
+        super().__init__(parent)
+        self.path = path
+        self.digest = digest
+        self.valid = False
+        self.error = None
+        self._stop_requested = threading.Event()
+
+    def request_stop(self):
+        self._stop_requested.set()
+
+    def run(self):
+        try:
+            self.valid = model_is_valid_cancellable(
+                self.path, self.digest, self._stop_requested.is_set)
+        except ModelOperationCancelled:
+            return
+        except Exception as error:
+            logger.exception("Could not validate detection model")
+            self.error = error
+
+
 class RegionDetectionThread(QThread):
     def __init__(self, controller, region_type, recognition_enabled, parent=None):
         super().__init__(parent)
@@ -70,9 +97,13 @@ class RegionDetectionThread(QThread):
         self.regions = []
         self.encodings = []
         self.error = None
+        self._stop_requested = threading.Event()
         # True when the image already had regions of the type and was not
         # searched.
         self.skipped = False
+
+    def request_stop(self):
+        self._stop_requested.set()
 
     def run(self):
         try:
@@ -81,18 +112,31 @@ class RegionDetectionThread(QThread):
             # the file, so it is made here rather than in the interface
             # thread: a library has many thousands of images, possibly on a
             # slow mount.
-            existing = XmpManager.load_regions(path, strict=True)
+            completed, existing = call_abandonable(
+                lambda _stopped, _progress: XmpManager.load_regions(path, strict=True),
+                self._stop_requested.is_set, name="BatchRegionsXmpRead",
+                wait_for_slot=True)
+            if not completed or self._stop_requested.is_set():
+                return
             if any(region.get("type", "Face") == self.region_type
                    for region in existing):
                 self.skipped = True
                 return
             if self.region_type == "Face":
-                self.regions = self.controller.detect_faces(strict=True)
-                if self.recognition_enabled:
+                self.regions = self.controller.detect_faces(
+                    strict=True, should_stop=self._stop_requested.is_set)
+                if self.recognition_enabled and not self._stop_requested.is_set():
                     # One image decode for all the faces of this image
-                    self.encodings = extract_face_encodings(path, self.regions)
+                    encodings = extract_face_encodings(
+                        path, self.regions, should_stop=self._stop_requested.is_set)
+                    if encodings is None:
+                        return
+                    self.encodings = encodings
             else:
-                self.regions = self.controller.detect_pets(strict=True)
+                self.regions = self.controller.detect_pets(
+                    strict=True, should_stop=self._stop_requested.is_set)
+        except DetectionCancelled:
+            return
         except Exception as error:
             logger.exception("Region detection failed")
             self.error = error
@@ -191,6 +235,7 @@ class BatchRegionsDialog(QDialog):
                                        self)
         scanner.paths_found.connect(self._on_library_paths)
         scanner.scan_finished.connect(self._on_library_scanned)
+        scanner.scan_failed.connect(self._on_library_failed)
         self._library_scanner = scanner
         self._show_count(0)
         self.progress_bar.setRange(0, 0)  # Busy while listing.
@@ -229,6 +274,19 @@ class BatchRegionsDialog(QDialog):
         self._set_paths(self._library_paths)
         self._library_paths = []
 
+    @Slot(int, str)
+    def _on_library_failed(self, generation, error):
+        if generation != self._library_generation:
+            return
+        scanner, self._library_scanner = self._library_scanner, None
+        if scanner is not None:
+            scanner.deleteLater()
+        self.paths = []
+        self._library_paths = []
+        self.progress_bar.setRange(0, 1)
+        self.accept_button.setEnabled(False)
+        self.count_label.setText(i18nc("@info:status", "Library scan failed: %1", error))
+
     def _set_paths(self, paths):
         self.paths = list(dict.fromkeys(paths)) if paths is not None else None
         count = len(self.paths) if self.paths is not None else 0
@@ -261,34 +319,65 @@ class BatchRegionsDialog(QDialog):
         if region_type == "Pet" and not forced_tag:
             QMessageBox.warning(self, i18nc("@title:window", "Warning"), i18nc("@info", "A forced tag is required for pets."))
             return
-        if region_type == "Pet":
-            usable = bool(AVAILABLE_PET_ENGINES) and os.path.exists(MEDIAPIPE_OBJECT_MODEL_PATH)
+        model = None
+        if region_type == "Pet" and AVAILABLE_PET_ENGINES:
+            model = (MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_SHA256)
+        elif region_type == "Face" and "face_recognition" in AVAILABLE_FACE_ENGINES:
+            pass
+        elif region_type == "Face" and "mediapipe" in AVAILABLE_FACE_ENGINES:
+            model = (MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_SHA256)
         else:
-            usable = ("face_recognition" in AVAILABLE_FACE_ENGINES or
-                      ("mediapipe" in AVAILABLE_FACE_ENGINES and
-                       os.path.exists(MEDIAPIPE_FACE_MODEL_PATH)))
-        if not usable:
             QMessageBox.warning(self, i18nc("@title:window", "Warning"), i18nc(
                 "@info",
                 "No usable detection engine or model is available for this region type."))
-            return
-        if not xmpmanager.exiv2:
-            QMessageBox.critical(
-                self, i18nc("@title:window", "Error"),
-                i18nc("@info", "The exiv2 library is required to save regions."))
             return
 
         self.region_type = region_type
         self.forced_tag = forced_tag
         self.recognition_enabled = APP_CONFIG.get("person_recognition_enabled", False)
-        self.controller = ImageController([], 0)
-        self.controller.metadata_changed.connect(self.main_win.update_metadata_for_path)
         self.position = 0
         self.cancelled = False
         self.running = True
         for widget in (self.region_combo, self.displayed_check, self.tag_edit,
                        self.tag_button, self.accept_button):
             widget.setEnabled(False)
+        if model is not None:
+            self.progress_bar.setRange(0, 0)
+            self.worker = ModelValidationThread(*model, self)
+            self.worker.finished.connect(self.validation_finished)
+            self.worker.finished.connect(self.worker.deleteLater)
+            self.worker.start()
+        else:
+            self.begin_detection()
+
+    def validation_finished(self):
+        worker, self.worker = self.worker, None
+        self.progress_bar.setRange(0, max(len(self.paths), 1))
+        self.progress_bar.setValue(0)
+        if self.cancelled:
+            self.finish()
+        elif worker.error:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Warning"),
+                i18nc("@info", "Could not read detection model: %1", str(worker.error)))
+            self.finish()
+        elif not worker.valid:
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"), i18nc(
+                "@info",
+                "No usable detection engine or model is available for this region type."))
+            self.finish()
+        else:
+            self.begin_detection()
+
+    def begin_detection(self):
+        if not xmpmanager.exiv2:
+            QMessageBox.critical(
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "The exiv2 library is required to save regions."))
+            self.finish()
+            return
+        self.controller = ImageController([], 0)
+        self.controller.metadata_changed.connect(self.main_win.update_metadata_for_path)
         self.next_image()
 
     def next_image(self):
@@ -426,6 +515,8 @@ class BatchRegionsDialog(QDialog):
     def reject(self):
         if self.running:
             self.cancelled = True
+            if self.worker is not None:
+                self.worker.request_stop()
         else:
             super().reject()
 
@@ -440,13 +531,17 @@ class BatchRegionsDialog(QDialog):
         self.cancelled = True
         worker = self.worker
         if worker is not None and worker.isRunning():
-            # One image is being searched; its thread must not outlive the
-            # dialog.
-            worker.wait()
+            # One image is being searched with the dialog's controller. A
+            # search still running afterwards makes the application exit
+            # without destroying the dialog or closing the databases (see
+            # MainWindow.perform_shutdown and utils.application_exit).
+            stop_thread(worker)
 
     def closeEvent(self, event):
         if self.running:
             self.cancelled = True
+            if self.worker is not None:
+                self.worker.request_stop()
             event.ignore()
         else:
             super().closeEvent(event)

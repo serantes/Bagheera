@@ -41,6 +41,7 @@ from .constants import (
     _load_face_recognition as _import_face_recognition
 )
 from .regionutils import oriented_pil_image
+from .utils import call_abandonable
 
 logger = logging.getLogger(__name__)
 
@@ -223,26 +224,54 @@ def extract_face_encoding(image_path, face_region):
         return None
 
 
-def extract_face_encodings(image_path, face_regions):
+def _read_encoding_image(image_path):
+    if not image_path or not os.path.isfile(image_path):
+        return None
+    with Image.open(image_path) as img:
+        oriented = oriented_pil_image(img)
+        oriented.load()
+        return oriented
+
+
+def extract_face_encodings(image_path, face_regions, should_stop=None):
     """Like :func:`extract_face_encoding` for several regions of one image.
 
     The image is opened, decoded and oriented once for all regions.
+    When ``should_stop`` is provided, the image read can be abandoned and
+    cancellation is checked between encodings.
 
     Returns:
-        list: One encoding (or ``None``) per region, in the same order.
+        list | None: One encoding (or ``None``) per region, in the same
+        order, or ``None`` if cancelled.
     """
+    if should_stop is not None and should_stop():
+        return None
     regions = list(face_regions or [])
     if not regions:
         return []
-    if not image_path or not os.path.isfile(image_path):
-        return [None] * len(regions)
     try:
-        with Image.open(image_path) as img:
-            oriented = oriented_pil_image(img)
-            oriented.load()
-            return [_encode_face_region(oriented, region)
-                    if isinstance(region, dict) else None
-                    for region in regions]
+        if should_stop is None:
+            oriented = _read_encoding_image(image_path)
+        else:
+            completed, oriented = call_abandonable(
+                lambda _stopped, _progress: _read_encoding_image(image_path),
+                should_stop, name="FaceEncodingImageRead", wait_for_slot=True)
+            if not completed:
+                return None
+        if oriented is None:
+            if should_stop is not None and should_stop():
+                return None
+            return [None] * len(regions)
+        with oriented:
+            encodings = []
+            for region in regions:
+                if should_stop is not None and should_stop():
+                    return None
+                encodings.append(_encode_face_region(oriented, region)
+                                 if isinstance(region, dict) else None)
+            if should_stop is not None and should_stop():
+                return None
+            return encodings
     except (OSError, ValueError) as exc:
         logger.error("Error extracting face encodings for %s: %s", image_path, exc)
         return [None] * len(regions)
