@@ -4455,11 +4455,8 @@ class MainWindow(QMainWindow):
         self.found_items_data = [x for x in self.found_items_data
                                  if x[0] not in paths]
         _notify_region_browser(self, "notify_forget", paths)
-        # Clean up group cache
-        keys_to_remove = [k for k in self._group_info_cache if k[0] in paths]
-        for k in keys_to_remove:
-            del self._group_info_cache[k]
-
+        # _group_info_cache is keyed by grouping criterion, not by path: the
+        # groups of the remaining images are still valid.
         self._visible_paths_cache = None
 
     def resolve_overwrite_target(self, source, target):
@@ -4610,12 +4607,6 @@ class MainWindow(QMainWindow):
                     self.found_items_data = [x for x in self.found_items_data
                                              if x[0] != path]
                     self._known_paths.discard(path)
-
-                    # Clean up grouping and proxy caches
-                    keys_to_remove = [k for k in self._group_info_cache if k[0] == path]
-                    for k in keys_to_remove:
-                        del self._group_info_cache[k]
-
                     self.proxy_model.remove_from_cache(path)
                     self._visible_paths_cache = None
                 except Exception as e:
@@ -5435,13 +5426,6 @@ class MainWindow(QMainWindow):
             new_rating = rating if rating is not None else curr_rating
             new_inode = inode if inode is not None else curr_inode
             new_dev = dev if dev is not None else curr_dev
-
-            # Check if sorting/grouping keys (mtime, rating) changed
-            if (mtime is not None and mtime != curr_mtime) or \
-               (rating is not None and rating != curr_rating):
-                cache_key = (path, curr_mtime, curr_rating)
-                if cache_key in self._group_info_cache:
-                    del self._group_info_cache[cache_key]
 
             self.found_items_data[i] = (path, new_qi, new_mtime,
                                         new_tags, new_rating, new_inode, new_dev)
@@ -8899,9 +8883,6 @@ class MainWindow(QMainWindow):
 
         # Invalidate caches that might hold references to the deleted paths
         self._visible_paths_cache = None
-        keys_to_remove = [k for k in self._group_info_cache if k[0] in paths]
-        for k in keys_to_remove:
-            del self._group_info_cache[k]
         self.rebuild_view()
         if len(paths) == 1:
             self.status_lbl.setText(
@@ -9095,11 +9076,6 @@ class MainWindow(QMainWindow):
             current_tags = item_data[3]
             self._known_paths.discard(old_path)
             self._known_paths.add(new_path)
-
-            # Clean up group cache since the key (path) has changed
-            cache_key = (old_path, item_data[2], item_data[4])
-            if cache_key in self._group_info_cache:
-                del self._group_info_cache[cache_key]
 
         # Update proxy model cache to avoid stale entries
         self.proxy_model.remove_from_cache(old_path)
