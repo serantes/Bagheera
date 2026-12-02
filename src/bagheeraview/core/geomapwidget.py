@@ -13,7 +13,9 @@ navigation zoom to the one-kilometer radius only when the current view is
 wider; GPS metadata updates preserve the current map view.
 """
 import json
+import logging
 import os
+import threading
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QInputDialog,
@@ -26,6 +28,9 @@ from PySide6.QtCore import (
 
 from .metadatamanager import MetadataManager, HAVE_EXIV2
 from .i18n import i18nc, i18ncp
+from .utils import call_abandonable, stop_thread
+
+logger = logging.getLogger(__name__)
 
 
 class CoordinateSearchInput(QLineEdit):
@@ -290,10 +295,19 @@ class _MapBridge(QObject):
         self.placeholder_cleared.emit()
 
 
+def _gps_file_stamp(path):
+    try:
+        stat = os.stat(path)
+        return stat.st_mtime_ns, stat.st_ctime_ns
+    except OSError:
+        return None
+
+
 class _GpsReader(QThread):
     """Reads GPS coordinates and capture dates in the background."""
-    # request id, preserve map view, {path: (coords or None, datetime or None)}
+    # request id, preserve map view, {path: (coordinates, date, file stamp)}
     results_ready = Signal(int, bool, dict)
+    read_failed = Signal(int, str)
 
     def __init__(self, paths, request, preserve_map_view):
         # No parent: deleting the widget must not destroy a running thread.
@@ -301,12 +315,43 @@ class _GpsReader(QThread):
         self._paths = list(paths)
         self._request = request
         self._preserve = preserve_map_view
+        self._cancelled = threading.Event()
+        self._stop_event = threading.Event()
+
+    def cancel(self):
+        self._cancelled.set()
+
+    def request_stop(self):
+        self.cancel()
+        self._stop_event.set()
+
+    def stop(self):
+        stop_thread(self)
 
     def run(self):
-        results = {}
-        for path in self._paths:
-            results[path] = MetadataManager.read_gps_and_datetime(path)
-        self.results_ready.emit(self._request, self._preserve, results)
+        paths = self._paths
+        cancelled = self._cancelled
+
+        def read(stopped, _progress):
+            results = {}
+            for path in paths:
+                if stopped() or cancelled.is_set():
+                    break
+                stamp = _gps_file_stamp(path)
+                coords, date = MetadataManager.read_gps_and_datetime(path)
+                if stamp == _gps_file_stamp(path):
+                    results[path] = (coords, date, stamp)
+            return results
+
+        try:
+            completed, results = call_abandonable(
+                read, self._stop_event.is_set, name="GpsMetadata")
+            if completed and not self._cancelled.is_set():
+                self.results_ready.emit(self._request, self._preserve, results)
+        except Exception as error:
+            logger.exception("Could not read GPS metadata")
+            if not self._cancelled.is_set():
+                self.read_failed.emit(self._request, str(error))
 
 
 class GeoMapWidget(QWidget):
@@ -335,10 +380,12 @@ class GeoMapWidget(QWidget):
         self._edit_paths = []    # paths being geolocated in edit mode
         self._gps_cache = {}     # path -> (lat, lon) or None, per refresh
         self._datetime_cache = {}  # path -> capture datetime or None
-        self._cache_mtime = {}     # path -> st_mtime_ns the caches belong to
+        self._cache_mtime = {}     # path -> (mtime, ctime) the caches belong to
         self._gps_reader = None
         self._gps_readers = set()  # running readers, kept alive until done
         self._gps_request = 0      # drops results of superseded reads
+        self._gps_pending = None
+        self._gps_rescan = None
         self.web_view = None     # set below if WebEngine is available
         self._bridge = None
         self._channel = None
@@ -618,7 +665,12 @@ class GeoMapWidget(QWidget):
 
         This is a no-op if the tab is not currently active.
         """
-        self._current_paths = list(selected_paths)
+        paths = list(selected_paths)
+        if paths != self._current_paths:
+            self._gps_request += 1
+            if self._gps_reader is not None:
+                self._gps_reader.cancel()
+        self._current_paths = paths
         if not self._is_active:
             return
         self._do_refresh()
@@ -631,6 +683,7 @@ class GeoMapWidget(QWidget):
         """Actually performs the map refresh (reads GPS, updates JS markers)."""
         paths = self._current_paths
         if not paths:
+            self._gps_rescan = None
             self.status_lbl.setText(i18nc("@label", "No photo selected."))
             self._update_buttons(geolocated_count=0, total=0)
             self.ungeo_lbl.hide()
@@ -639,53 +692,92 @@ class GeoMapWidget(QWidget):
             return
 
         # Drop cache entries of files changed since they were read
+        changed = False
         for path in paths:
-            try:
-                mtime = os.stat(path).st_mtime_ns
-            except OSError:
-                mtime = None
+            mtime = _gps_file_stamp(path)
             if path not in self._cache_mtime:
                 self._cache_mtime[path] = mtime
             elif self._cache_mtime[path] != mtime:
                 self._gps_cache.pop(path, None)
                 self._datetime_cache.pop(path, None)
                 self._cache_mtime[path] = mtime
+                changed = True
+        if changed:
+            self._gps_request += 1
 
         # EXIF reads are slow for big selections: do them off the GUI thread
         missing = [path for path in paths if path not in self._gps_cache]
         if missing:
+            if self._gps_reader is not None:
+                if self._gps_pending != (self._gps_request, tuple(missing)):
+                    self._gps_reader.cancel()
+                    self._gps_rescan = bool(preserve_map_view)
+                return
             self._gps_request += 1
             request = self._gps_request
+            self._gps_pending = (request, tuple(missing))
             reader = _GpsReader(missing, request, bool(preserve_map_view))
+            self._gps_reader = reader
             reader.results_ready.connect(self._on_gps_read)
+            reader.read_failed.connect(self._on_gps_read_failed)
             self._gps_readers.add(reader)
-            reader.finished.connect(
-                lambda reader=reader: self._gps_readers.discard(reader))
+            reader.finished.connect(self._on_gps_reader_finished)
             reader.finished.connect(reader.deleteLater)
             self.status_lbl.setText(i18nc("@label", "Reading GPS data…"))
             reader.start()
             return
+        self._gps_rescan = None
         self._render_markers(paths, preserve_map_view)
 
     def _remember_written_gps(self, path, coords):
         """Caches coordinates we just wrote, so no re-read is needed."""
+        self._gps_request += 1
+        if self._gps_reader is not None:
+            self._gps_reader.cancel()
         self._gps_cache[path] = coords
-        try:
-            self._cache_mtime[path] = os.stat(path).st_mtime_ns
-        except OSError:
-            self._cache_mtime[path] = None
+        self._cache_mtime[path] = _gps_file_stamp(path)
 
     def _on_gps_read(self, request, preserve_map_view, results):
-        for path, (coords, dt) in results.items():
-            self._gps_cache[path] = coords
-            self._datetime_cache[path] = dt
+        if self._gps_pending is not None and self._gps_pending[0] == request:
+            self._gps_pending = None
         if request != self._gps_request:
             return  # a newer selection is being read
+        for path, (coords, dt, stamp) in results.items():
+            if _gps_file_stamp(path) == stamp:
+                self._gps_cache[path] = coords
+                self._datetime_cache[path] = dt
+                self._cache_mtime[path] = stamp
         paths = self._current_paths
         if all(path in self._gps_cache for path in paths):
             self._render_markers(paths, preserve_map_view)
         else:
             self._do_refresh(preserve_map_view)
+
+    def _on_gps_read_failed(self, request, error):
+        if self._gps_pending is not None and self._gps_pending[0] == request:
+            self._gps_pending = None
+        if request == self._gps_request:
+            self.status_lbl.setText(i18nc("@info:status", "Could not read GPS data: %1", error))
+
+    @Slot()
+    def _on_gps_reader_finished(self):
+        reader = self.sender()
+        self._gps_readers.discard(reader)
+        if reader is not self._gps_reader:
+            return
+        self._gps_reader = None
+        self._gps_pending = None
+        rescan, self._gps_rescan = self._gps_rescan, None
+        if rescan is not None and self._is_active:
+            self._do_refresh(rescan)
+
+    def stop(self):
+        """Stop the GPS reader without waiting for blocked filesystem I/O."""
+        self._is_active = False
+        self._gps_request += 1
+        self._gps_rescan = None
+        if self._gps_reader is not None:
+            self._gps_reader.stop()
 
     def _render_markers(self, paths, preserve_map_view):
         """Updates labels, buttons and JS markers from the caches."""

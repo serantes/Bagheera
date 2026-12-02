@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -473,6 +474,158 @@ def test_map_marker_title_includes_capture_datetime(app, monkeypatch):
 
     assert '"datetime": "2024-05-06 07:08:09"' in javascript_calls[0]
     assert "item.name + ' - ' + item.datetime" in geomapwidget._MAP_HTML
+
+
+def test_obsolete_gps_read_does_not_replace_newer_cache(app, tmp_path):
+    path = str(tmp_path / "photo.jpg")
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._gps_cache[path] = (1.0, 2.0)
+    map_widget._datetime_cache[path] = "new"
+    map_widget._gps_request = 2
+    map_widget._on_gps_read(1, False, {path: ((3.0, 4.0), "old", None)})
+    assert map_widget._gps_cache[path] == (1.0, 2.0)
+    assert map_widget._datetime_cache[path] == "new"
+
+
+def test_clear_gps_failure_does_not_change_map_cache(app, monkeypatch):
+    path = "/photos/photo.jpg"
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._current_paths = [path]
+    map_widget._gps_cache[path] = (1.0, 2.0)
+    changed = []
+    map_widget.geolocation_changed.connect(changed.append)
+
+    def fail(_path):
+        raise OSError("write failed")
+
+    monkeypatch.setattr(geomapwidget.MetadataManager, "clear_gps", fail)
+    map_widget._clear_gps_location()
+    assert map_widget._gps_cache[path] == (1.0, 2.0)
+    assert changed == []
+    assert "write failed" in map_widget.status_lbl.text()
+
+
+def test_gps_changed_while_reading_is_retried(app, tmp_path, monkeypatch):
+    path = tmp_path / "photo.jpg"
+    path.touch()
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._current_paths = [str(path)]
+    map_widget._gps_request = 1
+    old_stamp = geomapwidget._gps_file_stamp(str(path))
+    path.write_bytes(b"changed")
+    refreshed = []
+    monkeypatch.setattr(map_widget, "_do_refresh", lambda *_: refreshed.append(True))
+    map_widget._on_gps_read(1, False, {str(path): ((3.0, 4.0), "old", old_stamp)})
+    assert str(path) not in map_widget._gps_cache
+    assert refreshed
+
+
+def test_gps_reads_coalesce_selections_while_io_is_blocked(app, tmp_path, monkeypatch):
+    paths = [tmp_path / f"{n}.jpg" for n in range(3)]
+    for path in paths:
+        path.touch()
+    entered, release = threading.Event(), threading.Event()
+    reads = []
+
+    def read(path):
+        reads.append(path)
+        if len(reads) == 1:
+            entered.set()
+            release.wait(5)
+        return (1.0, 2.0), None
+
+    monkeypatch.setattr(geomapwidget.MetadataManager, "read_gps_and_datetime", read)
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._is_active = True
+    monkeypatch.setattr(map_widget, "_render_markers", lambda *_: None)
+    try:
+        map_widget.refresh([str(paths[0]), str(paths[1])])
+        map_widget._do_refresh()
+        assert entered.wait(5)
+        for path in paths[1:]:
+            map_widget.refresh([str(path)])
+            map_widget._do_refresh()
+        assert len(map_widget._gps_readers) == 1
+        assert reads == [str(paths[0])]
+        release.set()
+        for _ in range(100):
+            QTest.qWait(20)
+            if map_widget._gps_reader is None:
+                break
+        assert map_widget._gps_reader is None
+        assert reads == [str(paths[0]), str(paths[2])]
+        assert str(paths[0]) not in map_widget._gps_cache
+        assert map_widget._gps_cache[str(paths[2])] == (1.0, 2.0)
+    finally:
+        release.set()
+        for reader in list(map_widget._gps_readers):
+            reader.wait(5000)
+        app.processEvents()
+
+
+def test_file_change_invalidates_inflight_gps_read(app, tmp_path, monkeypatch):
+    path = tmp_path / "photo.jpg"
+    path.touch()
+    entered, release = threading.Event(), threading.Event()
+    reads = []
+
+    def read(_path):
+        reads.append(True)
+        if len(reads) == 1:
+            entered.set()
+            release.wait(5)
+            return (1.0, 2.0), None
+        return (3.0, 4.0), None
+
+    monkeypatch.setattr(geomapwidget.MetadataManager, "read_gps_and_datetime", read)
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._is_active = True
+    monkeypatch.setattr(map_widget, "_render_markers", lambda *_: None)
+    try:
+        map_widget.refresh([str(path)])
+        map_widget._do_refresh()
+        assert entered.wait(5)
+        path.write_bytes(b"changed")
+        map_widget._do_refresh()
+        release.set()
+        for _ in range(100):
+            QTest.qWait(20)
+            if map_widget._gps_reader is None:
+                break
+        assert map_widget._gps_reader is None
+        assert len(reads) == 2
+        assert map_widget._gps_cache[str(path)] == (3.0, 4.0)
+    finally:
+        release.set()
+        for reader in list(map_widget._gps_readers):
+            reader.wait(5000)
+        app.processEvents()
+
+
+def test_stopping_map_does_not_wait_for_blocked_gps_io(app, tmp_path, monkeypatch):
+    path = tmp_path / "photo.jpg"
+    path.touch()
+    entered, release, completed = threading.Event(), threading.Event(), threading.Event()
+
+    def read(_path):
+        entered.set()
+        release.wait(5)
+        completed.set()
+        return None, None
+
+    monkeypatch.setattr(geomapwidget.MetadataManager, "read_gps_and_datetime", read)
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._is_active = True
+    try:
+        map_widget.refresh([str(path)])
+        map_widget._do_refresh()
+        assert entered.wait(5)
+        map_widget.stop()
+        assert not map_widget._gps_reader.isRunning()
+    finally:
+        release.set()
+        assert completed.wait(5)
+        app.processEvents()
 
 
 def test_cancel_copy_location_does_not_write(monkeypatch):
