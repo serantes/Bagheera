@@ -69,6 +69,10 @@ class TagInformationStore:
         self.information_db = self.env.open_db(_INFORMATION_DB, create=True)
         self.tags_db = self.env.open_db(_TAGS_DB, create=True)
         self.aliases_db = self.env.open_db(ALIASES_DB_NAME, create=True)
+        # Bumped after every committed change of the aliases, so the index
+        # built by alias_index() is reused until then.
+        self._aliases_generation = 0
+        self._alias_index_cache = None
 
     @staticmethod
     def _encode(value):
@@ -243,7 +247,8 @@ class TagInformationStore:
             renamed = self._rename_information_locked(txn, old_prefix,
                                                       new_prefix)
             self._rename_aliases_locked(txn, old_tag, new_tag, keep_old_name)
-            return renamed
+        self._aliases_generation += 1
+        return renamed
 
     def _drop_orphan_information_locked(self, txn, info_key):
         """Delete an information document no tag refers to any more."""
@@ -320,6 +325,7 @@ class TagInformationStore:
             self._rename_aliases_locked(txn, source, destination,
                                         keep_old_name=False,
                                         include_self=False)
+        self._aliases_generation += 1
 
     def get_aliases(self, tag):
         """Return the aliases of a tag, in their order."""
@@ -363,6 +369,7 @@ class TagInformationStore:
                     raise ValueError(
                         f"{real_name!r} is not one of the names of {tag}")
             self._put_aliases_locked(txn, tag, aliases, real)
+        self._aliases_generation += 1
         return aliases
 
     def set_real_name(self, tag, name):
@@ -381,7 +388,9 @@ class TagInformationStore:
     def delete_aliases(self, tag):
         """Delete the aliases and the real name of a tag."""
         with self.env.begin(write=True, db=self.aliases_db) as txn:
-            return txn.delete(self._encode(tag))
+            deleted = txn.delete(self._encode(tag))
+        self._aliases_generation += 1
+        return deleted
 
     def all_aliases(self):
         """Return the aliases and real name of every tag that has them.
@@ -395,8 +404,19 @@ class TagInformationStore:
                     for key, value in txn.cursor()}
 
     def alias_index(self):
-        """Return an AliasIndex with the aliases of every tag."""
-        return AliasIndex(self.all_aliases())
+        """Return an AliasIndex with the aliases of every tag.
+
+        The index is kept until the aliases change: the tag tree and the
+        region tree ask for it on every refresh (up to once a second while
+        regions are read). An AliasIndex is never modified, so it is shared.
+        """
+        generation = self._aliases_generation
+        cached = self._alias_index_cache
+        if cached is not None and cached[0] == generation:
+            return cached[1]
+        index = AliasIndex(self.all_aliases())
+        self._alias_index_cache = (generation, index)
+        return index
 
     def templates(self):
         with self.env.begin(db=self.templates_db) as txn:

@@ -320,3 +320,22 @@ def test_threads_share_one_store(tmp_path, monkeypatch):
     assert not any(thread.is_alive() for thread in threads)
     assert len(created) == 1
     assert len({id(store) for store in results}) == 1
+
+
+def test_alias_index_is_reused_until_the_aliases_change(store):
+    """The trees ask for the index on every refresh."""
+    store.set_aliases("Person/Ana", ["Anita"])
+    first = store.alias_index()
+    assert store.alias_index() is first
+    assert first.aliases("Person/Ana") == ["Anita"]
+
+    store.set_aliases("Person/Ana", ["Anita", "Ani"])
+    second = store.alias_index()
+    assert second is not first
+    assert second.aliases("Person/Ana") == ["Anita", "Ani"]
+
+    store.rename_tag_prefix("Person/Ana", "Person/Ana Maria")
+    assert store.alias_index().aliases("Person/Ana Maria") == ["Anita", "Ani"]
+
+    store.delete_aliases("Person/Ana Maria")
+    assert not store.alias_index()
