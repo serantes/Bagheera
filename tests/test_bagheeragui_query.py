@@ -552,3 +552,45 @@ def test_search_worker_displays_errors(window, monkeypatch):
     window.query_input.setEditText("album HAVING bad")
     window.perform_search()
     assert "invalid HAVING" in window.status_label.text()
+
+
+def test_search_and_pagination_work_after_a_finished_search(window, monkeypatch):
+    """The finished worker is deleted; later searches must not touch it."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    queries = []
+
+    class FakeSearcher:
+        def __init__(self, **kwargs):
+            pass
+
+        def search(self, query, main_opts, other_opts):
+            queries.append(main_opts.get("offset"))
+            return [{"path": f"/nonexistent/{i}.jpg"} for i in range(2)]
+
+    monkeypatch.setattr(gui, "HAVE_SEARCH_LIB", True)
+    monkeypatch.setattr(gui, "HAVE_BALOO_TOOLS", False)
+    monkeypatch.setattr(gui, "BagheeraSearcher", FakeSearcher, raising=False)
+    monkeypatch.setattr(gui, "load_alias_index", lambda: {}, raising=False)
+    window.hide_icons_check.setChecked(True)
+    window.limit_spin.setValue(2)
+
+    def run_until_deleted():
+        worker = window.worker
+        assert worker is not None
+        assert worker.wait(5000)
+        for _ in range(3):
+            QCoreApplication.processEvents()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    window.query_input.setEditText("cat")
+    window.perform_search()
+    run_until_deleted()
+    assert window.btn_next_page.isEnabled()
+
+    window._go_to_next_page()
+    run_until_deleted()
+    window.perform_search()
+    run_until_deleted()
+
+    assert queries == [0, 2, 2]
