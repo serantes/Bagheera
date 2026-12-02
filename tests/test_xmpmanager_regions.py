@@ -1,5 +1,6 @@
 """Regions written to the XMP data read back as they were given."""
 import pytest
+from types import SimpleNamespace
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
@@ -55,3 +56,35 @@ def test_empty_name_is_kept(photo):
     assert XmpManager.save_regions(photo, [dict(UNNAMED, name="")])
 
     assert XmpManager.load_regions(photo, strict=True)[0]["name"] == ""
+
+
+def test_region_removal_failure_does_not_write(tmp_path, monkeypatch):
+    path = tmp_path / "photo.jpg"
+    path.touch()
+    writes = []
+    key = "Xmp.mwg-rs.Regions/mwg-rs:RegionList[1]/mwg-rs:Name"
+
+    class Xmp:
+        def __iter__(self):
+            return iter([SimpleNamespace(key=lambda: key)])
+
+        def findKey(self, value):
+            return value
+
+        def end(self):
+            return None
+
+        def erase(self, _key):
+            raise ValueError("erase failed")
+
+    image = SimpleNamespace(
+        readMetadata=lambda: None, xmpData=lambda: Xmp(),
+        writeMetadata=lambda: writes.append(True))
+    monkeypatch.setattr(xmpmanager, "_is_jpeg_segment_too_large", lambda _: False)
+    monkeypatch.setattr(xmpmanager, "exiv2", SimpleNamespace(
+        XmpProperties=SimpleNamespace(registerNs=lambda *_: None),
+        ImageFactory=SimpleNamespace(open=lambda _: image),
+        XmpKey=lambda value: value))
+    with pytest.raises(ValueError, match="erase failed"):
+        XmpManager.save_regions(str(path), [])
+    assert not writes

@@ -16,16 +16,16 @@ Functions:
 Dependencies:
     - python-exiv2: The Python binding for the exiv2 library. The module will
       gracefully handle its absence by disabling its functionality.
-    - utils.preserve_mtime: A utility to prevent file modification times from
-      changing during metadata writes.
+    - metadatamanager._staged_metadata_write: Prepare writes before updating
+      the original file.
 """
 import os
 import re
 import logging
 import weakref
-from .utils import preserve_mtime
 from .metadatamanager import (
-    notify_baloo, mark_app_modified, _is_jpeg_segment_too_large)
+    notify_baloo, mark_app_modified, _is_jpeg_segment_too_large,
+    _staged_metadata_write)
 from .i18n import i18nc
 try:
     import exiv2
@@ -184,8 +184,8 @@ class XmpManager:
                 "http://www.metadataworkinggroup.com/schemas/regions/", "mwg-rs")
             exiv2.XmpProperties.registerNs(
                 "http://ns.adobe.com/xmp/sType/Area#", "stArea")
-            with preserve_mtime(path):
-                img = exiv2.ImageFactory.open(path)
+            with _staged_metadata_write(path, exiv2) as temporary:
+                img = exiv2.ImageFactory.open(temporary)
                 img.readMetadata()
                 xmp = img.xmpData()
 
@@ -195,13 +195,10 @@ class XmpManager:
                     if d.key().startswith("Xmp.mwg-rs.Regions/mwg-rs:RegionList")
                 ]
                 for key in sorted(keys_to_delete, reverse=True):
-                    try:
-                        xmp_key = exiv2.XmpKey(key)
-                        it = xmp.findKey(xmp_key)
-                        if it != xmp.end():
-                            xmp.erase(it)
-                    except Exception:
-                        pass
+                    xmp_key = exiv2.XmpKey(key)
+                    it = xmp.findKey(xmp_key)
+                    if it != xmp.end():
+                        xmp.erase(it)
 
                 # 2) Recreate the RegionList from the provided regions list.
                 if regions:

@@ -28,6 +28,7 @@ from .constants import (
     RATING_XATTR_NAME, XATTR_NAME
 )
 from .i18n import i18nc
+from .utils import stop_thread
 from .metadatamanager import (
     MetadataManager, HAVE_EXIV2, XattrManager, mark_app_modified, notify_baloo
 )
@@ -35,31 +36,46 @@ from .metadatamanager import (
 
 class PropertiesLoader(QThread):
     """Background thread to load metadata (xattrs and EXIF) asynchronously."""
-    loaded = Signal(dict, dict)
+    loaded = Signal(dict, object)
+    exif_failed = Signal(str)
 
     def __init__(self, path, parent=None):
         super().__init__(parent)
         self.path = path
         self._abort = False
 
-    def stop(self):
-        """Signals the thread to stop and waits for it."""
+    def request_stop(self):
+        """Signals the thread to stop, without waiting for it."""
         self._abort = True
-        self.wait()
+
+    def stop(self):
+        """Signals the thread to stop and waits for it, for a bounded time."""
+        stop_thread(self)
 
     def run(self):
-        # Xattrs
-        if self._abort:
-            return
-        xattrs = XattrManager.get_all_attributes(self.path)
+        from .utils import call_abandonable
 
-        if self._abort:
-            return
+        def read(stopped, _progress):
+            xattrs = XattrManager.get_all_attributes(self.path)
+            if stopped():
+                return None
+            try:
+                return xattrs, MetadataManager.read_all_metadata(self.path), ""
+            except Exception as error:
+                return xattrs, None, str(error)
 
-        # EXIF
-        exif_data = MetadataManager.read_all_metadata(self.path)
-        if not self._abort:
+        try:
+            completed, result = call_abandonable(
+                read, lambda: self._abort, name="PropertiesMetadata")
+        except Exception as error:
+            if not self._abort:
+                self.exif_failed.emit(str(error))
+            return
+        if completed and result is not None and not self._abort:
+            xattrs, exif_data, error = result
             self.loaded.emit(xattrs, exif_data)
+            if error:
+                self.exif_failed.emit(error)
 
 
 class PropertiesDialog(QDialog):
@@ -88,6 +104,7 @@ class PropertiesDialog(QDialog):
         self.original_xattrs = {}
         self.original_exif = {}
         self.loader = None
+        self._exif_loaded = False
         self.resize(520, 500)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
 
@@ -316,13 +333,16 @@ class PropertiesDialog(QDialog):
         self.exif_table.setRowCount(0)
 
     def on_save_exif(self):
+        if not self._exif_loaded:
+            return
         new_exif = {}
         for r in range(self.exif_table.rowCount()):
             k_item, v_item = self.exif_table.item(r, 0), self.exif_table.item(r, 1)
             if k_item and v_item:
                 new_exif[k_item.text()] = v_item.text()
         try:
-            MetadataManager.write_metadata(self.path, new_exif)
+            MetadataManager.write_metadata(
+                self.path, new_exif, self.original_exif)
             self.reload_metadata()
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
@@ -382,15 +402,29 @@ class PropertiesDialog(QDialog):
         if self.loader and self.loader.isRunning():
             # Already running
             return
+        self._exif_loaded = False
+        self.exif_toolbar.setEnabled(False)
+        self.exif_table.setEnabled(False)
         self.loader = PropertiesLoader(self.path, self)
         self.loader.loaded.connect(self.on_data_loaded)
+        self.loader.exif_failed.connect(self.on_exif_load_failed)
         self.loader.start()
 
     def on_data_loaded(self, xattrs, exif_data):
         """Slot called when metadata is loaded from the thread."""
         self.update_metadata_table(xattrs, initial_only=False)
         self.update_exif_table(exif_data)
-        self.update_exiv_date_controls(exif_data)
+        self._exif_loaded = exif_data is not None and HAVE_EXIV2
+        self.exif_toolbar.setEnabled(self._exif_loaded)
+        self.exif_table.setEnabled(self._exif_loaded)
+        if exif_data is not None:
+            self.update_exiv_date_controls(exif_data)
+
+    def on_exif_load_failed(self, error):
+        self.exif_table.setRowCount(1)
+        self.exif_table.setItem(
+            0, 0, QTableWidgetItem(i18nc("@info", "Error")))
+        self.exif_table.setItem(0, 1, QTableWidgetItem(error))
 
     def update_exiv_date_controls(self, exif_data):
         """Shows a date editor when the EXIF and filesystem times differ."""

@@ -1,6 +1,9 @@
 import os
+import threading
+import time
 from datetime import datetime
 
+import pytest
 from PySide6.QtCore import QDateTime
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -115,3 +118,43 @@ def test_assign_exiv_date_reports_filesystem_errors(tmp_path, monkeypatch):
     assert not dialog.assign_exiv_date_button.isHidden()
     dialog.close()
     app.processEvents()
+
+
+def test_exif_read_failure_disables_editing_and_reports_error(tmp_path, monkeypatch):
+    path = tmp_path / "photo.png"
+    _create_image(path)
+    monkeypatch.setattr(PropertiesDialog, "reload_metadata", lambda _self: None)
+    dialog = PropertiesDialog(str(path))
+    dialog.on_data_loaded({}, None)
+    dialog.on_exif_load_failed("read failed")
+
+    assert not dialog.exif_toolbar.isEnabled()
+    assert not dialog.exif_table.isEnabled()
+    assert dialog.exif_table.item(0, 1).text() == "read failed"
+    monkeypatch.setattr(
+        propertiesdialog.MetadataManager, "write_metadata",
+        lambda *_: pytest.fail("failed read must not be saved"))
+    dialog.on_save_exif()
+    dialog.close()
+
+
+def test_properties_loader_stops_during_blocked_read(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def blocked(_path):
+        entered.set()
+        release.wait(5)
+        return {}
+
+    monkeypatch.setattr(propertiesdialog.XattrManager, "get_all_attributes", blocked)
+    worker = propertiesdialog.PropertiesLoader(str(tmp_path / "photo.jpg"))
+    worker.start()
+    try:
+        assert entered.wait(5)
+        started = time.monotonic()
+        worker.stop()
+        assert time.monotonic() - started < 2
+        assert worker.isFinished()
+    finally:
+        release.set()
+        worker.stop()

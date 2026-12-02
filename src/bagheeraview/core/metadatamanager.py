@@ -7,11 +7,17 @@ like EXIF, IPTC, and XMP, using the exiv2 library.
 Classes:
     MetadataManager: A class with static methods to read metadata from files.
 """
+import errno
 import os
+import re
+import shutil
 import sys
+import tempfile
+import threading
 import time
 import collections
 import logging
+from contextlib import contextmanager
 from datetime import datetime
 from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBus, QDBusInterface
 from .i18n import i18nc
@@ -41,6 +47,73 @@ _app_modified_callback = None
 
 MetadataResult = collections.namedtuple('MetadataResult', ['tags', 'rating'])
 EMPTY_METADATA = MetadataResult([], 0)
+
+_metadata_write_locks = tuple(threading.RLock() for _ in range(64))
+
+
+def _file_version(st):
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+@contextmanager
+def _staged_metadata_write(path, exiv2_module):
+    """Prepare an exiv2 write on a copy, then update the original inode.
+
+    The final in-place copy is not atomic; an I/O failure during that step
+    can leave the original partially written.
+    """
+    with open(path, "r+b", buffering=0) as original:
+        identity = os.fstat(original.fileno())
+        lock = _metadata_write_locks[hash((identity.st_dev, identity.st_ino))
+                                     % len(_metadata_write_locks)]
+        with lock:
+            initial = os.fstat(original.fileno())
+            temporary = None
+            committing = False
+            try:
+                try:
+                    fd, temporary = tempfile.mkstemp(
+                        prefix="bagheera-metadata-", suffix=os.path.splitext(path)[1])
+                    with os.fdopen(fd, "wb") as copy:
+                        original.seek(0)
+                        shutil.copyfileobj(original, copy)
+                    yield temporary
+
+                    validation = exiv2_module.ImageFactory.open(temporary)
+                    validation.readMetadata()
+                    if (_file_version(os.fstat(original.fileno())) != _file_version(initial)
+                            or _file_version(os.stat(path)) != _file_version(initial)):
+                        raise OSError(i18nc(
+                            "@info", "The original file changed during metadata editing: %1",
+                            path))
+
+                    with open(temporary, "rb") as copy:
+                        original.seek(0)
+                        committing = True
+                        while chunk := copy.read(1024 * 1024):
+                            remaining = memoryview(chunk)
+                            while remaining:
+                                written = os.write(original.fileno(), remaining)
+                                if not written:
+                                    raise OSError("Could not write image data")
+                                remaining = remaining[written:]
+                        os.ftruncate(original.fileno(), original.tell())
+                finally:
+                    try:
+                        current = os.fstat(original.fileno())
+                        if committing or _file_version(current) == _file_version(initial):
+                            os.utime(original.fileno(),
+                                     ns=(initial.st_atime_ns, initial.st_mtime_ns))
+                    finally:
+                        if temporary is not None:
+                            os.unlink(temporary)
+            except OSError as exc:
+                if committing:
+                    raise OSError(i18nc(
+                        "@info",
+                        "Metadata update failed; the original file may be partially modified: %1 (%2)",
+                        path, str(exc))) from exc
+                raise
 
 
 def set_app_modified_callback(callback):
@@ -176,7 +249,7 @@ class MetadataManager:
 
         Returns:
             dict: A dictionary containing all found metadata key-value pairs.
-                  Returns an empty dictionary if exiv2 is not available or on error.
+                  Returns an empty dictionary if exiv2 is not available.
         """
         if not HAVE_EXIV2:
             return {}
@@ -201,66 +274,117 @@ class MetadataManager:
                 if datum.toString():
                     all_metadata[datum.key()] = datum.toString()
 
-        except Exception as e:
-            print(f"Error reading metadata for {path}: {e}")
+        except Exception:
+            logger.exception("Error reading metadata for %s", path)
+            raise
 
         return all_metadata
 
     @staticmethod
-    def write_metadata(path, metadata_dict):
+    def _erase_key(container, key_class, key, occurrences):
+        """Erase the first ``occurrences`` data of ``key`` (repeatable IPTC
+        datasets appear several times)."""
+        for _ in range(occurrences):
+            it = container.findKey(key_class(key))
+            if it == container.end():
+                return
+            container.erase(it)
+
+    @staticmethod
+    def _xmp_value(type_name, text):
+        """Build the XMP value for edited text, keeping its array type.
+
+        Assigning text to an existing XMP array appends one item instead of
+        replacing the array, so arrays are rebuilt from the text as shown by
+        read_all_metadata: items joined by ", " and, for language
+        alternatives, each item starting with lang="...".
         """
-        Writes EXIF, IPTC, and XMP metadata back to a file.
+        if type_name == "LangAlt":
+            value = exiv2.LangAltValue()
+            for item in re.split(r', (?=lang=")', text):
+                value.read(item)
+            return value
+        type_id = {"XmpBag": exiv2.TypeId.xmpBag,
+                   "XmpSeq": exiv2.TypeId.xmpSeq,
+                   "XmpAlt": exiv2.TypeId.xmpAlt}.get(type_name)
+        if type_id is None:
+            return text
+        value = exiv2.XmpArrayValue(type_id)
+        for item in text.split(", ") if text else []:
+            value.read(item)
+        return value
+
+    @staticmethod
+    def write_metadata(path, metadata_dict, original=None):
+        """
+        Writes the edited EXIF, IPTC, and XMP metadata back to a file.
+
+        Only the keys whose value differs from ``original`` are written, and
+        only the keys of ``original`` missing from ``metadata_dict`` are
+        removed. Everything else is left as it is in the file: the text
+        shown for a value does not always rebuild it exactly (XMP arrays,
+        binary data), and read_all_metadata does not list empty values.
 
         Args:
             path (str): The path to the image file.
-            metadata_dict (dict): A dictionary of metadata keys and values.
+            metadata_dict (dict): The edited metadata keys and values.
+            original (dict | None): The values the edit started from, as
+                returned by read_all_metadata. Defaults to the values
+                currently in the file.
         """
         if not HAVE_EXIV2:
-            return
+            raise RuntimeError("exiv2 library not available")
 
         try:
-            with preserve_mtime(path):
-                image = exiv2.ImageFactory.open(path)
+            with _staged_metadata_write(path, exiv2) as temporary:
+                image = exiv2.ImageFactory.open(temporary)
                 image.readMetadata()
 
-                exif = image.exifData()
-                iptc = image.iptcData()
-                xmp = image.xmpData()
+                containers = {
+                    "Exif.": (image.exifData(), exiv2.ExifKey),
+                    "Iptc.": (image.iptcData(), exiv2.IptcKey),
+                    "Xmp.": (image.xmpData(), exiv2.XmpKey),
+                }
 
-                # Remove keys that are no longer in the dictionary
-                containers = [
-                    (exif, exiv2.ExifKey, "Exif."),
-                    (iptc, exiv2.IptcKey, "Iptc."),
-                    (xmp, exiv2.XmpKey, "Xmp.")
-                ]
-
-                for container, key_class, prefix in containers:
-                    keys_to_remove = []
+                occurrences = collections.Counter()
+                current = {}
+                type_names = {}
+                for prefix, (container, _key_class) in containers.items():
                     for datum in container:
-                        k = datum.key()
-                        if k.startswith(prefix) and k not in metadata_dict:
-                            keys_to_remove.append(k)
+                        key = datum.key()
+                        if not key.startswith(prefix):
+                            continue
+                        occurrences[key] += 1
+                        if prefix == "Xmp.":
+                            type_names[key] = datum.typeName()
+                        if original is None and datum.toString():
+                            current[key] = datum.toString()
+                if original is None:
+                    original = current
 
-                    for key in keys_to_remove:
-                        try:
-                            x_key = key_class(key)
-                            it = container.findKey(x_key)
-                            if it != container.end():
-                                container.erase(it)
-                        except Exception as e:
-                            print(f"Error removing metadata key {key}: {e}")
+                for key in original:
+                    if key not in metadata_dict:
+                        container, key_class = containers.get(
+                            key[:key.find(".") + 1], (None, None))
+                        if container is not None:
+                            MetadataManager._erase_key(
+                                container, key_class, key, occurrences[key])
 
-                # Set or update values from the dictionary
                 for key, value in metadata_dict.items():
-                    try:
-                        if key.startswith("Exif."):
-                            exif[key] = str(value)
-                        elif key.startswith("Iptc."):
-                            iptc[key] = str(value)
-                        elif key.startswith("Xmp."):
-                            xmp[key] = str(value)
-                    except Exception as e:
-                        print(f"Error setting metadata key {key}: {e}")
+                    value = str(value)
+                    if key in original and str(original[key]) == value:
+                        continue
+                    container, key_class = containers.get(
+                        key[:key.find(".") + 1], (None, None))
+                    if container is None:
+                        continue
+                    MetadataManager._erase_key(
+                        container, key_class, key, occurrences[key])
+                    if key.startswith("Xmp."):
+                        container[key] = MetadataManager._xmp_value(
+                            type_names.get(key), value)
+                    else:
+                        container[key] = value
 
                 image.writeMetadata()
             notify_baloo(path)
@@ -469,8 +593,8 @@ class MetadataManager:
         if not HAVE_EXIV2:
             raise RuntimeError("exiv2 library not available")
 
-        with preserve_mtime(path):
-            image = exiv2.ImageFactory.open(path)
+        with _staged_metadata_write(path, exiv2) as temporary:
+            image = exiv2.ImageFactory.open(temporary)
             image.readMetadata()
             exif = image.exifData()
 
@@ -499,10 +623,10 @@ class MetadataManager:
             path (str): The path to the image file.
         """
         if not HAVE_EXIV2:
-            return
+            raise RuntimeError("exiv2 library not available")
         try:
-            with preserve_mtime(path):
-                image = exiv2.ImageFactory.open(path)
+            with _staged_metadata_write(path, exiv2) as temporary:
+                image = exiv2.ImageFactory.open(temporary)
                 image.readMetadata()
                 exif = image.exifData()
 
@@ -519,19 +643,17 @@ class MetadataManager:
                     "Exif.GPSInfo.GPSVersionID",
                 ]
                 for key_str in gps_keys:
-                    try:
-                        key = exiv2.ExifKey(key_str)
-                        it = exif.findKey(key)
-                        if it != exif.end():
-                            exif.erase(it)
-                    except Exception:
-                        pass
+                    key = exiv2.ExifKey(key_str)
+                    it = exif.findKey(key)
+                    if it != exif.end():
+                        exif.erase(it)
 
                 image.writeMetadata()
             notify_baloo(path)
             mark_app_modified(path)
         except Exception as e:
             logger.error(f"clear_gps error for {path}: {e}")
+            raise
 
 
 class XattrManager:
@@ -581,8 +703,9 @@ class XattrManager:
                 else:
                     try:
                         os.removexattr(file_path, attr_name)
-                    except OSError:
-                        pass
+                    except OSError as error:
+                        if error.errno != errno.ENODATA:
+                            raise
             mark_app_modified(file_path)
             notify_baloo(file_path)
         except Exception as e:
