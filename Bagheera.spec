@@ -11,7 +11,7 @@
 %global debug_package %{nil}
 
 Name:           bagheera
-Version:        1.3.0
+Version:        1.3.1
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -103,6 +103,12 @@ and an image viewer optimized for KDE and Baloo.
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
 
 %changelog
+* Wed Dec 2 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.1
+- Require Python 3.13.
+- Keep the duplicate cache up to date when files are renamed or deleted.
+- Fix crashes and freezes when clearing the cache or stopping scans.
+- Faster thumbnail views, scans, viewer and duplicate manager.
+
 * Tue Dec 1 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.0
 - Add the region browser and grouping by region tags or by a chosen tag.
 - Restore grouping, sort order and filters when navigating searches.

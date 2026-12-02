@@ -5,6 +5,32 @@ Changelog
 Unreleased
 ==========
 
+Version 1.3.1
+=============
+
+- Bagheera now requires Python 3.13.
+- Bagheera Image Viewer starts in sessions without ``XDG_CONFIG_HOME``.
+- The duplicate manager follows the images renamed, moved or deleted in the
+  application: their pending and ignored pairs keep the new paths, and those
+  of deleted images are removed. Renaming many files at once with another
+  program is much faster.
+- Batch region detection shows the face to name in the right orientation in
+  rotated photos.
+- Clearing the thumbnail cache no longer crashes the application while
+  regions or scans are being read.
+- Changing folder or closing the application no longer freezes while a file
+  is stuck on a slow or disconnected mount.
+- Fixed a possible hang when the tag information was first read from two
+  places at once.
+- Maintenance removes the stale hashes from memory too.
+- The screen saver stays inhibited while any viewer needs it.
+- Faster thumbnail views with many rows or date groups, scans, file lists
+  of open viewers, region browsing and batch region detection; the viewer
+  reads the regions of the next image in the background, and Keep Group,
+  Keep All and reviewing the ignored pairs in the duplicate manager no
+  longer block the interface.
+- The remaining interface texts are translated into Spanish and Galician.
+
 Version 1.3.0
 =============
 
