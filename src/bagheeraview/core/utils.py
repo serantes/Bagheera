@@ -14,11 +14,12 @@ import os
 import queue
 import stat
 import threading
+import time
 from contextlib import contextmanager
 from PySide6.QtDBus import (
     QDBusConnection, QDBusInterface, QDBusMessage
 )
-from PySide6.QtCore import QProcess
+from PySide6.QtCore import QObject, QProcess, Qt, QThread, Slot
 
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ _CHECK_PROGRESS_EVERY = 25
 
 # How often call_abandonable looks for results and stop requests, in seconds.
 _ABANDONABLE_POLL_SECONDS = 0.1
+_MAX_ABANDONABLE_CALLS = 16
+_abandonable_slots = threading.BoundedSemaphore(_MAX_ABANDONABLE_CALLS)
 
 
 def filter_hidden_entries(dirs, files, scan_hidden_dirs, scan_hidden_files):
@@ -153,7 +156,7 @@ def check_paths(paths, should_stop=None, progress=None, follow_symlinks=True):
 
 
 def call_abandonable(function, should_stop, on_progress=None,
-                     name="AbandonableCall"):
+                     name="AbandonableCall", wait_for_slot=False):
     """Run a function in a daemon thread, waiting for it only until stopped.
 
     A file system call on a slow or disconnected mount can block for minutes
@@ -161,7 +164,8 @@ def call_abandonable(function, should_stop, on_progress=None,
     calling thread (usually a QThread that must stop at shutdown) returns
     within a fraction of a second of ``should_stop`` returning True; the
     abandoned call ends on its own. The function must not hold locks or
-    database transactions that other threads need.
+    database transactions that other threads need. Concurrent calls are
+    bounded; a full limit raises an error instead of starting another thread.
 
     Args:
         function (Callable): Called as ``function(stopped, progress)`` in
@@ -171,6 +175,8 @@ def call_abandonable(function, should_stop, on_progress=None,
         on_progress (Callable | None): Called in the calling thread with
             the arguments given to ``progress``.
         name (str): Name of the daemon thread.
+        wait_for_slot (bool): Wait cooperatively for capacity instead of
+            raising immediately when the limit is reached.
 
     Returns:
         tuple[bool, object]: ``(True, result)`` when the function returned,
@@ -180,21 +186,42 @@ def call_abandonable(function, should_stop, on_progress=None,
         Exception: The exception raised by the function.
     """
     messages = queue.SimpleQueue()
+    slots = _abandonable_slots
     # Set once the caller stopped waiting, even if the function still runs.
     abandoned = threading.Event()
 
     def stopped():
-        return abandoned.is_set() or should_stop()
+        return abandoned.is_set()
 
     def target():
         try:
-            result = function(stopped,
-                              lambda *args: messages.put(("progress", args)))
-            messages.put(("done", result))
-        except Exception as exc:  # noqa: BLE001 - re-raised by the caller
-            messages.put(("error", exc))
+            try:
+                result = function(stopped,
+                                  lambda *args: messages.put(("progress", args)))
+                messages.put(("done", result))
+            except Exception as exc:  # noqa: BLE001 - re-raised by the caller
+                messages.put(("error", exc))
+        finally:
+            slots.release()
 
-    threading.Thread(target=target, name=name, daemon=True).start()
+    if should_stop():
+        return False, None
+    if wait_for_slot:
+        while not should_stop():
+            if slots.acquire(timeout=_ABANDONABLE_POLL_SECONDS):
+                break
+        else:
+            return False, None
+    elif not slots.acquire(blocking=False):
+        raise RuntimeError("Too many background operations are waiting for storage")
+    if should_stop():
+        slots.release()
+        return False, None
+    try:
+        threading.Thread(target=target, name=name, daemon=True).start()
+    except BaseException:
+        slots.release()
+        raise
     try:
         while not should_stop():
             try:
@@ -211,6 +238,245 @@ def call_abandonable(function, should_stop, on_progress=None,
         return False, None
     finally:
         abandoned.set()
+
+
+class AbandonableWorker:
+    """Run sequential filesystem calls without holding Qt or database resources.
+
+    The worker reuses one daemon thread until closed. Calls must not use Qt
+    objects, database handles or locks needed by other threads, since a
+    blocked call can outlive its caller.
+    """
+
+    def __init__(self, name):
+        self._requests = queue.SimpleQueue()
+        self._results = queue.SimpleQueue()
+        self._closed = threading.Event()
+        requests, results, closed = self._requests, self._results, self._closed
+        slots = _abandonable_slots
+
+        def run():
+            try:
+                while not closed.is_set():
+                    request = requests.get()
+                    if request is None or closed.is_set():
+                        return
+                    function, args = request
+                    try:
+                        result = (True, function(*args))
+                    except Exception as error:  # noqa: BLE001 - re-raised by caller
+                        result = (False, error)
+                    if not closed.is_set():
+                        results.put(result)
+            finally:
+                slots.release()
+
+        if not slots.acquire(blocking=False):
+            raise RuntimeError("Too many background operations are waiting for storage")
+        try:
+            threading.Thread(target=run, name=name, daemon=True).start()
+        except BaseException:
+            slots.release()
+            raise
+
+    def call(self, function, args, should_stop):
+        """Return ``(False, None)`` on cancellation or ``(True, result)``."""
+        if self._closed.is_set():
+            raise RuntimeError("Background worker is closed")
+        if should_stop():
+            return False, None
+        self._requests.put((function, args))
+        while not should_stop() and not self._closed.is_set():
+            try:
+                success, result = self._results.get(timeout=_ABANDONABLE_POLL_SECONDS)
+            except queue.Empty:
+                continue
+            if should_stop() or self._closed.is_set():
+                self.close()
+                return False, None
+            if not success:
+                raise result
+            return True, result
+        self.close()
+        return False, None
+
+    def close(self):
+        """Stop after the current call without waiting for blocked I/O."""
+        if not self._closed.is_set():
+            self._closed.set()
+            self._requests.put(None)
+
+
+# How long closing a window or cancelling a task waits for a background
+# thread asked to stop before letting it finish on its own (see stop_thread).
+THREAD_STOP_WAIT_MS = 2000
+# How long the application waits in total at exit for the threads still
+# running before ending the process without them (see application_exit).
+SHUTDOWN_WAIT_MS = 10000
+
+_forced_exit = False
+
+
+def _thread_running(thread):
+    try:
+        return thread.isRunning()
+    except RuntimeError:  # C++ object already deleted
+        return False
+
+
+def wait_for_thread(thread, timeout_ms, process_events=True):
+    """Wait for a QThread to finish, for at most ``timeout_ms``.
+
+    Events are processed meanwhile, so the interface stays responsive.
+
+    Returns:
+        bool: Whether the thread finished.
+    """
+    deadline = time.monotonic() + max(0, timeout_ms) / 1000
+    while _thread_running(thread):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if process_events:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.instance() is not None:
+                QApplication.processEvents()
+        try:
+            thread.wait(max(1, min(50, int(remaining * 1000))))
+        except RuntimeError:
+            return True
+    return True
+
+
+class _LingeringThreads(QObject):
+    """Keeps running QThreads alive once their owners stopped waiting.
+
+    Destroying a running QThread aborts the process, and its owner (a
+    window, a dialog) may be destroyed while the thread is still blocked in
+    a file system or library call that cannot be interrupted.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.threads = set()
+
+    def add(self, thread):
+        if thread in self.threads:
+            return
+        self.threads.add(thread)
+        # Queued: finished is emitted from the thread itself, and dropping
+        # the last reference there would destroy a running QThread.
+        thread.finished.connect(self._release, Qt.QueuedConnection)
+
+    @Slot()
+    def _release(self):
+        finished = self.sender()
+        if finished in self.threads:
+            # finished is emitted just before the thread ends.
+            try:
+                finished.wait(1000)
+            except RuntimeError:
+                pass
+        for thread in [t for t in self.threads if not _thread_running(t)]:
+            self.threads.discard(thread)
+
+
+_lingering = None
+
+
+def _lingering_threads():
+    global _lingering
+    if _lingering is None:
+        _lingering = _LingeringThreads()
+    return _lingering
+
+
+def linger(thread):
+    """Let a QThread asked to stop finish on its own.
+
+    The thread loses its parent, so destroying its former owner does not
+    destroy it, and a reference is kept until it finishes. Its signals to
+    destroyed receivers are dropped by Qt. The application waits for it at
+    exit (see application_exit).
+    """
+    if not _thread_running(thread):
+        return
+    if QThread.currentThread() is not thread.thread():
+        # setParent must run in the thread owning the object.
+        logger.warning("Cannot detach %s from another thread", thread)
+    elif thread.parent() is not None:
+        thread.setParent(None)
+    _lingering_threads().add(thread)
+
+
+def lingering_threads():
+    """Return the threads left to finish on their own and still running."""
+    if _lingering is None:
+        return []
+    return [thread for thread in _lingering.threads if _thread_running(thread)]
+
+
+def stop_thread(thread, request_stop=None, timeout_ms=THREAD_STOP_WAIT_MS,
+                process_events=False):
+    """Ask a QThread to stop and wait for it, for a bounded time.
+
+    Args:
+        thread (QThread | None): The thread.
+        request_stop (Callable | None): Asks the thread to stop without
+            waiting for it. Defaults to the thread's own request_stop.
+        timeout_ms (int): How long to wait; 0 does not wait.
+        process_events (bool): Process events while waiting. Off by
+            default: callers are often closing a window or restarting a
+            task, where handling other events could re-enter them.
+
+    Returns:
+        bool: Whether the thread finished. When it did not, it was left to
+        finish on its own (see linger) and must not be waited for.
+    """
+    if thread is None:
+        return True
+    if request_stop is None:
+        request_stop = getattr(thread, "request_stop", None)
+    if request_stop is not None:
+        request_stop()
+    if wait_for_thread(thread, timeout_ms, process_events):
+        return True
+    if timeout_ms > 0:
+        logger.warning(
+            "%s did not stop within %d ms; it will finish on its own",
+            thread.objectName() or type(thread).__name__, timeout_ms)
+    linger(thread)
+    return False
+
+
+def request_forced_exit():
+    """Ask application_exit to end the process without the usual cleanup.
+
+    Used at shutdown when a background thread is still running: closing the
+    databases it may be using, or destroying it, could crash the
+    application. LMDB and SQLite keep their committed data when the
+    process ends.
+    """
+    global _forced_exit
+    _forced_exit = True
+
+
+def forced_exit_requested():
+    return _forced_exit
+
+
+def application_exit(status):
+    """End the application with ``status`` after its event loop returned."""
+    if not _forced_exit:
+        raise SystemExit(status)
+    logger.warning("Exiting without waiting for the background threads")
+    logging.shutdown()
+    try:
+        import sys
+        sys.stdout.flush()
+        sys.stderr.flush()
+    finally:
+        os._exit(status)
 
 
 class PowerManager:

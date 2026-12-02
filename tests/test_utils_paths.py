@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from bagheeraview.core import utils
 from bagheeraview.core.utils import (
     call_abandonable, check_paths, folder_is_available)
 
@@ -104,6 +105,19 @@ def test_call_abandonable_raises_the_error():
         call_abandonable(function, lambda: False)
 
 
+def test_call_abandonable_checks_cancellation_only_in_calling_thread():
+    caller = threading.current_thread()
+
+    def should_stop():
+        assert threading.current_thread() is caller
+        return False
+
+    def function(stopped, _report):
+        return stopped()
+
+    assert call_abandonable(function, should_stop) == (True, False)
+
+
 def test_call_abandonable_does_not_wait_for_a_blocked_call():
     release = threading.Event()
     started = threading.Event()
@@ -133,3 +147,96 @@ def test_call_abandonable_does_not_wait_for_a_blocked_call():
         time.sleep(0.01)
     # The abandoned call learns that nobody waits for it any more.
     assert seen_stop == [True]
+
+
+def test_abandonable_calls_are_bounded_until_blocked_io_finishes(monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(utils, "_abandonable_slots", slots)
+    started, release, stop = threading.Event(), threading.Event(), threading.Event()
+
+    def blocked(_stopped, _report):
+        started.set()
+        release.wait(5)
+
+    result = []
+    caller = threading.Thread(
+        target=lambda: result.append(call_abandonable(blocked, stop.is_set)))
+    caller.start()
+    try:
+        assert started.wait(5)
+        stop.set()
+        caller.join(2)
+        assert result == [(False, None)]
+        with pytest.raises(RuntimeError, match="Too many background operations"):
+            call_abandonable(blocked, lambda: False)
+    finally:
+        release.set()
+        caller.join(5)
+    assert slots.acquire(timeout=5)
+    slots.release()
+
+
+def test_abandonable_worker_reuses_thread_and_propagates_errors():
+    worker = utils.AbandonableWorker("TestFilesystemWorker")
+    try:
+        first = worker.call(threading.get_ident, (), lambda: False)
+        second = worker.call(threading.get_ident, (), lambda: False)
+        assert first == second
+
+        def fail():
+            raise ValueError("read failed")
+
+        with pytest.raises(ValueError, match="read failed"):
+            worker.call(fail, (), lambda: False)
+        assert worker.call(lambda: "ok", (), lambda: False) == (True, "ok")
+    finally:
+        worker.close()
+
+
+def test_abandonable_worker_cancels_without_waiting_for_io():
+    started, release, stop, finished = (threading.Event() for _ in range(4))
+    worker = utils.AbandonableWorker("BlockedFilesystemWorker")
+
+    def blocked():
+        started.set()
+        release.wait(5)
+        finished.set()
+
+    result = []
+    caller = threading.Thread(
+        target=lambda: result.append(worker.call(blocked, (), stop.is_set)))
+    caller.start()
+    try:
+        assert started.wait(5)
+        stop.set()
+        caller.join(2)
+        assert result == [(False, None)]
+        with pytest.raises(RuntimeError, match="closed"):
+            worker.call(lambda: None, (), lambda: False)
+    finally:
+        release.set()
+        assert finished.wait(5)
+        caller.join(5)
+        worker.close()
+
+
+def test_closing_abandonable_worker_unblocks_its_caller():
+    started, release = threading.Event(), threading.Event()
+    worker = utils.AbandonableWorker("ClosedFilesystemWorker")
+
+    def blocked():
+        started.set()
+        release.wait(5)
+
+    result = []
+    caller = threading.Thread(
+        target=lambda: result.append(worker.call(blocked, (), lambda: False)))
+    caller.start()
+    try:
+        assert started.wait(5)
+        worker.close()
+        caller.join(2)
+        assert result == [(False, None)]
+    finally:
+        release.set()
+        caller.join(5)
