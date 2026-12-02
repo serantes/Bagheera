@@ -30,6 +30,7 @@ import threading
 import time
 import argparse
 import collections
+import heapq
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -2775,6 +2776,10 @@ class ImageScanner(QThread):
         self.cache = cache
         self.target_sizes = target_sizes
         self.all_files = []
+        # all_files sorted by name, and how many of its paths are in it
+        # (see _update_viewers).
+        self._sorted_files = []
+        self._sorted_count = 0
         self.thread_pool_manager = thread_pool_manager
         self._viewers = viewers
         self._seen_files = set()
@@ -2918,8 +2923,16 @@ class ImageScanner(QThread):
             return
         self._last_update_time = current_time
 
-        # Image viewers standalone unique sort, this must be improved.
-        all_files_sorted_by_name_ascending = sorted(self.all_files)
+        # all_files only grows: the new paths are sorted and merged with
+        # those sorted by the previous update, instead of sorting every path
+        # up to five times per second. The viewers get their own copy, which
+        # they may change (a rename).
+        new_paths = sorted(self.all_files[self._sorted_count:])
+        self._sorted_count += len(new_paths)
+        if new_paths:
+            self._sorted_files = list(heapq.merge(self._sorted_files,
+                                                  new_paths))
+        all_files_sorted_by_name_ascending = list(self._sorted_files)
         # Iterate over a copy to avoid runtime errors if list changes in main thread
         for w in list(self._viewers):
             try:

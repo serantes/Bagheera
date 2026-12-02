@@ -92,3 +92,34 @@ def test_thumbnail_generator_stop_returns_with_a_stuck_worker(stuck_worker):
 
     assert time.monotonic() - began < 3
     assert not generator.isRunning()
+
+
+def test_viewers_get_the_files_sorted_without_resorting(monkeypatch):
+    """New paths are merged into the sorted list of the previous update."""
+    from PySide6.QtCore import QObject
+
+    QApplication.instance() or QApplication([])
+
+    class FakeViewer(QObject):
+        def __init__(self):
+            super().__init__()
+            self.lists = []
+
+        def update_image_list(self, files):
+            self.lists.append(files)
+
+    monkeypatch.setattr(imagescanner, "ImageViewer", FakeViewer)
+    viewer = FakeViewer()
+    scanner = SimpleNamespace(_viewers=[viewer], _last_update_time=0.0,
+                              all_files=["/c", "/a"], _sorted_files=[],
+                              _sorted_count=0)
+
+    imagescanner.ImageScanner._update_viewers(scanner, force=True)
+    scanner.all_files += ["/b", "/0"]
+    imagescanner.ImageScanner._update_viewers(scanner, force=True)
+    QApplication.processEvents()
+
+    assert viewer.lists == [["/a", "/c"], ["/0", "/a", "/b", "/c"]]
+    # A viewer changing its list (a rename) does not change the scanner's.
+    viewer.lists[-1][0] = "/renamed"
+    assert scanner._sorted_files == ["/0", "/a", "/b", "/c"]
