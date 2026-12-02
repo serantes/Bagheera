@@ -70,10 +70,22 @@ class RegionDetectionThread(QThread):
         self.regions = []
         self.encodings = []
         self.error = None
+        # True when the image already had regions of the type and was not
+        # searched.
+        self.skipped = False
 
     def run(self):
         try:
             path = self.controller.get_current_path()
+            # Images with regions of this type are skipped. The check reads
+            # the file, so it is made here rather than in the interface
+            # thread: a library has many thousands of images, possibly on a
+            # slow mount.
+            existing = XmpManager.load_regions(path, strict=True)
+            if any(region.get("type", "Face") == self.region_type
+                   for region in existing):
+                self.skipped = True
+                return
             if self.region_type == "Face":
                 self.regions = self.controller.detect_faces(strict=True)
                 if self.recognition_enabled:
@@ -283,20 +295,6 @@ class BatchRegionsDialog(QDialog):
         if self.cancelled or self.position >= len(self.paths):
             self.finish()
             return
-        path = self.paths[self.position]
-        try:
-            existing = XmpManager.load_regions(path, strict=True)
-        except Exception as error:
-            logger.exception("Could not check existing regions for %s", path)
-            QMessageBox.critical(self, i18nc("@title:window", "Error"), f"{path}\n{error}")
-            self.finish()
-            return
-        if any(region.get("type", "Face") == self.region_type
-               for region in existing):
-            self.position += 1
-            self.progress_bar.setValue(self.position)
-            QTimer.singleShot(0, self.next_image)
-            return
         self.controller.image_list = [self.paths[self.position]]
         self.controller.index = 0
         self.worker = RegionDetectionThread(
@@ -316,7 +314,8 @@ class BatchRegionsDialog(QDialog):
         try:
             if worker.error:
                 raise worker.error
-            self.save_detections(path, worker.regions, worker.encodings)
+            if not worker.skipped:
+                self.save_detections(path, worker.regions, worker.encodings)
         except Exception as error:
             logger.exception("Batch region processing failed for %s", path)
             QMessageBox.critical(self, i18nc("@title:window", "Error"), f"{path}\n{error}")

@@ -188,23 +188,51 @@ def test_existing_region_of_scanned_type_skips_image(
 @pytest.mark.parametrize("region_type", ["Face", "Pet"])
 def test_batch_advances_without_detecting_existing_region_type(
         window, monkeypatch, region_type):
+    """The existing regions are checked by the detection thread.
+
+    Reading them opens the file, which the interface thread must not do
+    for every image of a library (possibly on a slow mount).
+    """
+    import threading
+
     dialog = batchregions.BatchRegionsDialog(window)
     dialog.paths = ["/a.jpg"]
     dialog.position = 0
     dialog.region_type = region_type
+    dialog.recognition_enabled = False
+    dialog.controller = imagecontroller.ImageController([], 0)
+    readers = []
+
+    def load_regions(_path, strict=False):
+        readers.append(threading.current_thread())
+        return [dict(face(), type=region_type)]
+
+    monkeypatch.setattr(batchregions.XmpManager, "load_regions", load_regions)
     monkeypatch.setattr(
-        batchregions.XmpManager, "load_regions",
-        lambda _path, strict=False: [dict(face(), type=region_type)])
+        batchregions.ImageController, "detect_faces",
+        lambda *_args, **_kwargs: pytest.fail("the image must be skipped"))
+    monkeypatch.setattr(
+        batchregions.ImageController, "detect_pets",
+        lambda *_args, **_kwargs: pytest.fail("the image must be skipped"))
+    monkeypatch.setattr(dialog, "save_detections",
+                        lambda *_args: pytest.fail("nothing to save"))
     scheduled = []
     monkeypatch.setattr(batchregions.QTimer, "singleShot",
                         lambda _delay, callback: scheduled.append(callback))
 
-    dialog.next_image()
+    try:
+        dialog.next_image()
+        worker = dialog.worker
+        assert worker is not None
+        assert worker.wait(5000)
+        QApplication.processEvents()
 
-    assert dialog.position == 1
-    assert dialog.progress_bar.value() == 1
-    assert dialog.worker is None
-    assert len(scheduled) == 1
+        assert readers and readers[0] is not threading.main_thread()
+        assert dialog.position == 1
+        assert dialog.progress_bar.value() == 1
+        assert len(scheduled) == 1
+    finally:
+        dialog.finish()  # Stops the controller's preloader thread.
 
 
 def test_forced_face_with_matching_region_name_is_not_relearned(
