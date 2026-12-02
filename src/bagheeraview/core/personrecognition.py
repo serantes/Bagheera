@@ -335,6 +335,10 @@ class PersonRecognitionDB:
         self._lock = threading.RLock()
         # In-memory cache of decoded records, kept in sync with the database.
         self._records = {}
+        # Face identifiers by the image path of their source, kept with
+        # _records (see _index_record_locked): finding the faces of one
+        # image must not scan every record (batch detection adds thousands).
+        self._faces_by_path = {}
         # Nested maps: dimension -> {face_id: numpy.ndarray}.
         self._encodings = {}
         # Cached stacked matrices per dimension, aligned with ``_encodings``:
@@ -405,6 +409,7 @@ class PersonRecognitionDB:
         with self._lock:
             self._cache_loaded = False
             self._records.clear()
+            self._faces_by_path.clear()
             self._encodings.clear()
             self._stacked_encodings.clear()
             env = self._lmdb_env
@@ -437,6 +442,7 @@ class PersonRecognitionDB:
     def _load_cache_locked(self):
         """Rebuild the in-memory cache from LMDB; caller holds ``self._lock``."""
         self._records.clear()
+        self._faces_by_path.clear()
         self._encodings.clear()
         self._stacked_encodings.clear()
         self._cache_loaded = False
@@ -456,11 +462,52 @@ class PersonRecognitionDB:
                     face_id = str(record.get("face_id") or key.decode(
                         "utf-8", "replace"))
                     record["face_id"] = face_id
-                    self._records[face_id] = record
+                    self._index_record_locked(face_id, record)
                     self._encodings.setdefault(arr.size, {})[face_id] = arr
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     logger.warning("Skipping corrupt face record %r", key)
         self._cache_loaded = True
+
+    def _index_record_locked(self, face_id, record):
+        """Store a record in the cache and the path index; lock held."""
+        self._unindex_record_locked(face_id)
+        self._records[face_id] = record
+        path = _source_path(record)
+        if path:
+            self._faces_by_path.setdefault(path, set()).add(face_id)
+
+    def _unindex_record_locked(self, face_id):
+        """Remove a record from the cache and the path index; lock held.
+
+        Returns:
+            dict or None: The removed record.
+        """
+        record = self._records.pop(face_id, None)
+        if record is not None:
+            path = _source_path(record)
+            face_ids = self._faces_by_path.get(path)
+            if face_ids is not None:
+                face_ids.discard(face_id)
+                if not face_ids:
+                    del self._faces_by_path[path]
+        return record
+
+    def _faces_with_source_locked(self, source):
+        """Return the identifiers of the records of the same face; lock held.
+
+        Args:
+            source (dict): Sanitized origin (see _normalize_source).
+
+        Returns:
+            list[str]: The records created from the same image whose region
+            overlaps ``source`` (see _same_face_source).
+        """
+        path = source.get("path")
+        candidates = self._faces_by_path.get(os.path.abspath(path), ()) \
+            if path else ()
+        return [face_id for face_id in list(candidates)
+                if self._same_face_source(
+                    self._records[face_id].get("source"), source)]
 
     def _invalidate_stack_locked(self):
         """Drop every cached stacked matrix; caller must hold ``self._lock``."""
@@ -704,13 +751,13 @@ class PersonRecognitionDB:
             deleted_ids = []
             try:
                 with self._lmdb_env.begin(db=self._db, write=True) as txn:
-                    for fid, rec in list(self._records.items()):
+                    same_face = self._faces_with_source_locked(source) \
+                        if source is not None else []
+                    for fid in same_face:
                         if fid == face_id:
                             continue
-                        if source is not None and self._same_face_source(
-                                rec.get("source"), source):
-                            txn.delete(fid.encode("utf-8"))
-                            deleted_ids.append(fid)
+                        txn.delete(fid.encode("utf-8"))
+                        deleted_ids.append(fid)
                     txn.put(
                         face_id.encode("utf-8"),
                         json.dumps(record).encode("utf-8"))
@@ -723,14 +770,13 @@ class PersonRecognitionDB:
             # back), and keep it consistent when the same face_id is re-added
             # with a different encoding dimensionality.
             for fid in deleted_ids:
-                self._records.pop(fid, None)
+                self._unindex_record_locked(fid)
                 for dim_map in self._encodings.values():
                     dim_map.pop(fid, None)
             replaced = bool(deleted_ids) or face_id in self._records
             for dim_map in self._encodings.values():
                 dim_map.pop(face_id, None)
-            self._records.pop(face_id, None)
-            self._records[face_id] = record
+            self._index_record_locked(face_id, record)
             self._encodings.setdefault(arr.size, {})[face_id] = arr
             if replaced:
                 self._invalidate_stack_locked()
@@ -812,7 +858,7 @@ class PersonRecognitionDB:
                 with self._lmdb_env.begin(db=self._db, write=True) as txn:
                     deleted = txn.delete(face_id.encode("utf-8"))
                 if deleted:
-                    self._records.pop(face_id, None)
+                    self._unindex_record_locked(face_id)
                     for dim_map in self._encodings.values():
                         dim_map.pop(face_id, None)
                     self._invalidate_stack_locked()
@@ -853,16 +899,15 @@ class PersonRecognitionDB:
             deleted_ids = []
             try:
                 with self._lmdb_env.begin(db=self._db, write=True) as txn:
-                    for fid, rec in list(self._records.items()):
-                        if self._same_face_source(rec.get("source"), source):
-                            txn.delete(fid.encode("utf-8"))
-                            deleted_ids.append(fid)
+                    for fid in self._faces_with_source_locked(source):
+                        txn.delete(fid.encode("utf-8"))
+                        deleted_ids.append(fid)
             except lmdb.Error as exc:
                 logger.error("Error removing face records by source: %s", exc)
                 return 0
 
             for fid in deleted_ids:
-                self._records.pop(fid, None)
+                self._unindex_record_locked(fid)
                 for dim_map in self._encodings.values():
                     dim_map.pop(fid, None)
             self._invalidate_stack_locked()
@@ -931,8 +976,8 @@ class PersonRecognitionDB:
         """
         if self._cache_loaded or len(paths) > _RAW_MATCH_MAX_PATHS:
             self._ensure_cache_locked()
-            return {face_id: record for face_id, record in self._records.items()
-                    if _source_path(record) in paths}
+            return {face_id: self._records[face_id] for path in paths
+                    for face_id in self._faces_by_path.get(path, ())}
 
         # The records are written by json.dumps, which escapes non-ASCII
         # characters; the unescaped form is matched too for safety.
@@ -977,7 +1022,7 @@ class PersonRecognitionDB:
             return 0
 
         for face_id in deleted:
-            self._records.pop(face_id, None)
+            self._unindex_record_locked(face_id)
             for dim_map in self._encodings.values():
                 dim_map.pop(face_id, None)
         if deleted:
@@ -1054,7 +1099,7 @@ class PersonRecognitionDB:
 
             if self._cache_loaded:
                 for face_id in replaced:
-                    self._records.pop(face_id, None)
+                    self._unindex_record_locked(face_id)
                     for dim_map in self._encodings.values():
                         dim_map.pop(face_id, None)
                 if replaced:
@@ -1062,7 +1107,7 @@ class PersonRecognitionDB:
                 # Only the origin changed: the encodings stay as they are.
                 for face_id, record in updates.items():
                     if face_id in self._records:
-                        self._records[face_id] = record
+                        self._index_record_locked(face_id, record)
             if updates:
                 logger.info("Moved %d person recognition record(s) to their "
                             "new image path", len(updates))

@@ -208,3 +208,26 @@ def test_helpers_never_raise(monkeypatch, tmp_path):
         assert remove_face_sources([str(tmp_path / "a.jpg")]) == 0
     finally:
         shared.close()
+
+
+def test_path_index_follows_the_records(db, tmp_path):
+    """Faces are found by image without scanning every record."""
+    first = str(tmp_path / "first.jpg")
+    second = str(tmp_path / "second.jpg")
+    _add(db, "a", first)
+    _add(db, "b", first, region=OTHER_REGION)
+    _add(db, "c", second, seed=2)
+    # The same face again replaces only its own record.
+    _add(db, "a2", first, seed=3)
+    assert set(db.source_paths()) == {"a2", "b", "c"}
+    assert db._faces_by_path == {first: {"a2", "b"}, second: {"c"}}
+
+    moved = str(tmp_path / "moved.jpg")
+    assert db.relocate_sources({first: moved}) == 2
+    assert db._faces_by_path == {moved: {"a2", "b"}, second: {"c"}}
+
+    assert db.remove_sources([second]) == 1
+    assert db.remove_face("b")
+    assert db._faces_by_path == {moved: {"a2"}}
+    assert db.remove_face_by_source(moved, REGION) == 1
+    assert db._faces_by_path == {}
