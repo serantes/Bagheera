@@ -26,6 +26,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import threading
 import time
 import argparse
 import collections
@@ -328,12 +329,48 @@ class ScannerWorker(QRunnable):
                 self.semaphore.release()
 
 
+# How long the scanners wait for a worker before checking for a stop
+# request, and how many of those waits a stopped scanner grants its workers
+# before it stops waiting for them.
+_WORKER_POLL_MS = 100
+_STOP_GRACE_POLLS = 5
+
+# Workers still running when their scanner stopped waiting for them: reading
+# a file on a slow or disconnected mount can take minutes, and the interface
+# waits for the scanner when it stops it. The workers are not auto-deleted
+# (their results are read after they finish), so they are referenced here
+# until they finish, or Python would delete them while the pool runs them.
+_abandoned_workers = set()
+_abandoned_workers_lock = threading.Lock()
+
+
 def _cache_removal_marker():
     """Return the file asking to delete the cache files on the next start.
 
     Built from CACHE_PATH when called, so it follows the cache location.
     """
     return CACHE_PATH + ".remove-on-start"
+
+
+def _abandon_workers(pool, workers):
+    """Stop waiting for some workers without deleting them while they run.
+
+    The queued ones are taken out of the pool, so they never start; the
+    running ones are kept in ``_abandoned_workers`` until a later call finds
+    them finished.
+
+    Args:
+        pool (QThreadPool): The pool running the workers.
+        workers (Iterable[ScannerWorker]): Workers of a stopped scan.
+    """
+    with _abandoned_workers_lock:
+        _abandoned_workers.difference_update(
+            [worker for worker in _abandoned_workers if worker.done])
+        for worker in workers:
+            worker.shutdown()
+            if worker.done or pool.tryTake(worker):
+                continue
+            _abandoned_workers.add(worker)
 
 
 def _apply_exif_orientation(image, orientation):
@@ -2631,6 +2668,7 @@ class ThumbnailGenerator(QThread):
         # queue short, so stop() and prioritize() take effect quickly.
         window = max(1, pool.maxThreadCount())
         in_flight = 0
+        grace = _STOP_GRACE_POLLS
         while True:
             if not self._abort and in_flight < window:
                 # Only close the queue when nothing is running anymore, so
@@ -2656,7 +2694,18 @@ class ThumbnailGenerator(QThread):
             if in_flight == 0:
                 break
 
-            sem.acquire()
+            # Stay responsive to stop(): a worker reading a file on a slow
+            # or disconnected mount may not return for minutes.
+            if not sem.tryAcquire(1, _WORKER_POLL_MS):
+                if self._abort:
+                    grace -= 1
+                    if grace <= 0:
+                        self._workers_mutex.lock()
+                        stuck = list(self._workers)
+                        self._workers_mutex.unlock()
+                        _abandon_workers(pool, stuck)
+                        break
+                continue
             in_flight -= 1
             processed_count += 1
             report_progress()
@@ -3113,8 +3162,19 @@ class ImageScanner(QThread):
                 self.pool.start(r)
             self._current_workers_mutex.unlock()
 
-            # Wait only for this chunk to finish using semaphore
-            sem.acquire(len(runnables))
+            # Wait for this chunk, still listening to stop requests: a worker
+            # reading a file on a slow or disconnected mount may not return
+            # for minutes, and the interface waits for stop().
+            pending = len(runnables)
+            grace = _STOP_GRACE_POLLS
+            while pending:
+                if sem.tryAcquire(1, _WORKER_POLL_MS):
+                    pending -= 1
+                elif not self._is_running:
+                    grace -= 1
+                    if grace <= 0:
+                        _abandon_workers(self.pool, runnables)
+                        break
 
             self._current_workers_mutex.lock()
             self._current_workers.clear()
@@ -3189,6 +3249,16 @@ class ImageScanner(QThread):
         self.finished_scan.emit(self.count)
 
     def stop(self):
+        """Stop the scan and wait for the thread (see request_stop)."""
+        self.request_stop()
+        self.wait()
+
+    def request_stop(self):
+        """Ask the scan to stop, without waiting for the thread.
+
+        The thread may still be listing a folder of a slow mount; callers
+        that replace the scanner keep it referenced until it finishes.
+        """
         logger.info("ImageScanner stop requested")
         self._is_running = False
 
@@ -3202,4 +3272,3 @@ class ImageScanner(QThread):
         self.mutex.lock()
         self.condition.wakeAll()
         self.mutex.unlock()
-        self.wait()

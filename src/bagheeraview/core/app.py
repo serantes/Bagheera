@@ -279,6 +279,18 @@ def _notify_region_browser(window, method, *args):
     return None
 
 
+def _request_thread_stop(thread):
+    """Ask a scanner to stop without waiting for it, when it can.
+
+    Stand-ins used by the tests may only have stop().
+    """
+    request_stop = getattr(thread, "request_stop", None)
+    if request_stop is not None:
+        request_stop()
+    else:
+        thread.stop()
+
+
 def _queue_moved_file(window, old_path, new_path):
     """Remember a moved file for the reference faces and the duplicate cache.
 
@@ -3784,9 +3796,10 @@ class MainWindow(QMainWindow):
         self.fs_watcher.stop()
         # 1. Stop all worker threads interacting with the cache
 
-        # Signal all threads to stop first
+        # Signal all threads to stop first. The scanner is waited for below,
+        # with the interface responsive (it may be listing a slow folder).
         if self.scanner:
-            self.scanner.stop()
+            _request_thread_stop(self.scanner)
             self._retire_thread(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
             self.thumbnail_generator.stop()
@@ -5065,7 +5078,10 @@ class MainWindow(QMainWindow):
         self.is_cleaning = True
         self._suppress_updates = True
         if self.scanner:
-            self.scanner.stop()
+            # Not waited for: it may be listing a folder of a slow mount.
+            # Its results are ignored (see scan_generation below).
+            _request_thread_stop(self.scanner)
+            self._retire_thread(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
             self.thumbnail_generator.stop()
         self._scan_generation += 1
@@ -7684,8 +7700,8 @@ class MainWindow(QMainWindow):
         dialog.setNameFilters([IMAGE_MIME_TYPES])
 
         if self.scanner and self.scanner._is_running:
-            self.scanner.stop()
-            self.scanner.wait()
+            _request_thread_stop(self.scanner)
+            self._retire_thread(self.scanner)
 
         if dialog.exec():
             selected = dialog.selectedFiles()
