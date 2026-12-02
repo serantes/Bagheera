@@ -305,9 +305,11 @@ class SimilarImagesDialog(QDialog):
                 self.preview_pane.controller.update_list([], 0)
                 self.preview_pane.controller.load_image()
                 self.right_pane_widget.info_lbl.setText(i18nc("@info", "File not found"))
-                self.right_pane_widget.filename_lbl.setText("N/A")
+                self.right_pane_widget.filename_lbl.setText(
+                    i18nc("@label not available", "N/A"))
                 self.right_pane_widget.filename_lbl.setToolTip("")
-                self.right_pane_widget.dir_lbl.setText("N/A")
+                self.right_pane_widget.dir_lbl.setText(
+                    i18nc("@label not available", "N/A"))
                 self._update_tags_label()
                 return
 
@@ -320,7 +322,9 @@ class SimilarImagesDialog(QDialog):
             if not pix.isNull():
                 self.right_pane_widget.info_lbl.setText(f"{size_str} - {pix.width()}x{pix.height()}")
             else:
-                self.right_pane_widget.info_lbl.setText(f"{size_str} - N/A")
+                not_available = i18nc("@label not available", "N/A")
+                self.right_pane_widget.info_lbl.setText(
+                    f"{size_str} - {not_available}")
 
             self.right_pane_widget.filename_lbl.setText(os.path.basename(path))
             self.right_pane_widget.filename_lbl.setToolTip(os.path.basename(path))

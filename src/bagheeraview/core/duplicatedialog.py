@@ -1466,12 +1466,12 @@ class DuplicateManagerDialog(QDialog):
 
         if not os.path.exists(path):
             size_lbl.setText(i18nc("@info", "File not found"))
-            res_lbl.setText("N/A")
+            res_lbl.setText(i18nc("@label not available", "N/A"))
             pane.controller.update_list([], 0)  # Clear pane
             pane.controller.load_image()
-            filename_lbl.setText("N/A")
+            filename_lbl.setText(i18nc("@label not available", "N/A"))
             filename_lbl.setToolTip("")
-            dir_lbl.setText("N/A")
+            dir_lbl.setText(i18nc("@label not available", "N/A"))
             return True
 
         # Load image into pane's controller FIRST to get accurate pixmap state
@@ -1495,7 +1495,7 @@ class DuplicateManagerDialog(QDialog):
         if not pixmap.isNull():
             res_lbl.setText(i18nc("@label", "Resolution: %1x%2", pixmap.width(), pixmap.height()))
         else:
-            res_lbl.setText("N/A")
+            res_lbl.setText(i18nc("@label not available", "N/A"))
 
         filename_lbl.setText(filename_text)
         filename_lbl.setToolTip(filename_text)

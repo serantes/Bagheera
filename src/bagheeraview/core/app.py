@@ -2919,7 +2919,7 @@ class MainWindow(QMainWindow):
             except RuntimeError as error:
                 QMessageBox.warning(
                     self, i18nc("@title:window", "Error"),
-                    f"Could not read window positions through KWin: {error}")
+                    i18nc("@info", "Could not read window positions through KWin: %1", error))
                 return
 
             if layout_data["main_window"]["visible"]:
@@ -2975,7 +2975,7 @@ class MainWindow(QMainWindow):
                 data = json.load(f)
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"),
-                                 f"Failed to load layout file: {e}")
+                                 i18nc("@info", "Failed to load layout file: %1", e))
             return
         if not isinstance(data, dict):
             QMessageBox.critical(
@@ -3113,7 +3113,7 @@ class MainWindow(QMainWindow):
         except RuntimeError as error:
             QMessageBox.warning(
                 self, i18nc("@title:window", "Error"),
-                f"Could not restore window positions through KWin: {error}")
+                i18nc("@info", "Could not restore window positions through KWin: %1", error))
 
     # --- UI and Menu Logic ---
     def _add_sidebar_menu_action(self, menu, icon, text, action_name, widget):
@@ -3404,7 +3404,9 @@ class MainWindow(QMainWindow):
         if self.duplicate_cache:
             count = self.duplicate_cache.clean_stale_hashes()
             if notify_user:
-                self.status_lbl.setText(f"Cleaned up {count} stale hash entries.")
+                self.status_lbl.setText(i18ncp(
+                    "@info:status", "Removed %1 stale hash entry.",
+                    "Removed %1 stale hash entries.", count))
             return count
         return 0
 
@@ -3470,7 +3472,7 @@ class MainWindow(QMainWindow):
             return
 
         self.duplicate_cache.clear_hashes()
-        self.status_lbl.setText("Duplicate hash cache cleared.")
+        self.status_lbl.setText(i18nc("@info:status", "Duplicate hash cache cleared."))
 
     def review_ignored_duplicates(self):
         if not self.duplicate_cache:
@@ -3679,20 +3681,24 @@ class MainWindow(QMainWindow):
 
     def clean_stale_metadata_cache(self, rebuild_view: bool = True, notify_user: bool = True):
         """Starts a background thread to clean stale metadata entries."""
-        self.status_lbl.setText("Cleaning stale metadata...")
+        self.status_lbl.setText(i18nc("@info:status", "Cleaning stale metadata..."))
         removed_count = self.cache.clean_stale_metadata()
         if notify_user:
-            self.status_lbl.setText(f"Cleaned {removed_count} stale metadata entries.")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "Removed %1 stale metadata entry.",
+                "Removed %1 stale metadata entries.", removed_count))
         if rebuild_view:
             self.rebuild_view()
         return removed_count
 
     def clean_stale_directory_cache(self, rebuild_view: bool = True, notify_user: bool = True):
         """Starts a background thread to clean stale directory entries."""
-        self.status_lbl.setText("Cleaning stale directory cache...")
+        self.status_lbl.setText(i18nc("@info:status", "Cleaning stale folder cache..."))
         removed_count = self.cache.clean_stale_directories()
         if notify_user:
-            self.status_lbl.setText(f"Cleaned {removed_count} stale directory cache entries.")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "Removed %1 stale folder cache entry.",
+                "Removed %1 stale folder cache entries.", removed_count))
         if rebuild_view:
             self.rebuild_view()
         return removed_count
@@ -4340,9 +4346,11 @@ class MainWindow(QMainWindow):
                 confirm.setInformativeText(
                     i18nc("@info", "File: %1\n\nThis action CANNOT be undone.", os.path.basename(paths[0])))
             else:
-                confirm.setText(
-                    f"Are you sure you want to permanently delete {len(paths)} images?")
-                confirm.setInformativeText("This action CANNOT be undone.")
+                confirm.setText(i18ncp(
+                    "@info", "Do you want to permanently delete %1 image?",
+                    "Do you want to permanently delete %1 images?", len(paths)))
+                confirm.setInformativeText(
+                    i18nc("@info", "This action CANNOT be undone."))
             confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
             confirm.setDefaultButton(QMessageBox.No)
             if confirm.exec() != QMessageBox.Yes:
@@ -7536,7 +7544,7 @@ class MainWindow(QMainWindow):
             generator.generated_count else None)
         generator.progress.connect(
             lambda p, t: self.status_lbl.setText(
-                f"Generating {size}px thumbnails: {p}/{t}")
+                i18nc("@info:status", "Generating %1 px thumbnails: %2/%3", size, p, t))
             if self._thumbnail_generation == generation and
             generator.generated_count else None
         )
@@ -8940,10 +8948,13 @@ class MainWindow(QMainWindow):
                 continue
 
         if len(paths) == 1:
-            self.status_lbl.setText(
-                f"File modified: {os.path.basename(next(iter(paths)))}")
+            self.status_lbl.setText(i18nc(
+                "@info:status", "File modified: %1",
+                os.path.basename(next(iter(paths)))))
         else:
-            self.status_lbl.setText(f"{len(paths)} files modified")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "%1 file modified", "%1 files modified",
+                len(paths)))
 
     def _process_pending_fs_deletes(self):
         """Applies the externally deleted files collected so far, in one go."""
@@ -8977,10 +8988,13 @@ class MainWindow(QMainWindow):
         self._visible_paths_cache = None
         self.rebuild_view()
         if len(paths) == 1:
-            self.status_lbl.setText(
-                f"File deleted: {os.path.basename(next(iter(paths)))}")
+            self.status_lbl.setText(i18nc(
+                "@info:status", "File deleted: %1",
+                os.path.basename(next(iter(paths)))))
         else:
-            self.status_lbl.setText(f"{len(paths)} files deleted")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "%1 file deleted", "%1 files deleted",
+                len(paths)))
 
     def on_fs_file_moved(self, old_path, new_path):
         """Handles a file being renamed or moved."""

@@ -25,7 +25,7 @@ from PySide6.QtCore import (
 )
 
 from .metadatamanager import MetadataManager, HAVE_EXIV2
-from .i18n import i18nc
+from .i18n import i18nc, i18ncp
 
 
 class CoordinateSearchInput(QLineEdit):
@@ -715,8 +715,10 @@ class GeoMapWidget(QWidget):
         if geolocated_count == 0:
             self.status_lbl.setText(i18nc("@label", "No selected photo has GPS data."))
         else:
-            self.status_lbl.setText(
-                f"{geolocated_count}/{len(paths)} photo(s) with GPS data.")
+            self.status_lbl.setText(i18ncp(
+                "@label %1 photos with GPS data out of %2",
+                "%1 of %2 photo has GPS data.",
+                "%1 of %2 photos have GPS data.", geolocated_count, len(paths)))
 
         # Show ungeolocated names
         if ungeolocated:

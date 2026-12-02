@@ -529,8 +529,9 @@ class DualModeMarkdownWidget(QStackedWidget):
         else:
             QMessageBox.information(
                 self,
-                "Local File Detected",
-                f"Accessing file path:\n{url.toLocalFile() or url.toString()}",
+                i18nc("@title:window", "Local File Detected"),
+                i18nc("@info", "Accessing file path:\n%1",
+                      url.toLocalFile() or url.toString()),
             )
 
 
@@ -636,7 +637,8 @@ class MarkdownEditorWidget(QWidget):
         self.text_area = DualModeMarkdownWidget()
         self.text_area.image_load_failed.connect(
             lambda error: self.status_message.emit(
-                f"Could not load Wikipedia image: {error}", 5000
+                i18nc("@info:status", "Could not load Wikipedia image: %1",
+                      error), 5000
             )
         )
         self.toolbar = self._create_toolbar()
@@ -665,7 +667,8 @@ class MarkdownEditorWidget(QWidget):
 
         self.save_action = QAction("💾", self)
         self.save_action.setShortcut(QKeySequence.StandardKey.Save)
-        self.save_action.setToolTip("Save the document (Ctrl+S)")
+        self.save_action.setToolTip(
+            i18nc("@info:tooltip", "Save the document (Ctrl+S)"))
         self.save_action.triggered.connect(self.save_file)
         toolbar.addAction(self.save_action)
         # Also register it on the widget so the shortcut keeps working
@@ -675,7 +678,8 @@ class MarkdownEditorWidget(QWidget):
         toolbar.addSeparator()
 
         self.mode_btn = QAction("👁️", self)
-        self.mode_btn.setToolTip("Switch to Edit Mode (plain text)")
+        self.mode_btn.setToolTip(
+            i18nc("@info:tooltip", "Switch to Edit Mode (plain text)"))
         self.mode_btn.setCheckable(True)
         self.mode_btn.triggered.connect(
             lambda _checked=False: self.toggle_mode()
@@ -847,16 +851,17 @@ class MarkdownEditorWidget(QWidget):
         self._set_format_enabled(is_editing)
         if is_editing:
             self.mode_btn.setText("📖")
-            self.mode_btn.setToolTip(
-                "Switch to View Mode (rendered Markdown)"
-            )
-            self.status_message.emit("Edit mode activated (Plain text)", 2000)
+            self.mode_btn.setToolTip(i18nc(
+                "@info:tooltip", "Switch to View Mode (rendered Markdown)"))
+            self.status_message.emit(
+                i18nc("@info:status", "Edit mode activated (Plain text)"), 2000)
         else:
             self.mode_btn.setText("👁️")
-            self.mode_btn.setToolTip("Switch to Edit Mode (plain text)")
+            self.mode_btn.setToolTip(
+                i18nc("@info:tooltip", "Switch to Edit Mode (plain text)"))
             self.status_message.emit(
-                "View mode activated (Rendered Markdown)", 2000
-            )
+                i18nc("@info:status", "View mode activated (Rendered Markdown)"),
+                2000)
         self.mode_changed.emit(is_editing)
         return is_editing
 
@@ -916,8 +921,9 @@ class MarkdownEditorWidget(QWidget):
             except (OSError, UnicodeDecodeError) as exception:
                 QMessageBox.warning(
                     self,
-                    "Template Error",
-                    f"Could not read the template file:\n{exception}",
+                    i18nc("@title:window", "Template Error"),
+                    i18nc("@info", "Could not read the template file:\n%1",
+                          exception),
                 )
 
         if self.template_text is not None:
@@ -944,13 +950,14 @@ class MarkdownEditorWidget(QWidget):
                     content = file_obj.read()
             except (OSError, UnicodeDecodeError) as exception:
                 QMessageBox.critical(
-                    self, "Error", f"Could not read the file:\n{exception}"
-                )
+                    self, i18nc("@title:window", "Error"),
+                    i18nc("@info", "Could not read the file:\n%1", exception))
                 return False
 
             self.set_markdown_text(content)
             self._saved_text = self.get_markdown_text()
-            self.status_message.emit(f"File loaded: {self.filepath}", 4000)
+            self.status_message.emit(
+                i18nc("@info:status", "File loaded: %1", self.filepath), 4000)
             self.file_loaded.emit(self.filepath)
             return True
 
@@ -987,14 +994,15 @@ class MarkdownEditorWidget(QWidget):
         except OSError as exception:
             QMessageBox.critical(
                 self,
-                "Save Error",
-                f"Could not write to the file:\n{exception}",
+                i18nc("@title:window", "Save Error"),
+                i18nc("@info", "Could not write to the file:\n%1", exception),
             )
             return False
 
         self.filepath = target
         self._saved_text = text
-        self.status_message.emit(f"Changes saved to: {target}", 4000)
+        self.status_message.emit(
+            i18nc("@info:status", "Changes saved to: %1", target), 4000)
         self.file_saved.emit(target)
         return True
 
@@ -1151,9 +1159,9 @@ class MarkdownEditorWidget(QWidget):
         buttons = QMessageBox.StandardButton
         answer = QMessageBox.question(
             self,
-            "Unsaved Changes",
-            "The document has unsaved changes.\n"
-            "Do you want to save them before closing?",
+            i18nc("@title:window", "Unsaved Changes"),
+            i18nc("@info", "The document has unsaved changes.\n"
+                  "Do you want to save them before closing?"),
             buttons.Save | buttons.Discard | buttons.Cancel,
             buttons.Save,
         )
@@ -1181,7 +1189,8 @@ class MainWindow(QMainWindow):
                 ``MarkdownEditorWidget``.
         """
         super().__init__()
-        self.setWindowTitle("Dual-Mode Markdown Editor (View / Edit)")
+        self.setWindowTitle(
+            i18nc("@title:window", "Dual-Mode Markdown Editor (View / Edit)"))
         self.resize(900, 650)
 
         self.markdown_editor = MarkdownEditorWidget(
