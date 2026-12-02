@@ -1,13 +1,17 @@
+import hashlib
 import os
 import sqlite3
 import sys
 import threading
+import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 from PIL import Image
+from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core.duplicatecache import (
@@ -46,6 +50,15 @@ def _make_files(tmp_path, names):
         p.write_bytes(b"dummy")
         paths.append(str(p))
     return paths
+
+
+def _mark_embeddings_current(conn, paths):
+    from bagheeraview.core import faiss_worker
+
+    conn.executemany(
+        "INSERT INTO embedding_file_states VALUES (?, ?)",
+        [(str(path), faiss_worker._embedding_stamp_text(
+            faiss_worker._embedding_file_stamp(path))) for path in paths])
 
 
 def test_merge_duplicate_results_both_methods():
@@ -612,6 +625,299 @@ def test_unavailable_ignored_file_does_not_remove_exception(tmp_path, monkeypatc
         cache.lmdb_close()
 
 
+@pytest.mark.parametrize("kind", ["detector", "ignored_loader"])
+def test_stopping_blocked_exception_validation_releases_cache(
+        tmp_path, monkeypatch, kind):
+    from bagheeraview.core.duplicatecache import IgnoredPairsLoader
+
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    assert cache.mark_as_exception(*paths, similarity=95)
+    key = cache._get_pair_lmdb_key(*paths)
+    entered, release, completed = (threading.Event() for _ in range(3))
+    original_stat = os.stat
+
+    def blocked_stat(path, *args, **kwargs):
+        if (threading.current_thread().name == "DuplicateExceptionValidation"
+                and os.fspath(path) == paths[0]):
+            entered.set()
+            release.wait(5)
+            try:
+                return original_stat(path, *args, **kwargs)
+            finally:
+                completed.set()
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", blocked_stat)
+    if kind == "detector":
+        worker = DuplicateDetector(paths, cache, MagicMock(), color_check=False)
+    else:
+        worker = IgnoredPairsLoader(cache)
+    closed = False
+    stopper = threading.Thread(target=worker.stop)
+    worker.start()
+    try:
+        assert entered.wait(5)
+        start = time.monotonic()
+        stopper.start()
+        stopper.join(2)
+        assert not stopper.is_alive()
+        assert time.monotonic() - start < 2
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(key, db=cache._exceptions_db) is not None
+        cache.lmdb_close()
+        closed = True
+        release.set()
+        assert completed.wait(5)
+    finally:
+        release.set()
+        if stopper.ident is not None:
+            stopper.join(5)
+        if worker.isRunning():
+            worker.stop()
+        if not closed:
+            cache.lmdb_close()
+
+
+def test_exception_validation_retries_if_cache_changes(tmp_path, monkeypatch):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    assert cache.mark_as_exception(*paths, similarity=95)
+    key = cache._get_pair_lmdb_key(*paths)
+    with open(paths[0], "ab") as file:
+        file.write(b"changed")
+    entered, release = threading.Event(), threading.Event()
+    original = DuplicateCache._compute_content_digest.__func__
+    first = True
+
+    def blocked_digest(cls, path, stat):
+        nonlocal first
+        if first:
+            first = False
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("validation was not released")
+        return original(cls, path, stat)
+
+    monkeypatch.setattr(DuplicateCache, "_compute_content_digest",
+                        classmethod(blocked_digest))
+    monkeypatch.setattr(DuplicateCache, "_content_digest_cache", {})
+    errors = []
+
+    def refresh():
+        try:
+            cache._refresh_exceptions()
+        except Exception as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=refresh)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        # A newer exception for the modified files must not be deleted using
+        # the stale validation result.
+        with cache._lmdb_env.begin(write=True) as txn:
+            value = txn.get(key, db=cache._exceptions_db)
+            txn.delete(key, db=cache._exceptions_db)
+        assert cache.mark_as_exception(*paths, similarity=96)
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert errors == []
+        with cache._lmdb_env.begin() as txn:
+            new_value = txn.get(key, db=cache._exceptions_db)
+        assert new_value is not None and new_value != value
+        assert b"|96|" in new_value
+    finally:
+        release.set()
+        thread.join(5)
+        cache.lmdb_close()
+
+
+def test_stopping_blocked_ignored_pair_listing_releases_cache(tmp_path, monkeypatch):
+    from bagheeraview.core.duplicatecache import IgnoredPairsLoader
+
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    assert cache.mark_as_exception(*paths, similarity=95)
+    entered, release, completed = (threading.Event() for _ in range(3))
+    original_exists = os.path.exists
+
+    def blocked_exists(path):
+        if threading.current_thread().name == "DuplicateExceptionListing":
+            entered.set()
+            release.wait(5)
+            try:
+                return original_exists(path)
+            finally:
+                completed.set()
+        return original_exists(path)
+
+    monkeypatch.setattr(os.path, "exists", blocked_exists)
+    worker = IgnoredPairsLoader(cache)
+    loaded = []
+    worker.loaded.connect(loaded.append)
+    closed = False
+    worker.start()
+    try:
+        assert entered.wait(5)
+        worker.request_stop()
+        assert worker.wait(2000)
+        cache.lmdb_close()
+        closed = True
+        release.set()
+        assert completed.wait(5)
+        get_qapp().processEvents()
+        assert loaded == []
+    finally:
+        release.set()
+        if worker.isRunning():
+            worker.stop()
+        if not closed:
+            cache.lmdb_close()
+
+
+def test_ignored_pair_listing_retries_after_concurrent_removal(tmp_path, monkeypatch):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    assert cache.mark_as_exception(*paths, similarity=95)
+    key = cache._get_pair_lmdb_key(*paths)
+    entered, release = threading.Event(), threading.Event()
+    original_exists = os.path.exists
+    first = True
+
+    def blocked_exists(path):
+        nonlocal first
+        if threading.current_thread().name == "DuplicateExceptionListing" and first:
+            first = False
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("listing was not released")
+        return original_exists(path)
+
+    monkeypatch.setattr(os.path, "exists", blocked_exists)
+    results, errors = [], []
+
+    def load():
+        try:
+            results.append(cache.get_all_exceptions(should_stop=lambda: False))
+        except Exception as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=load)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        with cache._lmdb_env.begin(write=True) as txn:
+            txn.delete(key, db=cache._exceptions_db)
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert errors == []
+        assert results == [[]]
+    finally:
+        release.set()
+        thread.join(5)
+        cache.lmdb_close()
+
+
+def test_stopping_blocked_pending_validation_releases_cache(tmp_path, monkeypatch):
+    paths = [str(tmp_path / name) for name in ("a.png", "b.png")]
+    for path in paths:
+        Image.new("RGB", (16, 16)).save(path)
+    cache = _make_cache(tmp_path)
+    for path in paths:
+        cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+    assert cache.mark_as_pending(*paths, similarity=95)
+    entered, release, completed = (threading.Event() for _ in range(3))
+    original_samefile = Path.samefile
+
+    def blocked_samefile(path, other):
+        if threading.current_thread().name == "DuplicatePendingValidation":
+            entered.set()
+            release.wait(5)
+            try:
+                return original_samefile(path, other)
+            finally:
+                completed.set()
+        return original_samefile(path, other)
+
+    monkeypatch.setattr(Path, "samefile", blocked_samefile)
+    pool = QThreadPool()
+    pool.setMaxThreadCount(2)
+    worker = DuplicateDetector(paths, cache, SimpleNamespace(get_pool=lambda: pool),
+                               color_check=False)
+    results = []
+    worker.duplicates_found.connect(results.append)
+    stopper = threading.Thread(target=worker.stop)
+    closed = False
+    worker.start()
+    try:
+        assert entered.wait(5)
+        stopper.start()
+        stopper.join(2)
+        assert not stopper.is_alive()
+        assert pool.waitForDone(2000)
+        cache.lmdb_close()
+        closed = True
+        release.set()
+        assert completed.wait(5)
+        get_qapp().processEvents()
+        assert results == []
+    finally:
+        release.set()
+        if stopper.ident is not None:
+            stopper.join(5)
+        if worker.isRunning():
+            worker.stop()
+        assert pool.waitForDone(5000)
+        if not closed:
+            cache.lmdb_close()
+
+
+def test_pending_validation_retries_after_concurrent_update(tmp_path, monkeypatch):
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    assert cache.mark_as_pending(*paths, similarity=90)
+    entered, release = threading.Event(), threading.Event()
+    original_samefile = Path.samefile
+    first = True
+
+    def blocked_samefile(path, other):
+        nonlocal first
+        if threading.current_thread().name == "DuplicatePendingValidation" and first:
+            first = False
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("validation was not released")
+        return original_samefile(path, other)
+
+    monkeypatch.setattr(Path, "samefile", blocked_samefile)
+    results, errors = [], []
+
+    def load():
+        try:
+            results.append(cache.get_all_pending_duplicates(
+                refresh_exceptions=False, should_stop=lambda: False))
+        except Exception as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=load)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        assert cache.mark_as_pending(*paths, similarity=99)
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert errors == []
+        assert [pair.similarity for pair in results[0]] == [99]
+    finally:
+        release.set()
+        thread.join(5)
+        cache.lmdb_close()
+
+
 def test_replaced_ignored_file_removes_original_exception_key(tmp_path, monkeypatch):
     from bagheeraview.core import duplicatecache
 
@@ -652,6 +958,230 @@ def test_embedding_invalidation_failure_preserves_ignored_pair(tmp_path, monkeyp
         with cache._lmdb_env.begin() as txn:
             assert txn.get(key, db=cache._exceptions_db) is not None
     finally:
+        cache.lmdb_close()
+
+
+def test_locked_embedding_db_does_not_lock_lmdb_and_can_be_cancelled(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+    from bagheeraview.core.duplicatecache import IgnoredPairsLoader
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    holder = sqlite3.connect(embedding_db)
+    holder.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, embedding BLOB)")
+    holder.execute("INSERT INTO embeddings VALUES (?, ?)", (paths[0], b"old"))
+    holder.commit()
+    holder.execute("BEGIN IMMEDIATE")
+    cache = _make_cache(tmp_path)
+    assert cache.mark_as_exception(*paths, similarity=95)
+    key = cache._get_pair_lmdb_key(*paths)
+    with open(paths[0], "ab") as file:
+        file.write(b"changed")
+
+    attempted = threading.Event()
+    connect = sqlite3.connect
+
+    class TracedConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            if sql == "BEGIN IMMEDIATE":
+                attempted.set()
+            return super().execute(sql, parameters)
+
+    def traced_connect(*args, **kwargs):
+        return connect(*args, factory=TracedConnection, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", traced_connect)
+    worker = IgnoredPairsLoader(cache)
+    results = []
+    worker.loaded.connect(results.append)
+    read_finished = threading.Event()
+    read_thread = threading.Thread(
+        target=lambda: (cache.get_hashed_paths(), read_finished.set()))
+    worker.start()
+    try:
+        assert attempted.wait(5)
+        read_thread.start()
+        assert read_finished.wait(2)
+        worker.request_stop()
+        assert worker.wait(2000)
+        assert results == []
+        with cache._lmdb_env.begin() as txn:
+            assert txn.get(key, db=cache._exceptions_db) is not None
+        assert holder.execute("SELECT embedding FROM embeddings WHERE path = ?",
+                              (paths[0],)).fetchone() == (b"old",)
+    finally:
+        holder.rollback()
+        holder.close()
+        worker.request_stop()
+        assert worker.wait(5000)
+        if read_thread.ident is not None:
+            read_thread.join(5)
+        cache.lmdb_close()
+
+
+def test_cancelled_embedding_invalidation_rolls_back_all_batches(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    paths = [f"/photo-{i}.jpg" for i in range(501)]
+    with sqlite3.connect(embedding_db) as conn:
+        conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY)")
+        conn.executemany("INSERT INTO embeddings VALUES (?)", [(p,) for p in paths])
+    entered, release, stop = (threading.Event() for _ in range(3))
+    connect = sqlite3.connect
+
+    class TracedConnection(sqlite3.Connection):
+        def executemany(self, sql, parameters):
+            result = super().executemany(sql, parameters)
+            if sql.startswith("DELETE FROM embeddings"):
+                entered.set()
+                release.wait(5)
+            return result
+
+    monkeypatch.setattr(sqlite3, "connect",
+                        lambda *args, **kwargs: connect(
+                            *args, factory=TracedConnection, **kwargs))
+    results = []
+    thread = threading.Thread(target=lambda: results.append(
+        duplicatecache._invalidate_embeddings(paths, stop.is_set)))
+    thread.start()
+    try:
+        assert entered.wait(5)
+        stop.set()
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert results == [False]
+        with connect(embedding_db) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0] == 501
+            table = conn.execute(
+                "SELECT name FROM sqlite_master WHERE name = 'embedding_generations'"
+            ).fetchone()
+            if table:
+                assert conn.execute(
+                    "SELECT COUNT(*) FROM embedding_generations").fetchone()[0] == 0
+    finally:
+        stop.set()
+        release.set()
+        thread.join(5)
+
+
+def test_stopping_detector_waiting_for_embedding_db_preserves_scan(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    path = str(tmp_path / "image.png")
+    Image.new("RGB", (16, 16), "red").save(path)
+    holder = sqlite3.connect(embedding_db)
+    holder.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, embedding BLOB)")
+    holder.execute("INSERT INTO embeddings VALUES (?, ?)", (path, b"old"))
+    holder.commit()
+    cache = _make_cache(tmp_path)
+    pool = QThreadPool()
+    pool.setMaxThreadCount(1)
+    manager = SimpleNamespace(get_pool=lambda: pool)
+    first = DuplicateDetector([path], cache, manager, color_check=False)
+    first.run()
+    previous = cache.get_completed_scan_snapshot(90, None)
+    assert previous[1] is not None
+    Image.new("RGB", (24, 24), "blue").save(path)
+    holder.execute("BEGIN IMMEDIATE")
+
+    attempted = threading.Event()
+    connect = sqlite3.connect
+
+    class TracedConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            if sql == "BEGIN IMMEDIATE":
+                attempted.set()
+            return super().execute(sql, parameters)
+
+    monkeypatch.setattr(sqlite3, "connect",
+                        lambda *args, **kwargs: connect(
+                            *args, factory=TracedConnection, **kwargs))
+    worker = DuplicateDetector([path], cache, manager, color_check=False)
+    results = []
+    worker.duplicates_found.connect(results.append)
+    stopper = threading.Thread(target=worker.stop)
+    worker.start()
+    try:
+        assert attempted.wait(5)
+        stopper.start()
+        stopper.join(2)
+        assert not stopper.is_alive()
+        assert cache.get_completed_scan_snapshot(90, None) == previous
+        get_qapp().processEvents()
+        assert results == []
+        assert holder.execute("SELECT embedding FROM embeddings WHERE path = ?",
+                              (path,)).fetchone() == (b"old",)
+    finally:
+        holder.rollback()
+        holder.close()
+        if stopper.ident is not None:
+            stopper.join(5)
+        if worker.isRunning():
+            worker.stop()
+        assert pool.waitForDone(5000)
+        cache.lmdb_close()
+
+
+def test_exception_changed_during_embedding_invalidation_is_rechecked(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    embedding_db = tmp_path / "vectors.db"
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(embedding_db))
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    with sqlite3.connect(embedding_db) as conn:
+        conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, embedding BLOB)")
+        conn.execute("INSERT INTO embeddings VALUES (?, ?)", (paths[0], b"old"))
+    cache = _make_cache(tmp_path)
+    assert cache.mark_as_exception(*paths, similarity=95)
+    with open(paths[0], "ab") as file:
+        file.write(b"changed")
+    entered, release = threading.Event(), threading.Event()
+    invalidate = duplicatecache._invalidate_embeddings
+
+    def blocked_invalidate(changed_paths, should_stop=None):
+        result = invalidate(changed_paths, should_stop)
+        entered.set()
+        if not release.wait(5):
+            raise TimeoutError("invalidation was not released")
+        return result
+
+    monkeypatch.setattr(duplicatecache, "_invalidate_embeddings", blocked_invalidate)
+    errors = []
+
+    def refresh():
+        try:
+            cache._refresh_exceptions()
+        except Exception as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=refresh)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        assert cache.mark_as_exception(*paths, similarity=96)
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert errors == []
+        assert cache.is_exception(*paths)
+        with sqlite3.connect(embedding_db) as conn:
+            assert conn.execute("SELECT * FROM embeddings").fetchall() == []
+    finally:
+        release.set()
+        thread.join(5)
         cache.lmdb_close()
 
 
@@ -1501,14 +2031,18 @@ def test_faiss_pair_search_generates_missing_and_stale_vectors(
     paths = [tmp_path / f"{i}.png" for i in range(3)]
     for path in paths:
         Image.new("RGB", (4, 4), "red").save(path)
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (4, 4), "red").save(outside)
     monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
-    monkeypatch.setattr(faiss_worker, "_download_model_if_needed", lambda: None)
+    monkeypatch.setattr(faiss_worker, "_download_model_if_needed", lambda **_: None)
     vector = np.ones(1024, dtype=np.float32)
     conn = faiss_worker._open_embeddings_db()
     conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
         (str(paths[0]), paths[0].stat().st_mtime, vector.tobytes()),
-        (str(paths[1]), paths[1].stat().st_mtime - 20, vector.tobytes()),
+        (str(paths[1]), paths[1].stat().st_mtime, vector.tobytes()),
+        (str(outside), outside.stat().st_mtime, vector.tobytes()),
     ])
+    _mark_embeddings_current(conn, paths[:1])
     conn.commit()
     conn.close()
     embedded = []
@@ -1550,6 +2084,13 @@ def test_faiss_pair_search_generates_missing_and_stale_vectors(
     assert len(embedded) == 2
     assert vectors_progress == [(1, 2), (2, 2)]
     assert search_progress == [(0, 3), (3, 3)]
+    with sqlite3.connect(faiss_worker.DB_PATH) as conn:
+        assert conn.execute(
+            "SELECT stamp FROM embedding_file_states WHERE path = ?",
+            (str(outside),)).fetchone() is None
+        assert conn.execute(
+            "SELECT embedding FROM embeddings WHERE path = ?",
+            (str(outside),)).fetchone() == (vector.tobytes(),)
 
     vectors_progress.clear()
     search_progress.clear()
@@ -1557,6 +2098,136 @@ def test_faiss_pair_search_generates_missing_and_stale_vectors(
     assert len(embedded) == 2
     assert vectors_progress == []
     assert search_progress == [(0, 3), (3, 3)]
+    original = paths[0].stat()
+    Image.new("RGB", (4, 4), "blue").save(paths[0])
+    os.utime(paths[0], ns=(original.st_atime_ns, original.st_mtime_ns))
+    assert paths[0].stat().st_ctime_ns != original.st_ctime_ns
+    assert len(searcher.run()) == 3
+    assert len(embedded) == 3
+
+
+def test_failed_embedding_regeneration_never_uses_legacy_vector(tmp_path, monkeypatch):
+    from bagheeraview.core import faiss_worker
+
+    path = tmp_path / "image.png"
+    Image.new("RGB", (4, 4), "red").save(path)
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    monkeypatch.setattr(faiss_worker, "_download_model_if_needed", lambda **_: None)
+    conn = faiss_worker._open_embeddings_db()
+    conn.execute("INSERT INTO embeddings VALUES (?, ?, ?)",
+                 (str(path), path.stat().st_mtime,
+                  np.ones(1024, dtype=np.float32).tobytes()))
+    conn.commit()
+    conn.close()
+
+    class Embedder:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def embed(self, _image):
+            raise RuntimeError("model failure")
+
+    vision = SimpleNamespace(
+        ImageEmbedderOptions=lambda **kwargs: kwargs,
+        ImageEmbedder=SimpleNamespace(create_from_options=lambda _options: Embedder()))
+    python = SimpleNamespace(BaseOptions=lambda **kwargs: kwargs, vision=vision)
+    mp = SimpleNamespace(ImageFormat=SimpleNamespace(SRGB="srgb"),
+                         Image=lambda **kwargs: kwargs["data"],
+                         tasks=SimpleNamespace(python=python))
+    monkeypatch.setitem(sys.modules, "mediapipe", mp)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks", mp.tasks)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks.python", python)
+
+    with pytest.raises(RuntimeError, match="model failure"):
+        faiss_worker.FaissPairSearcher([str(path)], 90).run()
+    worker = faiss_worker.FAISSSimilarSearchWorker(
+        str(path), 90, "", "", visible_paths=[str(path)])
+    errors, results = [], []
+    worker.error.connect(errors.append)
+    worker.results_found.connect(results.append)
+    worker.run()
+    assert len(errors) == 1 and "model failure" in errors[0]
+    assert results == []
+    with sqlite3.connect(faiss_worker.DB_PATH) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM embedding_file_states").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("consumer", ["duplicates", "similar"])
+@pytest.mark.parametrize("change", ["file", "invalidation"])
+def test_search_rejects_file_changed_after_indexing(
+        tmp_path, monkeypatch, consumer, change):
+    from bagheeraview.core import duplicatecache, faiss_worker
+
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        faiss_worker.DB_PATH)
+    conn = faiss_worker._open_embeddings_db()
+    vector = np.ones(1024, dtype=np.float32).tobytes()
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)",
+                     [(p, os.path.getmtime(p), vector) for p in paths])
+    _mark_embeddings_current(conn, paths)
+    conn.commit()
+    conn.close()
+    original_build = faiss_worker._build_faiss_index
+
+    class Index:
+        def __init__(self, vectors):
+            self.index = original_build(vectors)
+
+        def search(self, batch, k):
+            result = self.index.search(batch, k)
+            if change == "file":
+                original = os.stat(paths[0])
+                with open(paths[0], "wb") as file:
+                    file.write(b"changed")
+                os.utime(paths[0], ns=(original.st_atime_ns, original.st_mtime_ns))
+            else:
+                assert duplicatecache._invalidate_embeddings([paths[0]])
+                with faiss_worker._open_embeddings_db() as conn:
+                    entry = (paths[0], os.path.getmtime(paths[0]), vector, 1,
+                             faiss_worker._embedding_file_stamp(paths[0]))
+                    assert faiss_worker._store_embedding_batch(conn, [entry])
+            return result
+
+    monkeypatch.setattr(faiss_worker, "_build_faiss_index", Index)
+    if consumer == "duplicates":
+        searcher = faiss_worker.FaissPairSearcher(paths, 90)
+        with pytest.raises(RuntimeError, match="changed during similarity analysis"):
+            searcher.run()
+        assert searcher.neighbor_snapshot is None
+    else:
+        worker = faiss_worker.FAISSSimilarSearchWorker(
+            paths[0], 90, "", "", visible_paths=paths)
+        results, errors = [], []
+        worker.results_found.connect(results.append)
+        worker.error.connect(errors.append)
+        worker.run()
+        assert results == []
+        assert len(errors) == 1 and "changed during similarity analysis" in errors[0]
+
+
+def test_invalidating_embedding_removes_its_file_stamp(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache, faiss_worker
+
+    path = _make_files(tmp_path, ["a.png"])[0]
+    db_path = str(tmp_path / "vectors.db")
+    monkeypatch.setattr(faiss_worker, "DB_PATH", db_path)
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH", db_path)
+    conn = faiss_worker._open_embeddings_db()
+    conn.execute("INSERT INTO embeddings VALUES (?, ?, ?)",
+                 (path, os.path.getmtime(path), b"vector"))
+    _mark_embeddings_current(conn, [path])
+    conn.commit()
+    conn.close()
+    assert duplicatecache._invalidate_embeddings([path])
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("SELECT * FROM embeddings").fetchall() == []
+        assert conn.execute("SELECT * FROM embedding_file_states").fetchall() == []
+        assert conn.execute("SELECT generation FROM embedding_generations").fetchone() == (1,)
 
 
 def test_faiss_pair_search_reports_multiple_batches(tmp_path, monkeypatch):
@@ -1568,6 +2239,7 @@ def test_faiss_pair_search_reports_multiple_batches(tmp_path, monkeypatch):
     vector = np.ones(1024, dtype=np.float32).tobytes()
     conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
         (path, os.path.getmtime(path), vector) for path in paths])
+    _mark_embeddings_current(conn, paths)
     conn.commit()
     conn.close()
 
@@ -1599,6 +2271,7 @@ def test_faiss_incremental_search_compares_only_pairs_with_new_file(
     conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
         (path, os.path.getmtime(path), vector.tobytes())
         for path, vector in zip(paths, vectors)])
+    _mark_embeddings_current(conn, paths)
     conn.commit()
     conn.close()
     original_build = faiss_worker._build_faiss_index
@@ -1626,6 +2299,48 @@ def test_faiss_incremental_search_compares_only_pairs_with_new_file(
     assert searches[:2] == [(1, 3), (2, 1)]
 
 
+def test_incremental_neighbors_rebuild_for_regenerated_unlisted_image(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import faiss_worker
+
+    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    vectors = np.zeros((3, 1024), dtype=np.float32)
+    vectors[0, :2] = (1, 0)
+    vectors[1, :2] = (0, 1)
+    vectors[2, :2] = (0.8, 0.6)
+    conn = faiss_worker._open_embeddings_db()
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
+        (path, os.path.getmtime(path), vector.tobytes())
+        for path, vector in zip(paths, vectors)])
+    _mark_embeddings_current(conn, paths)
+    conn.commit()
+    conn.close()
+    baseline = faiss_worker.FaissPairSearcher(paths, 1, top_k=1)
+    baseline.run()
+    original_refresh = faiss_worker._refresh_embeddings
+
+    def regenerate(conn, _paths, **_kwargs):
+        with open(paths[0], "wb") as file:
+            file.write(b"changed")
+        conn.execute("UPDATE embeddings SET embedding = ? WHERE path = ?",
+                     (vectors[1].tobytes(), paths[0]))
+        conn.execute("DELETE FROM embedding_file_states WHERE path = ?", (paths[0],))
+        _mark_embeddings_current(conn, paths[:1])
+        conn.commit()
+        return {paths[0]}
+
+    monkeypatch.setattr(faiss_worker, "_refresh_embeddings", regenerate)
+    incremental = faiss_worker.FaissPairSearcher(
+        paths, 1, top_k=1, query_paths=[],
+        neighbor_snapshot=baseline.neighbor_snapshot)
+    actual = incremental.run()
+    monkeypatch.setattr(faiss_worker, "_refresh_embeddings", original_refresh)
+    expected = faiss_worker.FaissPairSearcher(paths, 1, top_k=1).run()
+    normalize = lambda pairs: {frozenset((a, b)): score for a, b, score in pairs}
+    assert normalize(actual) == normalize(expected)
+
+
 @pytest.mark.parametrize("removed", [0, 4])
 def test_faiss_incremental_matches_full_topk_after_scope_change(
         tmp_path, monkeypatch, removed):
@@ -1640,6 +2355,7 @@ def test_faiss_incremental_matches_full_topk_after_scope_change(
     conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
         (path, os.path.getmtime(path), vector.tobytes())
         for path, vector in zip(paths, vectors)])
+    _mark_embeddings_current(conn, paths)
     conn.commit()
     conn.close()
     baseline_paths = paths[:22]
@@ -1670,6 +2386,7 @@ def test_faiss_incremental_respects_global_topk_when_adding_and_removing(
     conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
         (path, os.path.getmtime(path), vector.tobytes())
         for path, vector in zip(paths, vectors)])
+    _mark_embeddings_current(conn, paths)
     conn.commit()
     conn.close()
     baseline = faiss_worker.FaissPairSearcher(paths[:12], 1)
@@ -1705,6 +2422,7 @@ def test_detector_persists_ai_neighbors_for_incremental_search(tmp_path, monkeyp
     conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
         (path, os.path.getmtime(path), vector.tobytes())
         for path, vector in zip(paths, vectors)])
+    _mark_embeddings_current(conn, paths)
     conn.commit()
     conn.close()
     cache = _make_cache(tmp_path)
@@ -1918,6 +2636,234 @@ class _InlinePool:
         worker.run()
 
 
+def test_hash_worker_start_failure_fails_scan_without_caching_image_failure(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    path = tmp_path / "photo.png"
+    Image.new("RGB", (16, 16)).save(path)
+    cache = _make_cache(tmp_path)
+    detector = DuplicateDetector(
+        [str(path)], cache, SimpleNamespace(get_pool=_InlinePool),
+        color_check=False)
+    failures = []
+    detector.detection_failed.connect(failures.append)
+
+    original_call = duplicatecache.call_abandonable
+
+    def fail_hash(*args, **kwargs):
+        if kwargs.get("name") == "DuplicateHash":
+            raise RuntimeError("thread unavailable")
+        return original_call(*args, **kwargs)
+
+    monkeypatch.setattr(duplicatecache, "call_abandonable", fail_hash)
+    try:
+        detector.run()
+        assert failures and "thread unavailable" in failures[0]
+        assert cache.get_hash_failures() == {}
+    finally:
+        cache.lmdb_close()
+
+
+def test_stopping_detector_during_blocked_histogram_preserves_cache_lifetime(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    paths = [tmp_path / f"{number}.png" for number in range(2)]
+    for path in paths:
+        Image.new("RGB", (16, 16), "red").save(path)
+    entered, release, completed = (threading.Event() for _ in range(3))
+
+    def blocked_histogram(_path):
+        entered.set()
+        release.wait(5)
+        completed.set()
+        return np.ones(8)
+
+    monkeypatch.setattr(duplicatecache, "compute_color_histogram", blocked_histogram)
+    cache = _make_cache(tmp_path)
+    pool = QThreadPool()
+    pool.setMaxThreadCount(2)
+    detector = DuplicateDetector(
+        [str(path) for path in paths], cache,
+        SimpleNamespace(get_pool=lambda: pool), color_check=True)
+    results = []
+    detector.duplicates_found.connect(results.append)
+    closed = False
+    detector.start()
+    try:
+        assert entered.wait(5)
+        start = time.monotonic()
+        detector.stop()
+        assert time.monotonic() - start < 2
+        assert pool.waitForDone(2000)
+        cache.lmdb_close()
+        closed = True
+        release.set()
+        assert completed.wait(5)
+        get_qapp().processEvents()
+        assert results == []
+    finally:
+        release.set()
+        if detector.isRunning():
+            detector.stop()
+        assert pool.waitForDone(5000)
+        if not closed:
+            cache.lmdb_close()
+
+
+def test_stopping_detector_during_blocked_hash_does_not_finish_scan(
+        tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache
+
+    path = tmp_path / "photo.png"
+    Image.new("RGB", (16, 16)).save(path)
+    entered, release, completed = (threading.Event() for _ in range(3))
+    original_open = Image.open
+
+    def blocked_open(*args, **kwargs):
+        if threading.current_thread().name == "DuplicateHash":
+            entered.set()
+            release.wait(5)
+        return original_open(*args, **kwargs)
+
+    original_hash = duplicatecache.imagehash.dhash
+
+    def tracked_hash(image):
+        try:
+            return original_hash(image)
+        finally:
+            completed.set()
+
+    monkeypatch.setattr(duplicatecache.PIL.Image, "open", blocked_open)
+    monkeypatch.setattr(duplicatecache.imagehash, "dhash", tracked_hash)
+    cache = _make_cache(tmp_path)
+    pending = MagicMock(side_effect=AssertionError("Cancelled scan loaded pending pairs"))
+    monkeypatch.setattr(cache, "get_all_pending_duplicates", pending)
+    pool = QThreadPool()
+    pool.setMaxThreadCount(1)
+    detector = DuplicateDetector(
+        [str(path)], cache, SimpleNamespace(get_pool=lambda: pool),
+        color_check=False)
+    results = []
+    detector.duplicates_found.connect(results.append)
+    closed = False
+    detector.start()
+    try:
+        assert entered.wait(5)
+        start = time.monotonic()
+        detector.stop()
+        assert time.monotonic() - start < 2
+        assert pool.waitForDone(2000)
+        assert cache.get_hash_failures() == {}
+        assert cache.get_hashed_paths() == []
+        cache.lmdb_close()
+        closed = True
+        release.set()
+        assert completed.wait(5)
+        get_qapp().processEvents()
+        pending.assert_not_called()
+        assert results == []
+    finally:
+        release.set()
+        if detector.isRunning():
+            detector.stop()
+        assert pool.waitForDone(5000)
+        if not closed:
+            cache.lmdb_close()
+
+
+def test_stopping_retained_path_check_does_not_hold_cache(tmp_path, monkeypatch):
+    path = str(tmp_path / "retained.png")
+    digest = hashlib.sha256(os.fsencode(path)).digest()
+    entered, release, completed = (threading.Event() for _ in range(3))
+    original_exists = os.path.exists
+
+    def blocked_exists(candidate):
+        if threading.current_thread().name == "DuplicateRetainedPaths":
+            entered.set()
+            release.wait(5)
+            try:
+                return original_exists(candidate)
+            finally:
+                completed.set()
+        return original_exists(candidate)
+
+    cache = _make_cache(tmp_path)
+    monkeypatch.setattr(cache, "get_hashed_paths", lambda: [path])
+    monkeypatch.setattr(os.path, "exists", blocked_exists)
+    detector = DuplicateDetector([], cache, SimpleNamespace())
+    results = []
+    caller = threading.Thread(
+        target=lambda: results.append(detector._record_has_existing_files({digest})))
+    closed = False
+    caller.start()
+    try:
+        assert entered.wait(5)
+        detector._is_running = False
+        caller.join(2)
+        assert not caller.is_alive()
+        assert results == [None]
+        cache.lmdb_close()
+        closed = True
+        release.set()
+        assert completed.wait(5)
+    finally:
+        detector._is_running = False
+        release.set()
+        caller.join(5)
+        if not closed:
+            cache.lmdb_close()
+
+
+@pytest.mark.parametrize("stage", ["realpath", "stat"])
+def test_stopping_detector_during_blocked_path_checks(
+        tmp_path, monkeypatch, stage):
+    from bagheeraview.core import duplicatecache
+
+    path = tmp_path / "photo.png"
+    Image.new("RGB", (16, 16)).save(path)
+    entered, release, completed = (threading.Event() for _ in range(3))
+    operation = "lstat" if stage == "realpath" else "stat"
+    worker_name = "DuplicateRealpaths" if stage == "realpath" else "DuplicateFileStats"
+    original = getattr(os, operation)
+
+    def blocked(name, *args, **kwargs):
+        if (threading.current_thread().name == worker_name
+                and isinstance(name, (str, os.PathLike))
+                and os.fspath(name) == str(path)):
+            entered.set()
+            release.wait(5)
+            completed.set()
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(duplicatecache.os, operation, blocked)
+    cache = _make_cache(tmp_path)
+    pool = QThreadPool()
+    detector = DuplicateDetector(
+        [str(path)], cache, SimpleNamespace(get_pool=lambda: pool),
+        color_check=False)
+    closed = False
+    detector.start()
+    try:
+        assert entered.wait(5)
+        start = time.monotonic()
+        detector.stop()
+        assert time.monotonic() - start < 2
+        assert pool.waitForDone(2000)
+        cache.lmdb_close()
+        closed = True
+        release.set()
+        assert completed.wait(5)
+    finally:
+        release.set()
+        if detector.isRunning():
+            detector.stop()
+        assert pool.waitForDone(5000)
+        if not closed:
+            cache.lmdb_close()
+
+
 def _scan_query_count(cache, selected, **kwargs):
     worker = DuplicateDetector(selected, cache,
                                SimpleNamespace(get_pool=_InlinePool),
@@ -2011,7 +2957,7 @@ def test_unreadable_image_embedding_failure_is_remembered(tmp_path, monkeypatch)
     broken = tmp_path / "broken.png"
     broken.write_bytes(b"not an image")
     monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
-    monkeypatch.setattr(faiss_worker, "_download_model_if_needed", lambda: None)
+    monkeypatch.setattr(faiss_worker, "_download_model_if_needed", lambda **_: None)
     embedded = []
     vector = np.ones(1024, dtype=np.float32)
 
@@ -2056,6 +3002,136 @@ def test_unreadable_image_embedding_failure_is_remembered(tmp_path, monkeypatch)
         os.utime(broken, (7, 7))
         faiss_worker._refresh_embeddings(conn, [str(good), str(broken)])
         assert len(embedded) == 2
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("change", ["invalidation", "preserved_mtime"])
+def test_inflight_embedding_cannot_replace_newer_state(tmp_path, monkeypatch, change):
+    from bagheeraview.core import duplicatecache, faiss_worker
+
+    path = tmp_path / "image.png"
+    Image.new("RGB", (16, 16), "red").save(path)
+    db_path = str(tmp_path / "vectors.db")
+    monkeypatch.setattr(faiss_worker, "DB_PATH", db_path)
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH", db_path)
+    monkeypatch.setattr(faiss_worker, "_download_model_if_needed", lambda **_: None)
+    conn = faiss_worker._open_embeddings_db()
+    conn.close()
+    entered, release = threading.Event(), threading.Event()
+    old_vector = np.ones(1024, dtype=np.float32)
+    new_vector = np.full(1024, 2, dtype=np.float32)
+
+    class Embedder:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def embed(self, _image):
+            if threading.current_thread().name == "SlowEmbedding":
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError("embedding was not released")
+                vector = old_vector
+            else:
+                vector = new_vector
+            return SimpleNamespace(embeddings=[SimpleNamespace(embedding=vector)])
+
+    vision = SimpleNamespace(
+        ImageEmbedderOptions=lambda **kwargs: kwargs,
+        ImageEmbedder=SimpleNamespace(create_from_options=lambda _o: Embedder()))
+    python = SimpleNamespace(BaseOptions=lambda **kwargs: kwargs, vision=vision)
+    mp = SimpleNamespace(ImageFormat=SimpleNamespace(SRGB="srgb"),
+                         Image=lambda **kwargs: kwargs["data"],
+                         tasks=SimpleNamespace(python=python))
+    monkeypatch.setitem(sys.modules, "mediapipe", mp)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks", mp.tasks)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks.python", python)
+    errors = []
+
+    def generate_old():
+        conn = faiss_worker._open_embeddings_db()
+        try:
+            faiss_worker._refresh_embeddings(conn, [str(path)])
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            conn.close()
+
+    thread = threading.Thread(target=generate_old, name="SlowEmbedding")
+    thread.start()
+    try:
+        assert entered.wait(5)
+        if change == "invalidation":
+            assert duplicatecache._invalidate_embeddings([str(path)])
+            conn = faiss_worker._open_embeddings_db()
+            try:
+                faiss_worker._refresh_embeddings(conn, [str(path)])
+            finally:
+                conn.close()
+        else:
+            original = path.stat()
+            Image.new("RGB", (16, 16), "blue").save(path)
+            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+            assert path.stat().st_ctime_ns != original.st_ctime_ns
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert len(errors) == 1 and "changed during similarity analysis" in str(errors[0])
+        with sqlite3.connect(db_path) as conn:
+            row = conn.execute("SELECT embedding FROM embeddings WHERE path = ?",
+                               (str(path),)).fetchone()
+        assert row == ((new_vector.tobytes(),) if change == "invalidation" else None)
+    finally:
+        release.set()
+        thread.join(5)
+
+
+def test_embedding_batch_rolls_back_if_one_generation_changed(tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache, faiss_worker
+
+    db_path = str(tmp_path / "vectors.db")
+    monkeypatch.setattr(faiss_worker, "DB_PATH", db_path)
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH", db_path)
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    conn = faiss_worker._open_embeddings_db()
+    try:
+        entries = [(p, os.path.getmtime(p), b"vector", 0,
+                    faiss_worker._embedding_file_stamp(p)) for p in paths]
+        assert duplicatecache._invalidate_embeddings([paths[1]])
+        with pytest.raises(RuntimeError, match="changed during similarity analysis"):
+            faiss_worker._store_embedding_batch(conn, entries)
+        assert conn.execute("SELECT path FROM embeddings").fetchall() == []
+        assert conn.execute("SELECT path FROM embedding_file_states").fetchall() == []
+    finally:
+        conn.close()
+
+
+def test_embedding_batch_rolls_back_if_cancelled_during_write(tmp_path):
+    from bagheeraview.core import faiss_worker
+
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    stopped = threading.Event()
+
+    class StoppingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            result = super().execute(sql, parameters)
+            if sql.startswith("INSERT OR REPLACE INTO embeddings"):
+                stopped.set()
+            return result
+
+    conn = sqlite3.connect(":memory:", factory=StoppingConnection)
+    try:
+        conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, mtime REAL, embedding BLOB)")
+        faiss_worker.ensure_generation_table(conn)
+        entries = [(p, os.path.getmtime(p), b"vector", 0,
+                    faiss_worker._embedding_file_stamp(p)) for p in paths]
+        assert not faiss_worker._store_embedding_batch(
+            conn, entries, lambda: not stopped.is_set())
+        assert conn.execute("SELECT path FROM embeddings").fetchall() == []
+        assert conn.execute("SELECT path FROM embedding_file_states").fetchall() == []
     finally:
         conn.close()
 
