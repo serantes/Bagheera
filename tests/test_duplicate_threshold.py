@@ -1,4 +1,5 @@
 import os
+import hashlib
 from unittest.mock import MagicMock, patch
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from bagheeraview.core import settings
@@ -38,6 +39,35 @@ def test_duplicate_cache_clear_pending(tmp_path):
         pending_after = cache.get_all_pending_duplicates()
         assert len(pending_after) == 0
         cache.lmdb_close()
+
+
+def test_settings_offers_download_for_invalid_pinned_models(qtbot, tmp_path, monkeypatch):
+    face = tmp_path / "face.tflite"
+    pet = tmp_path / "pet.tflite"
+    valid = b"xxxxTFL3valid"
+    face.write_bytes(b"xxxxTFL3broken")
+    pet.write_bytes(b"xxxxTFL3broken")
+    digest = hashlib.sha256(valid).hexdigest()
+    monkeypatch.setattr(settings, "AVAILABLE_FACE_ENGINES", ["mediapipe"])
+    monkeypatch.setattr(settings, "AVAILABLE_PET_ENGINES", ["mediapipe"])
+    monkeypatch.setattr(settings, "MEDIAPIPE_FACE_MODEL_PATH", str(face))
+    monkeypatch.setattr(settings, "MEDIAPIPE_OBJECT_MODEL_PATH", str(pet))
+    monkeypatch.setattr(settings, "MEDIAPIPE_FACE_MODEL_SHA256", digest)
+    monkeypatch.setattr(settings, "MEDIAPIPE_OBJECT_MODEL_SHA256", digest)
+    dialog = SettingsDialog()
+    try:
+        dialog.update_mediapipe_status()
+        assert not dialog.download_model_btn.isHidden()
+        assert not dialog.download_pet_model_btn.isHidden()
+        assert not dialog.face_engine_combo.model().item(0).isEnabled()
+        face.write_bytes(valid)
+        pet.write_bytes(valid)
+        dialog.update_mediapipe_status()
+        assert dialog.download_model_btn.isHidden()
+        assert dialog.download_pet_model_btn.isHidden()
+        assert dialog.face_engine_combo.model().item(0).isEnabled()
+    finally:
+        dialog.close()
 
 
 def test_settings_dialog_threshold_cancel(qtbot):

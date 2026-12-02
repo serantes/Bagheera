@@ -11,9 +11,9 @@ Classes:
                     in a tabbed interface.
 """
 import os
+import logging
 import re
 import time
-import urllib.request
 
 from PySide6.QtCore import Qt, QThread, Signal, QTimer, QRegularExpression
 from PySide6.QtGui import QColor, QIcon, QRegularExpressionValidator
@@ -28,8 +28,9 @@ from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, DEFAULT_FACE_BOX_COLOR,
     DEFAULT_PET_BOX_COLOR, DEFAULT_OBJECT_BOX_COLOR, DEFAULT_LANDMARK_BOX_COLOR,
     FACES_MENU_MAX_ITEMS_DEFAULT, MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL,
+    MEDIAPIPE_FACE_MODEL_SHA256,
     AVAILABLE_PET_ENGINES, DEFAULT_BODY_BOX_COLOR,
-    MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_URL,
+    MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_SHA256,
     HAVE_BAGHEERASEARCH_LIB, IMAGE_EXTENSIONS,
     SCANNER_SETTINGS_DEFAULTS, SEARCH_CMD, TAGS_MENU_MAX_ITEMS_DEFAULT,
     THUMBNAILS_FILENAME_LINES_DEFAULT, THUMBNAILS_FOLDER_NAME_LINES_DEFAULT,
@@ -47,7 +48,11 @@ from .constants import (
     DUPLICATE_CACHE_PATH, DUPLICATE_PENDING_DB_NAME
 )
 from .i18n import i18nc
+from .utils import stop_thread
 from .imagelibrary import iter_library_images_background
+from .modeldownload import download_model, model_is_valid
+
+logger = logging.getLogger(__name__)
 
 
 class DuplicateFileCounter(QThread):
@@ -57,6 +62,7 @@ class DuplicateFileCounter(QThread):
     with the lists and hidden options being edited in the dialog.
     """
     count_updated = Signal(int)
+    count_failed = Signal(str)
     finished = Signal(int)
 
     # Shortest time between two count updates, in seconds.
@@ -72,9 +78,11 @@ class DuplicateFileCounter(QThread):
         self.scan_hidden_files = scan_hidden_files
         self._abort = False
 
-    def stop(self):
+    def request_stop(self):
         self._abort = True
-        self.wait()
+
+    def stop(self):
+        stop_thread(self)
 
     def run(self):
         count = 0
@@ -83,13 +91,19 @@ class DuplicateFileCounter(QThread):
                     self.scan_hidden_files)
         # The background walk lets stop() return at once, even while a
         # folder of a slow mount is being listed.
-        for _path in iter_library_images_background(
-                settings, lambda: self._abort, self.extensions):
-            count += 1
-            now = time.monotonic()
-            if now - last_update >= self._UPDATE_INTERVAL:
-                last_update = now
-                self.count_updated.emit(count)
+        try:
+            for _path in iter_library_images_background(
+                    settings, lambda: self._abort, self.extensions):
+                count += 1
+                now = time.monotonic()
+                if now - last_update >= self._UPDATE_INTERVAL:
+                    last_update = now
+                    self.count_updated.emit(count)
+        except Exception as error:
+            if not self._abort:
+                self.count_failed.emit(str(error))
+                self.finished.emit(count)
+            return
         if not self._abort:
             self.count_updated.emit(count)
         self.finished.emit(count)
@@ -122,10 +136,11 @@ class ModelDownloader(QThread):
     """A thread to download the MediaPipe model file without freezing the UI."""
     download_complete = Signal(bool, str)  # success (bool), message (str)
 
-    def __init__(self, url, dest_path, parent=None):
+    def __init__(self, url, dest_path, expected_sha256, parent=None):
         super().__init__(parent)
         self.url = url
         self.dest_path = dest_path
+        self.expected_sha256 = expected_sha256
         self._abort = False
 
     def stop(self):
@@ -134,21 +149,13 @@ class ModelDownloader(QThread):
 
     def run(self):
         try:
-            os.makedirs(os.path.dirname(self.dest_path), exist_ok=True)
-            with urllib.request.urlopen(self.url, timeout=30) as response, \
-                 open(self.dest_path, 'wb') as out_file:
-                while not self._abort:
-                    chunk = response.read(64 * 1024)
-                    if not chunk:
-                        break
-                    out_file.write(chunk)
-            if self._abort:
-                raise RuntimeError("Download cancelled")
-            self.download_complete.emit(True, "")
+            download_model(self.url, self.dest_path, self.expected_sha256,
+                           lambda: self._abort)
+            if not self._abort:
+                self.download_complete.emit(True, "")
         except Exception as e:
-            if os.path.exists(self.dest_path):
-                os.remove(self.dest_path)
-            self.download_complete.emit(False, str(e))
+            if not self._abort:
+                self.download_complete.emit(False, str(e))
 
 
 class SettingsDialog(QDialog):
@@ -1664,9 +1671,16 @@ class SettingsDialog(QDialog):
 
     def update_mediapipe_status(self):
         """Checks for MediaPipe model file and updates UI accordingly."""
+        def available(path, expected_sha256):
+            try:
+                return model_is_valid(path, expected_sha256)
+            except OSError:
+                logger.exception("Could not check MediaPipe model %s", path)
+                return False
+
         # --- Faces ---
         if self.face_engine_combo and "mediapipe" in AVAILABLE_FACE_ENGINES:
-            model_exists = os.path.exists(MEDIAPIPE_FACE_MODEL_PATH)
+            model_exists = available(MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_SHA256)
             mediapipe_index = self.face_engine_combo.findText("mediapipe")
 
             if mediapipe_index != -1:
@@ -1694,7 +1708,8 @@ class SettingsDialog(QDialog):
             if self.download_pet_model_btn:
                 self.download_pet_model_btn.hide()
         elif "mediapipe" in AVAILABLE_PET_ENGINES:
-            pet_model_exists = os.path.exists(MEDIAPIPE_OBJECT_MODEL_PATH)
+            pet_model_exists = available(
+                MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_SHA256)
             if self.download_pet_model_btn:
                 self.download_pet_model_btn.setVisible(not pet_model_exists)
         elif self.download_pet_model_btn:
@@ -1702,8 +1717,11 @@ class SettingsDialog(QDialog):
 
     def start_model_download(self):
         """Starts the background thread to download the MediaPipe model."""
+        if self.downloader_thread and self.downloader_thread.isRunning():
+            return
         self.downloader_thread = ModelDownloader(
-            MEDIAPIPE_FACE_MODEL_URL, MEDIAPIPE_FACE_MODEL_PATH, self)
+            MEDIAPIPE_FACE_MODEL_URL, MEDIAPIPE_FACE_MODEL_PATH,
+            MEDIAPIPE_FACE_MODEL_SHA256, self)
         self.downloader_thread.download_complete.connect(self.on_download_finished)
         self.downloader_thread.finished.connect(self._on_downloader_finished)
 
@@ -1711,14 +1729,18 @@ class SettingsDialog(QDialog):
             i18nc("@info", "Downloading MediaPipe face detection model..."), i18nc("@label", "Cancel"), 0, 0, self)
         self.progress_dialog.setWindowTitle(i18nc("@title:window", "Downloading Model"))
         self.progress_dialog.setWindowModality(Qt.WindowModal)
+        self.progress_dialog.canceled.connect(self.downloader_thread.stop)
         self.progress_dialog.show()
 
         self.downloader_thread.start()
 
     def start_pet_model_download(self):
         """Starts the background thread to download the MediaPipe Object model."""
+        if self.downloader_thread and self.downloader_thread.isRunning():
+            return
         self.downloader_thread = ModelDownloader(
-            MEDIAPIPE_OBJECT_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_PATH, self)
+            MEDIAPIPE_OBJECT_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_PATH,
+            MEDIAPIPE_OBJECT_MODEL_SHA256, self)
         self.downloader_thread.download_complete.connect(self.on_download_finished)
         self.downloader_thread.finished.connect(self._on_downloader_finished)
 
@@ -1726,6 +1748,7 @@ class SettingsDialog(QDialog):
             i18nc("@info", "Downloading MediaPipe face detection model..."), i18nc("@label", "Cancel"), 0, 0, self)
         self.progress_dialog.setWindowTitle(i18nc("@title:window", "Downloading Model"))
         self.progress_dialog.setWindowModality(Qt.WindowModal)
+        self.progress_dialog.canceled.connect(self.downloader_thread.stop)
         self.progress_dialog.show()
 
         self.downloader_thread.start()
@@ -1998,6 +2021,8 @@ class SettingsDialog(QDialog):
 
     def on_download_finished(self, success, message):
         """Handles the result of the model download thread."""
+        if self.sender() is not self.downloader_thread:
+            return
         self.progress_dialog.close()
 
         if success:
@@ -2010,23 +2035,26 @@ class SettingsDialog(QDialog):
         self.update_mediapipe_status()
 
     def _on_downloader_finished(self):
-        self.downloader_thread = None
+        if self.sender() is self.downloader_thread:
+            self.downloader_thread = None
 
     def _stop_downloader_thread(self):
-        if self.downloader_thread and self.downloader_thread.isRunning():
-            self.downloader_thread.stop()
-            self.downloader_thread.wait()
-            self.downloader_thread = None
+        worker = self.downloader_thread
+        self.downloader_thread = None
+        if worker and worker.isRunning():
+            # The download itself is abandoned when stopped (see
+            # modeldownload.download_model).
+            stop_thread(worker, request_stop=worker.stop)
 
     def _stop_counter_thread(self):
         if self.counter_thread and self.counter_thread.isRunning():
             try:
                 self.counter_thread.count_updated.disconnect()
+                self.counter_thread.count_failed.disconnect()
                 self.counter_thread.finished.disconnect()
             except Exception:
                 pass
-            self.counter_thread.stop()
-            self.counter_thread.wait()
+            stop_thread(self.counter_thread)
             self.counter_thread = None
 
     def done(self, r):
@@ -2140,6 +2168,7 @@ class SettingsDialog(QDialog):
             self.scan_hidden_dirs_checkbox.isChecked(),
             self.scan_hidden_files_checkbox.isChecked())
         self.counter_thread.count_updated.connect(self._on_counter_updated)
+        self.counter_thread.count_failed.connect(self._on_counter_failed)
         self.counter_thread.finished.connect(self._on_counter_finished)
         self.counter_thread.start()
 
@@ -2155,3 +2184,7 @@ class SettingsDialog(QDialog):
             self.duplicate_scan_progress.hide()
         except RuntimeError:
             pass
+
+    def _on_counter_failed(self, error):
+        self.duplicate_scan_count_label.setText(
+            i18nc("@info:status", "Library scan failed: %1", error))

@@ -487,6 +487,8 @@ MEDIAPIPE_FACE_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/face_detector/"
     "blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
 )
+MEDIAPIPE_FACE_MODEL_SHA256 = (
+    "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f")
 
 MEDIAPIPE_OBJECT_MODEL_PATH = os.path.join(
     APP_DATA_DIR, "efficientdet_lite0.tflite")
@@ -494,6 +496,8 @@ MEDIAPIPE_OBJECT_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/object_detector/"
     "efficientdet_lite0/float16/1/efficientdet_lite0.tflite"
 )
+MEDIAPIPE_OBJECT_MODEL_SHA256 = (
+    "4b59100025bea1235a84c1038879a6cccc9f6c49f5e41144e91e74d99e780993")
 
 # Ordered list of available detection engines. The first one found will be the default.
 # MediaPipe is generally preferred for its performance.
