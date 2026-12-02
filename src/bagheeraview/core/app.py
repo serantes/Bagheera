@@ -122,8 +122,9 @@ from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
 from .imagelibrary import library_settings
 from .utils import (
-    SHUTDOWN_WAIT_MS, application_exit, lingering_threads,
-    request_forced_exit, wait_for_thread)
+    SHUTDOWN_WAIT_MS, application_exit, cancel_deferred_starts,
+    lingering_threads, request_forced_exit, run_when_few_lingering,
+    wait_for_thread)
 
 logger = logging.getLogger(__name__)
 
@@ -3854,6 +3855,7 @@ class MainWindow(QMainWindow):
         self.is_cleaning = True
         self._scan_generation += 1
         self._thumbnail_generation += 1
+        cancel_deferred_starts()
 
         # Save configuration early if visible, as per user request.
         # This ensures persistence even if subsequent cleanup hangs.
@@ -7599,6 +7601,17 @@ class MainWindow(QMainWindow):
         self._start_thumbnail_generator(paths, size, force_thumbnail_refresh)
 
     def _start_thumbnail_generator(self, paths, size, force_thumbnail_refresh=False):
+        # Generators restarted while earlier ones are blocked on storage
+        # would pile up: wait for one of them to finish instead.
+        def start():
+            if not getattr(self, '_is_shutting_down', False):
+                self._start_thumbnail_generator_now(
+                    paths, size, force_thumbnail_refresh)
+
+        run_when_few_lingering(
+            ThumbnailGenerator, start, key=(id(self), "thumbnail_generator"))
+
+    def _start_thumbnail_generator_now(self, paths, size, force_thumbnail_refresh=False):
         self._thumbnail_generation += 1
         generation = self._thumbnail_generation
         self.thumbnail_generator = ThumbnailGenerator(

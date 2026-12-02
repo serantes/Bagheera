@@ -406,6 +406,8 @@ class _LingeringThreads(QObject):
     def __init__(self):
         super().__init__()
         self.threads = set()
+        # key -> (kind, limit, callback), see run_when_few_lingering.
+        self.deferred = {}
 
     def add(self, thread):
         if thread in self.threads:
@@ -426,6 +428,14 @@ class _LingeringThreads(QObject):
                 pass
         for thread in [t for t in self.threads if not _thread_running(t)]:
             self.threads.discard(thread)
+        for key, (kind, limit, callback) in list(self.deferred.items()):
+            if self.deferred.get(key) is None or lingering_count(kind) >= limit:
+                continue
+            del self.deferred[key]
+            try:
+                callback()
+            except RuntimeError:  # its owner was destroyed meanwhile
+                logger.debug("Deferred start of %s dropped", kind.__name__)
 
 
 _lingering = None
@@ -461,6 +471,53 @@ def lingering_threads():
     if _lingering is None:
         return []
     return [thread for thread in _lingering.threads if _thread_running(thread)]
+
+
+# Threads of one class left to finish on their own before starting another
+# of that class is deferred (see run_when_few_lingering).
+MAX_LINGERING_PER_KIND = 4
+
+
+def lingering_count(kind):
+    """Return how many lingering threads are instances of ``kind``."""
+    return sum(isinstance(thread, kind) for thread in lingering_threads())
+
+
+def run_when_few_lingering(kind, callback, key, limit=MAX_LINGERING_PER_KIND):
+    """Start background work unless too many threads of its kind linger.
+
+    A thread that did not stop in time keeps running (see linger); work
+    restarted repeatedly while storage is blocked would add one thread each
+    time. When ``limit`` threads of ``kind`` linger, ``callback`` runs once
+    one of them finishes instead. Only the latest callback of each ``key``
+    is kept, and running one now drops the deferred one.
+
+    Must be called from the main thread, where deferred callbacks also run.
+
+    Args:
+        kind (type): The QThread subclass the callback starts.
+        callback (Callable[[], None]): Starts the work.
+        key (Hashable): Identifies the work, e.g. its owner and purpose.
+        limit (int): Lingering threads of ``kind`` allowed.
+
+    Returns:
+        bool: Whether the callback ran now.
+    """
+    registry = _lingering_threads()
+    if lingering_count(kind) < limit:
+        registry.deferred.pop(key, None)
+        callback()
+        return True
+    logger.warning("%d %s threads are still blocked; deferring another",
+                   limit, kind.__name__)
+    registry.deferred[key] = (kind, limit, callback)
+    return False
+
+
+def cancel_deferred_starts():
+    """Drop the work deferred by run_when_few_lingering (used at exit)."""
+    if _lingering is not None:
+        _lingering.deferred.clear()
 
 
 def stop_thread(thread, request_stop=None, timeout_ms=THREAD_STOP_WAIT_MS,

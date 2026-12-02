@@ -43,7 +43,8 @@ from .constants import (
 from .i18n import i18nc
 from .imagecontroller import ImageController
 from .widgets import FaceNameInputWidget, TagSelectorDialog
-from .utils import AbandonableWorker, PowerManager, stop_thread
+from .utils import (
+    AbandonableWorker, PowerManager, run_when_few_lingering, stop_thread)
 from .propertiesdialog import PropertiesDialog
 from .personrecognition import (
     PersonRecognitionDB, extract_face_encoding, update_person_recognition_for_region)
@@ -2515,7 +2516,17 @@ class ImageViewer(QWidget):
             # Already loaded around here; rows that failed are not retried.
             return
         model = self.filmstrip.model()
-        items = model.unloaded_rows(center - radius, center + radius)
+        if not model.unloaded_rows(center - radius, center + radius):
+            return
+        # Loaders replaced while blocked on storage would pile up.
+        run_when_few_lingering(
+            FilmstripLoader, lambda: self._start_filmstrip_loader(center, radius),
+            key=(id(self), "filmstrip_loader"))
+
+    def _start_filmstrip_loader(self, center, radius):
+        if self.filmstrip.isHidden():
+            return
+        items = self.filmstrip.model().unloaded_rows(center - radius, center + radius)
         if not items:
             return
         loader = FilmstripLoader(

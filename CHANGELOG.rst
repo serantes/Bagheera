@@ -59,6 +59,9 @@ Unreleased
   stop within two seconds finishes on its own. If threads are still running
   ten seconds after quitting starts, the application exits without closing
   the databases they may be using; committed data is kept.
+  Thumbnail generation and the filmstrip no longer start another thread
+  while four earlier ones are still blocked on storage; they resume when
+  one finishes.
 
 Version 1.3.1
 =============

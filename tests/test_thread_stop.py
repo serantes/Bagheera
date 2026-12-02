@@ -118,3 +118,76 @@ def test_application_exit_ends_the_process_when_forced(monkeypatch):
     assert utils.forced_exit_requested()
     utils.application_exit(0)
     assert exits == [0]
+
+
+class _OtherBlocked(_Blocked):
+    pass
+
+
+def _linger_blocked(kind=_Blocked):
+    thread = kind()
+    thread.start()
+    assert thread.started_event.wait(5)
+    assert not utils.stop_thread(thread, timeout_ms=0)
+    return thread
+
+
+def _finish(thread):
+    thread.release.set()
+    _wait_until(lambda: thread not in utils._lingering_threads().threads)
+
+
+def test_start_is_deferred_while_too_many_threads_of_its_kind_linger(qapp):
+    first, second = _linger_blocked(), _linger_blocked()
+    other = _linger_blocked(_OtherBlocked)
+    runs = []
+    try:
+        assert utils.lingering_count(_Blocked) == 3  # subclasses count too
+        assert utils.lingering_count(_OtherBlocked) == 1
+        assert utils.run_when_few_lingering(
+            _OtherBlocked, lambda: runs.append("other"), key="other", limit=2)
+        assert not utils.run_when_few_lingering(
+            _Blocked, lambda: runs.append("old"), key="work", limit=2)
+        # Only the latest deferred start of a key runs.
+        assert not utils.run_when_few_lingering(
+            _Blocked, lambda: runs.append("new"), key="work", limit=2)
+        assert runs == ["other"]
+        _finish(other)
+        assert runs == ["other"]
+        _finish(first)
+        assert runs == ["other", "new"]
+    finally:
+        for thread in (first, second, other):
+            _finish(thread)
+
+
+def test_running_now_or_exiting_drops_deferred_starts(qapp):
+    blocked = _linger_blocked()
+    runs = []
+    try:
+        assert not utils.run_when_few_lingering(
+            _Blocked, lambda: runs.append("deferred"), key="work", limit=1)
+        assert utils.run_when_few_lingering(
+            _Blocked, lambda: runs.append("now"), key="work", limit=2)
+        assert not utils.run_when_few_lingering(
+            _Blocked, lambda: runs.append("other"), key="other", limit=1)
+        utils.cancel_deferred_starts()
+        _finish(blocked)
+        assert runs == ["now"]
+    finally:
+        _finish(blocked)
+
+
+def test_deferred_start_of_a_destroyed_owner_is_dropped(qapp):
+    blocked = _linger_blocked()
+
+    def destroyed():
+        raise RuntimeError("Internal C++ object already deleted.")
+
+    try:
+        assert not utils.run_when_few_lingering(
+            _Blocked, destroyed, key="gone", limit=1)
+        _finish(blocked)
+        assert not utils._lingering_threads().deferred
+    finally:
+        _finish(blocked)
