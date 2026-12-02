@@ -84,3 +84,23 @@ def test_remove_path_preserves_recursion_modes(watcher, tmp_path):
     assert watcher._observer.scheduled == [(parent, False)]
     assert watcher._observer.unscheduled == 1
     assert watcher._recursive_watches == {parent: False}
+
+
+@pytest.mark.parametrize("change_mode", [False, True])
+def test_failed_schedule_preserves_existing_watches(
+        watcher, tmp_path, monkeypatch, change_mode):
+    child = tmp_path / "child"
+    original = str(tmp_path if change_mode else child)
+    watcher.add_path(original)
+    errors = []
+    watcher.monitoring_error.connect(errors.append)
+    monkeypatch.setattr(
+        watcher._observer, "schedule",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("watch limit")))
+
+    watcher.add_path(str(tmp_path), recursive=not change_mode)
+
+    assert watcher._observer.scheduled == [(original, True)]
+    assert watcher._watched_directories == {original}
+    assert watcher._recursive_watches == {original: True}
+    assert errors and "watch limit" in errors[0]

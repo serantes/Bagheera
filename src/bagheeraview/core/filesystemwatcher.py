@@ -10,6 +10,7 @@ Classes:
     FileSystemWatcher: Coordinates file system monitoring and emits Qt signals.
 """
 import os
+import logging
 try:
     from watchdog.observers import Observer
     from watchdog.events import FileSystemEventHandler
@@ -18,6 +19,9 @@ except ImportError:
     HAVE_WATCHDOG = False
 from PySide6.QtCore import QObject, Signal, QTimer
 from .constants import IMAGE_EXTENSIONS
+from .utils import THREAD_STOP_WAIT_MS
+
+logger = logging.getLogger(__name__)
 
 
 class FileSystemWatcher(QObject):
@@ -35,6 +39,7 @@ class FileSystemWatcher(QObject):
     _file_modified_from_handler = Signal(str)  # Internal signal from handler thread
     file_moved = Signal(str, str)
     monitoring_status_changed = Signal(bool)  # New: Signal for monitoring status
+    monitoring_error = Signal(str)
     directory_moved = Signal(str, str)
     directory_modified = Signal(str)  # For changes that might not be specific files
     _directory_modified_from_handler = Signal(str)  # Internal, from handler thread
@@ -146,11 +151,19 @@ class FileSystemWatcher(QObject):
                 if self._recursive_watches.get(watched, True) == recursive:
                     return
                 try:
-                    self._unschedule(watched)
+                    new_watch = self._observer.schedule(
+                        self._event_handler, watched, recursive=recursive)
+                    try:
+                        self._unschedule(watched)
+                    except Exception:
+                        self._observer.unschedule(new_watch)
+                        raise
+                    self._watch_handles[watched] = new_watch
                     self._recursive_watches[watched] = recursive
-                    self._schedule(watched, recursive)
                 except Exception as e:
-                    print(f"Error updating watchdog for {abs_path}: {e}")
+                    message = f"Error updating watchdog for {abs_path}: {e}"
+                    logger.exception(message)
+                    self.monitoring_error.emit(message)
                 return
             parent_prefix = watched if watched.endswith(os.sep) else watched + os.sep
             if abs_path.startswith(parent_prefix) and \
@@ -167,13 +180,13 @@ class FileSystemWatcher(QObject):
 
         try:
             if covered_children:
+                self._schedule(abs_path, True)
+                self._watched_directories.add(abs_path)
+                self._recursive_watches[abs_path] = True
                 for child in covered_children:
                     self._unschedule(child)
                     self._watched_directories.remove(child)
                     self._recursive_watches.pop(child, None)
-                self._schedule(abs_path, True)
-                self._watched_directories.add(abs_path)
-                self._recursive_watches[abs_path] = True
                 print(f"Consolidated monitoring at parent: {abs_path}")
             else:
                 self._schedule(abs_path, recursive)
@@ -181,7 +194,9 @@ class FileSystemWatcher(QObject):
                 self._recursive_watches[abs_path] = recursive
                 print(f"Monitoring: {abs_path}")
         except Exception as e:
-            print(f"Error scheduling watchdog for {abs_path}: {e}")
+            message = f"Error scheduling watchdog for {abs_path}: {e}"
+            logger.exception(message)
+            self.monitoring_error.emit(message)
             return
 
         if not old_monitoring_state and self._watched_directories:
@@ -192,12 +207,13 @@ class FileSystemWatcher(QObject):
             self._event_handler, path, recursive=recursive)
 
     def _unschedule(self, path):
-        watch = self._watch_handles.pop(path, None)
+        watch = self._watch_handles.get(path)
         if watch is not None:
             try:
                 self._observer.unschedule(watch)
             except KeyError:  # already gone (e.g. directory deleted)
                 pass
+            self._watch_handles.pop(path, None)
 
     def remove_path(self, path):
         """
@@ -238,7 +254,12 @@ class FileSystemWatcher(QObject):
         """
         if HAVE_WATCHDOG and self._observer:
             self._observer.stop()
-            self._observer.join()
+            # watchdog's threads are daemon threads that do not use the
+            # application's databases: do not wait long for an emitter
+            # blocked on a lost mount.
+            self._observer.join(THREAD_STOP_WAIT_MS / 1000)
+            if self._observer.is_alive():
+                logger.warning("The file system observer did not stop in time")
         for timer in self._modified_events_queue.values():
             timer.stop()
         for timer in self._directory_events_queue.values():
