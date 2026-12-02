@@ -5,6 +5,57 @@ Changelog
 Unreleased
 ==========
 
+- Search reports invalid Baloo responses and handles concurrent searches
+  and disappearing files safely. The native wrapper also serializes its
+  Baloo and metadata calls made directly from multiple threads.
+- Library scans report inaccessible folders instead of presenting incomplete
+  results as complete. GPS reads discard outdated results, and filesystem
+  monitoring retains existing watches when a new watch cannot be added.
+- Metadata editing reports read and write errors rather than silently saving
+  partial changes; GPS removal also reports errors instead of claiming
+  success. Exiv2 edits are prepared and checked on a temporary copy before
+  updating the original inode, preserving hard links. The final in-place write
+  is not atomic. Saving the metadata tab of the properties dialog only
+  rewrites the values that were changed: XMP arrays such as keywords are no
+  longer duplicated on every save, and empty values are no longer removed.
+  MediaPipe models use pinned versions and SHA-256 checks;
+  invalid existing models must be downloaded again.
+- Cancelling a model download, or closing its settings dialog during a
+  blocked network read or model validation, no longer waits for that operation.
+  Abandoned reads cannot publish a model or hold its download lock.
+- Similar-image searches preserve embeddings on unavailable storage, load
+  only vectors in scope, and do not truncate large GPU result sets. An
+  invalidated embedding cannot be replaced by an older in-flight inference.
+  Existing vectors without a file-identity stamp, or with an outdated stamp,
+  are regenerated on demand when needed; metadata changes can trigger this.
+  Large similarity searches use the CPU directly rather than constructing
+  and immediately discarding a GPU index.
+  Repeated similar-image searches over an unchanged scope reuse their
+  index instead of reading and indexing every vector again.
+- Closing a properties dialog, image preloader, region index or map reader no
+  longer waits for blocked image metadata reads; filmstrip file checks are
+  also stoppable. Batch region detection can be cancelled during the initial
+  and detector model validation, XMP reads and image reads for
+  detection and face encodings, without waiting for a blocked file.
+  Duplicate detection can stop during path resolution, file checks, hashing
+  and color comparisons without committing partial results.
+  Thumbnail workers can stop while opening or statting an image, and the
+  filmstrip no longer repeatedly sorts all pending thumbnails on navigation.
+  The filmstrip is virtualized: opening a folder of 100,000 images builds it
+  in about a tenth of a second instead of several seconds.
+  Checking pending and ignored pairs no longer holds the duplicate-cache lock
+  during filesystem reads, and can be cancelled. Embedding cache invalidation
+  no longer holds the duplicate-cache lock and can be cancelled while waiting
+  for SQLite locks. Similarity searches can cancel blocked initial path and
+  embedding-cache cleanup checks, file-identity checks, image reads and waits
+  for SQLite locks; interrupted cache writes are rolled back.
+  Abandoned filesystem calls and library walks are bounded.
+- Closing windows and dialogs, cancelling duplicate detection and quitting
+  no longer wait indefinitely for background threads. A thread that does not
+  stop within two seconds finishes on its own. If threads are still running
+  ten seconds after quitting starts, the application exits without closing
+  the databases they may be using; committed data is kept.
+
 Version 1.3.1
 =============
 

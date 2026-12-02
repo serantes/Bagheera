@@ -3114,6 +3114,36 @@ msgstr ""
 "Límite de metadatos excedido para '%1'. Este archivo JPEG ya tiene "
 "demasiados metadatos (XMP) para guardar más."
 
+#: src/bagheeraview/core/metadatamanager.py
+msgctxt "@info"
+msgid "The original file changed during metadata editing: %1"
+msgstr "El archivo original cambió durante la edición de metadatos: %1"
+
+#: src/bagheeraview/core/metadatamanager.py
+msgctxt "@info"
+msgid "Metadata update failed; the original file may be partially modified: %1 (%2)"
+msgstr "No se pudieron actualizar los metadatos; el archivo original puede haber quedado parcialmente modificado: %1 (%2)"
+
+#: src/bagheeraview/core/duplicatecache.py
+msgctxt "@info"
+msgid "Ignored pairs changed while being checked; retry."
+msgstr "Los pares ignorados cambiaron durante la comprobación; inténtalo de nuevo."
+
+#: src/bagheeraview/core/duplicatecache.py
+msgctxt "@info"
+msgid "Duplicate pairs changed while being checked; retry."
+msgstr "Los pares duplicados cambiaron durante la comprobación; inténtalo de nuevo."
+
+#: src/bagheeraview/core/faiss_worker.py
+msgctxt "@info"
+msgid "Image changed during similarity analysis; retry: %1"
+msgstr "La imagen cambió durante el análisis de similitud; inténtalo de nuevo: %1"
+
+#: src/bagheeraview/core/faiss_worker.py
+msgctxt "@info"
+msgid "Could not calculate image embedding: %1 (%2)"
+msgstr "No se pudo calcular el vector de la imagen: %1 (%2)"
+
 #: src/bagheeraview/core/overlaycanvas.py:730
 msgctxt "@action:inmenu"
 msgid "Fit 1:1"
@@ -5385,6 +5415,24 @@ msgstr "Buscando…"
 msgctxt "@info:status"
 msgid "Error loading article summary: %1"
 msgstr "Error al cargar el resumen del artículo: %1"
+
+#: src/bagheeraview/core/regionbrowser.py src/bagheeraview/core/batchregions.py src/bagheeraview/core/settings.py
+msgctxt "@info:status"
+msgid "Library scan failed: %1"
+msgstr "Error al explorar la biblioteca: %1"
+
+#: src/bagheeraview/core/geomapwidget.py
+msgctxt "@info:status"
+msgid "Could not read GPS data: %1"
+msgstr "No se pudieron leer los datos GPS: %1"
+
+msgctxt "@info:status"
+msgid "Could not read regions for %1: %2"
+msgstr "No se pudieron leer las regiones de %1: %2"
+
+msgctxt "@info"
+msgid "Could not read detection model: %1"
+msgstr "No se pudo leer el modelo de detección: %1"
 
 #~ msgctxt "@info:status"
 #~ msgid "Searching similar images: %1 found..."
