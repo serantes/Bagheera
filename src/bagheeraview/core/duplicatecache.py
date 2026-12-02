@@ -1698,8 +1698,15 @@ class DuplicateCache(QObject):
             raise OSError(f"File changed while computing its fingerprint: {path}")
         return digest.hexdigest()
 
-    def _refresh_exceptions(self, scan_paths=None):
-        """Invalidate ignored pairs and cached comparisons when files change."""
+    def _refresh_exceptions(self, scan_paths=None, should_stop=None):
+        """Invalidate ignored pairs and cached comparisons when files change.
+
+        Args:
+            scan_paths (Iterable[str] | None): Paths of the current scan,
+                where moved files are looked for.
+            should_stop (Callable[[], bool] | None): Polled between pairs;
+                the pairs validated so far are kept when it returns True.
+        """
         if not self._lmdb_env or self._exceptions_db is None:
             return
 
@@ -1720,6 +1727,8 @@ class DuplicateCache(QObject):
                 updates = []
                 deletions = []
                 for key, value in cursor:
+                    if should_stop is not None and should_stop():
+                        break
                     try:
                         parts = value.decode('utf-8').split('|')
                     except UnicodeDecodeError:
@@ -2309,12 +2318,26 @@ class DuplicateCache(QObject):
                     scores[frozenset((p1, p2))] = similarity
         return scores
 
-    def get_all_exceptions(self):
-        """Retrieves all duplicate pairs marked as exceptions from the database."""
+    def get_all_exceptions(self, should_stop=None):
+        """Retrieves all duplicate pairs marked as exceptions from the database.
+
+        Every pair is validated first (see _refresh_exceptions), which checks
+        each file and reads the changed ones: call it from a worker thread
+        (see IgnoredPairsLoader).
+
+        Args:
+            should_stop (Callable[[], bool] | None): Polled while the pairs
+                are validated and listed.
+
+        Returns:
+            list[DuplicateResult] | None: The pairs, or ``None`` when stopped.
+        """
         results = []
         if not self._lmdb_env or self._exceptions_db is None:
             return results
-        self._refresh_exceptions()
+        self._refresh_exceptions(should_stop=should_stop)
+        if should_stop is not None and should_stop():
+            return None
 
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=False) as txn:
@@ -2695,6 +2718,54 @@ class HashesMaintenance(QThread):
             return
         if not stopped():
             self.maintenance_finished.emit(removed)
+
+
+class IgnoredPairsLoader(QThread):
+    """Background thread reading the ignored pairs to review them.
+
+    Listing them validates every pair first (see
+    DuplicateCache._refresh_exceptions): each file is checked and the changed
+    ones are read completely, which must not block the interface.
+
+    Signals:
+        loaded (list): The ignored pairs. Not emitted when stopped.
+        failed (str): Error message.
+    """
+    loaded = Signal(list)
+    failed = Signal(str)
+
+    def __init__(self, cache, parent=None):
+        """Initialize the thread.
+
+        Args:
+            cache (DuplicateCache): The duplicate cache.
+            parent (QObject | None): Parent object.
+        """
+        super().__init__(parent)
+        self.setObjectName("IgnoredPairsLoaderThread")
+        self._cache = cache
+        self._stop_event = threading.Event()
+
+    def request_stop(self):
+        """Ask the thread to stop, without waiting for it."""
+        self._stop_event.set()
+
+    def stop(self):
+        """Stop the thread and wait for it to finish."""
+        self.request_stop()
+        self.wait()
+
+    def run(self):
+        """Validate and read the ignored pairs."""
+        try:
+            pairs = self._cache.get_all_exceptions(
+                should_stop=self._stop_event.is_set)
+        except Exception as exc:  # noqa: BLE001 - reported to the user
+            logger.exception("Could not read the ignored pairs")
+            self.failed.emit(str(exc))
+            return
+        if pairs is not None and not self._stop_event.is_set():
+            self.loaded.emit(pairs)
 
 
 class DuplicateDetector(QThread):

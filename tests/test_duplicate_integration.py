@@ -685,14 +685,63 @@ def test_embedding_invalidation_failure_finishes_detection_with_error(tmp_path, 
 
 
 def test_review_ignored_reports_cache_failure():
+    """The pairs are read by a thread; its failure is reported to the user."""
+    from PySide6.QtCore import Qt
     from bagheeraview.core.app import MainWindow
+    from bagheeraview.core.duplicatecache import IgnoredPairsLoader
 
-    window = MagicMock()
-    window.duplicate_cache.get_all_exceptions.side_effect = sqlite3.OperationalError(
+    cache = MagicMock()
+    cache.get_all_exceptions.side_effect = sqlite3.OperationalError(
         "invalid embeddings")
+    loader = IgnoredPairsLoader(cache)
+    failures = []
+    loader.failed.connect(failures.append, Qt.DirectConnection)
+    loader.start()
+    assert loader.wait(5000)
+    assert failures and "invalid embeddings" in failures[0]
+
+    window = MagicMock(_is_shutting_down=False)
     with patch("bagheeraview.core.app.QMessageBox.warning") as warning:
-        MainWindow.review_ignored_duplicates(window)
+        MainWindow._on_ignored_pairs_failed(window, failures[0])
     assert "invalid embeddings" in warning.call_args.args[2]
+
+
+def test_review_ignored_reads_the_pairs_off_the_interface_thread(tmp_path):
+    import threading
+
+    from PySide6.QtCore import Qt
+    from bagheeraview.core.duplicatecache import IgnoredPairsLoader
+
+    paths = _make_files(tmp_path, ["a.png", "b.png"])
+    cache = _make_cache(tmp_path)
+    try:
+        assert cache.mark_as_exception(*paths, similarity=95)
+        readers = []
+        real = cache.get_all_exceptions
+
+        def get_all_exceptions(**kwargs):
+            readers.append(threading.current_thread())
+            return real(**kwargs)
+
+        cache.get_all_exceptions = get_all_exceptions
+        loader = IgnoredPairsLoader(cache)
+        loaded = []
+        loader.loaded.connect(loaded.append, Qt.DirectConnection)
+        loader.start()
+        assert loader.wait(5000)
+        assert readers and readers[0] is not threading.main_thread()
+        assert [{str(d.path1), str(d.path2)} for d in loaded[0]] == [set(paths)]
+
+        # A stop request ends the validation early and reports nothing.
+        stopped = IgnoredPairsLoader(cache)
+        stopped.request_stop()
+        loaded.clear()
+        stopped.loaded.connect(loaded.append, Qt.DirectConnection)
+        stopped.start()
+        assert stopped.wait(5000)
+        assert loaded == []
+    finally:
+        cache.lmdb_close()
 
 
 def test_failed_detection_reports_error_instead_of_success():

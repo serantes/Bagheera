@@ -25,8 +25,6 @@ import logging
 import shutil
 import tempfile
 import time
-import sqlite3
-import lmdb
 import shiboken6
 import uuid
 from bisect import bisect_left
@@ -87,12 +85,14 @@ from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
 if HAVE_IMAGEHASH:
-    from .duplicatecache import DuplicateCache, DuplicateDetector, HashesMaintenance
+    from .duplicatecache import (
+        DuplicateCache, DuplicateDetector, HashesMaintenance, IgnoredPairsLoader)
     from .duplicatedialog import DuplicateManagerDialog
 else:
     DuplicateCache = None
     DuplicateDetector = None
     HashesMaintenance = None
+    IgnoredPairsLoader = None
 from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation)
@@ -3475,15 +3475,45 @@ class MainWindow(QMainWindow):
         self.status_lbl.setText(i18nc("@info:status", "Duplicate hash cache cleared."))
 
     def review_ignored_duplicates(self):
+        """Show the ignored pairs, read in the background.
+
+        Listing them validates every pair, which checks each file and reads
+        the changed ones (see IgnoredPairsLoader).
+        """
         if not self.duplicate_cache:
             return
-        try:
-            ignored = self.duplicate_cache.get_all_exceptions()
-        except (sqlite3.Error, lmdb.Error, OSError) as exc:
-            QMessageBox.warning(
-                self, i18nc("@title:window", "Error"),
-                i18nc("@info", "Duplicate detection cache error: %1", str(exc)))
+        loader = getattr(self, "ignored_pairs_loader", None)
+        self.status_lbl.setText(i18nc("@info:status", "Reading the ignored pairs..."))
+        if loader is not None and loader.isRunning():
             return
+        loader = IgnoredPairsLoader(self.duplicate_cache)
+        loader.loaded.connect(self._show_ignored_duplicates)
+        loader.failed.connect(self._on_ignored_pairs_failed)
+        loader.finished.connect(self._on_ignored_pairs_loader_finished)
+        self.ignored_pairs_loader = loader
+        loader.start()
+
+    def _on_ignored_pairs_failed(self, message):
+        """Report that the ignored pairs could not be read."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18nc("@label", "Ready"))
+        QMessageBox.warning(
+            self, i18nc("@title:window", "Error"),
+            i18nc("@info", "Duplicate detection cache error: %1", message))
+
+    def _on_ignored_pairs_loader_finished(self):
+        """Release the loader thread once it has exited."""
+        loader = getattr(self, "ignored_pairs_loader", None)
+        self.ignored_pairs_loader = None
+        if loader is not None:
+            loader.deleteLater()
+
+    def _show_ignored_duplicates(self, ignored):
+        """Open the duplicate manager on the ignored pairs."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18nc("@label", "Ready"))
         if not ignored:
             QMessageBox.information(
                 self, i18nc("@title:window", "Duplicate Detection"), i18nc("@info", "No duplicates found."))
@@ -3873,7 +3903,8 @@ class MainWindow(QMainWindow):
         maintenance_threads = [
             thread for thread in (getattr(self, "recognition_checker", None),
                                   getattr(self, "cache_cleaner", None),
-                                  getattr(self, "hashes_maintenance_worker", None))
+                                  getattr(self, "hashes_maintenance_worker", None),
+                                  getattr(self, "ignored_pairs_loader", None))
             if thread is not None]
         for thread in maintenance_threads:
             thread.request_stop()
