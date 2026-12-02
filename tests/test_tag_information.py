@@ -288,3 +288,54 @@ def test_tag_information_texts_are_translated(language, ui_language):
         translated = i18nc(context, english)
         assert translated
         assert (translated == english) == (language == "en"), english
+
+
+def test_threads_share_one_store(tmp_path, monkeypatch):
+    """Several threads asking at once open the environment only once."""
+    import threading
+    import time
+    from bagheeraview.core import tag_information
+
+    real_store = tag_information.TagInformationStore
+    created = []
+
+    def slow_store(path):
+        created.append(path)
+        time.sleep(0.05)  # Widen the window between the check and the insert.
+        return real_store(path)
+
+    monkeypatch.setattr(tag_information, "TagInformationStore", slow_store)
+    path = str(tmp_path / "shared-db")
+    results = []
+    # Opening one environment twice in a process can hang: daemon threads
+    # with a timeout make a regression fail instead of blocking the run.
+    threads = [threading.Thread(
+        target=lambda: results.append(get_tag_information_store(path)),
+        daemon=True) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert not any(thread.is_alive() for thread in threads)
+    assert len(created) == 1
+    assert len({id(store) for store in results}) == 1
+
+
+def test_alias_index_is_reused_until_the_aliases_change(store):
+    """The trees ask for the index on every refresh."""
+    store.set_aliases("Person/Ana", ["Anita"])
+    first = store.alias_index()
+    assert store.alias_index() is first
+    assert first.aliases("Person/Ana") == ["Anita"]
+
+    store.set_aliases("Person/Ana", ["Anita", "Ani"])
+    second = store.alias_index()
+    assert second is not first
+    assert second.aliases("Person/Ana") == ["Anita", "Ani"]
+
+    store.rename_tag_prefix("Person/Ana", "Person/Ana Maria")
+    assert store.alias_index().aliases("Person/Ana Maria") == ["Anita", "Ani"]
+
+    store.delete_aliases("Person/Ana Maria")
+    assert not store.alias_index()

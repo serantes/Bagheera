@@ -658,7 +658,8 @@ class TagRenameDialog(QDialog):
         old_tag = self.tag_path
 
         if not new_tag:
-            QMessageBox.warning(self, i18nc("@title:window", "Warning"), "Tag path cannot be empty.")
+            QMessageBox.warning(self, i18nc("@title:window", "Warning"),
+                                i18nc("@info", "Tag path cannot be empty."))
             return
 
         if new_tag == old_tag:
@@ -3340,9 +3341,8 @@ class TagSelectorWidget(QWidget):
 
         # Textbox for filtering and input at the top
         self.line_edit = QLineEdit(self)
-        self.line_edit.setPlaceholderText(
-            "Filter or enter tag (e.g., Parent/Child)..."
-        )
+        self.line_edit.setPlaceholderText(i18nc(
+            "@info:placeholder", "Filter or enter tag (e.g., Parent/Child)..."))
         self.line_edit.textChanged.connect(self._on_text_changed)
         main_layout.addWidget(self.line_edit)
 
@@ -3420,9 +3420,9 @@ class TagSelectorWidget(QWidget):
         """Update action button text based on whether input matches an existing tag."""
         current_text = self.line_edit.text().strip()
         if current_text in self._tag_paths:
-            self.action_button.setText("Select")
+            self.action_button.setText(i18nc("@action:button", "Select"))
         else:
-            self.action_button.setText("Create")
+            self.action_button.setText(i18nc("@action:button", "Create"))
 
     def get_current_text(self) -> str:
         """Return the current text in the input textbox."""
@@ -3439,7 +3439,7 @@ class TagSelectorDialog(QDialog):
     def __init__(self, parent: QWidget = None) -> None:
         """Initialize the tag selector dialog."""
         super().__init__(parent)
-        self.setWindowTitle("Tag Selector")
+        self.setWindowTitle(i18nc("@title:window", "Tag Selector"))
         self.resize(450, 550)
 
         layout = QVBoxLayout(self)

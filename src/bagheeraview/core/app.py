@@ -25,8 +25,6 @@ import logging
 import shutil
 import tempfile
 import time
-import sqlite3
-import lmdb
 import shiboken6
 import uuid
 from bisect import bisect_left
@@ -87,12 +85,14 @@ from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
 if HAVE_IMAGEHASH:
-    from .duplicatecache import DuplicateCache, DuplicateDetector, HashesMaintenance
+    from .duplicatecache import (
+        DuplicateCache, DuplicateDetector, HashesMaintenance, IgnoredPairsLoader)
     from .duplicatedialog import DuplicateManagerDialog
 else:
     DuplicateCache = None
     DuplicateDetector = None
     HashesMaintenance = None
+    IgnoredPairsLoader = None
 from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation)
@@ -247,9 +247,16 @@ def _find_item_data_index(window, path):
     """Index of `path` in window.found_items_data, or None. O(1) amortized.
 
     The path -> index map is never trusted blindly: a hit is checked
-    against the list and a mismatch or miss rebuilds the map, so the many
-    places that reassign, sort or filter found_items_data need no
-    bookkeeping.
+    against the list and a mismatch rebuilds the map, so the many places
+    that reassign, sort or filter found_items_data need no bookkeeping.
+    Only changing the path of an entry in place needs it (propagate_rename
+    updates the map).
+
+    A path missing from a map built for this same list, with the same
+    length, is not in the list: it is answered without rebuilding (the
+    region browser looks up many library files that are not in the current
+    set, and each rebuild costs a pass over the whole list). The map keeps
+    a reference to its list, so a new list is never taken for the old one.
     """
     data = window.found_items_data
     cache = getattr(window, "_found_items_index", None)
@@ -258,13 +265,59 @@ def _find_item_data_index(window, path):
     index = cache.get(path)
     if index is not None and index < len(data) and data[index][0] == path:
         return index
-    # Miss or stale entry: rebuild. Paths are almost always present, so
-    # misses are rare and lookups stay O(1) amortized.
+    built_for = getattr(window, "_found_items_index_source", None)
+    if index is None and built_for is not None and built_for[0] is data \
+            and built_for[1] == len(data):
+        return None
+    # Stale entry, or a map of another list: rebuild.
     rebuilt = {}
     for i in range(len(data) - 1, -1, -1):  # first occurrence wins
         rebuilt[data[i][0]] = i
     window._found_items_index = rebuilt
+    window._found_items_index_source = (data, len(data))
     return rebuilt.get(path)
+
+
+class _RowRef:
+    """The model row of a thumbnail, followed through row changes.
+
+    It replaces a QPersistentModelIndex per thumbnail in
+    _path_to_model_index: Qt updates every persistent index on each row
+    insertion and removal, so moving 2,000 rows among 20,000 took about six
+    seconds. The item knows its own row (Qt finds it again from its last
+    known position), and it is invalid once its row is removed. Taking the
+    row out and inserting it again keeps the reference valid.
+    """
+    __slots__ = ("item",)
+
+    def __init__(self, item):
+        self.item = item
+
+    def isValid(self):
+        """Return whether the item is still a row of a model."""
+        item = self.item
+        return item is not None and shiboken6.isValid(item) and \
+            item.model() is not None
+
+    def row(self):
+        """Return the current row, or -1 when the item is gone."""
+        return self.item.row() if self.isValid() else -1
+
+    def index(self):
+        """Return the current QModelIndex (invalid when the item is gone)."""
+        return self.item.index() if self.isValid() else QModelIndex()
+
+
+def _model_index(ref):
+    """Return the source model index of a _path_to_model_index value.
+
+    Tests may store QPersistentModelIndex values in their stand-ins.
+    """
+    if ref is None:
+        return QModelIndex()
+    if isinstance(ref, QPersistentModelIndex):
+        return QModelIndex(ref)
+    return ref.index()
 
 
 def _notify_region_browser(window, method, *args):
@@ -277,6 +330,54 @@ def _notify_region_browser(window, method, *args):
     if browser is not None:
         return getattr(browser, method)(*args)
     return None
+
+
+def _request_thread_stop(thread):
+    """Ask a scanner to stop without waiting for it, when it can.
+
+    Stand-ins used by the tests may only have stop().
+    """
+    request_stop = getattr(thread, "request_stop", None)
+    if request_stop is not None:
+        request_stop()
+    else:
+        thread.stop()
+
+
+def _queue_moved_file(window, old_path, new_path):
+    """Remember a moved file for the reference faces and the duplicate cache.
+
+    Chained moves (A to B, then B to C) are merged into one (A to C). See
+    _flush_moved_files.
+    """
+    moves = getattr(window, "_pending_moves", None)
+    if moves is None:
+        moves = window._pending_moves = {}
+    for source, target in moves.items():
+        if target == old_path:
+            moves[source] = new_path
+            return
+    moves[old_path] = new_path
+
+
+def _flush_moved_files(window):
+    """Update the reference faces and duplicate cache of the moved files.
+
+    Both find the records of a file by reading their whole database, so the
+    moves are applied together: an external bulk rename sends one event per
+    file, and one database pass per file kept the interface busy.
+    """
+    moves = getattr(window, "_pending_moves", None)
+    if not moves:
+        return
+    window._pending_moves = {}
+    relocate_face_sources(moves)
+    duplicate_cache = getattr(window, "duplicate_cache", None)
+    if duplicate_cache:
+        try:
+            duplicate_cache.rename_entries(moves)
+        except Exception:
+            logger.exception("Could not move the duplicate cache entries")
 
 
 def _get_item_data(window, path):
@@ -294,6 +395,9 @@ VIEW_MODE_TAG_KEYS = {
     "tags_object": "object_tags",
     "tags_landmark": "landmark_tags",
 }
+# Most timestamps remembered by MainWindow._get_group_info (one per distinct
+# second); the memo starts again when it grows beyond this.
+_DATE_GROUP_MEMO_MAX = 200000
 # Separator between the tags of a combination group name.
 TAG_GROUP_SEPARATOR = " + "
 # Sort key of the unclassified group: sorts after any tag combination.
@@ -1962,6 +2066,10 @@ class MainWindow(QMainWindow):
         self._rename_rebuild_timer.setInterval(100)
         self._rename_rebuild_timer.timeout.connect(
             lambda: self.rebuild_view(full_reset=False))
+        # Moved files waiting for _flush_moved_files (external renames).
+        self._pending_moves = {}
+        self._rename_rebuild_timer.timeout.connect(
+            lambda: _flush_moved_files(self))
         self._pending_fs_modified = set()
         self._fs_modified_timer = QTimer(self)
         self._fs_modified_timer.setSingleShot(True)
@@ -2811,7 +2919,7 @@ class MainWindow(QMainWindow):
             except RuntimeError as error:
                 QMessageBox.warning(
                     self, i18nc("@title:window", "Error"),
-                    f"Could not read window positions through KWin: {error}")
+                    i18nc("@info", "Could not read window positions through KWin: %1", error))
                 return
 
             if layout_data["main_window"]["visible"]:
@@ -2867,7 +2975,7 @@ class MainWindow(QMainWindow):
                 data = json.load(f)
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"),
-                                 f"Failed to load layout file: {e}")
+                                 i18nc("@info", "Failed to load layout file: %1", e))
             return
         if not isinstance(data, dict):
             QMessageBox.critical(
@@ -3005,7 +3113,7 @@ class MainWindow(QMainWindow):
         except RuntimeError as error:
             QMessageBox.warning(
                 self, i18nc("@title:window", "Error"),
-                f"Could not restore window positions through KWin: {error}")
+                i18nc("@info", "Could not restore window positions through KWin: %1", error))
 
     # --- UI and Menu Logic ---
     def _add_sidebar_menu_action(self, menu, icon, text, action_name, widget):
@@ -3296,7 +3404,9 @@ class MainWindow(QMainWindow):
         if self.duplicate_cache:
             count = self.duplicate_cache.clean_stale_hashes()
             if notify_user:
-                self.status_lbl.setText(f"Cleaned up {count} stale hash entries.")
+                self.status_lbl.setText(i18ncp(
+                    "@info:status", "Removed %1 stale hash entry.",
+                    "Removed %1 stale hash entries.", count))
             return count
         return 0
 
@@ -3362,18 +3472,48 @@ class MainWindow(QMainWindow):
             return
 
         self.duplicate_cache.clear_hashes()
-        self.status_lbl.setText("Duplicate hash cache cleared.")
+        self.status_lbl.setText(i18nc("@info:status", "Duplicate hash cache cleared."))
 
     def review_ignored_duplicates(self):
+        """Show the ignored pairs, read in the background.
+
+        Listing them validates every pair, which checks each file and reads
+        the changed ones (see IgnoredPairsLoader).
+        """
         if not self.duplicate_cache:
             return
-        try:
-            ignored = self.duplicate_cache.get_all_exceptions()
-        except (sqlite3.Error, lmdb.Error, OSError) as exc:
-            QMessageBox.warning(
-                self, i18nc("@title:window", "Error"),
-                i18nc("@info", "Duplicate detection cache error: %1", str(exc)))
+        loader = getattr(self, "ignored_pairs_loader", None)
+        self.status_lbl.setText(i18nc("@info:status", "Reading the ignored pairs..."))
+        if loader is not None and loader.isRunning():
             return
+        loader = IgnoredPairsLoader(self.duplicate_cache)
+        loader.loaded.connect(self._show_ignored_duplicates)
+        loader.failed.connect(self._on_ignored_pairs_failed)
+        loader.finished.connect(self._on_ignored_pairs_loader_finished)
+        self.ignored_pairs_loader = loader
+        loader.start()
+
+    def _on_ignored_pairs_failed(self, message):
+        """Report that the ignored pairs could not be read."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18nc("@label", "Ready"))
+        QMessageBox.warning(
+            self, i18nc("@title:window", "Error"),
+            i18nc("@info", "Duplicate detection cache error: %1", message))
+
+    def _on_ignored_pairs_loader_finished(self):
+        """Release the loader thread once it has exited."""
+        loader = getattr(self, "ignored_pairs_loader", None)
+        self.ignored_pairs_loader = None
+        if loader is not None:
+            loader.deleteLater()
+
+    def _show_ignored_duplicates(self, ignored):
+        """Open the duplicate manager on the ignored pairs."""
+        if getattr(self, "_is_shutting_down", False):
+            return
+        self.status_lbl.setText(i18nc("@label", "Ready"))
         if not ignored:
             QMessageBox.information(
                 self, i18nc("@title:window", "Duplicate Detection"), i18nc("@info", "No duplicates found."))
@@ -3571,20 +3711,24 @@ class MainWindow(QMainWindow):
 
     def clean_stale_metadata_cache(self, rebuild_view: bool = True, notify_user: bool = True):
         """Starts a background thread to clean stale metadata entries."""
-        self.status_lbl.setText("Cleaning stale metadata...")
+        self.status_lbl.setText(i18nc("@info:status", "Cleaning stale metadata..."))
         removed_count = self.cache.clean_stale_metadata()
         if notify_user:
-            self.status_lbl.setText(f"Cleaned {removed_count} stale metadata entries.")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "Removed %1 stale metadata entry.",
+                "Removed %1 stale metadata entries.", removed_count))
         if rebuild_view:
             self.rebuild_view()
         return removed_count
 
     def clean_stale_directory_cache(self, rebuild_view: bool = True, notify_user: bool = True):
         """Starts a background thread to clean stale directory entries."""
-        self.status_lbl.setText("Cleaning stale directory cache...")
+        self.status_lbl.setText(i18nc("@info:status", "Cleaning stale folder cache..."))
         removed_count = self.cache.clean_stale_directories()
         if notify_user:
-            self.status_lbl.setText(f"Cleaned {removed_count} stale directory cache entries.")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "Removed %1 stale folder cache entry.",
+                "Removed %1 stale folder cache entries.", removed_count))
         if rebuild_view:
             self.rebuild_view()
         return removed_count
@@ -3722,6 +3866,9 @@ class MainWindow(QMainWindow):
         self._thumbnail_priority_timer.stop()
         if hasattr(self, "_section_scrubber_timer"):
             self._section_scrubber_timer.stop()
+        if hasattr(self, "_rename_rebuild_timer"):
+            self._rename_rebuild_timer.stop()
+        _flush_moved_files(self)
 
         # Close all viewers first to stop their preloader threads
         self.close_all_viewers()
@@ -3741,9 +3888,10 @@ class MainWindow(QMainWindow):
         self.fs_watcher.stop()
         # 1. Stop all worker threads interacting with the cache
 
-        # Signal all threads to stop first
+        # Signal all threads to stop first. The scanner is waited for below,
+        # with the interface responsive (it may be listing a slow folder).
         if self.scanner:
-            self.scanner.stop()
+            _request_thread_stop(self.scanner)
             self._retire_thread(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
             self.thumbnail_generator.stop()
@@ -3755,7 +3903,8 @@ class MainWindow(QMainWindow):
         maintenance_threads = [
             thread for thread in (getattr(self, "recognition_checker", None),
                                   getattr(self, "cache_cleaner", None),
-                                  getattr(self, "hashes_maintenance_worker", None))
+                                  getattr(self, "hashes_maintenance_worker", None),
+                                  getattr(self, "ignored_pairs_loader", None))
             if thread is not None]
         for thread in maintenance_threads:
             thread.request_stop()
@@ -4056,7 +4205,7 @@ class MainWindow(QMainWindow):
             del self._path_to_model_index[path_to_select]
             return False
 
-        source_index = QModelIndex(persistent_index)  # Convert back to QModelIndex
+        source_index = _model_index(persistent_index)  # Convert back to QModelIndex
         proxy_index = self.proxy_model.mapFromSource(source_index)
 
         if proxy_index.isValid():
@@ -4096,7 +4245,7 @@ class MainWindow(QMainWindow):
             if path in self._path_to_model_index:
                 persistent_index = self._path_to_model_index[path]
                 if persistent_index.isValid():
-                    source_index = QModelIndex(persistent_index)
+                    source_index = _model_index(persistent_index)
                     proxy_index = self.proxy_model.mapFromSource(source_index)
                     if proxy_index.isValid():
                         selection.select(proxy_index, proxy_index)
@@ -4138,7 +4287,7 @@ class MainWindow(QMainWindow):
             persistent_index = self._path_to_model_index.get(path_to_locate)
             if persistent_index and persistent_index.isValid():
                 proxy_index = self.proxy_model.mapFromSource(
-                    QModelIndex(persistent_index))
+                    _model_index(persistent_index))
                 if proxy_index.isValid():
                     self.thumbnail_view.scrollTo(
                         proxy_index, QAbstractItemView.EnsureVisible)
@@ -4228,9 +4377,11 @@ class MainWindow(QMainWindow):
                 confirm.setInformativeText(
                     i18nc("@info", "File: %1\n\nThis action CANNOT be undone.", os.path.basename(paths[0])))
             else:
-                confirm.setText(
-                    f"Are you sure you want to permanently delete {len(paths)} images?")
-                confirm.setInformativeText("This action CANNOT be undone.")
+                confirm.setText(i18ncp(
+                    "@info", "Do you want to permanently delete %1 image?",
+                    "Do you want to permanently delete %1 images?", len(paths)))
+                confirm.setInformativeText(
+                    i18nc("@info", "This action CANNOT be undone."))
             confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
             confirm.setDefaultButton(QMessageBox.No)
             if confirm.exec() != QMessageBox.Yes:
@@ -4348,6 +4499,8 @@ class MainWindow(QMainWindow):
         if not paths:
             return
 
+        # Pending moves first: a renamed file may be the one deleted.
+        _flush_moved_files(self)
         # The faces recognized from these images can no longer be checked.
         remove_face_sources(paths)
 
@@ -4381,9 +4534,15 @@ class MainWindow(QMainWindow):
             self.thumbnail_model.removeRows(rows[end - 1], end - position)
             position = end
 
+        if self.duplicate_cache:
+            # The files are already gone, so their identities come from the
+            # thumbnail list (the cache looks the others up by path).
+            identities = dict.fromkeys(paths)
+            for item in self.found_items_data:
+                if item[0] in identities and len(item) > 6:
+                    identities[item[0]] = (item[6], item[5])
+            self.duplicate_cache.forget_files(identities)
         for path in paths:
-            if self.duplicate_cache:
-                self.duplicate_cache.remove_hash_for_path(path)
             self._known_paths.discard(path)
             # Also drops the path from the tag and name filter indexes.
             self.proxy_model.remove_from_cache(path)
@@ -4391,11 +4550,8 @@ class MainWindow(QMainWindow):
         self.found_items_data = [x for x in self.found_items_data
                                  if x[0] not in paths]
         _notify_region_browser(self, "notify_forget", paths)
-        # Clean up group cache
-        keys_to_remove = [k for k in self._group_info_cache if k[0] in paths]
-        for k in keys_to_remove:
-            del self._group_info_cache[k]
-
+        # _group_info_cache is keyed by grouping criterion, not by path: the
+        # groups of the remaining images are still valid.
         self._visible_paths_cache = None
 
     def resolve_overwrite_target(self, source, target):
@@ -4521,7 +4677,7 @@ class MainWindow(QMainWindow):
                 try:
                     shutil.move(path, new_path)
                     moved_count += 1
-                    relocate_face_sources({path: new_path})
+                    _queue_moved_file(self, path, new_path)
 
                     # Notify open viewers of the deletion
                     for w in QApplication.topLevelWidgets():
@@ -4546,12 +4702,6 @@ class MainWindow(QMainWindow):
                     self.found_items_data = [x for x in self.found_items_data
                                              if x[0] != path]
                     self._known_paths.discard(path)
-
-                    # Clean up grouping and proxy caches
-                    keys_to_remove = [k for k in self._group_info_cache if k[0] == path]
-                    for k in keys_to_remove:
-                        del self._group_info_cache[k]
-
                     self.proxy_model.remove_from_cache(path)
                     self._visible_paths_cache = None
                 except Exception as e:
@@ -4561,6 +4711,7 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"), i18nc("@info", "Could not move file: %1", e))
         finally:
+            _flush_moved_files(self)
             self.thumbnail_view.setUpdatesEnabled(True)
             self.rebuild_view()
             if moved_count > 0:
@@ -4872,7 +5023,7 @@ class MainWindow(QMainWindow):
                 if path in self._path_to_model_index:
                     p_idx = self._path_to_model_index[path]
                     if p_idx.isValid():
-                        item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                        item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                         item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
                         item.setData(new_mtime, MTIME_ROLE)
                         item.setData(new_inode, INODE_ROLE)
@@ -4981,7 +5132,7 @@ class MainWindow(QMainWindow):
                 if path in self._path_to_model_index:
                     p_idx = self._path_to_model_index[path]
                     if p_idx.isValid():
-                        item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                        item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                         item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
                         item.setData(new_mtime, MTIME_ROLE)
                         item.setData(new_inode, INODE_ROLE)
@@ -5013,7 +5164,10 @@ class MainWindow(QMainWindow):
         self.is_cleaning = True
         self._suppress_updates = True
         if self.scanner:
-            self.scanner.stop()
+            # Not waited for: it may be listing a folder of a slow mount.
+            # Its results are ignored (see scan_generation below).
+            _request_thread_stop(self.scanner)
+            self._retire_thread(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
             self.thumbnail_generator.stop()
         self._scan_generation += 1
@@ -5034,6 +5188,7 @@ class MainWindow(QMainWindow):
             self._path_to_model_index.clear()
             self._known_paths.clear()
             self._group_info_cache.clear()
+            self._date_group_memo = {}
             self._model_update_queue.clear()
             self._model_update_timer.stop()
             self.fs_watcher.clear_paths()
@@ -5259,9 +5414,8 @@ class MainWindow(QMainWindow):
         """Insert items as consecutive rows of the thumbnail model at once.
 
         One insertion sends a single rowsInserted signal, so the proxy model
-        filters the block in one pass and the persistent indexes are shifted
-        once, instead of once per row (O(rows x persistent indexes)).
-        Thumbnail rows are registered in _path_to_model_index.
+        filters the block in one pass instead of once per row. Thumbnail rows
+        are registered in _path_to_model_index (see _RowRef).
 
         Args:
             row (int): Model row of the first item; past the end appends.
@@ -5275,10 +5429,9 @@ class MainWindow(QMainWindow):
             root.appendRows(items)
         else:
             root.insertRows(row, items)
-        for offset, item in enumerate(items):
+        for item in items:
             if item.data(ITEM_TYPE_ROLE) == 'thumbnail':
-                self._path_to_model_index[item.data(PATH_ROLE)] = \
-                    QPersistentModelIndex(self.thumbnail_model.index(row + offset, 0))
+                self._path_to_model_index[item.data(PATH_ROLE)] = _RowRef(item)
 
     def collect_found_images(self, batch) -> None:
         """Collects a batch of found image data and triggers a view rebuild.
@@ -5368,13 +5521,6 @@ class MainWindow(QMainWindow):
             new_inode = inode if inode is not None else curr_inode
             new_dev = dev if dev is not None else curr_dev
 
-            # Check if sorting/grouping keys (mtime, rating) changed
-            if (mtime is not None and mtime != curr_mtime) or \
-               (rating is not None and rating != curr_rating):
-                cache_key = (path, curr_mtime, curr_rating)
-                if cache_key in self._group_info_cache:
-                    del self._group_info_cache[cache_key]
-
             self.found_items_data[i] = (path, new_qi, new_mtime,
                                         new_tags, new_rating, new_inode, new_dev)
             if tags is not None and tags != curr_tags:
@@ -5432,28 +5578,45 @@ class MainWindow(QMainWindow):
             crit = (rating + 1) // 2 if rating is not None else 0
             mode = 'R'
         else:
-            # Date modes: use datetime object parts as hashable criteria
-            dt = datetime.fromtimestamp(int(mtime) if mtime else 0)
             if self.proxy_model.group_by_day:
-                crit = (dt.year, dt.month, dt.day)
                 mode = 'D'
             elif self.proxy_model.group_by_week:
-                crit = (dt.isocalendar().year, int(dt.strftime("%G%V")))
                 mode = 'W'
             elif self.proxy_model.group_by_month:
-                crit = (dt.year, dt.month)
                 mode = 'M'
             elif self.proxy_model.group_by_year:
-                crit = dt.year
                 mode = 'Y'
             else:
                 return (None, None)
+            # The filter asks for the group of every row on every pass while
+            # groups are collapsed: remember the result of each timestamp
+            # instead of converting the date again each time.
+            stamp = int(mtime) if mtime else 0
+            memo = getattr(self, "_date_group_memo", None)
+            if memo is None or len(memo) > _DATE_GROUP_MEMO_MAX:
+                memo = self._date_group_memo = {}
+            res = memo.get((mode, stamp))
+            if res is not None:
+                return res
+            # Date modes: use datetime object parts as hashable criteria
+            dt = datetime.fromtimestamp(stamp)
+            if mode == 'D':
+                crit = (dt.year, dt.month, dt.day)
+            elif mode == 'W':
+                crit = (dt.isocalendar().year, int(dt.strftime("%G%V")))
+            elif mode == 'M':
+                crit = (dt.year, dt.month)
+            else:
+                crit = dt.year
 
         # Shared cache by criteria ensures expensive formatting happens only once per
         # group
         shared_key = (crit, mode)
         if shared_key in self._group_info_cache:
-            return self._group_info_cache[shared_key]
+            res = self._group_info_cache[shared_key]
+            if mode in 'DWMY':
+                self._date_group_memo[(mode, stamp)] = res
+            return res
 
         # Perform actual calculation
         if mode == 'F':
@@ -5474,6 +5637,7 @@ class MainWindow(QMainWindow):
             else:  # Year
                 sk = dn = dt.strftime("%Y")
             res = (sk, dn)
+            self._date_group_memo[(mode, stamp)] = res
 
         self._group_info_cache[shared_key] = res
         return res
@@ -5750,6 +5914,10 @@ class MainWindow(QMainWindow):
                 target_headers_set = {t[1][0] for t in target_structure
                                       if isinstance(t, tuple)
                                       and len(t) == 2 and t[0] == 'HEADER'}
+                # Header rows of the model by group, built when a header is
+                # first out of place: finding each one with a scan of the
+                # rows below was quadratic with many groups (days of years).
+                header_rows = None
 
                 while target_idx < total_targets:
                     target = target_structure[target_idx]
@@ -5800,13 +5968,13 @@ class MainWindow(QMainWindow):
                         if p_idx and p_idx.isValid() and p_idx.row() > model_idx:
                             found_model_row = p_idx.row()
                     elif isinstance(target, tuple) and target[0] == 'HEADER':
-                        target_group_name = target[1][0]
-                        for r in range(model_idx + 1, self.thumbnail_model.rowCount()):
-                            it = self.thumbnail_model.item(r)
-                            if it and it.data(ITEM_TYPE_ROLE) == 'header' and \
-                               it.data(GROUP_NAME_ROLE) == target_group_name:
-                                found_model_row = r
-                                break
+                        if header_rows is None:
+                            header_rows = self._header_rows_by_group()
+                        found_model_row = min(
+                            (index.row() for index in
+                             header_rows.get(target[1][0], ())
+                             if index.isValid() and index.row() > model_idx),
+                            default=-1)
 
                     if found_model_row != -1:
                         # Move existing row to current position.
@@ -5922,21 +6090,35 @@ class MainWindow(QMainWindow):
                 if not self.filter_refresh_timer.isActive():
                     self.filter_refresh_timer.start()
 
+    def _header_rows_by_group(self):
+        """Return the header rows of the thumbnail model by group name.
+
+        The references follow the rows moved, inserted and removed while the
+        model is synchronized (see _RowRef).
+
+        Returns:
+            dict[str, list[_RowRef]]: Group name to its header rows, in row
+            order.
+        """
+        rows = {}
+        model = self.thumbnail_model
+        for row in range(model.rowCount()):
+            item = model.item(row)
+            if item is not None and item.data(ITEM_TYPE_ROLE) == 'header':
+                rows.setdefault(item.data(GROUP_NAME_ROLE), []).append(
+                    _RowRef(item))
+        return rows
+
     def _move_thumbnail_model_row(self, source_row, target_row):
         """Move one row of the thumbnail model to an earlier position.
 
         QStandardItemModel does not implement moveRows(), so moveRow() is a
         no-op that returns False. The row is taken out and inserted again,
         which keeps the item (and its data) and lets the proxy model see a
-        regular removal and insertion. The moved thumbnail's persistent
-        index is invalidated by takeRow(), so it is registered again.
+        regular removal and insertion. The item's _RowRef follows it.
         """
         row_items = self.thumbnail_model.takeRow(source_row)
         self.thumbnail_model.insertRow(target_row, row_items)
-        item = row_items[0] if row_items else None
-        if item is not None and item.data(ITEM_TYPE_ROLE) == 'thumbnail':
-            self._path_to_model_index[item.data(PATH_ROLE)] = \
-                QPersistentModelIndex(self.thumbnail_model.index(target_row, 0))
 
     def _create_thumbnail_item(self, path, qi, mtime, dir_path,
                                tags, rating, inode=None, dev=None):
@@ -6001,7 +6183,7 @@ class MainWindow(QMainWindow):
         persistent_index = self._path_to_model_index.get(path)
         if persistent_index is not None and persistent_index.isValid():
             item = self.thumbnail_model.itemFromIndex(
-                QModelIndex(persistent_index))
+                _model_index(persistent_index))
             if item and item.data(MTIME_ROLE) == mtime:
                 item.setData(has_gps, GPS_STATUS_ROLE)
                 self.thumbnail_view.viewport().update()
@@ -6014,7 +6196,7 @@ class MainWindow(QMainWindow):
             persistent_index = self._path_to_model_index.get(path)
             if persistent_index is not None and persistent_index.isValid():
                 item = self.thumbnail_model.itemFromIndex(
-                    QModelIndex(persistent_index))
+                    _model_index(persistent_index))
                 if item:
                     item.setData(None, GPS_STATUS_ROLE)
         self.thumbnail_view.viewport().update()
@@ -6033,7 +6215,7 @@ class MainWindow(QMainWindow):
         if _path in self._path_to_model_index:
             p_idx = self._path_to_model_index[_path]
             if p_idx.isValid():
-                source_index = QModelIndex(p_idx)
+                source_index = _model_index(p_idx)
                 item = self.thumbnail_model.itemFromIndex(source_index)
                 mtime = item.data(MTIME_ROLE) if item else None
                 mtime_key = int(mtime * 1000) if mtime else 0
@@ -6252,7 +6434,7 @@ class MainWindow(QMainWindow):
         persistent = self._path_to_model_index.get(path)
         if persistent is None or not persistent.isValid():
             return None
-        return self.thumbnail_model.itemFromIndex(QModelIndex(persistent))
+        return self.thumbnail_model.itemFromIndex(_model_index(persistent))
 
     def on_tags_edited(self, tags_per_file=None):
         """Update the files whose tags were edited in the tag editor.
@@ -6636,7 +6818,7 @@ class MainWindow(QMainWindow):
                 continue
             if not p_idx.isValid():
                 continue
-            source_idx = QModelIndex(p_idx)
+            source_idx = _model_index(p_idx)
             proxy_idx = self.proxy_model.mapFromSource(source_idx)
             if proxy_idx.isValid():
                 selection.select(proxy_idx, proxy_idx)
@@ -7103,7 +7285,7 @@ class MainWindow(QMainWindow):
             p_idx = self._path_to_model_index[path]
             if p_idx.isValid():
                 in_model = True
-                item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                 item.setData(tags, TAGS_ROLE)
                 item.setData(rating, RATING_ROLE)
 
@@ -7114,7 +7296,7 @@ class MainWindow(QMainWindow):
                 item.setToolTip(tooltip_text)
 
                 # Notify the view that the data has changed
-                source_idx = QModelIndex(p_idx)
+                source_idx = _model_index(p_idx)
                 self.thumbnail_model.dataChanged.emit(
                     source_idx, source_idx, [TAGS_ROLE, RATING_ROLE])
 
@@ -7154,6 +7336,7 @@ class MainWindow(QMainWindow):
 
         self.proxy_model.collapsed_groups.clear()
         self._group_info_cache.clear()
+        self._date_group_memo = {}
         self._tag_group_cache.clear()
 
         is_grouped = index > 0
@@ -7392,7 +7575,7 @@ class MainWindow(QMainWindow):
             generator.generated_count else None)
         generator.progress.connect(
             lambda p, t: self.status_lbl.setText(
-                f"Generating {size}px thumbnails: {p}/{t}")
+                i18nc("@info:status", "Generating %1 px thumbnails: %2/%3", size, p, t))
             if self._thumbnail_generation == generation and
             generator.generated_count else None
         )
@@ -7632,8 +7815,8 @@ class MainWindow(QMainWindow):
         dialog.setNameFilters([IMAGE_MIME_TYPES])
 
         if self.scanner and self.scanner._is_running:
-            self.scanner.stop()
-            self.scanner.wait()
+            _request_thread_stop(self.scanner)
+            self._retire_thread(self.scanner)
 
         if dialog.exec():
             selected = dialog.selectedFiles()
@@ -8256,7 +8439,7 @@ class MainWindow(QMainWindow):
             item_index = self._path_to_model_index.get(
                 os.path.abspath(os.path.expanduser(path)))
             if item_index and item_index.isValid():
-                item = self.thumbnail_model.itemFromIndex(QModelIndex(item_index))
+                item = self.thumbnail_model.itemFromIndex(_model_index(item_index))
                 tags = item.data(TAGS_ROLE) if item else None
             else:
                 tags = None
@@ -8464,7 +8647,7 @@ class MainWindow(QMainWindow):
         )
         persistent_index = self._path_to_model_index.get(path)
         if persistent_index is not None and persistent_index.isValid():
-            item = self.thumbnail_model.itemFromIndex(QModelIndex(persistent_index))
+            item = self.thumbnail_model.itemFromIndex(_model_index(persistent_index))
             if item:
                 item.setData(None, IMAGE_DATA_ROLE)
         self.thumbnail_view.viewport().update()
@@ -8796,10 +8979,13 @@ class MainWindow(QMainWindow):
                 continue
 
         if len(paths) == 1:
-            self.status_lbl.setText(
-                f"File modified: {os.path.basename(next(iter(paths)))}")
+            self.status_lbl.setText(i18nc(
+                "@info:status", "File modified: %1",
+                os.path.basename(next(iter(paths)))))
         else:
-            self.status_lbl.setText(f"{len(paths)} files modified")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "%1 file modified", "%1 files modified",
+                len(paths)))
 
     def _process_pending_fs_deletes(self):
         """Applies the externally deleted files collected so far, in one go."""
@@ -8831,15 +9017,15 @@ class MainWindow(QMainWindow):
 
         # Invalidate caches that might hold references to the deleted paths
         self._visible_paths_cache = None
-        keys_to_remove = [k for k in self._group_info_cache if k[0] in paths]
-        for k in keys_to_remove:
-            del self._group_info_cache[k]
         self.rebuild_view()
         if len(paths) == 1:
-            self.status_lbl.setText(
-                f"File deleted: {os.path.basename(next(iter(paths)))}")
+            self.status_lbl.setText(i18nc(
+                "@info:status", "File deleted: %1",
+                os.path.basename(next(iter(paths)))))
         else:
-            self.status_lbl.setText(f"{len(paths)} files deleted")
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "%1 file deleted", "%1 files deleted",
+                len(paths)))
 
     def on_fs_file_moved(self, old_path, new_path):
         """Handles a file being renamed or moved."""
@@ -8854,7 +9040,7 @@ class MainWindow(QMainWindow):
 
         if is_old_img and is_new_img:
             if old_path in self._known_paths:
-                self.propagate_rename(old_path, new_path)
+                self.propagate_rename(old_path, new_path, defer=True)
             else:
                 self.on_fs_file_created(new_path)
         elif is_old_img:
@@ -8887,7 +9073,7 @@ class MainWindow(QMainWindow):
             p_idx = self._path_to_model_index.get(path)
             if p_idx is not None and p_idx.isValid():
                 old_mtime = self.thumbnail_model.data(
-                    QModelIndex(p_idx), MTIME_ROLE)
+                    _model_index(p_idx), MTIME_ROLE)
             if old_mtime is None or \
                     int(old_mtime * 1000) == int(new_mtime * 1000):
                 QPixmapCache.clear()
@@ -8910,7 +9096,7 @@ class MainWindow(QMainWindow):
             if path in self._path_to_model_index:
                 p_idx = self._path_to_model_index[path]
                 if p_idx.isValid():
-                    item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                    item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                     if item:
                         # Refresh name in case it changed
                         basename = os.path.basename(path)
@@ -8934,7 +9120,7 @@ class MainWindow(QMainWindow):
                         item.setToolTip(tooltip_text)
 
                         # Notify views that this item has changed
-                        source_index = QModelIndex(p_idx)
+                        source_index = _model_index(p_idx)
                         self.thumbnail_model.dataChanged.emit(source_index, source_index)
 
             # The view rebuild, thumbnail regeneration and viewer refresh are
@@ -8997,11 +9183,22 @@ class MainWindow(QMainWindow):
         # might not be emitted for every item inside.
         self.on_fs_directory_modified(new_path)
 
-    def propagate_rename(self, old_path, new_path, source_viewer=None):
-        """Propagates a file rename across the application."""
+    def propagate_rename(self, old_path, new_path, source_viewer=None,
+                         defer=False):
+        """Propagates a file rename across the application.
+
+        Args:
+            old_path (str): The path before the rename (no longer on disk).
+            new_path (str): The new path.
+            source_viewer (ImageViewer | None): The viewer that renamed it.
+            defer (bool): Update the reference faces and the duplicate cache
+                with the next moves (external renames come one by one).
+        """
         old_path = os.path.abspath(old_path)
         new_path = os.path.abspath(new_path)
-        relocate_face_sources({old_path: new_path})
+        _queue_moved_file(self, old_path, new_path)
+        if not defer:
+            _flush_moved_files(self)
 
         self._visible_paths_cache = None
         # Update found_items_data to ensure consistency on future rebuilds
@@ -9017,13 +9214,6 @@ class MainWindow(QMainWindow):
             self._known_paths.discard(old_path)
             self._known_paths.add(new_path)
 
-            # Clean up group cache since the key (path) has changed
-            if self.duplicate_cache:
-                self.duplicate_cache.rename_entry(old_path, new_path)
-            cache_key = (old_path, item_data[2], item_data[4])
-            if cache_key in self._group_info_cache:
-                del self._group_info_cache[cache_key]
-
         # Update proxy model cache to avoid stale entries
         self.proxy_model.remove_from_cache(old_path)
         if current_tags is not None:
@@ -9033,7 +9223,7 @@ class MainWindow(QMainWindow):
         if old_path in self._path_to_model_index:
             p_idx = self._path_to_model_index.pop(old_path)
             if p_idx.isValid():
-                item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                 if item:
                     item.setData(new_path, PATH_ROLE)
                     item.setText(os.path.basename(new_path))
@@ -9047,7 +9237,7 @@ class MainWindow(QMainWindow):
                     item.setToolTip(tooltip_text)
 
                     self._path_to_model_index[new_path] = p_idx
-                    source_index = QModelIndex(p_idx)
+                    source_index = _model_index(p_idx)
                     self.thumbnail_model.dataChanged.emit(source_index, source_index)
 
         # Update the cache entry

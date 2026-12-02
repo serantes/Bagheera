@@ -30,6 +30,37 @@ from . import xmpmanager
 logger = logging.getLogger(__name__)
 
 
+def face_preview_image(path, region):
+    """Return the area of an image around a detected face, for naming it.
+
+    The image is decoded with its EXIF orientation applied: region
+    coordinates are relative to the image as the viewer shows it, so the
+    stored pixels of a rotated photo would show another area.
+
+    Args:
+        path (str): Image path.
+        region (dict): The face (normalized center ``x``, ``y`` and size
+            ``w``, ``h``).
+
+    Returns:
+        QImage: The face with a margin of a quarter of its size per side.
+
+    Raises:
+        IOError: The image cannot be read.
+    """
+    reader = QImageReader(path)
+    reader.setAutoTransform(True)
+    image = reader.read()
+    if image.isNull():
+        raise IOError(reader.errorString())
+    width, height = image.width(), image.height()
+    x = max(0, int((region["x"] - region["w"] * 0.75) * width))
+    y = max(0, int((region["y"] - region["h"] * 0.75) * height))
+    w = min(width - x, int(region["w"] * 1.5 * width))
+    h = min(height - y, int(region["h"] * 1.5 * height))
+    return image.copy(x, y, w, h)
+
+
 class RegionDetectionThread(QThread):
     def __init__(self, controller, region_type, recognition_enabled, parent=None):
         super().__init__(parent)
@@ -39,10 +70,22 @@ class RegionDetectionThread(QThread):
         self.regions = []
         self.encodings = []
         self.error = None
+        # True when the image already had regions of the type and was not
+        # searched.
+        self.skipped = False
 
     def run(self):
         try:
             path = self.controller.get_current_path()
+            # Images with regions of this type are skipped. The check reads
+            # the file, so it is made here rather than in the interface
+            # thread: a library has many thousands of images, possibly on a
+            # slow mount.
+            existing = XmpManager.load_regions(path, strict=True)
+            if any(region.get("type", "Face") == self.region_type
+                   for region in existing):
+                self.skipped = True
+                return
             if self.region_type == "Face":
                 self.regions = self.controller.detect_faces(strict=True)
                 if self.recognition_enabled:
@@ -252,20 +295,6 @@ class BatchRegionsDialog(QDialog):
         if self.cancelled or self.position >= len(self.paths):
             self.finish()
             return
-        path = self.paths[self.position]
-        try:
-            existing = XmpManager.load_regions(path, strict=True)
-        except Exception as error:
-            logger.exception("Could not check existing regions for %s", path)
-            QMessageBox.critical(self, i18nc("@title:window", "Error"), f"{path}\n{error}")
-            self.finish()
-            return
-        if any(region.get("type", "Face") == self.region_type
-               for region in existing):
-            self.position += 1
-            self.progress_bar.setValue(self.position)
-            QTimer.singleShot(0, self.next_image)
-            return
         self.controller.image_list = [self.paths[self.position]]
         self.controller.index = 0
         self.worker = RegionDetectionThread(
@@ -285,7 +314,8 @@ class BatchRegionsDialog(QDialog):
         try:
             if worker.error:
                 raise worker.error
-            self.save_detections(path, worker.regions, worker.encodings)
+            if not worker.skipped:
+                self.save_detections(path, worker.regions, worker.encodings)
         except Exception as error:
             logger.exception("Batch region processing failed for %s", path)
             QMessageBox.critical(self, i18nc("@title:window", "Error"), f"{path}\n{error}")
@@ -372,17 +402,8 @@ class BatchRegionsDialog(QDialog):
     def ask_face_name(self, path, region, history, suggested):
         dialog = FaceNameDialog(self, history, suggested, self.main_win)
         dialog.setWindowTitle(f"{i18nc("@title:window", "Add Face")} - {os.path.basename(path)}")
-        reader = QImageReader(path)
-        image = reader.read()
-        if image.isNull():
-            raise IOError(reader.errorString())
-        width, height = image.width(), image.height()
-        x = max(0, int((region["x"] - region["w"] * 0.75) * width))
-        y = max(0, int((region["y"] - region["h"] * 0.75) * height))
-        w = min(width - x, int(region["w"] * 1.5 * width))
-        h = min(height - y, int(region["h"] * 1.5 * height))
         preview = QLabel()
-        preview.setPixmap(QPixmap.fromImage(image.copy(x, y, w, h)).scaled(
+        preview.setPixmap(QPixmap.fromImage(face_preview_image(path, region)).scaled(
             250, 250, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         dialog.layout().insertWidget(0, preview)
         if dialog.exec() == QDialog.Accepted:

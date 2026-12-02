@@ -3,7 +3,6 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QModelIndex
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import app, filesystemwatcher, imagescanner, metadatamanager
@@ -69,7 +68,7 @@ def test_trashing_several_images_uses_one_gio_call(window, tmp_path, monkeypatch
     assert window._known_paths == set(remaining)
     for path in remaining:
         index = window._path_to_model_index[path]
-        assert window.thumbnail_model.data(QModelIndex(index), PATH_ROLE) == path
+        assert window.thumbnail_model.data(app._model_index(index), PATH_ROLE) == path
     assert not set(doomed) & set(window._path_to_model_index)
 
 

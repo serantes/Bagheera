@@ -48,3 +48,34 @@ def test_clean_stale_hashes_keeps_unavailable_folders(tmp_path):
         assert _paths(cache) == {str(kept), str(offline), str(vanished)}
     finally:
         cache.lmdb_close()
+
+
+def test_clean_stale_hashes_forgets_the_memory_copy(tmp_path):
+    """Removed hashes are dropped from memory and from the reverse index."""
+    import struct
+
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    kept = folder / "kept.jpg"
+    deleted = folder / "deleted.jpg"
+    for image in (kept, deleted):
+        image.write_bytes(b"image")
+    with patch("bagheeraview.core.duplicatecache.DUPLICATE_CACHE_PATH",
+               str(tmp_path / "db")):
+        cache = DuplicateCache()
+    try:
+        for index, image in enumerate((kept, deleted)):
+            cache.add_hash_for_path(str(image), f"{index + 1:016x}",
+                                    os.path.getmtime(image))
+        st = os.stat(deleted)
+        identity = (st.st_dev, struct.pack('Q', st.st_ino))
+        assert identity in cache._hash_cache
+        deleted.unlink()
+
+        assert cache.clean_stale_hashes() == 1
+
+        assert identity not in cache._hash_cache
+        assert cache.get_hash_and_path(*identity) == (None, 0, None)
+        assert cache.check_reverse_index_integrity()["orphans"] == 0
+    finally:
+        cache.lmdb_close()

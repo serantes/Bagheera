@@ -12,18 +12,19 @@ Classes:
 import logging
 import os
 import subprocess
+import threading
 from datetime import datetime
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QWidget, QMessageBox, QApplication, QMenu,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QTabWidget, QSlider, QSizePolicy, QComboBox
+    QTabWidget, QSlider, QSizePolicy, QComboBox, QProgressDialog
 )
 from PySide6.QtGui import (
     QBrush, QColor, QDesktopServices, QIcon, QImage, QImageReader,
     QKeySequence, QShortcut, QPixmap
 )
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QEventLoop, Qt, QTimer, QUrl
 from .imageviewer import ImagePane
 from .overlaycanvas import OverlayCanvas
 from .constants import (
@@ -1466,12 +1467,12 @@ class DuplicateManagerDialog(QDialog):
 
         if not os.path.exists(path):
             size_lbl.setText(i18nc("@info", "File not found"))
-            res_lbl.setText("N/A")
+            res_lbl.setText(i18nc("@label not available", "N/A"))
             pane.controller.update_list([], 0)  # Clear pane
             pane.controller.load_image()
-            filename_lbl.setText("N/A")
+            filename_lbl.setText(i18nc("@label not available", "N/A"))
             filename_lbl.setToolTip("")
-            dir_lbl.setText("N/A")
+            dir_lbl.setText(i18nc("@label not available", "N/A"))
             return True
 
         # Load image into pane's controller FIRST to get accurate pixmap state
@@ -1495,7 +1496,7 @@ class DuplicateManagerDialog(QDialog):
         if not pixmap.isNull():
             res_lbl.setText(i18nc("@label", "Resolution: %1x%2", pixmap.width(), pixmap.height()))
         else:
-            res_lbl.setText("N/A")
+            res_lbl.setText(i18nc("@label not available", "N/A"))
 
         filename_lbl.setText(filename_text)
         filename_lbl.setToolTip(filename_text)
@@ -2108,16 +2109,17 @@ class DuplicateManagerDialog(QDialog):
         entry = self._ignore_history.pop()
         restored = []
         failed = False
-        for index, dup in sorted(entry, key=lambda item: item[0]):
-            if not (os.path.exists(dup.path1) and os.path.exists(dup.path2)):
-                failed = True
-                continue
-            self.cache.mark_as_exception(dup.path1, dup.path2, False)
-            self._ignored_scores.pop(pair_key(dup.path1, dup.path2), None)
-            self._restore_pending(dup)
-            index = min(index, len(self.duplicates))
-            self.duplicates.insert(index, dup)
-            restored.append(dup)
+        with self.cache.batched_writes():
+            for index, dup in sorted(entry, key=lambda item: item[0]):
+                if not (os.path.exists(dup.path1) and os.path.exists(dup.path2)):
+                    failed = True
+                    continue
+                self.cache.mark_as_exception(dup.path1, dup.path2, False)
+                self._ignored_scores.pop(pair_key(dup.path1, dup.path2), None)
+                self._restore_pending(dup)
+                index = min(index, len(self.duplicates))
+                self.duplicates.insert(index, dup)
+                restored.append(dup)
 
         if failed:
             QMessageBox.warning(self, i18nc("@title:window", "Warning"),
@@ -2201,20 +2203,24 @@ class DuplicateManagerDialog(QDialog):
             bool: True if at least one pair was ignored.
         """
         current_row = max(0, self.table_widget.currentRow())
+        indices = list(indices)
         ignored = []
         new_keys = []
         failed = False
-        for index in indices:
-            dup = self.duplicates[index]
-            if self._store_ignored(dup):
-                ignored.append(index)
-                new_keys.append(pair_key(dup.path1, dup.path2))
-            else:
-                failed = True
-
+        self._prefetch_digests([self.duplicates[index] for index in indices])
         inferred = []
-        if new_keys and APP_CONFIG.get("duplicate_transitive_ignore", True):
-            inferred = self._ignore_deduced(set(ignored), new_keys)
+        # Every pair (and those deduced from them) in one transaction.
+        with self.cache.batched_writes():
+            for index in indices:
+                dup = self.duplicates[index]
+                if self._store_ignored(dup):
+                    ignored.append(index)
+                    new_keys.append(pair_key(dup.path1, dup.path2))
+                else:
+                    failed = True
+
+            if new_keys and APP_CONFIG.get("duplicate_transitive_ignore", True):
+                inferred = self._ignore_deduced(set(ignored), new_keys)
 
         if failed:
             QMessageBox.warning(self, i18nc("@title:window", "Error"),
@@ -2232,6 +2238,43 @@ class DuplicateManagerDialog(QDialog):
             self._show_notice(
                 i18nc("@label", "%1 more pairs ignored by deduction", len(inferred)))
         return True
+
+    def _prefetch_digests(self, dups):
+        """Read the files of several pairs before ignoring them.
+
+        An ignored pair stores a digest of both files, which reads them
+        completely (see DuplicateCache.mark_as_exception). For several
+        pairs (Keep Group, Keep All) the files are read in a background
+        thread, a few at a time, while a progress dialog is shown, instead
+        of one after the other in the interface thread.
+
+        Args:
+            dups (list): The pairs about to be ignored.
+        """
+        paths = list(dict.fromkeys(
+            path for dup in dups for path in (dup.path1, dup.path2)))
+        prefetch = getattr(self.cache, "prefetch_content_digests", None)
+        if len(dups) < 2 or not callable(prefetch):
+            return
+        done = [0]
+        thread = threading.Thread(
+            target=lambda: prefetch(
+                paths, progress=lambda count, _total: done.__setitem__(0, count)),
+            name="DuplicateDigests", daemon=True)
+        progress = QProgressDialog(
+            i18nc("@label", "Reading the images..."), None, 0, len(paths), self)
+        progress.setWindowTitle(self.windowTitle())
+        progress.setWindowModality(Qt.WindowModal)
+        progress.setMinimumDuration(500)
+        thread.start()
+        try:
+            while thread.is_alive():
+                progress.setValue(done[0])
+                QApplication.processEvents(QEventLoop.AllEvents, 50)
+                thread.join(0.05)
+        finally:
+            progress.close()
+            progress.deleteLater()
 
     def _store_ignored(self, dup):
         """

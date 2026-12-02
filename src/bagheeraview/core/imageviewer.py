@@ -4004,12 +4004,16 @@ class ImageViewer(QWidget):
         service, which is common on Linux desktops.
         """
         PowerManager.inhibit()
+        self._screensaver_inhibited = True
 
     def uninhibit_screensaver(self):
         """
         Releases the screensaver inhibit lock.
 
         Uses DBus to uninhibit the screensaver using the cookie obtained
-        during the inhibit call.
+        during the inhibit call. A viewer releases its request once, even if
+        it receives several close events.
         """
-        PowerManager.uninhibit()
+        if getattr(self, "_screensaver_inhibited", False):
+            self._screensaver_inhibited = False
+            PowerManager.uninhibit()

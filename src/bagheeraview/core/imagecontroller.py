@@ -102,6 +102,18 @@ def _load_mp_image(path):
         return mp.Image.create_from_file(path)
 
 
+def _ctime(path):
+    """Return the ``st_ctime`` of a file, or -1.0 when it cannot be read.
+
+    Writing tags, ratings or regions keeps ``st_mtime`` but always changes
+    ``st_ctime``, so it tells whether preloaded metadata is still valid.
+    """
+    try:
+        return os.stat(path).st_ctime
+    except OSError:
+        return -1.0
+
+
 def _mtime_ns(path):
     """Returns the file's st_mtime_ns, or None if it cannot be read."""
     try:
@@ -147,11 +159,17 @@ class ImagePreloader(QThread):
     This class runs in the background to load an image before it is needed,
     reducing perceived loading times during navigation.
 
+    The tags, the rating and the regions stored in the XMP data are read
+    too: reading the regions opens the file with exiv2, which the interface
+    thread would otherwise do when the image is shown.
+
     Signals:
-        image_ready(int, str, QImage): Emitted when an image has been successfully
-        preloaded, providing its index, path, and the QImage.
+        image_ready(int, str, QImage, list, int, list, float): The index,
+            path, image, tags, rating and regions (as read by
+            XmpManager.load_regions) of a preloaded image, and the file's
+            ``st_ctime`` read before them (-1 when unknown).
     """
-    image_ready = Signal(int, str, QImage, list, int)  # Now emits tags and rating
+    image_ready = Signal(int, str, QImage, list, int, list, float)
 
     def __init__(self):
         """Initializes the preloader thread."""
@@ -224,9 +242,14 @@ class ImagePreloader(QThread):
                 try:
                     img = read_image(path)
                     if not img.isNull():
+                        # The stamp is read first: a change made while the
+                        # metadata is read leaves it older than the file's.
+                        ctime = _ctime(path)
                         # Load tags and rating here to avoid re-reading in main thread
                         res = load_common_metadata(path)
-                        self.image_ready.emit(idx, path, img, res.tags, res.rating)
+                        regions = XmpManager.load_regions(path)
+                        self.image_ready.emit(idx, path, img, res.tags,
+                                              res.rating, regions, ctime)
                 except Exception as e:
                     logger.warning(f"ImagePreloader failed to load {path}: {e}")
 
@@ -271,6 +294,8 @@ class ImageController(QObject):
         self.preloader.start()
         self._cached_next_image = None
         self._cached_next_index = -1
+        self._cached_next_regions = None
+        self._cached_next_ctime = -1.0
 
     def cleanup(self):
         """Stops the background preloader thread."""
@@ -300,7 +325,8 @@ class ImageController(QObject):
         if next_idx != self._cached_next_index:
             self.preloader.request_load(self.image_list[next_idx], next_idx)
 
-    def _handle_preloaded_image(self, index, path, image, tags, rating):
+    def _handle_preloaded_image(self, index, path, image, tags, rating,
+                                regions=None, ctime=-1.0):
         """Slot to receive and cache the image and its metadata from the preloader.
 
         Args:
@@ -309,6 +335,9 @@ class ImageController(QObject):
             image (QImage): The preloaded image data.
             tags (list): Preloaded tags for the image.
             rating (int): Preloaded rating for the image.
+            regions (list | None): Preloaded XMP regions of the image.
+            ctime (float): ``st_ctime`` of the file before its metadata was
+                read (-1 when unknown).
         """
         # The signal now emits (index, path, QImage, tags, rating)
         # Verify if the loaded path still corresponds to the next index
@@ -321,6 +350,8 @@ class ImageController(QObject):
                 # Store preloaded metadata
                 self._cached_next_tags = tags
                 self._cached_next_rating = rating
+                self._cached_next_regions = regions
+                self._cached_next_ctime = ctime
 
     def get_current_path(self):
         """
@@ -387,16 +418,27 @@ class ImageController(QObject):
             return True, True
 
         # Check cache
+        preloaded_regions = None
         if self.index == self._cached_next_index and self._cached_next_image:
             self.pixmap_original = QPixmap.fromImage(self._cached_next_image)
-            # Clear cache to free memory as we have consumed the image
-            self._current_tags = self._cached_next_tags
-            self._current_rating = self._cached_next_rating
+            # The metadata read with the image is valid while the file's
+            # st_ctime is the same (writing metadata always changes it).
+            stamp = getattr(self, "_cached_next_ctime", -1.0)
+            if stamp >= 0 and _ctime(path) == stamp:
+                self._current_tags = self._cached_next_tags
+                self._current_rating = self._cached_next_rating
+                preloaded_regions = getattr(self, "_cached_next_regions", None)
+            else:
+                res = load_common_metadata(path)
+                self._current_tags, self._current_rating = res.tags, res.rating
             self._current_metadata_path = path
+            # Clear cache to free memory as we have consumed the image
             self._cached_next_image = None
             self._cached_next_index = -1
             self._cached_next_tags = None
             self._cached_next_rating = None
+            self._cached_next_regions = None
+            self._cached_next_ctime = -1.0
         else:
             future = self._initial_image_future
             self._initial_image_future = None
@@ -415,17 +457,28 @@ class ImageController(QObject):
                 self._current_metadata_path = path
 
         self._loaded_path = path
-        self.load_regions()
+        if preloaded_regions is None:
+            self.load_regions()
+        else:
+            self.load_regions(preloaded_regions)
         self._trigger_preload()
         return True, True
 
-    def load_regions(self):
+    def load_regions(self, raw_regions=None):
         """
         Loads region definitions from XMP metadata and resolves short names to full
         tag paths.
+
+        Args:
+            raw_regions (list | None): The regions already read by the
+                preloader (see ImagePreloader); read from the file when None.
         """
         path = self.get_current_path()
-        regions_from_xmp = XmpManager.load_regions(path)
+        if raw_regions is None:
+            regions_from_xmp = XmpManager.load_regions(path)
+        else:
+            # The resolution below changes the names in place.
+            regions_from_xmp = [dict(region) for region in raw_regions]
 
         if not regions_from_xmp:
             self.regions = []

@@ -26,13 +26,15 @@ import shlex
 import shutil
 import struct
 import subprocess
+import threading
 import time
 import argparse
 import collections
+import heapq
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import lmdb
 from PIL import Image
 from PySide6.QtCore import (
@@ -328,6 +330,55 @@ class ScannerWorker(QRunnable):
                 self.semaphore.release()
 
 
+# How long the scanners wait for a worker before checking for a stop
+# request, and how many of those waits a stopped scanner grants its workers
+# before it stops waiting for them.
+_WORKER_POLL_MS = 100
+_STOP_GRACE_POLLS = 5
+
+# Workers still running when their scanner stopped waiting for them: reading
+# a file on a slow or disconnected mount can take minutes, and the interface
+# waits for the scanner when it stops it. The workers are not auto-deleted
+# (their results are read after they finish), so they are referenced here
+# until they finish, or Python would delete them while the pool runs them.
+_abandoned_workers = set()
+_abandoned_workers_lock = threading.Lock()
+
+
+# Most memory cache reads remembered between two evictions (see
+# ThumbnailCache._promote_recent_hits); older ones are forgotten.
+_RECENT_HITS_MAX = 4096
+
+
+def _cache_removal_marker():
+    """Return the file asking to delete the cache files on the next start.
+
+    Built from CACHE_PATH when called, so it follows the cache location.
+    """
+    return CACHE_PATH + ".remove-on-start"
+
+
+def _abandon_workers(pool, workers):
+    """Stop waiting for some workers without deleting them while they run.
+
+    The queued ones are taken out of the pool, so they never start; the
+    running ones are kept in ``_abandoned_workers`` until a later call finds
+    them finished.
+
+    Args:
+        pool (QThreadPool): The pool running the workers.
+        workers (Iterable[ScannerWorker]): Workers of a stopped scan.
+    """
+    with _abandoned_workers_lock:
+        _abandoned_workers.difference_update(
+            [worker for worker in _abandoned_workers if worker.done])
+        for worker in workers:
+            worker.shutdown()
+            if worker.done or pool.tryTake(worker):
+                continue
+            _abandoned_workers.add(worker)
+
+
 def _apply_exif_orientation(image, orientation):
     """Apply an EXIF orientation to pixels not transformed by the image reader."""
     if orientation in (2, 5, 7):
@@ -587,6 +638,25 @@ class CacheWriter(QThread):
         self._condition_space_available.wakeAll()
         self._mutex.unlock()
 
+    @contextmanager
+    def held_empty(self):
+        """Discard the queued writes and keep new batches out while active.
+
+        Used to empty the databases: a batch written meanwhile would bring
+        old entries back.
+        """
+        self._mutex.lock()
+        try:
+            self._batch_mutex.lock()
+            self._queue.clear()
+            self._condition_space_available.wakeAll()
+        finally:
+            self._mutex.unlock()
+        try:
+            yield
+        finally:
+            self._batch_mutex.unlock()
+
     def invalidate_thumbnail(self, path, device_id, inode_key):
         """Discard pending writes and delete the persisted thumbnail tiers."""
         self._mutex.lock()
@@ -782,8 +852,12 @@ class ThumbnailCache(QObject):
 
     def __init__(self):
         super().__init__()
-        # In-memory cache: {path: {size: (QImage, mtime)}}
-        self._thumbnail_cache = {}
+        # In-memory cache: {path: {size: (QImage, mtime)}}, least recently
+        # used first. Reads only hold the read lock, so they record their
+        # hits in _recent_hits and the write path applies them before
+        # evicting (see _promote_recent_hits).
+        self._thumbnail_cache = collections.OrderedDict()
+        self._recent_hits = collections.deque(maxlen=_RECENT_HITS_MAX)
         # Path -> (device, inode) mapping for fast lookup
         self._path_to_inode = {}
         self._loading_set = set()  # Track pending async loads (path, size)
@@ -821,6 +895,7 @@ class ThumbnailCache(QObject):
         # Initialize LMDB environment
         cache_dir = Path(APP_DATA_DIR)
         cache_dir.mkdir(parents=True, exist_ok=True)
+        self._remove_cleared_cache_files()
 
         try:
             # map_size: 1024MB max database size
@@ -1126,6 +1201,9 @@ class ThumbnailCache(QObject):
         Must be called with a write lock held."""
 
         # 1. Enforce internal limits using tiered strategy
+        if len(self._thumbnail_cache) >= CACHE_MAX_SIZE or \
+                self._cache_bytes_size > CACHE_MAX_RAM_BYTES:
+            self._promote_recent_hits()
         while len(self._thumbnail_cache) > 0 and (
                 len(self._thumbnail_cache) >= CACHE_MAX_SIZE or
                 self._cache_bytes_size > CACHE_MAX_RAM_BYTES):
@@ -1165,6 +1243,20 @@ class ThumbnailCache(QObject):
                     self._evict_oldest_path_entirely()
         except (ImportError, Exception):
             pass
+
+    def _promote_recent_hits(self):
+        """Move the paths read since the last eviction to the newest end.
+
+        Must be called with the write lock held.
+        """
+        hits = self._recent_hits
+        while hits:
+            try:
+                path = hits.popleft()
+            except IndexError:
+                break
+            if path in self._thumbnail_cache:
+                self._thumbnail_cache.move_to_end(path)
 
     def _evict_tiered(self):
         """
@@ -1572,9 +1664,12 @@ class ThumbnailCache(QObject):
                         img, cached_mtime = cached_sizes[size]
                         if img and not img.isNull() and abs(cached_mtime - mtime) < 0.001:
                             if size == target_tier:
+                                self._recent_hits.append(path)
                                 return ThumbnailResult(img, mtime, size)
                             if not best_img:
                                 best_img, best_mtime, best_tier = img, mtime, size
+                if best_img:
+                    self._recent_hits.append(path)
 
         if async_load:
             self._queue_async_load(path, target_tier, mtime, dev_id, inode_key)
@@ -1618,10 +1713,8 @@ class ThumbnailCache(QObject):
                 self._ensure_cache_limit()
                 self._thumbnail_cache[path] = {}
             else:
-                # Move to end to mark as recently used (LRU behavior)
-                # We pop and re-insert the existing entry
-                entry = self._thumbnail_cache.pop(path)
-                self._thumbnail_cache[path] = entry
+                # Mark as recently used (LRU behavior).
+                self._thumbnail_cache.move_to_end(path)
 
             # If replacing, subtract old size
             if size in self._thumbnail_cache.get(path, {}):
@@ -2000,20 +2093,62 @@ class ThumbnailCache(QObject):
         return removed
 
     def clear_cache(self):
-        """Clear both in-memory and LMDB cache."""
+        """Clear the in-memory and LMDB caches without closing LMDB.
+
+        Other threads may be reading the environment at any time (the region
+        index, the region thumbnail jobs, the scans): closing it under them is
+        a use after free inside the LMDB library. Every database is emptied
+        in one write transaction instead (readers keep their snapshot and the
+        database handles stay valid), and the files are deleted on the next
+        start, before the environment is opened, to give the disk space back.
+        """
         with self._write_lock():
             self._thumbnail_cache.clear()
             self._path_to_inode.clear()
             self._cache_bytes_size = 0
-
-        self.lmdb_close()
+        self._broken_cache.clear()
+        env = self._lmdb_env
+        if env is None:
+            return
+        writer = self._cache_writer
+        with writer.held_empty() if writer else nullcontext():
+            try:
+                self._empty_databases(env)
+            except lmdb.Error as e:
+                logger.error(f"Error clearing the LMDB cache: {e}")
+                return
         try:
-            if os.path.exists(CACHE_PATH):
+            Path(_cache_removal_marker()).touch()
+        except OSError as e:
+            logger.warning(f"Cannot schedule the removal of the cache files: {e}")
+        logger.info("LMDB cache cleared; its files are removed on the next start.")
+
+    @staticmethod
+    def _empty_databases(env):
+        """Empty every named database of an environment in one transaction."""
+        with env.begin(write=True) as txn:
+            names = [bytes(key) for key in txn.cursor().iternext(values=False)]
+            for name in names:
+                try:
+                    db = env.open_db(name, txn=txn, create=False)
+                except lmdb.IncompatibleError:
+                    txn.delete(name)  # A plain key of the main database.
+                    continue
+                txn.drop(db, delete=False)
+
+    @staticmethod
+    def _remove_cleared_cache_files():
+        """Delete the files of a cache cleared in the previous session."""
+        marker = _cache_removal_marker()
+        if not os.path.exists(marker):
+            return
+        try:
+            if os.path.isdir(CACHE_PATH):
                 shutil.rmtree(CACHE_PATH)
-            self.lmdb_open()
-            logger.info("LMDB cache cleared by removing directory.")
-        except Exception as e:
-            logger.error(f"Error clearing LMDB by removing directory: {e}")
+            os.remove(marker)
+            logger.info("Removed the files of the cleared thumbnail cache.")
+        except OSError as e:
+            logger.warning(f"Cannot remove the cleared cache files: {e}")
 
     def _batch_write_to_lmdb(self, batch):
         """Write a batch of thumbnails to LMDB in a single transaction."""
@@ -2561,6 +2696,7 @@ class ThumbnailGenerator(QThread):
         # queue short, so stop() and prioritize() take effect quickly.
         window = max(1, pool.maxThreadCount())
         in_flight = 0
+        grace = _STOP_GRACE_POLLS
         while True:
             if not self._abort and in_flight < window:
                 # Only close the queue when nothing is running anymore, so
@@ -2586,7 +2722,18 @@ class ThumbnailGenerator(QThread):
             if in_flight == 0:
                 break
 
-            sem.acquire()
+            # Stay responsive to stop(): a worker reading a file on a slow
+            # or disconnected mount may not return for minutes.
+            if not sem.tryAcquire(1, _WORKER_POLL_MS):
+                if self._abort:
+                    grace -= 1
+                    if grace <= 0:
+                        self._workers_mutex.lock()
+                        stuck = list(self._workers)
+                        self._workers_mutex.unlock()
+                        _abandon_workers(pool, stuck)
+                        break
+                continue
             in_flight -= 1
             processed_count += 1
             report_progress()
@@ -2629,6 +2776,10 @@ class ImageScanner(QThread):
         self.cache = cache
         self.target_sizes = target_sizes
         self.all_files = []
+        # all_files sorted by name, and how many of its paths are in it
+        # (see _update_viewers).
+        self._sorted_files = []
+        self._sorted_count = 0
         self.thread_pool_manager = thread_pool_manager
         self._viewers = viewers
         self._seen_files = set()
@@ -2772,8 +2923,16 @@ class ImageScanner(QThread):
             return
         self._last_update_time = current_time
 
-        # Image viewers standalone unique sort, this must be improved.
-        all_files_sorted_by_name_ascending = sorted(self.all_files)
+        # all_files only grows: the new paths are sorted and merged with
+        # those sorted by the previous update, instead of sorting every path
+        # up to five times per second. The viewers get their own copy, which
+        # they may change (a rename).
+        new_paths = sorted(self.all_files[self._sorted_count:])
+        self._sorted_count += len(new_paths)
+        if new_paths:
+            self._sorted_files = list(heapq.merge(self._sorted_files,
+                                                  new_paths))
+        all_files_sorted_by_name_ascending = list(self._sorted_files)
         # Iterate over a copy to avoid runtime errors if list changes in main thread
         for w in list(self._viewers):
             try:
@@ -2964,8 +3123,113 @@ class ImageScanner(QThread):
         self.condition.wakeAll()
         self.mutex.unlock()
 
-    def _process_images(self, i, to_load):
+    def _take_chunk(self, i, chunk_size, in_flight):
+        """Choose the next files to process: prioritized ones first.
 
+        Args:
+            i (int): Index of the next file in sequence.
+            chunk_size (int): Most files to take.
+            in_flight (set[str]): Files queued by the chunk still running.
+
+        Returns:
+            tuple[list[str], int]: The files, and the index of the next file
+            in sequence after them.
+        """
+        tasks = []
+        # A path may be prioritized several times, or be both prioritized
+        # and next in sequence, or be in the chunk still running: queue it
+        # only once, or it would be processed (and counted) twice.
+        queued = set(in_flight)
+
+        # 1. Drain priority queue up to chunk size
+        self.mutex.lock()
+        while len(tasks) < chunk_size and self._priority_queue:
+            p = self._priority_queue.popleft()
+            if p not in self._processed_paths and p in self._seen_files \
+                    and p not in queued:
+                tasks.append(p)
+                queued.add(p)
+        self.mutex.unlock()
+
+        # 2. Fill remaining chunk space with sequential files
+        while len(tasks) < chunk_size and i < len(self.all_files):
+            p = self.all_files[i]
+            # Skip if already processed (e.g. via priority earlier)
+            if p not in self._processed_paths and p not in queued \
+               and os.path.splitext(p)[1].lower() in IMAGE_EXTENSIONS:
+                tasks.append(p)
+                queued.add(p)
+            i += 1
+        return tasks, i
+
+    def _submit_chunk(self, paths):
+        """Start the workers of a chunk.
+
+        Returns:
+            tuple | None: ``(semaphore, workers)``, or None when the scan
+            was stopped.
+        """
+        sem = QSemaphore(0)
+        runnables = []
+        self._current_workers_mutex.lock()
+        try:
+            if not self._is_running:
+                return None
+            for f_path in paths:
+                r = ScannerWorker(
+                    self.cache, f_path, semaphore=sem, target_sizes=self.target_sizes,
+                    force_thumbnail_refresh=self.force_thumbnail_refresh)
+                r.setAutoDelete(False)
+                runnables.append(r)
+                self._current_workers.append(r)
+                self.pool.start(r)
+        finally:
+            self._current_workers_mutex.unlock()
+        return sem, runnables
+
+    def _wait_chunk(self, chunk):
+        """Wait for the workers of a chunk, still listening to stop requests.
+
+        A worker reading a file on a slow or disconnected mount may not
+        return for minutes, and the interface waits for stop().
+
+        Returns:
+            bool: True when every worker finished; False when the scan was
+            stopped (the workers are abandoned, see _abandon_workers).
+        """
+        sem, runnables = chunk
+        pending = len(runnables)
+        grace = _STOP_GRACE_POLLS
+        while pending:
+            if sem.tryAcquire(1, _WORKER_POLL_MS):
+                pending -= 1
+            elif not self._is_running:
+                grace -= 1
+                if grace <= 0:
+                    _abandon_workers(self.pool, runnables)
+                    return False
+        return True
+
+    def _forget_chunk(self, chunk):
+        """Stop tracking the workers of a finished or abandoned chunk."""
+        done = set(map(id, chunk[1]))
+        self._current_workers_mutex.lock()
+        self._current_workers = [w for w in self._current_workers
+                                 if id(w) not in done]
+        self._current_workers_mutex.unlock()
+
+    def _process_images(self, i, to_load):
+        """Process files from index ``i`` until ``to_load`` images are loaded.
+
+        The files are processed in chunks by the thread pool. The next chunk
+        is queued in the pool while the current one runs, so the threads
+        that finish early start on it instead of waiting for the slowest
+        file of their chunk; the results are still handled in order.
+
+        Args:
+            i (int): Index of the first file in ``all_files``.
+            to_load (int): Images to load before stopping (0: all).
+        """
         if i >= len(self.all_files):
             self.finished_scan.emit(self.count)
             return
@@ -2977,84 +3241,51 @@ class ImageScanner(QThread):
                 "generation_threads",
                 SCANNER_SETTINGS_DEFAULTS.get("generation_threads", 4))
             self.pool.setMaxThreadCount(max_threads)
+        chunk_size = max_threads * 2
 
         images_loaded = 0
         batch = []
         last_percent = -1
-        while i < len(self.all_files):
-
+        current = None  # (semaphore, workers) of the chunk waited for
+        current_paths = set()
+        while True:
             if not self._is_running:
+                if current is not None:
+                    _abandon_workers(self.pool, current[1])
+                    self._forget_chunk(current)
                 return
 
             while self._paused and self._is_running:
                 self.msleep(100)
 
-            # Collect paths for this chunk to process in parallel
-            chunk_size = max_threads * 2
-            tasks = []  # List of (path, is_from_priority_queue)
-            # A path may be prioritized several times, or be both prioritized
-            # and next in sequence: queue it only once per chunk, or it would
-            # be processed (and counted) twice.
-            queued = set()
-
-            # 1. Drain priority queue up to chunk size
-            self.mutex.lock()
-            while len(tasks) < chunk_size and self._priority_queue:
-                p = self._priority_queue.popleft()
-                if p not in self._processed_paths and p in self._seen_files \
-                        and p not in queued:
-                    tasks.append((p, True))
-                    queued.add(p)
-            self.mutex.unlock()
-
-            # 2. Fill remaining chunk space with sequential files
-            temp_i = i
-            while len(tasks) < chunk_size and temp_i < len(self.all_files):
-                p = self.all_files[temp_i]
-                # Skip if already processed (e.g. via priority earlier)
-                if p not in self._processed_paths and p not in queued \
-                   and os.path.splitext(p)[1].lower() in IMAGE_EXTENSIONS:
-                    tasks.append((p, False))
-                    queued.add(p)
-                temp_i += 1
-
-            if not tasks:
-                # If no tasks found but still have files (e.g. all skipped extensions),
-                # update index and continue loop
-                i = temp_i
+            # Queue the next chunk before waiting for the current one.
+            ahead, ahead_paths = None, set()
+            limit_reached = to_load > 0 and images_loaded >= to_load
+            if i < len(self.all_files) and not limit_reached:
+                tasks, i = self._take_chunk(i, chunk_size, current_paths)
+                if tasks:
+                    ahead = self._submit_chunk(tasks)
+                    if ahead is None:
+                        continue  # Stopped: handled at the top.
+                    ahead_paths = set(tasks)
+            if current is None:
+                if ahead is None:
+                    if i < len(self.all_files) and not limit_reached:
+                        continue  # A range of skipped files only.
+                    break
+                current, current_paths = ahead, ahead_paths
                 continue
 
-            # Submit tasks to thread pool
-            sem = QSemaphore(0)
-            runnables = []
-
-            self._current_workers_mutex.lock()
-            if not self._is_running:
-                self._current_workers_mutex.unlock()
-                return
-
-            for f_path, _ in tasks:
-                r = ScannerWorker(
-                    self.cache, f_path, semaphore=sem, target_sizes=self.target_sizes,
-                    force_thumbnail_refresh=self.force_thumbnail_refresh)
-                r.setAutoDelete(False)
-                runnables.append(r)
-                self._current_workers.append(r)
-                self.pool.start(r)
-            self._current_workers_mutex.unlock()
-
-            # Wait only for this chunk to finish using semaphore
-            sem.acquire(len(runnables))
-
-            self._current_workers_mutex.lock()
-            self._current_workers.clear()
-            self._current_workers_mutex.unlock()
-
-            if not self._is_running:
+            finished = self._wait_chunk(current)
+            self._forget_chunk(current)
+            if not finished or not self._is_running:
+                if ahead is not None:
+                    _abandon_workers(self.pool, ahead[1])
+                    self._forget_chunk(ahead)
                 return
 
             # Process results
-            for r in runnables:
+            for r in current[1]:
                 if r.result:
                     self._processed_paths.add(r.path)
                     batch.append(r.result)
@@ -3065,12 +3296,7 @@ class ImageScanner(QThread):
                         if percent != last_percent:
                             self.progress_percent.emit(percent)
                             last_percent = percent
-
-            # Clean up runnables
-            runnables.clear()
-
-            # Advance sequential index
-            i = temp_i
+            current, current_paths = ahead, ahead_paths
 
             # Emit batch if size is enough (responsiveness optimization)
             batch_size = APP_CONFIG.get(
@@ -3082,8 +3308,10 @@ class ImageScanner(QThread):
                 batch = []
                 self.msleep(10)  # Yield to UI
 
-            # Check if loading limit reached
-            if images_loaded >= to_load and to_load > 0 and i < len(self.all_files):
+            # Check if loading limit reached (the chunk queued ahead is
+            # handled first, so its files are not processed twice).
+            if current is None and images_loaded >= to_load and to_load > 0 \
+                    and i < len(self.all_files):
                 if batch:  # Emit remaining items
                     self.images_found.emit(batch)
 
@@ -3119,6 +3347,16 @@ class ImageScanner(QThread):
         self.finished_scan.emit(self.count)
 
     def stop(self):
+        """Stop the scan and wait for the thread (see request_stop)."""
+        self.request_stop()
+        self.wait()
+
+    def request_stop(self):
+        """Ask the scan to stop, without waiting for the thread.
+
+        The thread may still be listing a folder of a slow mount; callers
+        that replace the scanner keep it referenced until it finishes.
+        """
         logger.info("ImageScanner stop requested")
         self._is_running = False
 
@@ -3132,4 +3370,3 @@ class ImageScanner(QThread):
         self.mutex.lock()
         self.condition.wakeAll()
         self.mutex.unlock()
-        self.wait()

@@ -77,3 +77,36 @@ def test_group_header_neighbours_use_sorted_rows():
     assert MainWindow._group_header_neighbor_row(window, 0, -1) is None
     assert MainWindow._group_header_neighbor_row(window, 9, 1) is None
     assert MainWindow._group_header_neighbor_row(window, 5, 1) is None
+
+
+def test_date_groups_are_remembered_per_timestamp(monkeypatch):
+    """Each filter pass asks for the group of every row: no date conversion
+    is repeated for a timestamp already seen."""
+    from datetime import datetime as real_datetime
+
+    from bagheeraview.core import app
+
+    conversions = []
+
+    class CountingDatetime(real_datetime):
+        @classmethod
+        def fromtimestamp(cls, stamp, *args, **kwargs):
+            conversions.append(stamp)
+            return real_datetime.fromtimestamp(stamp, *args, **kwargs)
+
+    monkeypatch.setattr(app, "datetime", CountingDatetime)
+    proxy_model = SimpleNamespace(
+        group_by_tags=None, group_by_folder=False, group_by_rating=False,
+        group_by_day=False, group_by_week=False, group_by_month=True,
+        group_by_year=False)
+    window = SimpleNamespace(proxy_model=proxy_model, _group_info_cache={})
+    stamps = [1_700_000_000, 1_700_000_100, 1_700_000_000]
+
+    first = [MainWindow._get_group_info(window, "/a.jpg", stamp, 0)
+             for stamp in stamps]
+    second = [MainWindow._get_group_info(window, "/a.jpg", stamp, 0)
+              for stamp in stamps]
+
+    assert first == second
+    assert len(set(first)) == 1  # The same month.
+    assert conversions == [1_700_000_000, 1_700_000_100]
