@@ -71,7 +71,10 @@ DISK_CACHE_MAX_BYTES = 10 * 1024 * 1024 * 1024
 
 # --- PATHS ---
 CONFIG_FILE = f"{PROG_ID}rc"
-CONFIG_LOCATION = os.environ.get('XDG_CONFIG_HOME')
+# XDG_CONFIG_HOME is often unset: the XDG specification defaults it to
+# ~/.config (os.path.join(None, ...) would stop the application at import).
+CONFIG_LOCATION = os.environ.get('XDG_CONFIG_HOME') or \
+    os.path.expanduser('~/.config')
 CONFIG_DIR = os.path.join(CONFIG_LOCATION, 'iserantes', PROG_ID)
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILE)
 
