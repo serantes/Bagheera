@@ -13,6 +13,7 @@ from PySide6.QtCore import QRunnable, QThreadPool
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import imagescanner
+from bagheeraview.core.constants import APP_CONFIG
 
 
 @pytest.fixture
@@ -123,3 +124,87 @@ def test_viewers_get_the_files_sorted_without_resorting(monkeypatch):
     # A viewer changing its list (a rename) does not change the scanner's.
     viewer.lists[-1][0] = "/renamed"
     assert scanner._sorted_files == ["/0", "/a", "/b", "/c"]
+
+
+@pytest.fixture
+def scan_workers(monkeypatch):
+    """Run ScannerWorker without files; the first path waits until released."""
+    started = []
+    lock = threading.Lock()
+    release_first = threading.Event()
+
+    def run_worker(worker):
+        try:
+            with lock:
+                started.append(worker.path)
+            if worker.path.endswith("/00.jpg"):
+                release_first.wait(10)
+            worker.result = (worker.path, None, 0, [], 0, 1, 1)
+        finally:
+            worker.done = True
+            if worker.semaphore:
+                worker.semaphore.release()
+
+    monkeypatch.setattr(imagescanner.ScannerWorker, "run", run_worker)
+    monkeypatch.setitem(APP_CONFIG, "generation_threads", 2)  # Chunks of 4.
+    monkeypatch.setitem(APP_CONFIG, "scan_batch_size", 1000)
+    workers = SimpleNamespace(started=started, release_first=release_first)
+    try:
+        yield workers
+    finally:
+        release_first.set()
+
+
+def _scanner(count):
+    QApplication.instance() or QApplication([])
+    paths = [f"/photos/{index:02d}.jpg" for index in range(count)]
+    scanner = imagescanner.ImageScanner(None, ["/photos"])
+    scanner.all_files = list(paths)
+    scanner._seen_files = set(paths)
+    return scanner, paths
+
+
+def test_next_chunk_runs_while_a_slow_file_holds_the_current_one(scan_workers):
+    """Threads that finish early start on the next chunk; results stay in order."""
+    scanner, paths = _scanner(12)
+    found = []
+    scanner.images_found.connect(found.extend)
+    thread = threading.Thread(target=scanner._process_images, args=(0, 0),
+                              daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 5
+    # The first file is held, but the files of the second chunk are started.
+    while not set(paths[4:8]) <= set(scan_workers.started) and \
+            time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert set(paths[4:8]) <= set(scan_workers.started)
+
+    scan_workers.release_first.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    QApplication.processEvents()  # Signals emitted from the other thread.
+    assert sorted(scan_workers.started) == paths  # Each file once.
+    assert [item[0] for item in found] == paths  # In order.
+    assert scanner.count == len(paths)
+    assert scanner.index == len(paths)
+
+
+def test_load_limit_handles_the_chunk_queued_ahead(scan_workers):
+    """Stopping at the load limit processes the queued chunk first."""
+    scan_workers.release_first.set()
+    scanner, paths = _scanner(20)
+    found, more = [], []
+    scanner.images_found.connect(found.extend)
+    scanner.more_files_available.connect(
+        lambda index, total: more.append((index, total)))
+
+    scanner._process_images(0, 4)
+
+    loaded = [item[0] for item in found]
+    assert loaded == paths[:len(loaded)]
+    assert more == [(len(loaded), len(paths))]
+    assert scanner.index == len(loaded)
+
+    scanner._process_images(scanner.index, 0)
+    assert [item[0] for item in found] == paths
+    assert sorted(scan_workers.started) == paths  # Nothing scanned twice.

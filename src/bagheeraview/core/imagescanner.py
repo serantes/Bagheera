@@ -3123,8 +3123,113 @@ class ImageScanner(QThread):
         self.condition.wakeAll()
         self.mutex.unlock()
 
-    def _process_images(self, i, to_load):
+    def _take_chunk(self, i, chunk_size, in_flight):
+        """Choose the next files to process: prioritized ones first.
 
+        Args:
+            i (int): Index of the next file in sequence.
+            chunk_size (int): Most files to take.
+            in_flight (set[str]): Files queued by the chunk still running.
+
+        Returns:
+            tuple[list[str], int]: The files, and the index of the next file
+            in sequence after them.
+        """
+        tasks = []
+        # A path may be prioritized several times, or be both prioritized
+        # and next in sequence, or be in the chunk still running: queue it
+        # only once, or it would be processed (and counted) twice.
+        queued = set(in_flight)
+
+        # 1. Drain priority queue up to chunk size
+        self.mutex.lock()
+        while len(tasks) < chunk_size and self._priority_queue:
+            p = self._priority_queue.popleft()
+            if p not in self._processed_paths and p in self._seen_files \
+                    and p not in queued:
+                tasks.append(p)
+                queued.add(p)
+        self.mutex.unlock()
+
+        # 2. Fill remaining chunk space with sequential files
+        while len(tasks) < chunk_size and i < len(self.all_files):
+            p = self.all_files[i]
+            # Skip if already processed (e.g. via priority earlier)
+            if p not in self._processed_paths and p not in queued \
+               and os.path.splitext(p)[1].lower() in IMAGE_EXTENSIONS:
+                tasks.append(p)
+                queued.add(p)
+            i += 1
+        return tasks, i
+
+    def _submit_chunk(self, paths):
+        """Start the workers of a chunk.
+
+        Returns:
+            tuple | None: ``(semaphore, workers)``, or None when the scan
+            was stopped.
+        """
+        sem = QSemaphore(0)
+        runnables = []
+        self._current_workers_mutex.lock()
+        try:
+            if not self._is_running:
+                return None
+            for f_path in paths:
+                r = ScannerWorker(
+                    self.cache, f_path, semaphore=sem, target_sizes=self.target_sizes,
+                    force_thumbnail_refresh=self.force_thumbnail_refresh)
+                r.setAutoDelete(False)
+                runnables.append(r)
+                self._current_workers.append(r)
+                self.pool.start(r)
+        finally:
+            self._current_workers_mutex.unlock()
+        return sem, runnables
+
+    def _wait_chunk(self, chunk):
+        """Wait for the workers of a chunk, still listening to stop requests.
+
+        A worker reading a file on a slow or disconnected mount may not
+        return for minutes, and the interface waits for stop().
+
+        Returns:
+            bool: True when every worker finished; False when the scan was
+            stopped (the workers are abandoned, see _abandon_workers).
+        """
+        sem, runnables = chunk
+        pending = len(runnables)
+        grace = _STOP_GRACE_POLLS
+        while pending:
+            if sem.tryAcquire(1, _WORKER_POLL_MS):
+                pending -= 1
+            elif not self._is_running:
+                grace -= 1
+                if grace <= 0:
+                    _abandon_workers(self.pool, runnables)
+                    return False
+        return True
+
+    def _forget_chunk(self, chunk):
+        """Stop tracking the workers of a finished or abandoned chunk."""
+        done = set(map(id, chunk[1]))
+        self._current_workers_mutex.lock()
+        self._current_workers = [w for w in self._current_workers
+                                 if id(w) not in done]
+        self._current_workers_mutex.unlock()
+
+    def _process_images(self, i, to_load):
+        """Process files from index ``i`` until ``to_load`` images are loaded.
+
+        The files are processed in chunks by the thread pool. The next chunk
+        is queued in the pool while the current one runs, so the threads
+        that finish early start on it instead of waiting for the slowest
+        file of their chunk; the results are still handled in order.
+
+        Args:
+            i (int): Index of the first file in ``all_files``.
+            to_load (int): Images to load before stopping (0: all).
+        """
         if i >= len(self.all_files):
             self.finished_scan.emit(self.count)
             return
@@ -3136,95 +3241,51 @@ class ImageScanner(QThread):
                 "generation_threads",
                 SCANNER_SETTINGS_DEFAULTS.get("generation_threads", 4))
             self.pool.setMaxThreadCount(max_threads)
+        chunk_size = max_threads * 2
 
         images_loaded = 0
         batch = []
         last_percent = -1
-        while i < len(self.all_files):
-
+        current = None  # (semaphore, workers) of the chunk waited for
+        current_paths = set()
+        while True:
             if not self._is_running:
+                if current is not None:
+                    _abandon_workers(self.pool, current[1])
+                    self._forget_chunk(current)
                 return
 
             while self._paused and self._is_running:
                 self.msleep(100)
 
-            # Collect paths for this chunk to process in parallel
-            chunk_size = max_threads * 2
-            tasks = []  # List of (path, is_from_priority_queue)
-            # A path may be prioritized several times, or be both prioritized
-            # and next in sequence: queue it only once per chunk, or it would
-            # be processed (and counted) twice.
-            queued = set()
-
-            # 1. Drain priority queue up to chunk size
-            self.mutex.lock()
-            while len(tasks) < chunk_size and self._priority_queue:
-                p = self._priority_queue.popleft()
-                if p not in self._processed_paths and p in self._seen_files \
-                        and p not in queued:
-                    tasks.append((p, True))
-                    queued.add(p)
-            self.mutex.unlock()
-
-            # 2. Fill remaining chunk space with sequential files
-            temp_i = i
-            while len(tasks) < chunk_size and temp_i < len(self.all_files):
-                p = self.all_files[temp_i]
-                # Skip if already processed (e.g. via priority earlier)
-                if p not in self._processed_paths and p not in queued \
-                   and os.path.splitext(p)[1].lower() in IMAGE_EXTENSIONS:
-                    tasks.append((p, False))
-                    queued.add(p)
-                temp_i += 1
-
-            if not tasks:
-                # If no tasks found but still have files (e.g. all skipped extensions),
-                # update index and continue loop
-                i = temp_i
+            # Queue the next chunk before waiting for the current one.
+            ahead, ahead_paths = None, set()
+            limit_reached = to_load > 0 and images_loaded >= to_load
+            if i < len(self.all_files) and not limit_reached:
+                tasks, i = self._take_chunk(i, chunk_size, current_paths)
+                if tasks:
+                    ahead = self._submit_chunk(tasks)
+                    if ahead is None:
+                        continue  # Stopped: handled at the top.
+                    ahead_paths = set(tasks)
+            if current is None:
+                if ahead is None:
+                    if i < len(self.all_files) and not limit_reached:
+                        continue  # A range of skipped files only.
+                    break
+                current, current_paths = ahead, ahead_paths
                 continue
 
-            # Submit tasks to thread pool
-            sem = QSemaphore(0)
-            runnables = []
-
-            self._current_workers_mutex.lock()
-            if not self._is_running:
-                self._current_workers_mutex.unlock()
-                return
-
-            for f_path, _ in tasks:
-                r = ScannerWorker(
-                    self.cache, f_path, semaphore=sem, target_sizes=self.target_sizes,
-                    force_thumbnail_refresh=self.force_thumbnail_refresh)
-                r.setAutoDelete(False)
-                runnables.append(r)
-                self._current_workers.append(r)
-                self.pool.start(r)
-            self._current_workers_mutex.unlock()
-
-            # Wait for this chunk, still listening to stop requests: a worker
-            # reading a file on a slow or disconnected mount may not return
-            # for minutes, and the interface waits for stop().
-            pending = len(runnables)
-            grace = _STOP_GRACE_POLLS
-            while pending:
-                if sem.tryAcquire(1, _WORKER_POLL_MS):
-                    pending -= 1
-                elif not self._is_running:
-                    grace -= 1
-                    if grace <= 0:
-                        _abandon_workers(self.pool, runnables)
-                        break
-
-            self._current_workers_mutex.lock()
-            self._current_workers.clear()
-            self._current_workers_mutex.unlock()
-
-            if not self._is_running:
+            finished = self._wait_chunk(current)
+            self._forget_chunk(current)
+            if not finished or not self._is_running:
+                if ahead is not None:
+                    _abandon_workers(self.pool, ahead[1])
+                    self._forget_chunk(ahead)
                 return
 
             # Process results
-            for r in runnables:
+            for r in current[1]:
                 if r.result:
                     self._processed_paths.add(r.path)
                     batch.append(r.result)
@@ -3235,12 +3296,7 @@ class ImageScanner(QThread):
                         if percent != last_percent:
                             self.progress_percent.emit(percent)
                             last_percent = percent
-
-            # Clean up runnables
-            runnables.clear()
-
-            # Advance sequential index
-            i = temp_i
+            current, current_paths = ahead, ahead_paths
 
             # Emit batch if size is enough (responsiveness optimization)
             batch_size = APP_CONFIG.get(
@@ -3252,8 +3308,10 @@ class ImageScanner(QThread):
                 batch = []
                 self.msleep(10)  # Yield to UI
 
-            # Check if loading limit reached
-            if images_loaded >= to_load and to_load > 0 and i < len(self.all_files):
+            # Check if loading limit reached (the chunk queued ahead is
+            # handled first, so its files are not processed twice).
+            if current is None and images_loaded >= to_load and to_load > 0 \
+                    and i < len(self.all_files):
                 if batch:  # Emit remaining items
                     self.images_found.emit(batch)
 
