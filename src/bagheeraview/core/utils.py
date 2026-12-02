@@ -36,6 +36,11 @@ _ABANDONABLE_POLL_SECONDS = 0.1
 _MAX_ABANDONABLE_CALLS = 16
 _abandonable_slots = threading.BoundedSemaphore(_MAX_ABANDONABLE_CALLS)
 _SLOTS_FULL = "Too many background operations are waiting for storage"
+# Idle daemon threads kept for later abandonable calls, and for how long.
+_MAX_IDLE_THREADS = 8
+_IDLE_THREAD_SECONDS = 30.0
+_idle_threads = []
+_idle_lock = threading.Lock()
 
 
 def filter_hidden_entries(dirs, files, scan_hidden_dirs, scan_hidden_files):
@@ -197,8 +202,52 @@ def acquire_slot(slots, should_stop, message, wait=None,
     return True
 
 
+class _ReusableThread:
+    """A daemon thread that runs abandonable calls one after another.
+
+    Starting a thread for every call is slow when calls are many and short
+    (one per image of a scan) and spreads the allocations of those calls
+    over many malloc arenas. Idle threads wait for another call for a while
+    and then end; they hold no slot while idle.
+    """
+
+    def __init__(self):
+        self.jobs = queue.SimpleQueue()
+        self.thread = threading.Thread(target=self._run, name="AbandonableIdle",
+                                       daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while True:
+            try:
+                job = self.jobs.get(timeout=_IDLE_THREAD_SECONDS)
+            except queue.Empty:
+                with _idle_lock:
+                    if self in _idle_threads:
+                        _idle_threads.remove(self)
+                        return
+                continue  # A call was given to this thread meanwhile.
+            name, job = job
+            threading.current_thread().name = name
+            job()
+            threading.current_thread().name = "AbandonableIdle"
+            with _idle_lock:
+                if len(_idle_threads) >= _MAX_IDLE_THREADS:
+                    return
+                _idle_threads.append(self)
+
+
+def _run_in_daemon_thread(name, job):
+    """Run ``job()`` in an idle reusable thread, or in a new one."""
+    with _idle_lock:
+        worker = _idle_threads.pop() if _idle_threads else None
+    if worker is None:
+        worker = _ReusableThread()
+    worker.jobs.put((name, job))
+
+
 def call_abandonable(function, should_stop, on_progress=None,
-                     name="AbandonableCall", wait_for_slot=None):
+                     name="AbandonableCall", wait_for_slot=None, discard=None):
     """Run a function in a daemon thread, waiting for it only until stopped.
 
     A file system call on a slow or disconnected mount can block for minutes
@@ -208,7 +257,8 @@ def call_abandonable(function, should_stop, on_progress=None,
     abandoned call ends on its own. The function must not hold locks or
     database transactions that other threads need. Concurrent calls are
     bounded; when the limit is reached, a background thread waits for a free
-    slot until stopped, and the main thread gets an error instead.
+    slot until stopped, and the main thread gets an error instead. Daemon
+    threads are reused once their call returns.
 
     Args:
         function (Callable): Called as ``function(stopped, progress)`` in
@@ -217,10 +267,15 @@ def call_abandonable(function, should_stop, on_progress=None,
         should_stop (Callable[[], bool]): Polled by the calling thread.
         on_progress (Callable | None): Called in the calling thread with
             the arguments given to ``progress``.
-        name (str): Name of the daemon thread.
+        name (str): Name of the daemon thread while it runs the function.
         wait_for_slot (bool | None): Wait cooperatively for capacity
             instead of raising when the limit is reached. ``None`` waits
             only outside the main thread.
+        discard (Callable | None): Called with the result when the function
+            returns after the caller stopped waiting, to release what the
+            result holds (an open file, for example). It runs in the daemon
+            thread or, when the result arrives as the caller stops, in the
+            calling thread.
 
     Returns:
         tuple[bool, object]: ``(True, result)`` when the function returned,
@@ -233,28 +288,38 @@ def call_abandonable(function, should_stop, on_progress=None,
     slots = _abandonable_slots
     # Set once the caller stopped waiting, even if the function still runs.
     abandoned = threading.Event()
+    # Orders the delivery of a result with the caller giving up, so that a
+    # result is either received or discarded, never lost.
+    handover = threading.Lock()
 
     def stopped():
         return abandoned.is_set()
 
-    def target():
+    def job():
         try:
             try:
                 result = function(stopped,
                                   lambda *args: messages.put(("progress", args)))
-                messages.put(("done", result))
             except Exception as exc:  # noqa: BLE001 - re-raised by the caller
                 messages.put(("error", exc))
+            else:
+                with handover:
+                    delivered = not abandoned.is_set()
+                    if delivered:
+                        messages.put(("done", result))
+                if not delivered and discard is not None:
+                    _discard_result(discard, result, name)
         finally:
             slots.release()
 
     if not acquire_slot(slots, should_stop, _SLOTS_FULL, wait_for_slot):
         return False, None
     try:
-        threading.Thread(target=target, name=name, daemon=True).start()
+        _run_in_daemon_thread(name, job)
     except BaseException:
         slots.release()
         raise
+    received = False
     try:
         while not should_stop():
             try:
@@ -265,12 +330,30 @@ def call_abandonable(function, should_stop, on_progress=None,
                 if on_progress is not None:
                     on_progress(*payload)
             elif kind == "done":
+                received = True
                 return True, payload
             else:
                 raise payload
         return False, None
     finally:
-        abandoned.set()
+        with handover:
+            abandoned.set()
+        if not received and discard is not None:
+            # A result delivered just before the caller gave up.
+            while True:
+                try:
+                    kind, payload = messages.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == "done":
+                    _discard_result(discard, payload, name)
+
+
+def _discard_result(discard, result, name):
+    try:
+        discard(result)
+    except Exception:  # noqa: BLE001 - nobody is left to receive it
+        logger.exception("Could not release the abandoned result of %s", name)
 
 
 class AbandonableWorker:

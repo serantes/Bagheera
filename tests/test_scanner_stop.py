@@ -161,21 +161,40 @@ def test_scanner_worker_releases_pool_during_blocked_image_open(
         assert pool.waitForDone(5000)
 
 
-def test_cancel_after_scanner_fd_handoff_closes_the_descriptor(tmp_path, monkeypatch):
+def test_cancelled_scanner_open_closes_the_late_descriptor(tmp_path, monkeypatch):
     path = str(tmp_path / "image.jpg")
     (tmp_path / "image.jpg").touch()
-    descriptors = []
+    release, descriptors, closed = threading.Event(), [], threading.Event()
 
-    def cancelled_after_handoff(_function, _should_stop, on_progress, **_kwargs):
-        fd = os.open(path, os.O_RDONLY)
+    def blocked_open(name, flags):
+        release.wait(5)
+        fd = os.open(name, flags)
         descriptors.append(fd)
-        on_progress(fd, os.fstat(fd))
-        return False, None
+        return fd
 
-    monkeypatch.setattr(imagescanner, "call_abandonable", cancelled_after_handoff)
-    assert imagescanner._open_scan_image(path, lambda: False) is None
+    def close(fd):
+        os.close(fd)
+        closed.set()
+
+    monkeypatch.setattr(imagescanner, "os", SimpleNamespace(
+        open=blocked_open, fstat=os.fstat, close=close, O_RDONLY=os.O_RDONLY))
+    stop = threading.Event()
+    threading.Timer(0.2, stop.set).start()
+    assert imagescanner._open_scan_image(path, stop.is_set) is None
+    release.set()
+    assert closed.wait(5)
     with pytest.raises(OSError):
         os.fstat(descriptors[0])
+
+
+def test_scanner_open_returns_the_descriptor(tmp_path):
+    path = tmp_path / "image.jpg"
+    path.write_bytes(b"data")
+    fd, stat_result = imagescanner._open_scan_image(str(path), lambda: False)
+    try:
+        assert stat_result.st_size == 4 and os.read(fd, 4) == b"data"
+    finally:
+        os.close(fd)
 
 
 def test_hash_workers_wait_for_bounded_capacity(tmp_path, monkeypatch):

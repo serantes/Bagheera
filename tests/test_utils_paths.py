@@ -318,3 +318,73 @@ def test_closing_a_worker_cancels_its_wait_for_a_slot(monkeypatch):
     worker.close()
     thread.join(2)
     assert result == [(False, None)]
+
+
+def test_late_result_is_discarded_after_the_caller_stopped():
+    release, discarded = threading.Event(), []
+    stop = threading.Event()
+    threading.Timer(0.2, stop.set).start()
+
+    def slow(_stopped, _progress):
+        release.wait(5)
+        return "resource"
+
+    assert call_abandonable(slow, stop.is_set,
+                            discard=discarded.append) == (False, None)
+    release.set()
+    deadline = time.monotonic() + 5
+    while not discarded and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert discarded == ["resource"]
+
+
+def test_result_delivered_as_the_caller_stops_is_discarded():
+    discarded, checks = [], []
+
+    def should_stop():
+        checks.append(1)
+        if len(checks) <= 2:  # Both checks made while taking the slot.
+            return False
+        time.sleep(0.3)  # The result arrives meanwhile.
+        return True
+
+    assert call_abandonable(lambda _s, _p: "resource", should_stop,
+                            discard=discarded.append) == (False, None)
+    assert discarded == ["resource"]
+
+
+def test_received_result_is_not_discarded():
+    discarded = []
+    assert call_abandonable(lambda _s, _p: "kept", lambda: False,
+                            discard=discarded.append) == (True, "kept")
+    assert discarded == []
+
+
+def worker_thread_is(thread, worker):
+    return worker.thread is thread
+
+
+def test_abandonable_calls_reuse_idle_threads():
+    def thread_of_call(name):
+        def function(_stopped, _progress):
+            thread = threading.current_thread()
+            return thread, thread.name
+        return call_abandonable(function, lambda: False, name=name)[1]
+
+    first, first_name = thread_of_call("FirstCall")
+    deadline = time.monotonic() + 5
+    while not any(worker_thread_is(first, w) for w in utils._idle_threads):
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    second, second_name = thread_of_call("SecondCall")
+    assert second is first
+    assert (first_name, second_name) == ("FirstCall", "SecondCall")
+
+
+def test_idle_threads_end_after_a_while(monkeypatch):
+    monkeypatch.setattr(utils, "_IDLE_THREAD_SECONDS", 0.1)
+    monkeypatch.setattr(utils, "_idle_threads", [])
+    thread = call_abandonable(
+        lambda _s, _p: threading.current_thread(), lambda: False)[1]
+    thread.join(5)
+    assert not thread.is_alive() and utils._idle_threads == []

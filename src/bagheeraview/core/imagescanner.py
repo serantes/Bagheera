@@ -198,40 +198,22 @@ class ThreadPoolManager:
 
 def _open_scan_image(path, should_stop):
     """Open and stat an image without retaining the scanner on blocked I/O."""
-    transferred = threading.Event()
-    opened = []
 
-    def open_image(stopped, progress):
+    def open_image(_stopped, _progress):
         fd = os.open(path, os.O_RDONLY)
         try:
-            stat_result = os.fstat(fd)
-            progress(fd, stat_result)
-            while not stopped() and not transferred.wait(0.1):
-                pass
-            if transferred.is_set():
-                fd = None
-        finally:
-            if fd is not None:
-                try:
-                    os.close(fd)
-                except OSError:
-                    logger.exception("Could not close cancelled image read for %s", path)
-                    raise
+            return fd, os.fstat(fd)
+        except BaseException:
+            os.close(fd)
+            raise
 
-    def accept(fd, stat_result):
-        opened.append((fd, stat_result))
-        transferred.set()
+    def close_unclaimed(opened):
+        os.close(opened[0])
 
-    try:
-        completed, _ = call_abandonable(
-            open_image, should_stop, on_progress=accept,
-            name="ScannerImageOpen", wait_for_slot=True)
-        if completed:
-            return opened.pop()
-        return None
-    finally:
-        if opened:
-            os.close(opened.pop()[0])
+    completed, opened = call_abandonable(
+        open_image, should_stop, name="ScannerImageOpen",
+        wait_for_slot=True, discard=close_unclaimed)
+    return opened if completed else None
 
 
 class ScannerWorker(QRunnable):
