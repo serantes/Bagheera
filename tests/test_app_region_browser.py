@@ -6,7 +6,7 @@ import time
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QModelIndex, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -471,7 +471,7 @@ def test_tag_editor_edits_the_images_of_the_selected_regions(
     _load(window, paths + [other], tags)
     window.rebuild_view(full_reset=True)
     # An image selected before showing the regions (hidden afterwards).
-    hidden = window.proxy_model.mapFromSource(QModelIndex(
+    hidden = window.proxy_model.mapFromSource(app._model_index(
         window._path_to_model_index[other]))
     window.thumbnail_view.selectionModel().select(
         hidden, QItemSelectionModel.ClearAndSelect)

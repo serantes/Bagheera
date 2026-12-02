@@ -1,6 +1,5 @@
 """Grouped rebuilds insert and remove contiguous model rows in blocks."""
 import pytest
-from PySide6.QtCore import QModelIndex
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import app, filesystemwatcher, imagescanner, metadatamanager
@@ -89,4 +88,4 @@ def test_flat_rebuild_and_incremental_add_insert_in_one_block(window):
     for path in (item[0] for item in window.found_items_data):
         index = window._path_to_model_index[path]
         assert window.thumbnail_model.data(
-            QModelIndex(index), PATH_ROLE) == path
+            app._model_index(index), PATH_ROLE) == path

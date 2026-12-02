@@ -267,6 +267,48 @@ def _find_item_data_index(window, path):
     return rebuilt.get(path)
 
 
+class _RowRef:
+    """The model row of a thumbnail, followed through row changes.
+
+    It replaces a QPersistentModelIndex per thumbnail in
+    _path_to_model_index: Qt updates every persistent index on each row
+    insertion and removal, so moving 2,000 rows among 20,000 took about six
+    seconds. The item knows its own row (Qt finds it again from its last
+    known position), and it is invalid once its row is removed. Taking the
+    row out and inserting it again keeps the reference valid.
+    """
+    __slots__ = ("item",)
+
+    def __init__(self, item):
+        self.item = item
+
+    def isValid(self):
+        """Return whether the item is still a row of a model."""
+        item = self.item
+        return item is not None and shiboken6.isValid(item) and \
+            item.model() is not None
+
+    def row(self):
+        """Return the current row, or -1 when the item is gone."""
+        return self.item.row() if self.isValid() else -1
+
+    def index(self):
+        """Return the current QModelIndex (invalid when the item is gone)."""
+        return self.item.index() if self.isValid() else QModelIndex()
+
+
+def _model_index(ref):
+    """Return the source model index of a _path_to_model_index value.
+
+    Tests may store QPersistentModelIndex values in their stand-ins.
+    """
+    if ref is None:
+        return QModelIndex()
+    if isinstance(ref, QPersistentModelIndex):
+        return QModelIndex(ref)
+    return ref.index()
+
+
 def _notify_region_browser(window, method, *args):
     """Call a RegionBrowser method if the window has a region browser.
 
@@ -4112,7 +4154,7 @@ class MainWindow(QMainWindow):
             del self._path_to_model_index[path_to_select]
             return False
 
-        source_index = QModelIndex(persistent_index)  # Convert back to QModelIndex
+        source_index = _model_index(persistent_index)  # Convert back to QModelIndex
         proxy_index = self.proxy_model.mapFromSource(source_index)
 
         if proxy_index.isValid():
@@ -4152,7 +4194,7 @@ class MainWindow(QMainWindow):
             if path in self._path_to_model_index:
                 persistent_index = self._path_to_model_index[path]
                 if persistent_index.isValid():
-                    source_index = QModelIndex(persistent_index)
+                    source_index = _model_index(persistent_index)
                     proxy_index = self.proxy_model.mapFromSource(source_index)
                     if proxy_index.isValid():
                         selection.select(proxy_index, proxy_index)
@@ -4194,7 +4236,7 @@ class MainWindow(QMainWindow):
             persistent_index = self._path_to_model_index.get(path_to_locate)
             if persistent_index and persistent_index.isValid():
                 proxy_index = self.proxy_model.mapFromSource(
-                    QModelIndex(persistent_index))
+                    _model_index(persistent_index))
                 if proxy_index.isValid():
                     self.thumbnail_view.scrollTo(
                         proxy_index, QAbstractItemView.EnsureVisible)
@@ -4928,7 +4970,7 @@ class MainWindow(QMainWindow):
                 if path in self._path_to_model_index:
                     p_idx = self._path_to_model_index[path]
                     if p_idx.isValid():
-                        item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                        item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                         item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
                         item.setData(new_mtime, MTIME_ROLE)
                         item.setData(new_inode, INODE_ROLE)
@@ -5037,7 +5079,7 @@ class MainWindow(QMainWindow):
                 if path in self._path_to_model_index:
                     p_idx = self._path_to_model_index[path]
                     if p_idx.isValid():
-                        item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                        item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                         item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
                         item.setData(new_mtime, MTIME_ROLE)
                         item.setData(new_inode, INODE_ROLE)
@@ -5318,9 +5360,8 @@ class MainWindow(QMainWindow):
         """Insert items as consecutive rows of the thumbnail model at once.
 
         One insertion sends a single rowsInserted signal, so the proxy model
-        filters the block in one pass and the persistent indexes are shifted
-        once, instead of once per row (O(rows x persistent indexes)).
-        Thumbnail rows are registered in _path_to_model_index.
+        filters the block in one pass instead of once per row. Thumbnail rows
+        are registered in _path_to_model_index (see _RowRef).
 
         Args:
             row (int): Model row of the first item; past the end appends.
@@ -5334,10 +5375,9 @@ class MainWindow(QMainWindow):
             root.appendRows(items)
         else:
             root.insertRows(row, items)
-        for offset, item in enumerate(items):
+        for item in items:
             if item.data(ITEM_TYPE_ROLE) == 'thumbnail':
-                self._path_to_model_index[item.data(PATH_ROLE)] = \
-                    QPersistentModelIndex(self.thumbnail_model.index(row + offset, 0))
+                self._path_to_model_index[item.data(PATH_ROLE)] = _RowRef(item)
 
     def collect_found_images(self, batch) -> None:
         """Collects a batch of found image data and triggers a view rebuild.
@@ -5980,15 +6020,10 @@ class MainWindow(QMainWindow):
         QStandardItemModel does not implement moveRows(), so moveRow() is a
         no-op that returns False. The row is taken out and inserted again,
         which keeps the item (and its data) and lets the proxy model see a
-        regular removal and insertion. The moved thumbnail's persistent
-        index is invalidated by takeRow(), so it is registered again.
+        regular removal and insertion. The item's _RowRef follows it.
         """
         row_items = self.thumbnail_model.takeRow(source_row)
         self.thumbnail_model.insertRow(target_row, row_items)
-        item = row_items[0] if row_items else None
-        if item is not None and item.data(ITEM_TYPE_ROLE) == 'thumbnail':
-            self._path_to_model_index[item.data(PATH_ROLE)] = \
-                QPersistentModelIndex(self.thumbnail_model.index(target_row, 0))
 
     def _create_thumbnail_item(self, path, qi, mtime, dir_path,
                                tags, rating, inode=None, dev=None):
@@ -6053,7 +6088,7 @@ class MainWindow(QMainWindow):
         persistent_index = self._path_to_model_index.get(path)
         if persistent_index is not None and persistent_index.isValid():
             item = self.thumbnail_model.itemFromIndex(
-                QModelIndex(persistent_index))
+                _model_index(persistent_index))
             if item and item.data(MTIME_ROLE) == mtime:
                 item.setData(has_gps, GPS_STATUS_ROLE)
                 self.thumbnail_view.viewport().update()
@@ -6066,7 +6101,7 @@ class MainWindow(QMainWindow):
             persistent_index = self._path_to_model_index.get(path)
             if persistent_index is not None and persistent_index.isValid():
                 item = self.thumbnail_model.itemFromIndex(
-                    QModelIndex(persistent_index))
+                    _model_index(persistent_index))
                 if item:
                     item.setData(None, GPS_STATUS_ROLE)
         self.thumbnail_view.viewport().update()
@@ -6085,7 +6120,7 @@ class MainWindow(QMainWindow):
         if _path in self._path_to_model_index:
             p_idx = self._path_to_model_index[_path]
             if p_idx.isValid():
-                source_index = QModelIndex(p_idx)
+                source_index = _model_index(p_idx)
                 item = self.thumbnail_model.itemFromIndex(source_index)
                 mtime = item.data(MTIME_ROLE) if item else None
                 mtime_key = int(mtime * 1000) if mtime else 0
@@ -6304,7 +6339,7 @@ class MainWindow(QMainWindow):
         persistent = self._path_to_model_index.get(path)
         if persistent is None or not persistent.isValid():
             return None
-        return self.thumbnail_model.itemFromIndex(QModelIndex(persistent))
+        return self.thumbnail_model.itemFromIndex(_model_index(persistent))
 
     def on_tags_edited(self, tags_per_file=None):
         """Update the files whose tags were edited in the tag editor.
@@ -6688,7 +6723,7 @@ class MainWindow(QMainWindow):
                 continue
             if not p_idx.isValid():
                 continue
-            source_idx = QModelIndex(p_idx)
+            source_idx = _model_index(p_idx)
             proxy_idx = self.proxy_model.mapFromSource(source_idx)
             if proxy_idx.isValid():
                 selection.select(proxy_idx, proxy_idx)
@@ -7155,7 +7190,7 @@ class MainWindow(QMainWindow):
             p_idx = self._path_to_model_index[path]
             if p_idx.isValid():
                 in_model = True
-                item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                 item.setData(tags, TAGS_ROLE)
                 item.setData(rating, RATING_ROLE)
 
@@ -7166,7 +7201,7 @@ class MainWindow(QMainWindow):
                 item.setToolTip(tooltip_text)
 
                 # Notify the view that the data has changed
-                source_idx = QModelIndex(p_idx)
+                source_idx = _model_index(p_idx)
                 self.thumbnail_model.dataChanged.emit(
                     source_idx, source_idx, [TAGS_ROLE, RATING_ROLE])
 
@@ -8308,7 +8343,7 @@ class MainWindow(QMainWindow):
             item_index = self._path_to_model_index.get(
                 os.path.abspath(os.path.expanduser(path)))
             if item_index and item_index.isValid():
-                item = self.thumbnail_model.itemFromIndex(QModelIndex(item_index))
+                item = self.thumbnail_model.itemFromIndex(_model_index(item_index))
                 tags = item.data(TAGS_ROLE) if item else None
             else:
                 tags = None
@@ -8516,7 +8551,7 @@ class MainWindow(QMainWindow):
         )
         persistent_index = self._path_to_model_index.get(path)
         if persistent_index is not None and persistent_index.isValid():
-            item = self.thumbnail_model.itemFromIndex(QModelIndex(persistent_index))
+            item = self.thumbnail_model.itemFromIndex(_model_index(persistent_index))
             if item:
                 item.setData(None, IMAGE_DATA_ROLE)
         self.thumbnail_view.viewport().update()
@@ -8936,7 +8971,7 @@ class MainWindow(QMainWindow):
             p_idx = self._path_to_model_index.get(path)
             if p_idx is not None and p_idx.isValid():
                 old_mtime = self.thumbnail_model.data(
-                    QModelIndex(p_idx), MTIME_ROLE)
+                    _model_index(p_idx), MTIME_ROLE)
             if old_mtime is None or \
                     int(old_mtime * 1000) == int(new_mtime * 1000):
                 QPixmapCache.clear()
@@ -8959,7 +8994,7 @@ class MainWindow(QMainWindow):
             if path in self._path_to_model_index:
                 p_idx = self._path_to_model_index[path]
                 if p_idx.isValid():
-                    item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                    item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                     if item:
                         # Refresh name in case it changed
                         basename = os.path.basename(path)
@@ -8983,7 +9018,7 @@ class MainWindow(QMainWindow):
                         item.setToolTip(tooltip_text)
 
                         # Notify views that this item has changed
-                        source_index = QModelIndex(p_idx)
+                        source_index = _model_index(p_idx)
                         self.thumbnail_model.dataChanged.emit(source_index, source_index)
 
             # The view rebuild, thumbnail regeneration and viewer refresh are
@@ -9086,7 +9121,7 @@ class MainWindow(QMainWindow):
         if old_path in self._path_to_model_index:
             p_idx = self._path_to_model_index.pop(old_path)
             if p_idx.isValid():
-                item = self.thumbnail_model.itemFromIndex(QModelIndex(p_idx))
+                item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                 if item:
                     item.setData(new_path, PATH_ROLE)
                     item.setText(os.path.basename(new_path))
@@ -9100,7 +9135,7 @@ class MainWindow(QMainWindow):
                     item.setToolTip(tooltip_text)
 
                     self._path_to_model_index[new_path] = p_idx
-                    source_index = QModelIndex(p_idx)
+                    source_index = _model_index(p_idx)
                     self.thumbnail_model.dataChanged.emit(source_index, source_index)
 
         # Update the cache entry

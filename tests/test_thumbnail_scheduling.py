@@ -287,7 +287,7 @@ def test_context_regeneration_replaces_cached_tiers_and_updates_view(
                           stat.st_ino, stat.st_dev, "old error")
         window.found_items_data[0] = (path, old_image, *window.found_items_data[0][2:])
         item = window.thumbnail_model.itemFromIndex(
-            app.QModelIndex(window._path_to_model_index[path]))
+            app._model_index(window._path_to_model_index[path]))
         item.setData(old_image, IMAGE_DATA_ROLE)
         window.regenerate_thumbnail(path)
         deadline = time.monotonic() + 10
