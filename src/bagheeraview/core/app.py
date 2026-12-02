@@ -121,6 +121,9 @@ from .metadatamanager import (
 from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
 from .imagelibrary import library_settings
+from .utils import (
+    SHUTDOWN_WAIT_MS, application_exit, lingering_threads,
+    request_forced_exit, wait_for_thread)
 
 logger = logging.getLogger(__name__)
 
@@ -2433,6 +2436,8 @@ class MainWindow(QMainWindow):
         self.fs_watcher.directory_moved.connect(self.on_fs_directory_moved)
         self.fs_watcher.monitoring_status_changed.connect(
             self.on_fs_watcher_status_changed)
+        self.fs_watcher.monitoring_error.connect(
+            lambda message: self.status_lbl.setText(message))
 
         # Set up callback for metadata managers
         from .metadatamanager import set_app_modified_callback
@@ -3870,6 +3875,11 @@ class MainWindow(QMainWindow):
             self._rename_rebuild_timer.stop()
         _flush_moved_files(self)
 
+        map_widget = getattr(self, "_sidebar_content", {}).get(
+            getattr(self, "maps_tab", None))
+        if map_widget is not None:
+            map_widget.stop()
+
         # Close all viewers first to stop their preloader threads
         self.close_all_viewers()
 
@@ -3894,9 +3904,9 @@ class MainWindow(QMainWindow):
             _request_thread_stop(self.scanner)
             self._retire_thread(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
-            self.thumbnail_generator.stop()
+            self.thumbnail_generator.request_stop()
         if self.duplicate_detector and self.duplicate_detector.isRunning():
-            self.duplicate_detector.stop()
+            self.duplicate_detector.request_stop()
         # The maintenance threads return within a fraction of a second, even
         # while a slow mount is being checked: the files are checked by
         # abandonable threads (see utils.call_abandonable).
@@ -3918,42 +3928,66 @@ class MainWindow(QMainWindow):
             threads_to_wait.append(self.thumbnail_generator)
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             threads_to_wait.append(self.duplicate_detector)
+        threads_to_wait.extend(
+            thread for thread in lingering_threads()
+            if thread not in threads_to_wait)
 
-        # Wait for them to finish while keeping the UI responsive
-        if threads_to_wait:
+        # Wait for them, with the interface responsive, for a bounded time:
+        # a thread blocked in a call that cannot be interrupted (a file of
+        # a lost network mount, a database) must not keep the application
+        # open forever.
+        deadline = time.monotonic() + SHUTDOWN_WAIT_MS / 1000
+
+        def remaining_ms():
+            return max(0, int((deadline - time.monotonic()) * 1000))
+
+        pool = (self.thread_pool_manager.get_pool()
+                if self.thread_pool_manager else None)
+        if threads_to_wait or (pool is not None and pool.activeThreadCount()):
             self.status_lbl.setText(i18nc("@label", "Shutting down..."))
             QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                for thread in threads_to_wait:
+                    wait_for_thread(thread, remaining_ms())
 
-            for thread in threads_to_wait:
-                while thread.isRunning():
-                    if QApplication.instance():  # Check if QApplication is still valid
-                        QApplication.processEvents()
-                    QThread.msleep(50)  # Prevent high CPU usage
+                # The QRunnables of the shared thread pool
+                if pool is not None and pool.activeThreadCount() > 0:
+                    progress = QProgressDialog(
+                        i18nc("@label", "Shutting down..."), None, 0, 0, self)
+                    progress.setWindowTitle(PROG_NAME)
+                    progress.setWindowModality(Qt.ApplicationModal)
+                    progress.setMinimumDuration(0)
+                    progress.show()
+                    while not pool.waitForDone(100) and remaining_ms():
+                        if QApplication.instance():
+                            QApplication.processEvents()
+                    progress.close()
+            finally:
+                QApplication.restoreOverrideCursor()
 
-        # Ensure all QRunnables in the shared thread pool are finished
-        if self.thread_pool_manager:
-            pool = self.thread_pool_manager.get_pool()
-            if pool.activeThreadCount() > 0:
-                progress = QProgressDialog(i18nc("@label", "Shutting down..."), None, 0, 0, self)
-                progress.setWindowTitle(PROG_NAME)
-                progress.setWindowModality(Qt.ApplicationModal)
-                progress.setMinimumDuration(0)
-                progress.show()
+        detector = self.duplicate_detector
+        if detector is not None and not detector.isRunning():
+            detector._discard_unsafe_scan_record()
 
-                # Wait in small increments to keep the UI responsive
-                while not pool.waitForDone(100):
-                    if QApplication.instance():
-                        QApplication.processEvents()
-                progress.close()
-
-        if threads_to_wait:
-            QApplication.restoreOverrideCursor()
+        running = [thread for thread in threads_to_wait if thread.isRunning()]
+        running.extend(thread for thread in lingering_threads()
+                       if thread not in running)
+        pool_busy = pool is not None and pool.activeThreadCount() > 0
+        if running or pool_busy or not self.cache.lmdb_close(remaining_ms()):
+            # Closing the databases or destroying a thread still using them
+            # could crash: end the process instead once the event loop
+            # returns. Committed LMDB and SQLite data is kept.
+            names = [thread.objectName() or type(thread).__name__
+                     for thread in running]
+            if pool_busy:
+                names.append("thread pool")
+            logger.warning("Shutdown timed out waiting for: %s",
+                           ", ".join(names) or "thumbnail cache threads")
+            request_forced_exit()
+            return
 
         if self.duplicate_cache:
             self.duplicate_cache.lmdb_close()
-
-        # 2. Close the cache safely now that no threads are using it
-        self.cache.lmdb_close()
 
     def closeEvent(self, event):
         """Handles the main window close event to ensure graceful shutdown."""
@@ -5169,7 +5203,9 @@ class MainWindow(QMainWindow):
             _request_thread_stop(self.scanner)
             self._retire_thread(self.scanner)
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
-            self.thumbnail_generator.stop()
+            # Not waited for: its results are ignored (see
+            # _thumbnail_generation below) and it ends on its own.
+            self.thumbnail_generator.stop(timeout_ms=0)
         self._scan_generation += 1
         scan_generation = self._scan_generation
         self._thumbnail_generation += 1
@@ -7551,7 +7587,8 @@ class MainWindow(QMainWindow):
         """
         self._thumbnail_generation += 1
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
-            self.thumbnail_generator.stop()
+            # Its results are ignored from now on; it ends on its own.
+            self.thumbnail_generator.stop(timeout_ms=0)
         if force_thumbnail_refresh:
             QPixmapCache.clear()
 
@@ -8633,7 +8670,8 @@ class MainWindow(QMainWindow):
         running = generator and generator.isRunning()
         if running:
             self._thumbnail_generation += 1
-            generator.stop()
+            # Its results are ignored from now on; it ends on its own.
+            generator.stop(timeout_ms=0)
 
         QPixmapCache.clear()
         self.cache.invalidate_path(path)
@@ -9569,7 +9607,6 @@ class MainWindow(QMainWindow):
         """Stops the duplicate detection thread."""
         if self.duplicate_detector and self.duplicate_detector.isRunning():
             self.duplicate_detector.stop()
-            self.duplicate_detector.wait()
             self.status_lbl.setText(i18nc("@label", "Cancel"))
             self.btn_cancel_duplicates.hide()
             self.status_counter_lbl.hide()
@@ -9627,7 +9664,7 @@ def main():
     if map_widget is not None and map_widget.is_active():
         map_widget.set_active(True)
 
-    sys.exit(app.exec())
+    application_exit(app.exec())
 
 
 if __name__ == "__main__":

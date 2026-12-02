@@ -158,3 +158,45 @@ def test_hashes_maintenance_reports_the_result(window, tmp_path):
                  window.duplicate_cache.get_all_hashes_with_paths().values()
                  for entry in entries}
     assert remaining == {kept, offline}
+
+
+def test_shutdown_does_not_wait_forever_for_a_blocked_thread(
+        window, monkeypatch):
+    from PySide6.QtCore import QThread
+    from bagheeraview.core import utils
+
+    release = threading.Event()
+    started = threading.Event()
+
+    class Blocked(QThread):
+        def run(self):
+            started.set()
+            release.wait(30)
+
+    monkeypatch.setattr(utils, "_forced_exit", False)
+    monkeypatch.setattr(app, "SHUTDOWN_WAIT_MS", 300)
+    thread = Blocked()
+    thread.start()
+    assert started.wait(5)
+    utils.linger(thread)
+    try:
+        begun = time.monotonic()
+        window.perform_shutdown()
+        assert time.monotonic() - begun < 5
+        assert utils.forced_exit_requested()
+        # The databases stay open for the thread that may be using them.
+        assert window.cache._lmdb_env is not None
+    finally:
+        release.set()
+        _wait_until(lambda: not thread.isRunning())
+        QApplication.processEvents()
+        assert window.cache.lmdb_close()
+        window.duplicate_cache.lmdb_close()
+
+
+def test_shutdown_closes_the_databases_when_threads_end(window, monkeypatch):
+    from bagheeraview.core import utils
+    monkeypatch.setattr(utils, "_forced_exit", False)
+    window.perform_shutdown()
+    assert not utils.forced_exit_requested()
+    assert window.cache._lmdb_env is None
