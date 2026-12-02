@@ -1064,15 +1064,25 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_next_page.setEnabled(False)
         self.btn_cancel.setVisible(True)
 
-        self.worker = SearchWorker(
+        worker = SearchWorker(
             query_text, main_opts, other_opts, self.results_table.iconSize(),
             self.hide_icons_check.isChecked()
         )
-        self.worker.results_found.connect(self._display_results)
-        self.worker.search_failed.connect(self._on_search_error)
-        self.worker.search_done.connect(self._on_search_finished)
-        self.worker.finished.connect(self.worker.deleteLater)
-        self.worker.start()
+        worker.results_found.connect(self._display_results)
+        worker.search_failed.connect(self._on_search_error)
+        worker.search_done.connect(self._on_search_finished)
+        worker.finished.connect(lambda w=worker: self._release_worker(w))
+        self.worker = worker
+        worker.start()
+
+    def _release_worker(self, worker):
+        """
+        Forgets a finished worker before deleting it, so later searches do
+        not call methods on an already deleted C++ object.
+        """
+        if self.worker is worker:
+            self.worker = None
+        worker.deleteLater()
 
     def _update_date_visibility(self):
         """Updates the enabled state of month and day combos based on selection."""
