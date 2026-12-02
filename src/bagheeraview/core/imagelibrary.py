@@ -209,7 +209,11 @@ def iter_library_images_background(settings, should_stop, extensions=None):
         RuntimeError: The limit is reached in the main thread.
         Exception: Any error raised by the walk.
     """
-    results = queue.Queue(maxsize=_BACKGROUND_QUEUE_SIZE)
+    # SimpleQueue is much cheaper per item than Queue. Its size is bounded
+    # by send: once full, the walk waits until the consumer has taken half
+    # of it, so the two threads do not hand over the GIL for every path.
+    results = queue.SimpleQueue()
+    room = threading.Event()
     slots = _background_walk_slots
     # Set when the consumer is done, even if it stopped iterating early.
     abandoned = threading.Event()
@@ -218,12 +222,15 @@ def iter_library_images_background(settings, should_stop, extensions=None):
         return abandoned.is_set() or should_stop()
 
     def send(item):
-        while not stopped():
-            try:
-                results.put(item, timeout=_BACKGROUND_POLL_SECONDS)
+        while results.qsize() >= _BACKGROUND_QUEUE_SIZE:
+            room.clear()
+            if results.qsize() < _BACKGROUND_QUEUE_SIZE:
+                break  # taken meanwhile
+            if stopped():
                 return
-            except queue.Full:
-                continue
+            room.wait(_BACKGROUND_POLL_SECONDS)
+        if not stopped():
+            results.put(item)
 
     def walk():
         try:
@@ -254,6 +261,8 @@ def iter_library_images_background(settings, should_stop, extensions=None):
                 item = results.get(timeout=_BACKGROUND_POLL_SECONDS)
             except queue.Empty:
                 continue
+            if not room.is_set() and results.qsize() <= _BACKGROUND_QUEUE_SIZE // 2:
+                room.set()
             if item is _WALK_DONE:
                 return
             if isinstance(item, _WalkError):
@@ -261,3 +270,4 @@ def iter_library_images_background(settings, should_stop, extensions=None):
             yield item
     finally:
         abandoned.set()
+        room.set()

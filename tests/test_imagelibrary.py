@@ -329,3 +329,24 @@ def test_background_walk_waits_for_a_free_slot(monkeypatch):
     slots.release()
     waiting.join(5)
     assert results.get("waiting") == ["/photo.jpg"]
+
+
+def test_background_walk_does_not_run_far_ahead_of_its_consumer(monkeypatch):
+    monkeypatch.setattr(imagelibrary, "_BACKGROUND_QUEUE_SIZE", 8)
+    produced = []
+
+    def listing(*_args):
+        for i in range(100):
+            produced.append(i)
+            yield str(i)
+
+    monkeypatch.setattr(imagelibrary, "iter_library_images", listing)
+    walk = iter_library_images_background(None, lambda: False)
+    consumed = 0
+    for _ in range(20):
+        next(walk)
+        consumed += 1
+        time.sleep(0.02)
+        # The queue holds at most 8 paths, plus the one being sent.
+        assert len(produced) <= consumed + 9
+    assert [int(p) for p in walk] == list(range(20, 100))
