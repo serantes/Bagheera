@@ -2317,13 +2317,14 @@ class DuplicateCache(QObject):
         doomed = [key for key, path in entries.items() if checked.is_gone(path)]
         unavailable = sum(1 for path in entries.values()
                           if path in checked.unavailable)
-        removed = 0
+        removed_keys = []
         if (doomed or corrupted) and self._lmdb_env and \
                 self._hash_db is not None:
             with QMutexLocker(self._db_lock):
                 with self._lmdb_env.begin(write=True) as txn:
                     for key in corrupted:
-                        removed += bool(txn.delete(key, db=self._hash_db))
+                        if txn.delete(key, db=self._hash_db):
+                            removed_keys.append(key)
                     for key in doomed:
                         value_bytes = txn.get(key, db=self._hash_db)
                         try:
@@ -2331,8 +2332,21 @@ class DuplicateCache(QObject):
                                 self._hash_entry_path(value_bytes) == entries[key]
                         except Exception:
                             same = True  # Corrupted since it was read
-                        if same:
-                            removed += bool(txn.delete(key, db=self._hash_db))
+                        if not same:
+                            continue
+                        try:
+                            # Keep the reverse index free of orphans.
+                            hash_str = bytes(value_bytes).decode(
+                                'utf-8').split('|', 1)[0]
+                            txn.delete(self._hash_str_to_bytes(hash_str), key,
+                                       db=self._hash_to_files_db)
+                        except (TypeError, ValueError, UnicodeDecodeError):
+                            pass
+                        if txn.delete(key, db=self._hash_db):
+                            removed_keys.append(key)
+        removed = len(removed_keys)
+        # The memory copy would still return the removed hashes.
+        self._forget_cached_keys(removed_keys)
         if removed:
             logger.info(f"Cleaned up {removed} stale hash entries "
                         "(files deleted externally)")
@@ -2340,6 +2354,20 @@ class DuplicateCache(QObject):
             logger.info("Kept %d hash entries of files in folders that are "
                         "not available (e.g. an unmounted drive)", unavailable)
         return removed
+
+    def _forget_cached_keys(self, keys):
+        """Drop the in-memory copies of some ``"<dev>-<inode hex>"`` entries."""
+        identities = set()
+        for key in keys:
+            try:
+                dev, inode_hex = bytes(key).decode('ascii').rsplit('-', 1)
+                identities.add((int(dev), bytes.fromhex(inode_hex)))
+            except (ValueError, UnicodeDecodeError):
+                continue
+        if identities:
+            with QWriteLocker(self._hash_cache_lock):
+                for identity in identities:
+                    self._hash_cache.pop(identity, None)
 
     def clean_stale_hashes(self, should_stop=None):
         """
