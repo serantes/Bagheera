@@ -32,7 +32,7 @@ import collections
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import lmdb
 from PIL import Image
 from PySide6.QtCore import (
@@ -328,6 +328,14 @@ class ScannerWorker(QRunnable):
                 self.semaphore.release()
 
 
+def _cache_removal_marker():
+    """Return the file asking to delete the cache files on the next start.
+
+    Built from CACHE_PATH when called, so it follows the cache location.
+    """
+    return CACHE_PATH + ".remove-on-start"
+
+
 def _apply_exif_orientation(image, orientation):
     """Apply an EXIF orientation to pixels not transformed by the image reader."""
     if orientation in (2, 5, 7):
@@ -587,6 +595,25 @@ class CacheWriter(QThread):
         self._condition_space_available.wakeAll()
         self._mutex.unlock()
 
+    @contextmanager
+    def held_empty(self):
+        """Discard the queued writes and keep new batches out while active.
+
+        Used to empty the databases: a batch written meanwhile would bring
+        old entries back.
+        """
+        self._mutex.lock()
+        try:
+            self._batch_mutex.lock()
+            self._queue.clear()
+            self._condition_space_available.wakeAll()
+        finally:
+            self._mutex.unlock()
+        try:
+            yield
+        finally:
+            self._batch_mutex.unlock()
+
     def invalidate_thumbnail(self, path, device_id, inode_key):
         """Discard pending writes and delete the persisted thumbnail tiers."""
         self._mutex.lock()
@@ -821,6 +848,7 @@ class ThumbnailCache(QObject):
         # Initialize LMDB environment
         cache_dir = Path(APP_DATA_DIR)
         cache_dir.mkdir(parents=True, exist_ok=True)
+        self._remove_cleared_cache_files()
 
         try:
             # map_size: 1024MB max database size
@@ -2000,20 +2028,62 @@ class ThumbnailCache(QObject):
         return removed
 
     def clear_cache(self):
-        """Clear both in-memory and LMDB cache."""
+        """Clear the in-memory and LMDB caches without closing LMDB.
+
+        Other threads may be reading the environment at any time (the region
+        index, the region thumbnail jobs, the scans): closing it under them is
+        a use after free inside the LMDB library. Every database is emptied
+        in one write transaction instead (readers keep their snapshot and the
+        database handles stay valid), and the files are deleted on the next
+        start, before the environment is opened, to give the disk space back.
+        """
         with self._write_lock():
             self._thumbnail_cache.clear()
             self._path_to_inode.clear()
             self._cache_bytes_size = 0
-
-        self.lmdb_close()
+        self._broken_cache.clear()
+        env = self._lmdb_env
+        if env is None:
+            return
+        writer = self._cache_writer
+        with writer.held_empty() if writer else nullcontext():
+            try:
+                self._empty_databases(env)
+            except lmdb.Error as e:
+                logger.error(f"Error clearing the LMDB cache: {e}")
+                return
         try:
-            if os.path.exists(CACHE_PATH):
+            Path(_cache_removal_marker()).touch()
+        except OSError as e:
+            logger.warning(f"Cannot schedule the removal of the cache files: {e}")
+        logger.info("LMDB cache cleared; its files are removed on the next start.")
+
+    @staticmethod
+    def _empty_databases(env):
+        """Empty every named database of an environment in one transaction."""
+        with env.begin(write=True) as txn:
+            names = [bytes(key) for key in txn.cursor().iternext(values=False)]
+            for name in names:
+                try:
+                    db = env.open_db(name, txn=txn, create=False)
+                except lmdb.IncompatibleError:
+                    txn.delete(name)  # A plain key of the main database.
+                    continue
+                txn.drop(db, delete=False)
+
+    @staticmethod
+    def _remove_cleared_cache_files():
+        """Delete the files of a cache cleared in the previous session."""
+        marker = _cache_removal_marker()
+        if not os.path.exists(marker):
+            return
+        try:
+            if os.path.isdir(CACHE_PATH):
                 shutil.rmtree(CACHE_PATH)
-            self.lmdb_open()
-            logger.info("LMDB cache cleared by removing directory.")
-        except Exception as e:
-            logger.error(f"Error clearing LMDB by removing directory: {e}")
+            os.remove(marker)
+            logger.info("Removed the files of the cleared thumbnail cache.")
+        except OSError as e:
+            logger.warning(f"Cannot remove the cleared cache files: {e}")
 
     def _batch_write_to_lmdb(self, batch):
         """Write a batch of thumbnails to LMDB in a single transaction."""
