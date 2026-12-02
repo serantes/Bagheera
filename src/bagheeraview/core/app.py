@@ -395,6 +395,9 @@ VIEW_MODE_TAG_KEYS = {
     "tags_object": "object_tags",
     "tags_landmark": "landmark_tags",
 }
+# Most timestamps remembered by MainWindow._get_group_info (one per distinct
+# second); the memo starts again when it grows beyond this.
+_DATE_GROUP_MEMO_MAX = 200000
 # Separator between the tags of a combination group name.
 TAG_GROUP_SEPARATOR = " + "
 # Sort key of the unclassified group: sorts after any tag combination.
@@ -5146,6 +5149,7 @@ class MainWindow(QMainWindow):
             self._path_to_model_index.clear()
             self._known_paths.clear()
             self._group_info_cache.clear()
+            self._date_group_memo = {}
             self._model_update_queue.clear()
             self._model_update_timer.stop()
             self.fs_watcher.clear_paths()
@@ -5535,28 +5539,45 @@ class MainWindow(QMainWindow):
             crit = (rating + 1) // 2 if rating is not None else 0
             mode = 'R'
         else:
-            # Date modes: use datetime object parts as hashable criteria
-            dt = datetime.fromtimestamp(int(mtime) if mtime else 0)
             if self.proxy_model.group_by_day:
-                crit = (dt.year, dt.month, dt.day)
                 mode = 'D'
             elif self.proxy_model.group_by_week:
-                crit = (dt.isocalendar().year, int(dt.strftime("%G%V")))
                 mode = 'W'
             elif self.proxy_model.group_by_month:
-                crit = (dt.year, dt.month)
                 mode = 'M'
             elif self.proxy_model.group_by_year:
-                crit = dt.year
                 mode = 'Y'
             else:
                 return (None, None)
+            # The filter asks for the group of every row on every pass while
+            # groups are collapsed: remember the result of each timestamp
+            # instead of converting the date again each time.
+            stamp = int(mtime) if mtime else 0
+            memo = getattr(self, "_date_group_memo", None)
+            if memo is None or len(memo) > _DATE_GROUP_MEMO_MAX:
+                memo = self._date_group_memo = {}
+            res = memo.get((mode, stamp))
+            if res is not None:
+                return res
+            # Date modes: use datetime object parts as hashable criteria
+            dt = datetime.fromtimestamp(stamp)
+            if mode == 'D':
+                crit = (dt.year, dt.month, dt.day)
+            elif mode == 'W':
+                crit = (dt.isocalendar().year, int(dt.strftime("%G%V")))
+            elif mode == 'M':
+                crit = (dt.year, dt.month)
+            else:
+                crit = dt.year
 
         # Shared cache by criteria ensures expensive formatting happens only once per
         # group
         shared_key = (crit, mode)
         if shared_key in self._group_info_cache:
-            return self._group_info_cache[shared_key]
+            res = self._group_info_cache[shared_key]
+            if mode in 'DWMY':
+                self._date_group_memo[(mode, stamp)] = res
+            return res
 
         # Perform actual calculation
         if mode == 'F':
@@ -5577,6 +5598,7 @@ class MainWindow(QMainWindow):
             else:  # Year
                 sk = dn = dt.strftime("%Y")
             res = (sk, dn)
+            self._date_group_memo[(mode, stamp)] = res
 
         self._group_info_cache[shared_key] = res
         return res
@@ -7275,6 +7297,7 @@ class MainWindow(QMainWindow):
 
         self.proxy_model.collapsed_groups.clear()
         self._group_info_cache.clear()
+        self._date_group_memo = {}
         self._tag_group_cache.clear()
 
         is_grouped = index > 0
