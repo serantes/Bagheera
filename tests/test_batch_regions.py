@@ -466,3 +466,31 @@ def test_updates_every_open_pane_for_changed_image(window, monkeypatch):
         update_status_bar=lambda: refreshed.append("status"))]
     dialog.save_detections("/a.jpg", [dict(face(), type="Pet")], [])
     assert refreshed == ["/a.jpg", "status", "/a.jpg"]
+
+
+def test_face_preview_applies_the_exif_orientation(qapp, tmp_path):
+    """The preview shown to name a face crops the oriented image.
+
+    Region coordinates are relative to the image as the viewer shows it;
+    cropping the stored pixels of a rotated photo showed another area.
+    """
+    from PIL import Image
+
+    # Displayed (oriented) image: 200x400 red with a green 40x40 face whose
+    # center is at (50, 100), i.e. x=0.25, y=0.25, w=0.2, h=0.1.
+    displayed = Image.new("RGB", (200, 400), (255, 0, 0))
+    displayed.paste((0, 255, 0), (30, 80, 70, 120))
+    # Orientation 6 displays the stored pixels rotated 90 degrees clockwise,
+    # so they are the displayed image rotated counterclockwise.
+    stored = displayed.rotate(90, expand=True)
+    exif = stored.getexif()
+    exif[0x0112] = 6
+    path = tmp_path / "portrait.jpg"
+    stored.save(path, exif=exif, quality=95)
+
+    preview = batchregions.face_preview_image(
+        str(path), {"x": 0.25, "y": 0.25, "w": 0.2, "h": 0.1})
+
+    assert (preview.width(), preview.height()) == (60, 60)
+    center = preview.pixelColor(30, 30)
+    assert center.green() > 200 and center.red() < 80

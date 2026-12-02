@@ -30,6 +30,37 @@ from . import xmpmanager
 logger = logging.getLogger(__name__)
 
 
+def face_preview_image(path, region):
+    """Return the area of an image around a detected face, for naming it.
+
+    The image is decoded with its EXIF orientation applied: region
+    coordinates are relative to the image as the viewer shows it, so the
+    stored pixels of a rotated photo would show another area.
+
+    Args:
+        path (str): Image path.
+        region (dict): The face (normalized center ``x``, ``y`` and size
+            ``w``, ``h``).
+
+    Returns:
+        QImage: The face with a margin of a quarter of its size per side.
+
+    Raises:
+        IOError: The image cannot be read.
+    """
+    reader = QImageReader(path)
+    reader.setAutoTransform(True)
+    image = reader.read()
+    if image.isNull():
+        raise IOError(reader.errorString())
+    width, height = image.width(), image.height()
+    x = max(0, int((region["x"] - region["w"] * 0.75) * width))
+    y = max(0, int((region["y"] - region["h"] * 0.75) * height))
+    w = min(width - x, int(region["w"] * 1.5 * width))
+    h = min(height - y, int(region["h"] * 1.5 * height))
+    return image.copy(x, y, w, h)
+
+
 class RegionDetectionThread(QThread):
     def __init__(self, controller, region_type, recognition_enabled, parent=None):
         super().__init__(parent)
@@ -372,17 +403,8 @@ class BatchRegionsDialog(QDialog):
     def ask_face_name(self, path, region, history, suggested):
         dialog = FaceNameDialog(self, history, suggested, self.main_win)
         dialog.setWindowTitle(f"{i18nc("@title:window", "Add Face")} - {os.path.basename(path)}")
-        reader = QImageReader(path)
-        image = reader.read()
-        if image.isNull():
-            raise IOError(reader.errorString())
-        width, height = image.width(), image.height()
-        x = max(0, int((region["x"] - region["w"] * 0.75) * width))
-        y = max(0, int((region["y"] - region["h"] * 0.75) * height))
-        w = min(width - x, int(region["w"] * 1.5 * width))
-        h = min(height - y, int(region["h"] * 1.5 * height))
         preview = QLabel()
-        preview.setPixmap(QPixmap.fromImage(image.copy(x, y, w, h)).scaled(
+        preview.setPixmap(QPixmap.fromImage(face_preview_image(path, region)).scaled(
             250, 250, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         dialog.layout().insertWidget(0, preview)
         if dialog.exec() == QDialog.Accepted:
