@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import struct
 import threading
 import time
@@ -13,7 +14,8 @@ from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core import app, filesystemwatcher, imagescanner, metadatamanager
+from bagheeraview.core import (
+    app, filesystemwatcher, imagescanner, imageviewer, metadatamanager)
 from bagheeraview.core.constants import (
     APP_CONFIG, IMAGE_DATA_ROLE, ITEM_TYPE_ROLE,
 )
@@ -23,6 +25,98 @@ from bagheeraview.core.i18n import i18nc
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+def test_filmstrip_reuses_file_identity_for_cache_lookup(qapp, tmp_path):
+    path = tmp_path / "photo.jpg"
+    path.touch()
+    st = path.stat()
+    cache = Mock()
+    cache.get_thumbnail.return_value = SimpleNamespace(image=QImage())
+    loader = imageviewer.FilmstripLoader(cache, [(0, str(path))], 128)
+    loader.start()
+    assert loader.wait(5000)
+    cache.get_thumbnail.assert_called_once_with(
+        str(path), 128, curr_mtime=st.st_mtime,
+        inode=st.st_ino, device_id=st.st_dev)
+
+
+def test_filmstrip_priority_tracks_changed_targets_without_losing_items():
+    rng = random.Random(12)
+    indices = rng.sample(range(3000), 300)
+    items = [(index, str(index)) for index in indices]
+    pending = imageviewer._FilmstripPriority(reversed(items))
+    remaining = set(indices)
+    while remaining:
+        target = rng.randrange(-100, 3100)
+        index, path = pending.pop_nearest(target)
+        assert path == str(index)
+        assert abs(index - target) == min(abs(item - target) for item in remaining)
+        remaining.remove(index)
+    assert pending.remaining == 0
+
+
+def test_filmstrip_loader_reprioritizes_after_current_read(qapp, tmp_path):
+    paths = [tmp_path / f"{index}.jpg" for index in range(10)]
+    for path in paths:
+        path.touch()
+    entered, release = threading.Event(), threading.Event()
+    seen = []
+
+    def get_thumbnail(path, *_args, **_kwargs):
+        seen.append(path)
+        if len(seen) == 1:
+            entered.set()
+            release.wait(5)
+        return SimpleNamespace(image=QImage())
+
+    cache = SimpleNamespace(get_thumbnail=get_thumbnail)
+    loader = imageviewer.FilmstripLoader(
+        cache, [(index, str(path)) for index, path in enumerate(paths)], 128)
+    loader.start()
+    try:
+        assert entered.wait(5)
+        loader.set_target_index(9)
+        release.set()
+        assert loader.wait(5000)
+        assert seen[:2] == [str(paths[0]), str(paths[9])]
+        assert set(seen) == {str(path) for path in paths}
+        assert loader.items == []
+    finally:
+        release.set()
+        loader.stop()
+
+
+def test_filmstrip_stop_abandons_blocked_stat_without_touching_cache(
+        qapp, tmp_path, monkeypatch):
+    path = str(tmp_path / "photo.jpg")
+    (tmp_path / "photo.jpg").touch()
+    entered, release, completed = (threading.Event() for _ in range(3))
+    original_stat = os.stat
+
+    def blocked_stat(name, *args, **kwargs):
+        if name == path:
+            entered.set()
+            release.wait(5)
+            completed.set()
+        return original_stat(name, *args, **kwargs)
+
+    monkeypatch.setattr(imageviewer.os, "stat", blocked_stat)
+    cache = Mock()
+    loader = imageviewer.FilmstripLoader(cache, [(0, path)], 128)
+    loader.start()
+    try:
+        assert entered.wait(5)
+        begin = time.monotonic()
+        loader.stop()
+        assert time.monotonic() - begin < 2
+        assert not loader.isRunning()
+        release.set()
+        assert completed.wait(5)
+        cache.get_thumbnail.assert_not_called()
+    finally:
+        release.set()
+        loader.stop()
 
 
 def test_generator_replaces_priority_without_losing_background_work():
@@ -71,7 +165,9 @@ def test_regeneration_restarts_active_background_work_after_invalidation(qapp):
     events = []
     generator = Mock(force_thumbnail_refresh=False)
     generator.isRunning.return_value = True
-    generator.stop.side_effect = lambda: events.append("stop")
+    # The old generation is not waited for (its results are ignored).
+    generator.stop.side_effect = lambda timeout_ms=None: events.append(
+        ("stop", timeout_ms))
     cache = Mock()
     cache.invalidate_path.side_effect = lambda path: events.append(("invalidate", path))
     restarted = Mock()
@@ -92,7 +188,7 @@ def test_regeneration_restarts_active_background_work_after_invalidation(qapp):
     app.MainWindow.regenerate_thumbnail(window, "changed")
 
     assert events == [
-        "stop", ("invalidate", "changed"),
+        ("stop", 0), ("invalidate", "changed"),
         ("start", ["changed", "other"], 128, False),
     ]
     restarted.prioritize.assert_called_once_with(["changed", "other"])
@@ -595,7 +691,7 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
         viewer = window.active_viewer
         assert not window.isVisible()
         if filmstrip_state != "visible":
-            assert viewer.filmstrip.count() == 0
+            assert viewer.filmstrip.model().rowCount() == 0
             if filmstrip_state == "after_generation":
                 release_first.set()
                 deadline = time.monotonic() + 10
@@ -604,26 +700,26 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
                     time.sleep(0.005)
                 assert not window.thumbnail_generator.isRunning()
             viewer.toggle_filmstrip()
-        assert viewer.filmstrip.count() == len(paths)
-        assert [viewer.filmstrip.item(i).data(Qt.UserRole)
-                for i in range(len(paths))] == paths
+        model = viewer.filmstrip.model()
+        assert model.rowCount() == len(paths)
+        assert [model.path(i) for i in range(len(paths))] == paths
 
         deadline = time.monotonic() + 0.3
         while time.monotonic() < deadline:
             qapp.processEvents()
             time.sleep(0.005)
-        assert viewer.filmstrip.item(10).data(Qt.UserRole + 1)
-        viewer.filmstrip.scrollToItem(viewer.filmstrip.item(len(paths) - 1))
+        assert model.is_loaded(10)
+        viewer.filmstrip.scrollTo(model.index(len(paths) - 1, 0))
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
             qapp.processEvents()
             time.sleep(0.005)
-            if viewer.filmstrip.visualItemRect(viewer.filmstrip.item(39)).intersects(
+            if viewer.filmstrip.visualRect(model.index(39, 0)).intersects(
                     viewer.filmstrip.viewport().rect()):
                 break
         visible = [
             paths[i] for i in range(len(paths))
-            if viewer.filmstrip.visualItemRect(viewer.filmstrip.item(i)).intersects(
+            if viewer.filmstrip.visualRect(model.index(i, 0)).intersects(
                 viewer.filmstrip.viewport().rect())]
         assert paths[-1] in visible
         deadline = time.monotonic() + 0.1
@@ -636,26 +732,22 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
         while time.monotonic() < deadline:
             qapp.processEvents()
             if (not window.thumbnail_generator.isRunning()
-                    and all(viewer.filmstrip.item(i).data(Qt.UserRole + 1)
-                            for i in range(len(paths)))):
+                    and all(model.is_loaded(i) for i in range(len(paths)))):
                 break
             time.sleep(0.005)
         if filmstrip_state != "after_generation":
             assert calls[1] in visible
         assert set(calls) == set(paths) - {cached_path}
-        assert all(viewer.filmstrip.item(i).data(Qt.UserRole + 1)
-                   for i in range(len(paths)))
+        assert all(model.is_loaded(i) for i in range(len(paths)))
         assert all(
-            viewer.filmstrip.item(i).icon().pixmap(16, 16).toImage()
+            model.icon(i).pixmap(16, 16).toImage()
             .pixelColor(8, 8) == Qt.red for i in range(len(paths)))
 
-        first_item = viewer.filmstrip.item(0)
-        first_item.setData(Qt.UserRole + 1, False)
+        model.discard_thumbnail(paths[0])
         viewer._on_filmstrip_thumb_loaded(0, paths[1], image)
-        assert not first_item.data(Qt.UserRole + 1)
+        assert not model.is_loaded(0)
         viewer.refresh_after_delete(paths[1:], 0)
-        assert [viewer.filmstrip.item(i).data(Qt.UserRole)
-                for i in range(len(paths) - 1)] == paths[1:]
+        assert [model.path(i) for i in range(len(paths) - 1)] == paths[1:]
     finally:
         release_first.set()
         if window is not None:

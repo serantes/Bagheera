@@ -6,13 +6,16 @@ closing the application).
 """
 import threading
 import time
+import os
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QRunnable, QThreadPool
+from PIL import Image
+from PySide6.QtCore import QMutex, QRunnable, QSemaphore, QThreadPool
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core import imagescanner
+from bagheeraview.core import duplicatecache, imagescanner, utils
 from bagheeraview.core.constants import APP_CONFIG
 
 
@@ -53,6 +56,146 @@ def stuck_worker(monkeypatch):
 def _stopped_within(thread, seconds):
     thread.join(seconds)
     return not thread.is_alive()
+
+
+def test_hash_workers_release_pool_when_io_is_blocked(
+        tmp_path, monkeypatch):
+    QApplication.instance() or QApplication([])
+    path = tmp_path / "photo.png"
+    Image.new("RGB", (16, 16)).save(path)
+    started, release, hashed = (threading.Event() for _ in range(3))
+    original_open = Image.open
+    original_hash = duplicatecache.imagehash.dhash
+
+    def blocked_open(*args, **kwargs):
+        started.set()
+        release.wait(5)
+        return original_open(*args, **kwargs)
+
+    def hash_image(image):
+        try:
+            return original_hash(image)
+        finally:
+            hashed.set()
+
+    monkeypatch.setattr(duplicatecache.PIL.Image, "open", blocked_open)
+    monkeypatch.setattr(duplicatecache.imagehash, "dhash", hash_image)
+    monkeypatch.setattr(utils, "_abandonable_slots", threading.BoundedSemaphore(1))
+    detector = SimpleNamespace(_is_running=True)
+    results, errors = {}, []
+    semaphore = QSemaphore()
+    pool = QThreadPool()
+    pool.setMaxThreadCount(2)
+    for _ in range(2):
+        pool.start(duplicatecache.HashWorker(
+            str(path), detector, results, QMutex(), semaphore, errors))
+    try:
+        assert started.wait(5)
+        detector._is_running = False
+        assert pool.waitForDone(2000)
+        assert semaphore.available() == 2
+        assert results == {}
+        assert errors == []
+        release.set()
+        assert hashed.wait(5)
+        assert results == {}
+    finally:
+        detector._is_running = False
+        release.set()
+        assert pool.waitForDone(5000)
+
+
+@pytest.mark.parametrize("blocked_call", ["open", "fstat"])
+def test_scanner_worker_releases_pool_during_blocked_image_open(
+        tmp_path, monkeypatch, blocked_call):
+    QApplication.instance() or QApplication([])
+    path = str(tmp_path / "image.jpg")
+    (tmp_path / "image.jpg").touch()
+    entered, release, closed = (threading.Event() for _ in range(3))
+    original_open, original_fstat, original_close = os.open, os.fstat, os.close
+    opened = []
+
+    def open_file(name, flags, *args, **kwargs):
+        if name != path:
+            return original_open(name, flags, *args, **kwargs)
+        if blocked_call == "open":
+            entered.set()
+            release.wait(5)
+        fd = original_open(name, flags, *args, **kwargs)
+        opened.append(fd)
+        return fd
+
+    def stat_file(fd):
+        if opened and fd == opened[0] and blocked_call == "fstat":
+            entered.set()
+            release.wait(5)
+        return original_fstat(fd)
+
+    def close_file(fd):
+        original_close(fd)
+        if opened and fd == opened[0]:
+            closed.set()
+
+    monkeypatch.setattr(imagescanner.os, "open", open_file)
+    monkeypatch.setattr(imagescanner.os, "fstat", stat_file)
+    monkeypatch.setattr(imagescanner.os, "close", close_file)
+    cache = Mock()
+    semaphore, pool = QSemaphore(), QThreadPool()
+    worker = imagescanner.ScannerWorker(cache, path, semaphore=semaphore)
+    worker.setAutoDelete(False)
+    pool.start(worker)
+    try:
+        assert entered.wait(2)
+        worker.shutdown()
+        assert pool.waitForDone(2000)
+        assert semaphore.available() == 1
+        assert worker.done and worker.result is None
+        cache.assert_not_called()
+        assert not cache.method_calls
+        assert not closed.is_set()
+        release.set()
+        assert closed.wait(2)
+        assert not cache.method_calls
+    finally:
+        release.set()
+        assert pool.waitForDone(5000)
+
+
+def test_cancel_after_scanner_fd_handoff_closes_the_descriptor(tmp_path, monkeypatch):
+    path = str(tmp_path / "image.jpg")
+    (tmp_path / "image.jpg").touch()
+    descriptors = []
+
+    def cancelled_after_handoff(_function, _should_stop, on_progress, **_kwargs):
+        fd = os.open(path, os.O_RDONLY)
+        descriptors.append(fd)
+        on_progress(fd, os.fstat(fd))
+        return False, None
+
+    monkeypatch.setattr(imagescanner, "call_abandonable", cancelled_after_handoff)
+    assert imagescanner._open_scan_image(path, lambda: False) is None
+    with pytest.raises(OSError):
+        os.fstat(descriptors[0])
+
+
+def test_hash_workers_wait_for_bounded_capacity(tmp_path, monkeypatch):
+    QApplication.instance() or QApplication([])
+    paths = [tmp_path / f"{number}.png" for number in range(2)]
+    for path in paths:
+        Image.new("RGB", (16, 16)).save(path)
+    monkeypatch.setattr(utils, "_abandonable_slots", threading.BoundedSemaphore(1))
+    detector = SimpleNamespace(_is_running=True)
+    results, errors = {}, []
+    mutex, semaphore = QMutex(), QSemaphore()
+    pool = QThreadPool()
+    pool.setMaxThreadCount(2)
+    for path in paths:
+        pool.start(duplicatecache.HashWorker(
+            str(path), detector, results, mutex, semaphore, errors))
+    assert pool.waitForDone(5000)
+    assert semaphore.available() == 2
+    assert set(results) == {str(path) for path in paths}
+    assert errors == []
 
 
 def test_image_scanner_stops_waiting_for_a_stuck_worker(stuck_worker):

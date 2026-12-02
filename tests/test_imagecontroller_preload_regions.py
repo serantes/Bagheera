@@ -87,3 +87,26 @@ def test_changed_file_regions_are_read_again(images, region_reads):
         assert (images[1], threading.main_thread()) in region_reads
     finally:
         controller.cleanup()
+
+
+def test_preloader_stop_does_not_wait_for_blocked_read(images, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def blocked_read(_path):
+        entered.set()
+        release.wait(5)
+        return QImage()
+
+    monkeypatch.setattr(imagecontroller, "read_image", blocked_read)
+    worker = imagecontroller.ImagePreloader()
+    worker.start()
+    try:
+        worker.request_load(images[0], 0)
+        assert entered.wait(5)
+        started = time.monotonic()
+        worker.stop()
+        assert time.monotonic() - started < 2
+        assert worker.isFinished()
+    finally:
+        release.set()
+        worker.stop()

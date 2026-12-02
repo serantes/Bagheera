@@ -43,7 +43,6 @@ from PySide6.QtCore import (
     QThreadPool, QFile, QUrl
 )
 from PySide6.QtGui import QImage, QImageReader, QImageIOHandler, QIcon, QTransform
-from PySide6.QtWidgets import QApplication
 
 from .constants import (
     APP_CONFIG, CACHE_PATH, CACHE_MAX_SIZE, CACHE_MAX_RAM_BYTES,
@@ -58,7 +57,8 @@ from .i18n import i18nc
 from .imageviewer import ImageViewer
 from .aliasui import stored_alias_index
 from .metadatamanager import load_common_metadata
-from .utils import call_abandonable, check_paths
+from .utils import (
+    call_abandonable, check_paths, linger, stop_thread, wait_for_thread)
 
 if HAVE_BAGHEERASEARCH_LIB:
     from bagheerasearch.core.app import build_search_request, parse_search_arguments
@@ -196,6 +196,44 @@ class ThreadPoolManager:
                     f"{self.default_thread_count}.")
 
 
+def _open_scan_image(path, should_stop):
+    """Open and stat an image without retaining the scanner on blocked I/O."""
+    transferred = threading.Event()
+    opened = []
+
+    def open_image(stopped, progress):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            stat_result = os.fstat(fd)
+            progress(fd, stat_result)
+            while not stopped() and not transferred.wait(0.1):
+                pass
+            if transferred.is_set():
+                fd = None
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    logger.exception("Could not close cancelled image read for %s", path)
+                    raise
+
+    def accept(fd, stat_result):
+        opened.append((fd, stat_result))
+        transferred.set()
+
+    try:
+        completed, _ = call_abandonable(
+            open_image, should_stop, on_progress=accept,
+            name="ScannerImageOpen", wait_for_slot=True)
+        if completed:
+            return opened.pop()
+        return None
+    finally:
+        if opened:
+            os.close(opened.pop()[0])
+
+
 class ScannerWorker(QRunnable):
     """
     Worker to process a single image in a thread pool.
@@ -233,8 +271,12 @@ class ScannerWorker(QRunnable):
                 return
 
             # Optimize: Open file once to reuse FD for stat and xattrs
-            fd = os.open(self.path, os.O_RDONLY)
-            stat_res = os.fstat(fd)
+            opened = _open_scan_image(self.path, lambda: self._is_cancelled)
+            if opened is None:
+                return
+            fd, stat_res = opened
+            if self._is_cancelled:
+                return
             curr_mtime = stat_res.st_mtime
             curr_inode = stat_res.st_ino
             curr_dev = stat_res.st_dev
@@ -926,24 +968,31 @@ class ThumbnailCache(QObject):
             logger.error(f"Failed to open LMDB cache: {e}")
             self._lmdb_env = None
 
-    def lmdb_close(self):
-        # Stop and wait for worker threads to ensure they are not accessing
-        # the LMDB environment while it's being closed.
-        if hasattr(self, '_cache_writer') and self._cache_writer:
-            self._cache_writer.stop()
-            while self._cache_writer.isRunning():
-                if QApplication.instance():  # Check if QApplication is still valid
-                    QApplication.processEvents()  # Keep UI responsive
-                QThread.msleep(50)
-            self._cache_writer = None
+    def lmdb_close(self, timeout_ms=None):
+        """Stop the cache threads and close the LMDB environment.
 
-        if hasattr(self, '_cache_loader') and self._cache_loader:
-            self._cache_loader.stop()
-            while self._cache_loader.isRunning():
-                if QApplication.instance():  # Check if QApplication is still valid
-                    QApplication.processEvents()  # Keep UI responsive
-                QThread.msleep(50)
-            self._cache_loader = None
+        The writer drains its queue before ending. Each thread is waited for
+        at most ``timeout_ms`` (unbounded when None), with the interface
+        responsive. When one is still running afterwards it may be using the
+        environment: it is left to finish on its own (see utils.linger) and
+        the environment is not closed.
+
+        Returns:
+            bool: Whether the environment was closed.
+        """
+        for name in ("_cache_writer", "_cache_loader"):
+            thread = getattr(self, name, None)
+            if not thread:
+                continue
+            thread.stop()
+            if timeout_ms is None:
+                wait_for_thread(thread, 2 ** 31 - 1)
+            elif not wait_for_thread(thread, timeout_ms):
+                logger.warning("%s still running; the thumbnail cache is "
+                               "left open", thread.objectName() or name)
+                linger(thread)
+                return False
+            setattr(self, name, None)
         self._loading_set.clear()
         self._futures.clear()
 
@@ -955,6 +1004,7 @@ class ThumbnailCache(QObject):
         if hasattr(self, '_lmdb_env') and self._lmdb_env:
             self._lmdb_env.close()
             self._lmdb_env = None
+        return True
 
     def __del__(self):
         self.lmdb_close()
@@ -2554,9 +2604,8 @@ class CacheCleaner(QThread):
         self._is_running = False
 
     def stop(self):
-        """Signals the thread to stop."""
-        self.request_stop()
-        self.wait()
+        """Signals the thread to stop and waits for it, for a bounded time."""
+        stop_thread(self)
 
     def _stopped(self):
         return not self._is_running
@@ -2659,8 +2708,8 @@ class ThumbnailGenerator(QThread):
         finally:
             self._queue_mutex.unlock()
 
-    def stop(self):
-        """Stops the worker thread gracefully."""
+    def request_stop(self):
+        """Ask the generation to stop, without waiting for it."""
         self._abort = True
         self._queue_mutex.lock()
         self._accepting = False
@@ -2669,7 +2718,13 @@ class ThumbnailGenerator(QThread):
         for worker in self._workers:
             worker.shutdown()
         self._workers_mutex.unlock()
-        self.wait()
+
+    def stop(self, timeout_ms=None):
+        """Stop the generation and wait for it, for a bounded time."""
+        if timeout_ms is None:
+            stop_thread(self)
+        else:
+            stop_thread(self, timeout_ms=timeout_ms)
 
     def run(self):
         """
@@ -3347,9 +3402,8 @@ class ImageScanner(QThread):
         self.finished_scan.emit(self.count)
 
     def stop(self):
-        """Stop the scan and wait for the thread (see request_stop)."""
-        self.request_stop()
-        self.wait()
+        """Stop the scan and wait for the thread, for a bounded time."""
+        stop_thread(self)
 
     def request_stop(self):
         """Ask the scan to stop, without waiting for the thread.

@@ -13,10 +13,11 @@ import subprocess
 import json
 import logging
 import uuid
+from bisect import bisect_left
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QScrollArea, QLabel, QHBoxLayout, QListWidget,
-    QListWidgetItem, QAbstractItemView, QMenu, QInputDialog, QDialog, QDialogButtonBox,
+    QWidget, QVBoxLayout, QScrollArea, QLabel, QHBoxLayout, QListView,
+    QAbstractItemView, QMenu, QInputDialog, QDialog, QDialogButtonBox,
     QGridLayout, QApplication, QMessageBox, QLineEdit, QFileDialog, QStyle
 )
 from PySide6.QtGui import (
@@ -26,7 +27,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtCore import (
     Signal, QPoint, QSize, Qt, QMimeData, QUrl, QTimer, QEvent, QRect, Slot, QRectF,
-    QThread, QObject
+    QThread, QObject, QIdentityProxyModel, QStringListModel
 )
 
 from .constants import (
@@ -41,7 +42,7 @@ from .constants import (
 from .i18n import i18nc
 from .imagecontroller import ImageController
 from .widgets import FaceNameInputWidget, TagSelectorDialog
-from .utils import PowerManager
+from .utils import AbandonableWorker, PowerManager, stop_thread
 from .propertiesdialog import PropertiesDialog
 from .personrecognition import (
     PersonRecognitionDB, extract_face_encoding, update_person_recognition_for_region)
@@ -212,6 +213,39 @@ class FaceNameDialog(QDialog):
         return current_name, history, False
 
 
+class _FilmstripPriority:
+    """Choose the closest pending index without repeatedly sorting the list."""
+
+    def __init__(self, items):
+        self._items = sorted(items, key=lambda item: item[0])
+        self._indices = [item[0] for item in self._items]
+        self._right = list(range(len(self._items) + 1))
+        self._left = list(range(len(self._items) + 1))
+        self.remaining = len(self._items)
+
+    @staticmethod
+    def _root(parents, index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    def pop_nearest(self, target):
+        split = bisect_left(self._indices, target)
+        right = self._root(self._right, split)
+        left = self._root(self._left, split) - 1
+        if right == len(self._items):
+            selected = left
+        elif left < 0 or self._indices[right] - target <= target - self._indices[left]:
+            selected = right
+        else:
+            selected = left
+        self._right[selected] = self._root(self._right, selected + 1)
+        self._left[selected + 1] = self._root(self._left, selected)
+        self.remaining -= 1
+        return self._items[selected]
+
+
 class FilmstripLoader(QThread):
     """Thread to load filmstrip thumbnails asynchronously."""
     thumbnail_loaded = Signal(int, str, QImage)
@@ -224,40 +258,47 @@ class FilmstripLoader(QThread):
         self.icon_size = icon_size
         self.target_index = 0
         self._abort = False
-        self._sort_needed = True
 
     def set_target_index(self, index):
-        if self.target_index != index:
-            self.target_index = index
-            self._sort_needed = True
+        self.target_index = index
 
     def run(self):
         self.setPriority(QThread.IdlePriority)
-        while self.items:
-            if self._abort:
-                return
+        if self._abort or not self.items:
+            return
+        pending = _FilmstripPriority(self.items)
+        self.items = []
+        try:
+            io_worker = AbandonableWorker("FilmstripStat")
+        except RuntimeError:
+            logger.exception("Could not start filmstrip thumbnail loader")
+            return
+        try:
+            while pending.remaining:
+                if self._abort:
+                    return
+                index, path = pending.pop_nearest(self.target_index)
+                self.msleep(1)
+                try:
+                    completed, st = io_worker.call(
+                        os.stat, (path,), lambda: self._abort)
+                    if not completed:
+                        return
+                    res = self.cache.get_thumbnail(
+                        path, self.icon_size, curr_mtime=st.st_mtime,
+                        inode=st.st_ino, device_id=st.st_dev)
+                    if not self._abort and res.image and not res.image.isNull():
+                        self.thumbnail_loaded.emit(index, path, res.image)
+                except Exception:
+                    logger.exception("Could not load filmstrip thumbnail for %s", path)
+        finally:
+            io_worker.close()
 
-            if self._sort_needed:
-                # Pick the item closest to the target index (visible area)
-                # Sorting descending allows O(1) pop from end
-                self.items.sort(
-                    key=lambda x: abs(x[0] - self.target_index), reverse=True)
-                self._sort_needed = False
-
-            index, path = self.items.pop()
-
-            # Small sleep to prevent UI freezing during heavy IO bursts
-            self.msleep(1)
-            try:
-                res = self.cache.get_thumbnail(path, self.icon_size)
-                if res.image and not res.image.isNull():
-                    self.thumbnail_loaded.emit(index, path, res.image)
-            except Exception:
-                logger.exception("Could not load filmstrip thumbnail for %s", path)
+    def request_stop(self):
+        self._abort = True
 
     def stop(self):
-        self._abort = True
-        self.wait()
+        stop_thread(self)
 
 
 class FastTagManager:
@@ -402,13 +443,152 @@ class FastTagMenu(QMenu):
         super().keyPressEvent(event)
 
 
-class FilmStripWidget(QListWidget):
+FILMSTRIP_PATH_ROLE = Qt.UserRole
+FILMSTRIP_LOADED_ROLE = Qt.UserRole + 1
+
+
+class FilmstripModel(QIdentityProxyModel):
+    """Paths of the filmstrip with their loaded thumbnails.
+
+    No object is created per image, and the rows are counted by a C++
+    QStringListModel: views ask the row count for every row while laying
+    them out, and answering from Python made a large folder take seconds.
+    Python only answers ``data`` for the rows painted. Thumbnails are kept
+    by path, so a path shown in several rows or kept across a rebuild shares
+    its icon.
+    """
+
+    def __init__(self, fallback_icon, parent=None):
+        super().__init__(parent)
+        self._source = QStringListModel(self)
+        self.setSourceModel(self._source)
+        self.paths = []
+        self._rows = {}
+        self._icons = {}
+        self._fallback_icon = fallback_icon
+        self._size_hint = QSize()
+
+    def set_size_hint(self, size):
+        self._size_hint = QSize(size)
+
+    def data(self, index, role=Qt.DisplayRole):
+        row = index.row()
+        if not index.isValid() or not 0 <= row < len(self.paths):
+            return None
+        if role == Qt.DecorationRole:
+            return self._icons.get(self.paths[row], self._fallback_icon)
+        if role == FILMSTRIP_PATH_ROLE:
+            return self.paths[row]
+        if role == FILMSTRIP_LOADED_ROLE:
+            return self.paths[row] in self._icons
+        if role == Qt.SizeHintRole:
+            return self._size_hint
+        return None
+
+    def flags(self, index):
+        if not index.isValid():
+            return Qt.NoItemFlags
+        return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled
+
+    def _index_rows(self):
+        # Paths are normally unique: map each one to its row in C speed and
+        # only build row lists when a path is repeated.
+        rows = dict(zip(self.paths, range(len(self.paths))))
+        if len(rows) != len(self.paths):
+            rows = {}
+            for row, path in enumerate(self.paths):
+                rows.setdefault(path, []).append(row)
+        self._rows = rows
+
+    def _rows_of(self, path):
+        rows = self._rows.get(path)
+        if rows is None:
+            return ()
+        return (rows,) if isinstance(rows, int) else rows
+
+    def set_paths(self, paths):
+        """Show ``paths``, keeping the thumbnails of the paths still shown."""
+        paths = list(paths)
+        if paths == self.paths:
+            return
+        start = len(self.paths)
+        if start and paths[:start] == self.paths:
+            # Appended paths (a folder still being listed): insert the new
+            # rows so the view keeps its position.
+            self.paths = paths
+            rows = self._rows
+            for row in range(start, len(paths)):
+                path = paths[row]
+                existing = rows.get(path)
+                if existing is None:
+                    rows[path] = row
+                elif isinstance(existing, int):
+                    rows[path] = [existing, row]
+                else:
+                    existing.append(row)
+            source = self._source
+            source.insertRows(start, len(paths) - start)
+            for row in range(start, len(paths)):
+                source.setData(source.index(row), paths[row])
+            return
+        self.paths = paths
+        self._index_rows()
+        self._icons = {path: icon for path, icon in self._icons.items()
+                       if path in self._rows}
+        self._source.setStringList(paths)
+
+    def path(self, row):
+        return self.paths[row] if 0 <= row < len(self.paths) else None
+
+    def is_loaded(self, row):
+        path = self.path(row)
+        return path is not None and path in self._icons
+
+    def icon(self, row):
+        path = self.path(row)
+        return None if path is None else self._icons.get(path, self._fallback_icon)
+
+    def unloaded_rows(self):
+        """Return ``(row, path)`` for the rows still showing the fallback."""
+        icons = self._icons
+        if not icons:
+            return list(enumerate(self.paths))
+        return [(row, path) for row, path in enumerate(self.paths)
+                if path not in icons]
+
+    def has_path(self, path):
+        return path in self._rows
+
+    def set_thumbnail(self, path, image):
+        """Show ``image`` in every row of ``path``."""
+        rows = self._rows_of(path)
+        if not rows:
+            return
+        self._icons[path] = QIcon(QPixmap.fromImage(image))
+        roles = [Qt.DecorationRole, FILMSTRIP_LOADED_ROLE]
+        for row in rows:
+            index = self.index(row, 0)
+            self.dataChanged.emit(index, index, roles)
+
+    def discard_thumbnail(self, path):
+        """Forget the thumbnail of ``path`` so it is loaded again."""
+        if self._icons.pop(path, None) is None:
+            return
+        for row in self._rows_of(path):
+            index = self.index(row, 0)
+            self.dataChanged.emit(
+                index, index, [Qt.DecorationRole, FILMSTRIP_LOADED_ROLE])
+
+
+class FilmStripWidget(QListView):
     """
     A horizontal, scrollable list of thumbnails for image navigation.
 
     This widget displays thumbnails for all images in the current list,
     allowing the user to quickly jump to an image by clicking its thumbnail.
-    It also supports dragging files out of the application.
+    It also supports dragging files out of the application. The rows come
+    from a FilmstripModel and all have the same size, so the view lays out
+    and paints only what is visible, whatever the number of images.
     """
     viewport_changed = Signal()
 
@@ -422,6 +602,13 @@ class FilmStripWidget(QListWidget):
         """
         super().__init__(parent)
         self.viewer = viewer
+        fallback_icon = QIcon.fromTheme(
+            "image-x-generic", self.style().standardIcon(QStyle.SP_FileIcon))
+        self.setModel(FilmstripModel(fallback_icon, self))
+        self.setUniformItemSizes(True)
+        self.setMovement(QListView.Static)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setDragEnabled(True)
         self.horizontalScrollBar().valueChanged.connect(
             lambda _value: self.viewport_changed.emit())
@@ -445,13 +632,12 @@ class FilmStripWidget(QListWidget):
         """
         Initiates a drag-and-drop operation for the selected image(s).
         """
-        items = self.selectedItems()
-        if not items:
+        rows = self._selected_rows()
+        if not rows:
             return
 
         urls = []
-        for item in items:
-            row = self.row(item)
+        for row in rows:
             if self.controller and 0 <= row < len(self.controller.image_list):
                 path = self.controller.image_list[row]
                 urls.append(QUrl.fromLocalFile(path))
@@ -464,22 +650,30 @@ class FilmStripWidget(QListWidget):
         mime_data.setUrls(urls)
         drag.setMimeData(mime_data)
 
-        icon = items[0].icon()
-        if not icon.isNull():
+        icon = self.model().icon(rows[0])
+        if icon is not None and not icon.isNull():
             pixmap = icon.pixmap(64, 64)
             drag.setPixmap(pixmap)
             drag.setHotSpot(QPoint(pixmap.width() // 2, pixmap.height() // 2))
 
         drag.exec(Qt.CopyAction)
 
+    def setIconSize(self, size):
+        """Sets the icon size, which is also the size of every row."""
+        super().setIconSize(size)
+        self.model().set_size_hint(size)
+
+    def _selected_rows(self):
+        return sorted(index.row() for index in self.selectedIndexes())
+
     def _get_selected_paths(self):
         """Helper to get paths of all selected items."""
-        return [item.data(Qt.UserRole)
-                for item in self.selectedItems() if item.data(Qt.UserRole)]
+        model = self.model()
+        return [path for path in map(model.path, self._selected_rows()) if path]
 
     def contextMenuEvent(self, event):
         """Shows a context menu for the selected items."""
-        selected_items = self.selectedItems()
+        selected_items = self._selected_rows()
         if not selected_items:
             return
 
@@ -1769,7 +1963,6 @@ class ImageViewer(QWidget):
         self.crop_mode = False
         self._wheel_scroll_accumulator = 0
         self.filmstrip_loader = None
-        self._filmstrip_items = {}
         if self.cache:
             self.cache.thumbnail_loaded.connect(self._on_filmstrip_cache_loaded)
 
@@ -1809,7 +2002,7 @@ class ImageViewer(QWidget):
 
         self.filmstrip = FilmStripWidget(self)
         self.filmstrip.setSpacing(2)
-        self.filmstrip.itemClicked.connect(self.on_filmstrip_clicked)
+        self.filmstrip.clicked.connect(self.on_filmstrip_clicked)
 
         self.status_bar_container = QWidget()
         self.status_bar_container.setStyleSheet("background-color: #222; color: #aaa; "
@@ -1834,8 +2027,8 @@ class ImageViewer(QWidget):
             center_layout.addWidget(self.status_bar_container)
 
             self.filmstrip.setFixedWidth(120)
-            self.filmstrip.setViewMode(QListWidget.IconMode)
-            self.filmstrip.setFlow(QListWidget.TopToBottom)
+            self.filmstrip.setViewMode(QListView.ListMode)
+            self.filmstrip.setFlow(QListView.TopToBottom)
             self.filmstrip.setWrapping(False)
             self.filmstrip.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             self.filmstrip.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -1843,9 +2036,9 @@ class ImageViewer(QWidget):
 
             border_side = "border-right" if filmstrip_position == 'left' \
                 else "border-left"
-            self.filmstrip.setStyleSheet(f"QListWidget {{ background-color: #222; "
+            self.filmstrip.setStyleSheet(f"QListView {{ background-color: #222; "
                                          f"{border_side}: 1px solid #444; }} "
-                                         "QListWidget::item:selected "
+                                         "QListView::item:selected "
                                          "{ background-color: #3498db; }")
 
             if filmstrip_position == 'left':
@@ -1856,8 +2049,8 @@ class ImageViewer(QWidget):
                 self.layout.addWidget(self.filmstrip)
         else:
             self.filmstrip.setFixedHeight(100)
-            self.filmstrip.setViewMode(QListWidget.IconMode)
-            self.filmstrip.setFlow(QListWidget.LeftToRight)
+            self.filmstrip.setViewMode(QListView.ListMode)
+            self.filmstrip.setFlow(QListView.LeftToRight)
             self.filmstrip.setWrapping(False)
             self.filmstrip.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self.filmstrip.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -1865,9 +2058,9 @@ class ImageViewer(QWidget):
 
             border_side = "border-top" if filmstrip_position == 'bottom' \
                 else "border-bottom"
-            self.filmstrip.setStyleSheet(f"QListWidget {{ background-color: #222; "
+            self.filmstrip.setStyleSheet(f"QListView {{ background-color: #222; "
                                          f"{border_side}: 1px solid #444; }} "
-                                         "QListWidget::item:selected "
+                                         "QListView::item:selected "
                                          "{ background-color: #3498db; }")
 
             if filmstrip_position == 'top':
@@ -2198,89 +2391,30 @@ class ImageViewer(QWidget):
 
     def populate_filmstrip(self):
         """
-        Populates the filmstrip widget with thumbnails from the image list.
+        Populates the filmstrip with the controller's image list.
 
-        Optimized to update the existing list if possible, rather than
-        rebuilding it entirely.
+        The model only copies the path list: rows are not objects, so a
+        large folder is shown at once. Thumbnails already loaded for the
+        paths still listed are kept, and a background loader fetches the
+        others, the closest to the current image first.
         """
         if self.filmstrip.isHidden():
             return
 
-        # --- OPTIMIZATION ---
-        # Check if the filmstrip content is already in sync with the controller's list.
-        # If so, just update the selection and avoid a full rebuild.
+        model = self.filmstrip.model()
         new_list = self.controller.image_list
-        if self.filmstrip.count() == len(new_list):
-            is_synced = True
-            # This check is fast enough for typical filmstrip sizes.
-            for i in range(len(new_list)):
-                # Assuming UserRole stores the path
-                if self.filmstrip.item(i).data(Qt.UserRole) != new_list[i]:
-                    is_synced = False
-                    break
-            if is_synced:
-                self.sync_filmstrip_selection(self.controller.index)
-                return
-        # --- END OPTIMIZATION ---
+        if model.paths == new_list:
+            self.sync_filmstrip_selection(self.controller.index)
+            return
 
         if self.filmstrip_loader and self.filmstrip_loader.isRunning():
-            self.filmstrip_loader.stop()
+            # Not waited for: what it still loads is checked against the
+            # path of its row (see _on_filmstrip_thumb_loaded).
+            stop_thread(self.filmstrip_loader, timeout_ms=0)
 
-        current_count = self.filmstrip.count()
-        fallback_icon = QIcon.fromTheme(
-            "image-x-generic", self.style().standardIcon(QStyle.SP_FileIcon))
+        model.set_paths(new_list)
 
-        # Check if we can perform an incremental update (append)
-        can_append = True
-        if current_count > len(new_list):
-            can_append = False
-        else:
-            for i in range(current_count):
-                item = self.filmstrip.item(i)
-                if item.data(Qt.UserRole) != new_list[i]:
-                    can_append = False
-                    break
-
-        if can_append:
-            # Append only new items
-            for i in range(current_count, len(new_list)):
-                path = new_list[i]
-                item = QListWidgetItem(fallback_icon, "")
-                item.setData(Qt.UserRole, path)
-                item.setSizeHint(self.filmstrip.iconSize())
-                self.filmstrip.addItem(item)
-        else:
-            # Smart rebuild: reuse items to preserve icons/loaded state
-            existing_items = {}
-            # Remove from end to beginning to avoid index shifting overhead
-            for i in range(self.filmstrip.count() - 1, -1, -1):
-                item = self.filmstrip.takeItem(i)
-                existing_items[item.data(Qt.UserRole)] = item
-
-            for path in new_list:
-                if path in existing_items:
-                    item = existing_items.pop(path)
-                else:
-                    item = QListWidgetItem(fallback_icon, "")
-                    item.setData(Qt.UserRole, path)
-                    item.setSizeHint(self.filmstrip.iconSize())
-                self.filmstrip.addItem(item)
-
-        self._filmstrip_items = {}
-        for i in range(self.filmstrip.count()):
-            item = self.filmstrip.item(i)
-            self._filmstrip_items.setdefault(item.data(Qt.UserRole), []).append(item)
-
-        # Determine which items need thumbnail loading
-        items_to_load = []
-        LOADED_ROLE = Qt.UserRole + 1
-
-        for i in range(self.filmstrip.count()):
-            item = self.filmstrip.item(i)
-            if not item.data(LOADED_ROLE):
-                path = item.data(Qt.UserRole)
-                items_to_load.append((i, path))
-
+        items_to_load = model.unloaded_rows()
         if items_to_load:
             self.filmstrip_loader = FilmstripLoader(
                 self.cache, items_to_load, self.filmstrip.iconSize().width())
@@ -2290,33 +2424,27 @@ class ImageViewer(QWidget):
             self.filmstrip_loader.start()
 
         self.filmstrip.viewport_changed.emit()
-        # Defer selection sync to ensure the list widget has updated its layout
+        # Defer selection sync to ensure the view has updated its layout
         # and bounds, fixing issues where the wrong item seems selected or scrolled to.
         QTimer.singleShot(
             0, lambda: self.sync_filmstrip_selection(self.controller.index))
 
     @Slot(int, str, QImage)
     def _on_filmstrip_thumb_loaded(self, index, path, image):
-        """Updates the filmstrip item icon once the thumbnail is loaded."""
-        if 0 <= index < self.filmstrip.count():
-            item = self.filmstrip.item(index)
-            if item.data(Qt.UserRole) == path and not item.data(Qt.UserRole + 1):
-                self._set_filmstrip_thumbnail(item, image)
+        """Shows a thumbnail loaded in the background in the filmstrip."""
+        model = self.filmstrip.model()
+        if model.path(index) == path and not model.is_loaded(index):
+            model.set_thumbnail(path, image)
 
     @Slot(str, int)
     def _on_filmstrip_cache_loaded(self, path, _size):
-        items = self._filmstrip_items.get(path)
-        if not items:
+        model = self.filmstrip.model()
+        if not model.has_path(path):
             return
         result = self.cache.get_thumbnail(
             path, self.filmstrip.iconSize().width(), async_load=True)
         if result.image and not result.image.isNull():
-            for item in items:
-                self._set_filmstrip_thumbnail(item, result.image)
-
-    def _set_filmstrip_thumbnail(self, item, image):
-        item.setIcon(QIcon(QPixmap.fromImage(image)))
-        item.setData(Qt.UserRole + 1, True)
+            model.set_thumbnail(path, result.image)
 
     def visible_filmstrip_paths(self):
         """Return the filmstrip items intersecting its viewport."""
@@ -2331,7 +2459,7 @@ class ImageViewer(QWidget):
             for x in list(range(0, width, 32)) + [width - 1]:
                 index = self.filmstrip.indexAt(QPoint(x, y))
                 if index.isValid():
-                    paths[index.row()] = index.data(Qt.UserRole)
+                    paths[index.row()] = index.data(FILMSTRIP_PATH_ROLE)
         return [paths[row] for row in sorted(paths) if paths[row]]
 
     def sync_filmstrip_selection(self, index):
@@ -2342,25 +2470,24 @@ class ImageViewer(QWidget):
         """
         if not self.filmstrip:
             return
-        if self.filmstrip.count() == 0:
-            return
-        if 0 <= index < self.filmstrip.count():
-            item = self.filmstrip.item(index)
-            self.filmstrip.setCurrentItem(item)
-            self.filmstrip.scrollToItem(item, QAbstractItemView.PositionAtCenter)
+        model = self.filmstrip.model()
+        if 0 <= index < model.rowCount():
+            model_index = model.index(index, 0)
+            self.filmstrip.setCurrentIndex(model_index)
+            self.filmstrip.scrollTo(model_index, QAbstractItemView.PositionAtCenter)
 
             # Update loader priority if running
             if self.filmstrip_loader and self.filmstrip_loader.isRunning():
                 self.filmstrip_loader.set_target_index(index)
 
-    def on_filmstrip_clicked(self, item):
+    def on_filmstrip_clicked(self, model_index):
         """
         Slot that handles clicks on a filmstrip item.
 
         Args:
-            item (QListWidgetItem): The clicked list widget item.
+            model_index (QModelIndex): The clicked row.
         """
-        idx = self.filmstrip.row(item)
+        idx = model_index.row()
         if idx != self.controller.index:
             self.controller.index = idx
             self.index_changed.emit(self.controller.index)

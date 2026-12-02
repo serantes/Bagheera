@@ -15,17 +15,20 @@ import threading
 import logging
 import math
 from PySide6.QtCore import QThread, Signal, QMutex, QWaitCondition, QObject, Qt, QSize
+from .utils import call_abandonable, stop_thread
 from PySide6.QtGui import QImage, QImageReader, QPixmap, QTransform
 from .xmpmanager import XmpManager
 from .regionutils import oriented_pil_image, resolve_region_tag
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, AVAILABLE_BODY_ENGINES,
     MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_PATH,
-    MEDIAPIPE_OBJECT_MODEL_URL, RATING_XATTR_NAME, XATTR_NAME,
+    MEDIAPIPE_OBJECT_MODEL_URL, MEDIAPIPE_FACE_MODEL_SHA256,
+    MEDIAPIPE_OBJECT_MODEL_SHA256, RATING_XATTR_NAME, XATTR_NAME,
     _load_face_recognition
 )
 from .i18n import i18nc
 from .metadatamanager import XattrManager, load_common_metadata
+from .modeldownload import ModelOperationCancelled, model_is_valid_cancellable
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +38,34 @@ _face_recognition_module = None
 _mediapipe_module = None
 _mp_python = None
 _mp_vision = None
+
+
+class DetectionCancelled(Exception):
+    """Region detection was cancelled before it could finish."""
+
+
+def _check_detection_stop(should_stop):
+    if should_stop is not None and should_stop():
+        raise DetectionCancelled()
+
+
+def _read_detection_image(loader, path, should_stop):
+    if should_stop is None:
+        return loader(path)
+    completed, image = call_abandonable(
+        lambda _stopped, _progress: loader(path), should_stop,
+        name="DetectionImageRead", wait_for_slot=True)
+    if not completed:
+        raise DetectionCancelled()
+    _check_detection_stop(should_stop)
+    return image
+
+
+def _validate_detection_model(path, digest, should_stop):
+    try:
+        return model_is_valid_cancellable(path, digest, should_stop)
+    except ModelOperationCancelled as error:
+        raise DetectionCancelled() from error
 
 
 def read_image(path):
@@ -206,13 +237,16 @@ class ImagePreloader(QThread):
         self.condition.wakeOne()
         self.mutex.unlock()
 
-    def stop(self):
-        """Stops the worker thread gracefully."""
+    def request_stop(self):
+        """Ask the worker thread to stop, without waiting for it."""
         self.mutex.lock()
         self._stop_flag = True
         self.condition.wakeOne()
         self.mutex.unlock()
-        self.wait()
+
+    def stop(self):
+        """Stops the worker thread, waiting for it for a bounded time."""
+        stop_thread(self)
 
     def run(self):
         """
@@ -237,19 +271,23 @@ class ImagePreloader(QThread):
             self.current_processing_path = path
             self.mutex.unlock()
 
-            # Ensure file exists before trying to read
-            if path and os.path.exists(path):
-                try:
+            if path:
+                def load(stopped, _progress):
+                    if stopped() or not os.path.exists(path):
+                        return None
                     img = read_image(path)
-                    if not img.isNull():
-                        # The stamp is read first: a change made while the
-                        # metadata is read leaves it older than the file's.
-                        ctime = _ctime(path)
-                        # Load tags and rating here to avoid re-reading in main thread
-                        res = load_common_metadata(path)
-                        regions = XmpManager.load_regions(path)
-                        self.image_ready.emit(idx, path, img, res.tags,
-                                              res.rating, regions, ctime)
+                    if img.isNull() or stopped():
+                        return None
+                    ctime = _ctime(path)
+                    res = load_common_metadata(path)
+                    regions = XmpManager.load_regions(path)
+                    return img, res.tags, res.rating, regions, ctime
+
+                try:
+                    completed, result = call_abandonable(
+                        load, lambda: self._stop_flag, name="ImagePreload")
+                    if completed and result is not None:
+                        self.image_ready.emit(idx, path, *result)
                 except Exception as e:
                     logger.warning(f"ImagePreloader failed to load {path}: {e}")
 
@@ -671,7 +709,7 @@ class ImageController(QObject):
         }
         return self._clamp_and_validate_region(new_region)
 
-    def _detect_faces_face_recognition(self, path, strict=False):
+    def _detect_faces_face_recognition(self, path, strict=False, should_stop=None):
         """Detects faces using the 'face_recognition' library."""
         try:
             face_recognition = _get_face_recognition()
@@ -683,9 +721,10 @@ class ImageController(QObject):
 
         new_faces = []
         try:
-            image = load_oriented_rgb(path)
+            image = _read_detection_image(load_oriented_rgb, path, should_stop)
             face_locations = face_recognition.face_locations(
                 image, number_of_times_to_upsample=0)
+            _check_detection_stop(should_stop)
             h, w, _ = image.shape
             for (top, right, bottom, left) in face_locations:
                 box_w = right - left
@@ -695,13 +734,15 @@ class ImageController(QObject):
                 )
                 if validated_face:
                     new_faces.append(validated_face)
+        except DetectionCancelled:
+            raise
         except Exception as e:
             if strict:
                 raise
             print(f"Error during face_recognition detection: {e}")
         return new_faces
 
-    def _detect_faces_mediapipe(self, path, strict=False):
+    def _detect_faces_mediapipe(self, path, strict=False, should_stop=None):
         """Detects faces using the 'mediapipe' library with the new Tasks API."""
         try:
             mp, python, vision = _get_mediapipe()
@@ -713,12 +754,20 @@ class ImageController(QObject):
 
         new_faces = []
 
-        if not os.path.exists(MEDIAPIPE_FACE_MODEL_PATH):
+        try:
+            valid_model = _validate_detection_model(
+                MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_SHA256,
+                should_stop)
+        except OSError:
             if strict:
-                raise FileNotFoundError(MEDIAPIPE_FACE_MODEL_PATH)
-            print(f"MediaPipe model not found at: {MEDIAPIPE_FACE_MODEL_PATH}")
-            print("Please download 'blaze_face_short_range.tflite' and place it there.")
-            print(f"URL: {MEDIAPIPE_FACE_MODEL_URL}")
+                raise
+            logger.exception("Could not read MediaPipe face model")
+            return new_faces
+        if not valid_model:
+            if strict:
+                raise ValueError(f"MediaPipe model is missing or invalid: {MEDIAPIPE_FACE_MODEL_PATH}")
+            logger.error("MediaPipe model is missing or invalid: %s (%s)",
+                         MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL)
             return new_faces
 
         try:
@@ -731,8 +780,9 @@ class ImageController(QObject):
                 ("face", id(vision.FaceDetector), MEDIAPIPE_FACE_MODEL_PATH),
                 lambda: vision.FaceDetector.create_from_options(options))
 
-            mp_image = _load_mp_image(path)
+            mp_image = _read_detection_image(_load_mp_image, path, should_stop)
             detection_result = detector.detect(mp_image)
+            _check_detection_stop(should_stop)
 
             if detection_result.detections:
                 img_h, img_w = mp_image.height, mp_image.width
@@ -745,6 +795,8 @@ class ImageController(QObject):
                     if validated_face:
                         new_faces.append(validated_face)
 
+        except DetectionCancelled:
+            raise
         except Exception as e:
             if strict:
                 raise
@@ -756,7 +808,8 @@ class ImageController(QObject):
         return self._create_region_from_pixels(
             x, y, w, h, img_w, img_h, region_type)
 
-    def _detect_objects_mediapipe(self, path, allowlist, max_results, region_type, strict=False):
+    def _detect_objects_mediapipe(self, path, allowlist, max_results, region_type,
+                                  strict=False, should_stop=None):
         """
         Generic method to detect objects using MediaPipe ObjectDetector.
 
@@ -776,12 +829,20 @@ class ImageController(QObject):
 
         new_regions = []
 
-        if not os.path.exists(MEDIAPIPE_OBJECT_MODEL_PATH):
+        try:
+            valid_model = _validate_detection_model(
+                MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_SHA256,
+                should_stop)
+        except OSError:
             if strict:
-                raise FileNotFoundError(MEDIAPIPE_OBJECT_MODEL_PATH)
-            print(f"MediaPipe model not found at: {MEDIAPIPE_OBJECT_MODEL_PATH}")
-            print("Please download 'efficientdet_lite0.tflite' and place it there.")
-            print(f"URL: {MEDIAPIPE_OBJECT_MODEL_URL}")
+                raise
+            logger.exception("Could not read MediaPipe object model")
+            return new_regions
+        if not valid_model:
+            if strict:
+                raise ValueError(f"MediaPipe model is missing or invalid: {MEDIAPIPE_OBJECT_MODEL_PATH}")
+            logger.error("MediaPipe model is missing or invalid: %s (%s)",
+                         MEDIAPIPE_OBJECT_MODEL_PATH, MEDIAPIPE_OBJECT_MODEL_URL)
             return new_regions
 
         try:
@@ -799,8 +860,9 @@ class ImageController(QObject):
                  max_results),
                 lambda: vision.ObjectDetector.create_from_options(options))
 
-            mp_image = _load_mp_image(path)
+            mp_image = _read_detection_image(_load_mp_image, path, should_stop)
             detection_result = detector.detect(mp_image)
+            _check_detection_stop(should_stop)
 
             if detection_result.detections:
                 img_h, img_w = mp_image.height, mp_image.width
@@ -813,29 +875,37 @@ class ImageController(QObject):
                     if validated_region:
                         new_regions.append(validated_region)
 
+        except DetectionCancelled:
+            raise
         except Exception as e:
             if strict:
                 raise
             print(f"Error during MediaPipe {region_type} detection: {e}")
         return new_regions
 
-    def _detect_pets_mediapipe(self, path, strict=False):
+    def _detect_pets_mediapipe(self, path, strict=False, should_stop=None):
         """Detects pets using the 'mediapipe' library object detection."""
+        options = {}
         if strict:
-            return self._detect_objects_mediapipe(path, ["cat", "dog"], 5, "Pet", strict=True)
-        return self._detect_objects_mediapipe(path, ["cat", "dog"], 5, "Pet")
+            options["strict"] = True
+        if should_stop is not None:
+            options["should_stop"] = should_stop
+        return self._detect_objects_mediapipe(
+            path, ["cat", "dog"], 5, "Pet", **options)
 
     def _detect_bodies_mediapipe(self, path):
         """Detects bodies using the 'mediapipe' library object detection."""
         return self._detect_objects_mediapipe(path, ["person"], 10, "Body")
 
-    def detect_faces(self, strict=False):
+    def detect_faces(self, strict=False, should_stop=None):
         """
         Detects faces using a configured or available detection engine.
 
         The detection order is determined by the user's configuration and
         library availability, with a fallback mechanism.
+        Raises DetectionCancelled when the optional stop callback returns True.
         """
+        _check_detection_stop(should_stop)
         path = self.get_current_path()
         if not path:
             return []
@@ -858,6 +928,7 @@ class ImageController(QObject):
         all_faces = []
         errors = []
         for engine in engines_to_try:
+            _check_detection_stop(should_stop)
             if engine == "mediapipe":
                 detector = self._detect_faces_mediapipe
             elif engine == "face_recognition":
@@ -865,15 +936,23 @@ class ImageController(QObject):
             else:
                 continue
 
+            options = {}
+            if strict:
+                options["strict"] = True
+            if should_stop is not None:
+                options["should_stop"] = should_stop
             if strict:
                 try:
-                    all_faces = detector(path, strict=True)
+                    all_faces = detector(path, **options)
+                except DetectionCancelled:
+                    raise
                 except Exception as error:
                     logger.warning("Face detector %s failed: %s", engine, error)
                     errors.append(error)
                     continue
             else:
-                all_faces = detector(path)
+                all_faces = detector(path, **options)
+            _check_detection_stop(should_stop)
             if all_faces:
                 break  # Stop after the first successful detection.
 
@@ -881,10 +960,12 @@ class ImageController(QObject):
             raise RuntimeError(f"Face detection failed: {errors[-1]}") from errors[-1]
         return all_faces
 
-    def detect_pets(self, strict=False):
+    def detect_pets(self, strict=False, should_stop=None):
         """
         Detects pets using a configured or available detection engine.
+        Raises DetectionCancelled when the optional stop callback returns True.
         """
+        _check_detection_stop(should_stop)
         path = self.get_current_path()
         if not path:
             return []
@@ -896,7 +977,12 @@ class ImageController(QObject):
         engine = APP_CONFIG.get("pet_detection_engine", "mediapipe")
 
         if engine == "mediapipe":
-            return self._detect_pets_mediapipe(path, strict=True) if strict else self._detect_pets_mediapipe(path)
+            options = {}
+            if strict:
+                options["strict"] = True
+            if should_stop is not None:
+                options["should_stop"] = should_stop
+            return self._detect_pets_mediapipe(path, **options)
 
         if strict:
             raise ValueError(f"Unsupported pet detection engine: {engine}")
