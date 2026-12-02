@@ -88,3 +88,27 @@ def test_cleared_cache_files_are_deleted_on_the_next_start(cache_path, tmp_path)
         assert reopened.get_metadata(1, 1, 100.0) == (None, 0, None)
     finally:
         reopened.lmdb_close()
+
+
+def test_reading_a_thumbnail_keeps_it_in_memory(cache_path, monkeypatch):
+    """The memory cache evicts the least recently used path, not the oldest."""
+    from PySide6.QtGui import QImage
+
+    monkeypatch.setattr(imagescanner, "CACHE_MAX_SIZE", 3)
+    image = QImage(8, 8, QImage.Format_RGB32)
+    image.fill(0)
+    cache = imagescanner.ThumbnailCache()
+    try:
+        for inode, name in enumerate("abc", start=1):
+            cache.set_thumbnail(f"/x/{name}.jpg", image, 10.0, 128,
+                                inode=inode, device_id=1)
+        # The oldest entry is read: it becomes the most recently used.
+        assert cache.get_thumbnail("/x/a.jpg", 128, curr_mtime=10.0,
+                                   inode=1, device_id=1).image is not None
+
+        cache.set_thumbnail("/x/d.jpg", image, 10.0, 128, inode=4, device_id=1)
+
+        assert list(cache._thumbnail_cache) == ["/x/c.jpg", "/x/a.jpg",
+                                                "/x/d.jpg"]
+    finally:
+        cache.lmdb_close()

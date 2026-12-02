@@ -344,6 +344,11 @@ _abandoned_workers = set()
 _abandoned_workers_lock = threading.Lock()
 
 
+# Most memory cache reads remembered between two evictions (see
+# ThumbnailCache._promote_recent_hits); older ones are forgotten.
+_RECENT_HITS_MAX = 4096
+
+
 def _cache_removal_marker():
     """Return the file asking to delete the cache files on the next start.
 
@@ -846,8 +851,12 @@ class ThumbnailCache(QObject):
 
     def __init__(self):
         super().__init__()
-        # In-memory cache: {path: {size: (QImage, mtime)}}
-        self._thumbnail_cache = {}
+        # In-memory cache: {path: {size: (QImage, mtime)}}, least recently
+        # used first. Reads only hold the read lock, so they record their
+        # hits in _recent_hits and the write path applies them before
+        # evicting (see _promote_recent_hits).
+        self._thumbnail_cache = collections.OrderedDict()
+        self._recent_hits = collections.deque(maxlen=_RECENT_HITS_MAX)
         # Path -> (device, inode) mapping for fast lookup
         self._path_to_inode = {}
         self._loading_set = set()  # Track pending async loads (path, size)
@@ -1191,6 +1200,9 @@ class ThumbnailCache(QObject):
         Must be called with a write lock held."""
 
         # 1. Enforce internal limits using tiered strategy
+        if len(self._thumbnail_cache) >= CACHE_MAX_SIZE or \
+                self._cache_bytes_size > CACHE_MAX_RAM_BYTES:
+            self._promote_recent_hits()
         while len(self._thumbnail_cache) > 0 and (
                 len(self._thumbnail_cache) >= CACHE_MAX_SIZE or
                 self._cache_bytes_size > CACHE_MAX_RAM_BYTES):
@@ -1230,6 +1242,20 @@ class ThumbnailCache(QObject):
                     self._evict_oldest_path_entirely()
         except (ImportError, Exception):
             pass
+
+    def _promote_recent_hits(self):
+        """Move the paths read since the last eviction to the newest end.
+
+        Must be called with the write lock held.
+        """
+        hits = self._recent_hits
+        while hits:
+            try:
+                path = hits.popleft()
+            except IndexError:
+                break
+            if path in self._thumbnail_cache:
+                self._thumbnail_cache.move_to_end(path)
 
     def _evict_tiered(self):
         """
@@ -1637,9 +1663,12 @@ class ThumbnailCache(QObject):
                         img, cached_mtime = cached_sizes[size]
                         if img and not img.isNull() and abs(cached_mtime - mtime) < 0.001:
                             if size == target_tier:
+                                self._recent_hits.append(path)
                                 return ThumbnailResult(img, mtime, size)
                             if not best_img:
                                 best_img, best_mtime, best_tier = img, mtime, size
+                if best_img:
+                    self._recent_hits.append(path)
 
         if async_load:
             self._queue_async_load(path, target_tier, mtime, dev_id, inode_key)
@@ -1683,10 +1712,8 @@ class ThumbnailCache(QObject):
                 self._ensure_cache_limit()
                 self._thumbnail_cache[path] = {}
             else:
-                # Move to end to mark as recently used (LRU behavior)
-                # We pop and re-insert the existing entry
-                entry = self._thumbnail_cache.pop(path)
-                self._thumbnail_cache[path] = entry
+                # Mark as recently used (LRU behavior).
+                self._thumbnail_cache.move_to_end(path)
 
             # If replacing, subtract old size
             if size in self._thumbnail_cache.get(path, {}):
