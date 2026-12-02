@@ -247,9 +247,16 @@ def _find_item_data_index(window, path):
     """Index of `path` in window.found_items_data, or None. O(1) amortized.
 
     The path -> index map is never trusted blindly: a hit is checked
-    against the list and a mismatch or miss rebuilds the map, so the many
-    places that reassign, sort or filter found_items_data need no
-    bookkeeping.
+    against the list and a mismatch rebuilds the map, so the many places
+    that reassign, sort or filter found_items_data need no bookkeeping.
+    Only changing the path of an entry in place needs it (propagate_rename
+    updates the map).
+
+    A path missing from a map built for this same list, with the same
+    length, is not in the list: it is answered without rebuilding (the
+    region browser looks up many library files that are not in the current
+    set, and each rebuild costs a pass over the whole list). The map keeps
+    a reference to its list, so a new list is never taken for the old one.
     """
     data = window.found_items_data
     cache = getattr(window, "_found_items_index", None)
@@ -258,12 +265,16 @@ def _find_item_data_index(window, path):
     index = cache.get(path)
     if index is not None and index < len(data) and data[index][0] == path:
         return index
-    # Miss or stale entry: rebuild. Paths are almost always present, so
-    # misses are rare and lookups stay O(1) amortized.
+    built_for = getattr(window, "_found_items_index_source", None)
+    if index is None and built_for is not None and built_for[0] is data \
+            and built_for[1] == len(data):
+        return None
+    # Stale entry, or a map of another list: rebuild.
     rebuilt = {}
     for i in range(len(data) - 1, -1, -1):  # first occurrence wins
         rebuilt[data[i][0]] = i
     window._found_items_index = rebuilt
+    window._found_items_index_source = (data, len(data))
     return rebuilt.get(path)
 
 
