@@ -9,6 +9,7 @@ them: check_paths, which tells a deleted file from one that is only out of
 reach (an unmounted drive), and call_abandonable, which runs file system
 checks so that the thread waiting for them can always stop at once.
 """
+import logging
 import os
 import queue
 import stat
@@ -18,8 +19,9 @@ from PySide6.QtDBus import (
     QDBusConnection, QDBusInterface, QDBusMessage
 )
 from PySide6.QtCore import QProcess
-from .i18n import i18nc
 
+
+logger = logging.getLogger(__name__)
 
 SS_SERVICE = "org.freedesktop.ScreenSaver"
 SS_PATH = "/org/freedesktop/ScreenSaver"
@@ -212,20 +214,29 @@ def call_abandonable(function, should_stop, on_progress=None,
 
 
 class PowerManager:
+    """Keep the screen saver away while image viewers are open.
+
+    Requests are counted, one per open viewer: the session stays inhibited
+    while any request is active. Every request counts even when its D-Bus
+    call fails (a later request retries the call), so a viewer whose request
+    failed never releases the inhibition another viewer obtained.
+    """
     _inhibit_counter = 0
     _inhibit_cookie = None
 
     @classmethod
     def inhibit(cls, application_name="Bagheera", reason="Running background tasks"):
-        if cls._inhibit_counter > 0:
-            cls._inhibit_counter += 1
+        """Add a request; the first one (or a retry) asks the session."""
+        cls._inhibit_counter += 1
+        if cls._inhibit_cookie is not None:
             return
 
         try:
             iface = QDBusInterface(SS_SERVICE, SS_PATH, SS_IFACE,
                                    QDBusConnection.sessionBus())
             if not iface.isValid():
-                print(f"{i18nc("@info", "Error")} inhibiting: Invalid DBus interface")
+                logger.warning("Cannot inhibit the screen saver: invalid "
+                               "D-Bus interface")
                 return
 
             reply = iface.call("Inhibit", application_name, reason)
@@ -233,14 +244,15 @@ class PowerManager:
                 args = reply.arguments()
                 if args:
                     cls._inhibit_cookie = int(args[0]) & 0xFFFFFFFF
-                    cls._inhibit_counter = 1
             else:
-                print(f"{i18nc("@info", "Error")} inhibiting: {reply.errorMessage()}")
-        except Exception as e:
-            print(f"{i18nc("@info", "Error")} inhibiting: {e}")
+                logger.warning("Cannot inhibit the screen saver: %s",
+                               reply.errorMessage())
+        except Exception:
+            logger.warning("Cannot inhibit the screen saver", exc_info=True)
 
     @classmethod
     def uninhibit(cls):
+        """Drop a request; the last one releases the session."""
         if cls._inhibit_counter > 0:
             cls._inhibit_counter -= 1
 
@@ -273,7 +285,8 @@ class PowerManager:
         if code == 0:
             cls._inhibit_cookie = None
         else:
-            print(f"{i18nc("@info", "Error")} uninhibiting: dbus-send exit code {code}")
+            logger.warning("Cannot release the screen saver inhibition: "
+                           "dbus-send exit code %s", code)
 
 
 @contextmanager
