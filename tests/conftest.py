@@ -46,6 +46,15 @@ def _collect_garbage_on_main_thread():
 
 
 @pytest.fixture(autouse=True)
+def _release_similar_index():
+    """Do not let a test reuse the similarity index kept by another one."""
+    yield
+    faiss_worker = sys.modules.get("bagheeraview.core.faiss_worker")
+    if faiss_worker is not None:
+        faiss_worker.release_similar_index()
+
+
+@pytest.fixture(autouse=True)
 def _isolate_library_settings(monkeypatch):
     """Keep the user's configuration from walking real folders.
 

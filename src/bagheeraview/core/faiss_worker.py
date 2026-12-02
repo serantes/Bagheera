@@ -12,9 +12,10 @@ Classes:
 """
 import os
 import sqlite3
-import urllib.request
 import logging
 import math
+import threading
+import time
 import numpy as np
 import faiss
 import PIL.Image
@@ -24,11 +25,17 @@ from .constants import (APP_CONFIG, APP_DATA_DIR, IMAGE_EXTENSIONS,
                         DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS,
                         FAISS_EMBEDDINGS_DB_PATH)
 from .imagelibrary import iter_library_images_background
+from .embeddingcache import ensure_generation_table
+from .i18n import i18nc
+from .modeldownload import (ModelOperationCancelled, download_model,
+                            model_is_valid_cancellable)
+from .utils import AbandonableWorker, call_abandonable, check_paths, stop_thread
 
 logger = logging.getLogger(__name__)
 
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/image_embedder/" \
-            "mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite"
+            "mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite"
+MODEL_SHA256 = "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40"
 MODEL_PATH = os.path.join(APP_DATA_DIR, "mobilenet_v3_small.tflite")
 DB_PATH = FAISS_EMBEDDINGS_DB_PATH
 
@@ -38,7 +45,41 @@ _EMBEDDING_DIM = 1024
 _GPU_MAX_K = 2048
 
 
-def _download_model_if_needed(progress_callback=None):
+class _EmbeddingDatabaseCancelled(Exception):
+    """A cancellable embedding database operation was stopped."""
+
+
+def _run_embedding_sql(conn, operation, is_running_callback, rollback=False):
+    """Retry SQLite lock contention without losing cancellation or errors."""
+    deadline = time.monotonic() + 5.0
+    while True:
+        if is_running_callback is not None and not is_running_callback():
+            if rollback:
+                conn.rollback()
+            raise _EmbeddingDatabaseCancelled()
+        try:
+            return operation()
+        except sqlite3.OperationalError as error:
+            if rollback:
+                conn.rollback()
+            code = getattr(error, "sqlite_errorcode", None)
+            code = code & 0xff if code is not None else None
+            if (is_running_callback is not None and not is_running_callback()
+                    and code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED,
+                                 sqlite3.SQLITE_INTERRUPT)):
+                raise _EmbeddingDatabaseCancelled() from error
+            if (is_running_callback is None or
+                    code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or
+                    time.monotonic() >= deadline):
+                raise
+            time.sleep(0.05)
+        except BaseException:
+            if rollback:
+                conn.rollback()
+            raise
+
+
+def _download_model_if_needed(progress_callback=None, should_stop=None):
     """
     Downloads the MediaPipe embedder model when it is not yet cached.
 
@@ -46,16 +87,17 @@ def _download_model_if_needed(progress_callback=None):
         progress_callback (callable, optional): Called with
             ``(0, 0, "Downloading model...")`` while the model is fetched.
     """
-    if not os.path.exists(MODEL_PATH):
-        os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
+    if not model_is_valid_cancellable(MODEL_PATH, MODEL_SHA256, should_stop):
         logger.info("Downloading MediaPipe model...")
         if progress_callback is not None:
             progress_callback(0, 0, "Downloading model...")
-        urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+        download_model(MODEL_URL, MODEL_PATH, MODEL_SHA256,
+                       should_stop or (lambda: False),
+                       only_if_missing=True)
         logger.info("Model downloaded successfully.")
 
 
-def _open_embeddings_db():
+def _open_embeddings_db(is_running_callback=None):
     """
     Opens (and creates if needed) the local embedding cache database.
 
@@ -64,17 +106,192 @@ def _open_embeddings_db():
             schema already initialized.
     """
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS embeddings (
-            path TEXT PRIMARY KEY,
-            mtime REAL,
-            embedding BLOB
-        )
-    """)
-    conn.commit()
+    conn = sqlite3.connect(
+        DB_PATH, timeout=0.1 if is_running_callback is not None else 5.0)
+    if is_running_callback is not None:
+        conn.set_progress_handler(lambda: int(not is_running_callback()), 1000)
+
+    def initialize():
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS embeddings (
+                path TEXT PRIMARY KEY,
+                mtime REAL,
+                embedding BLOB
+            )
+        """)
+        ensure_generation_table(conn)
+        conn.commit()
+
+    try:
+        _run_embedding_sql(conn, initialize, is_running_callback, rollback=True)
+    except BaseException:
+        conn.close()
+        raise
     return conn
+
+
+def _embedding_file_stamp(path):
+    stat = os.stat(path)
+    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns,
+            stat.st_ctime_ns, stat.st_size)
+
+
+def _embedding_stamp_text(stamp):
+    return ",".join(str(value) for value in stamp)
+
+
+def _embedding_changed(path):
+    return RuntimeError(i18nc(
+        "@info", "Image changed during similarity analysis; retry: %1", path))
+
+
+def _read_embedding_stamps(paths, stopped):
+    stamps = {}
+    for path in paths:
+        if stopped():
+            return None
+        try:
+            stamps[path] = _embedding_stamp_text(_embedding_file_stamp(path))
+        except OSError as error:
+            return None, path, error
+    return stamps, None, None
+
+
+def _embedding_stamps(paths, is_running_callback):
+    paths = tuple(paths)
+    if not paths:
+        return {} if is_running_callback is None or is_running_callback() else None
+    if is_running_callback is None:
+        result = _read_embedding_stamps(paths, lambda: False)
+    else:
+        completed, result = call_abandonable(
+            lambda stopped, _progress: _read_embedding_stamps(paths, stopped),
+            lambda: not is_running_callback(), name="EmbeddingFileStamps",
+            wait_for_slot=True)
+        if not completed:
+            return None
+    if result is None:
+        return None
+    stamps, path, error = result
+    if error is not None:
+        raise _embedding_changed(path) from error
+    return stamps
+
+
+def _read_rgb_image(path):
+    with PIL.Image.open(path) as image:
+        return np.array(image.convert("RGB"))
+
+
+def _file_call(worker, function, args, is_running_callback):
+    if worker is None:
+        return True, function(*args)
+    return worker.call(function, args, lambda: not is_running_callback())
+
+
+def _existing_files(paths, stopped, extensions=None):
+    """Filter paths without retaining any SQLite or Qt objects."""
+    found = []
+    for path in paths:
+        if stopped():
+            return None
+        if (extensions is None or os.path.splitext(path)[1].lower() in extensions) \
+                and os.path.isfile(path):
+            found.append(path)
+    return found
+
+
+def _load_current_embeddings(conn, paths, is_running_callback=None,
+                             include_vectors=True):
+    """Load only records whose stored file identity still matches."""
+    records = []
+    paths = list(dict.fromkeys(paths))
+    remaining = set(paths)
+    for start in range(0, len(paths), 400):
+        if is_running_callback is not None and not is_running_callback():
+            return None
+        chunk = paths[start:start + 400]
+        placeholders = ",".join("?" * len(chunk))
+        vector_column = "e.embedding" if include_vectors else "NULL"
+        rows = _run_embedding_sql(
+            conn, lambda: conn.execute(
+                f"SELECT e.path, {vector_column}, s.stamp, "
+                "COALESCE(g.generation, 0) FROM embeddings AS e "
+                "LEFT JOIN embedding_file_states AS s ON s.path = e.path "
+                "LEFT JOIN embedding_generations AS g ON g.path = e.path "
+                f"WHERE e.path IN ({placeholders})", chunk).fetchall(),
+            is_running_callback)
+        stamps = _embedding_stamps((row[0] for row in rows), is_running_callback)
+        if stamps is None:
+            return None
+        for path, embedding, stored_stamp, generation in rows:
+            if is_running_callback is not None and not is_running_callback():
+                return None
+            if stored_stamp != stamps[path]:
+                raise _embedding_changed(path)
+            remaining.discard(path)
+            records.append((path, embedding, stored_stamp, generation))
+    if remaining:
+        raise _embedding_changed(next(iter(remaining)))
+    return records
+
+
+def _check_embedding_snapshot(conn, records, is_running_callback):
+    current = _load_current_embeddings(
+        conn, [row[0] for row in records], is_running_callback,
+        include_vectors=False)
+    if current is None:
+        return False
+    expected = {path: (stamp, generation)
+                for path, _embedding, stamp, generation in records}
+    for path, _embedding, stamp, generation in current:
+        if expected[path] != (stamp, generation):
+            raise _embedding_changed(path)
+    return True
+
+
+def _store_embedding_batch(conn, entries, is_running_callback=None,
+                           file_worker=None):
+    """Store a batch only if its files and invalidation generations still match."""
+    def store():
+        for path, _mtime, _embedding, _generation, stamp in entries:
+            if is_running_callback is not None and not is_running_callback():
+                raise _EmbeddingDatabaseCancelled()
+            try:
+                completed, current_stamp = _file_call(
+                    file_worker, _embedding_file_stamp, (path,), is_running_callback)
+                if not completed:
+                    raise _EmbeddingDatabaseCancelled()
+                if current_stamp != stamp:
+                    raise _embedding_changed(path)
+            except OSError as exc:
+                raise _embedding_changed(path) from exc
+        try:
+            for path, mtime, embedding, generation, stamp in entries:
+                if is_running_callback is not None and not is_running_callback():
+                    raise _EmbeddingDatabaseCancelled()
+                result = conn.execute(
+                    "INSERT OR REPLACE INTO embeddings (path, mtime, embedding) "
+                    "SELECT ?, ?, ? WHERE ? = COALESCE("
+                    "(SELECT generation FROM embedding_generations WHERE path = ?), 0)",
+                    (path, mtime, embedding, generation, path))
+                if result.rowcount != 1:
+                    raise _embedding_changed(path)
+                conn.execute(
+                    "INSERT OR REPLACE INTO embedding_file_states(path, stamp) VALUES (?, ?)",
+                    (path, _embedding_stamp_text(stamp)))
+            if is_running_callback is not None and not is_running_callback():
+                raise _EmbeddingDatabaseCancelled()
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+    try:
+        _run_embedding_sql(conn, store, is_running_callback)
+    except _EmbeddingDatabaseCancelled:
+        return False
+    return True
 
 
 def _refresh_embeddings(conn, disk_images, progress_callback=None,
@@ -83,11 +300,9 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
     Updates the embedding cache with the current state of the disk images.
 
     Entries whose files no longer exist on disk are pruned (entries for
-    existing files outside ``disk_images`` are preserved) and entries whose
-    modification time changed are regenerated. When ``existing_embeddings``
-    is provided, its contents are reused and the disk is only read for the
-    paths not included in it; this avoids re-running the embedder when a
-    warmed cache from a previous search is available.
+    existing files outside ``disk_images`` are preserved). Entries without a
+    matching file stamp, including old entries without one, are regenerated
+    only when their paths are requested.
 
     The MediaPipe embedder is created lazily and the whole generation can be
     aborted through ``is_running_callback``.
@@ -99,50 +314,81 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
             ``(processed, total, message)`` while images are processed.
         is_running_callback (callable, optional): Called with no arguments;
             when it returns False the generation aborts early.
-        existing_embeddings (dict, optional): Mapping from path to a cached
-            (mtime, embedding_bytes) tuple that is reused instead of reading
-            the file again.
+        existing_embeddings (dict, optional): Retained for compatibility; a
+            stored file stamp is required even for previously read entries.
 
     Returns:
-        None
+        set | None: Paths regenerated, or None when cancelled.
     """
+    _run_embedding_sql(
+        conn, lambda: ensure_generation_table(conn), is_running_callback,
+        rollback=True)
     cursor = conn.cursor()
 
-    cursor.execute("SELECT path, mtime FROM embeddings")
-    db_mapping = dict(cursor.fetchall())
+    db_mapping = dict(_run_embedding_sql(
+        conn, lambda: cursor.execute(
+            "SELECT e.path, s.stamp FROM embeddings AS e "
+            "LEFT JOIN embedding_file_states AS s ON s.path = e.path").fetchall(),
+        is_running_callback))
     disk_images_set = set(disk_images)
 
     # Prune only the cache entries whose file no longer exists on disk.
     # Entries outside the current search scope are valid cache data and must
     # be kept, otherwise they would have to be recomputed whenever the set of
     # displayed images changes.
-    stale_paths = [path for path in db_mapping
-                   if path not in disk_images_set
-                   and not os.path.exists(path)]
+    candidates = [path for path in db_mapping if path not in disk_images_set]
+    stale_paths = set()
+    if candidates:
+        if is_running_callback is None:
+            checked = check_paths(candidates)
+        else:
+            completed, checked = call_abandonable(
+                lambda stopped, _progress: check_paths(candidates, stopped),
+                lambda: not is_running_callback(), name="EmbeddingCacheCheck",
+                wait_for_slot=True)
+            if not completed:
+                return
+        if checked is None or (is_running_callback is not None
+                               and not is_running_callback()):
+            return
+        stale_paths = checked.gone
     if stale_paths:
-        cursor.executemany("DELETE FROM embeddings WHERE path = ?",
-                           [(p,) for p in stale_paths])
-        conn.commit()
+        def prune():
+            cursor.executemany("DELETE FROM embeddings WHERE path = ?",
+                               [(p,) for p in stale_paths])
+            cursor.executemany("DELETE FROM embedding_file_states WHERE path = ?",
+                               [(p,) for p in stale_paths])
+            if is_running_callback is not None and not is_running_callback():
+                raise _EmbeddingDatabaseCancelled()
+            conn.commit()
+
+        _run_embedding_sql(conn, prune, is_running_callback, rollback=True)
         logger.info(f"Removed {len(stale_paths)} stale images from index.")
 
     # Identify images to add or update.
+    stamps = _embedding_stamps(disk_images, is_running_callback)
+    if stamps is None:
+        return
     images_to_process = []
     for path in disk_images:
-        try:
-            if existing_embeddings is not None \
-                    and path in existing_embeddings:
-                continue
-            mtime = os.path.getmtime(path)
-            if path not in db_mapping \
-                    or abs(db_mapping[path] - mtime) > 0.001:
-                images_to_process.append((path, mtime))
-        except OSError:
-            continue
+        if is_running_callback is not None and not is_running_callback():
+            return
+        if db_mapping.get(path) != stamps[path]:
+            images_to_process.append(path)
 
     if not images_to_process:
-        return
+        return set()
 
-    _download_model_if_needed()
+    try:
+        _download_model_if_needed(
+            should_stop=(lambda: not is_running_callback())
+            if is_running_callback is not None else None)
+    except ModelOperationCancelled:
+        if is_running_callback is not None and not is_running_callback():
+            return
+        raise
+    if is_running_callback is not None and not is_running_callback():
+        return
 
     # Dynamic imports of mediapipe to avoid overhead when not running.
     import mediapipe as mp
@@ -152,29 +398,68 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
     base_options = python.BaseOptions(model_asset_path=MODEL_PATH)
     options = vision.ImageEmbedderOptions(base_options=base_options,
                                           l2_normalize=True)
+    return _generate_embeddings(
+        conn, cursor, images_to_process, mp, vision, options,
+        progress_callback, is_running_callback)
 
+
+def _generate_embeddings(conn, cursor, paths, mp, vision, options,
+                         progress_callback, is_running_callback):
+    file_worker = (AbandonableWorker("EmbeddingImageIO")
+                   if is_running_callback is not None else None)
+    try:
+        if is_running_callback is not None and not is_running_callback():
+            return
+        return _generate_embedding_batch(
+            conn, cursor, paths, mp, vision, options, progress_callback,
+            is_running_callback, file_worker)
+    finally:
+        if file_worker is not None:
+            file_worker.close()
+
+
+def _generate_embedding_batch(conn, cursor, images_to_process, mp, vision, options,
+                              progress_callback, is_running_callback, file_worker):
     total = len(images_to_process)
     processed = 0
+    pending = []
 
     with vision.ImageEmbedder.create_from_options(options) as embedder:
-        for path, mtime in images_to_process:
+        for path in images_to_process:
             if is_running_callback is not None \
                     and not is_running_callback():
                 logger.info("Vector generation aborted by user.")
-                break
+                return
+
+            rows = _run_embedding_sql(
+                conn, lambda: cursor.execute(
+                    "SELECT generation FROM embedding_generations WHERE path = ?",
+                    (path,)).fetchall(), is_running_callback)
+            generation = rows[0][0] if rows else 0
+            try:
+                completed, current_stat = _file_call(
+                    file_worker, os.stat, (path,), is_running_callback)
+                if not completed:
+                    return
+            except OSError as exc:
+                raise _embedding_changed(path) from exc
+            stamp = (current_stat.st_dev, current_stat.st_ino,
+                     current_stat.st_mtime_ns, current_stat.st_ctime_ns,
+                     current_stat.st_size)
+            mtime = current_stat.st_mtime
 
             # A NULL embedding records that this version of the file cannot
             # be embedded, so it is not retried on every search until its
-            # modification time changes. Readers skip NULL embeddings.
+            # file identity changes. Readers skip NULL embeddings.
             # Only problems with the file itself (unreadable or corrupt
             # image, no embedding produced) are recorded; embedder errors
             # are retried on the next search.
             emb_bytes = None
-            store = True
             try:
-                with PIL.Image.open(path) as pil_img:
-                    rgb_img = pil_img.convert('RGB')
-                    image_np = np.array(rgb_img)
+                completed, image_np = _file_call(
+                    file_worker, _read_rgb_image, (path,), is_running_callback)
+                if not completed:
+                    return
             except Exception as e:
                 logger.warning(f"Failed to read image {path}: {e}")
             else:
@@ -190,37 +475,48 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
                         logger.warning(f"No embedding produced for image {path}")
                 except Exception as e:
                     logger.warning(f"Failed to embed image {path}: {e}")
-                    store = False
-            if store:
-                cursor.execute(
-                    "INSERT OR REPLACE INTO embeddings "
-                    "(path, mtime, embedding) VALUES (?, ?, ?)",
-                    (path, mtime, emb_bytes)
-                )
+                    raise RuntimeError(i18nc(
+                        "@info", "Could not calculate image embedding: %1 (%2)",
+                        path, str(e))) from e
+            pending.append((path, mtime, emb_bytes, generation, stamp))
 
             processed += 1
-            if processed % 50 == 0:
-                conn.commit()
+            if is_running_callback is not None and not is_running_callback():
+                logger.info("Vector generation aborted by user.")
+                return
+            if len(pending) >= 50:
+                if not _store_embedding_batch(
+                        conn, pending, is_running_callback, file_worker):
+                    return
+                pending.clear()
             if progress_callback is not None:
                 progress_callback(processed, total,
                                   f"Generating vectors... "
                                   f"{processed}/{total}")
-    conn.commit()
+    if pending:
+        if not _store_embedding_batch(conn, pending, is_running_callback, file_worker):
+            return
+    return set(images_to_process)
 
 
-def _embed_single_image(path, query_image=None):
+def _embed_single_image(path, query_image=None, is_running_callback=None):
     """
     Computes the MediaPipe embedding of a single image.
 
     Args:
         path (str): Absolute path of the image.
         query_image (QImage, optional): In-memory image to embed instead.
+        is_running_callback (callable, optional): Polled during model download.
 
     Returns:
         numpy.ndarray | None: The embedding vector, or None when the model
             is unavailable or the image cannot be processed.
     """
-    _download_model_if_needed()
+    _download_model_if_needed(
+        should_stop=(lambda: not is_running_callback())
+        if is_running_callback is not None else None)
+    if is_running_callback is not None and not is_running_callback():
+        return None
     try:
         import mediapipe as mp
         from mediapipe.tasks import python
@@ -230,9 +526,15 @@ def _embed_single_image(path, query_image=None):
                                               l2_normalize=True)
         with vision.ImageEmbedder.create_from_options(options) as embedder:
             if query_image is None:
-                with PIL.Image.open(path) as pil_img:
-                    rgb_img = pil_img.convert('RGB')
-                    image_np = np.array(rgb_img)
+                if is_running_callback is None:
+                    image_np = _read_rgb_image(path)
+                else:
+                    completed, image_np = call_abandonable(
+                        lambda _stopped, _progress: _read_rgb_image(path),
+                        lambda: not is_running_callback(),
+                        name="EmbeddingQueryImage", wait_for_slot=True)
+                    if not completed:
+                        return None
             else:
                 rgb_img = query_image.convertToFormat(QImage.Format_RGB888)
                 rows = np.frombuffer(rgb_img.constBits(), dtype=np.uint8).reshape(
@@ -275,6 +577,127 @@ def _build_faiss_index(embeddings_np):
         index = index_cpu
     index.add(normalized)
     return index
+
+
+# The index of the last similar-image search scope is kept for the next
+# search: building it means reading every vector of the scope from SQLite,
+# stacking and normalizing them, which takes seconds for tens of thousands of
+# images, while checking that nothing changed only reads the stamps. It is
+# replaced when the scope, a file stamp or an invalidation generation changes,
+# and is not kept past this size (the index holds a copy of the vectors).
+_SIMILAR_INDEX_MAX_BYTES = 256 * 1024 * 1024
+_similar_index_lock = threading.Lock()
+_similar_index = None
+
+
+class _SimilarIndex:
+    """A FAISS index with the paths and record versions it was built from."""
+
+    def __init__(self, signature, paths, index):
+        self.signature = signature
+        self.paths = paths
+        self.rows = {path: row for row, path in enumerate(paths)}
+        self.index = index
+        # FAISS GPU indexes must not be searched from two threads at once.
+        self.lock = threading.Lock()
+
+    def search(self, query, k):
+        with self.lock:
+            return self.index.search(query, k)
+
+    def vector(self, path):
+        """Return the stored vector of ``path``, or None."""
+        row = self.rows.get(path)
+        if row is None:
+            return None
+        try:
+            with self.lock:
+                return np.asarray(self.index.reconstruct(row), dtype=np.float32)
+        except Exception:  # noqa: BLE001 - not every index type reconstructs
+            logger.debug("Could not reconstruct the vector of %s", path)
+            return None
+
+
+def _cached_similar_index(signature):
+    with _similar_index_lock:
+        entry = _similar_index
+    if entry is not None and entry.signature == signature:
+        return entry
+    return None
+
+
+def _remember_similar_index(entry):
+    global _similar_index
+    size = len(entry.paths) * _EMBEDDING_DIM * 4
+    with _similar_index_lock:
+        _similar_index = entry if size <= _SIMILAR_INDEX_MAX_BYTES else None
+
+
+def release_similar_index():
+    """Free the index kept from the last similar-image search."""
+    global _similar_index
+    with _similar_index_lock:
+        _similar_index = None
+
+
+def _load_embedding_vectors(conn, signature, is_running_callback=None):
+    """Load the vectors of ``signature``'s paths, as validated before.
+
+    ``signature`` maps each path to the ``(stamp, generation)`` checked
+    against its file; a vector whose record changed since is an error, as in
+    _load_current_embeddings, so the files are not checked again.
+
+    Returns:
+        list | None: ``(path, embedding bytes)`` pairs, or None if stopped.
+    """
+    paths = list(signature)
+    records = []
+    for start in range(0, len(paths), 400):
+        if is_running_callback is not None and not is_running_callback():
+            return None
+        chunk = paths[start:start + 400]
+        placeholders = ",".join("?" * len(chunk))
+        rows = _run_embedding_sql(
+            conn, lambda: conn.execute(
+                "SELECT e.path, e.embedding, s.stamp, "
+                "COALESCE(g.generation, 0) FROM embeddings AS e "
+                "LEFT JOIN embedding_file_states AS s ON s.path = e.path "
+                "LEFT JOIN embedding_generations AS g ON g.path = e.path "
+                f"WHERE e.path IN ({placeholders})", chunk).fetchall(),
+            is_running_callback)
+        if len(rows) != len(chunk):
+            found = {row[0] for row in rows}
+            raise _embedding_changed(next(p for p in chunk if p not in found))
+        for path, embedding, stamp, generation in rows:
+            if signature[path] != (stamp, generation):
+                raise _embedding_changed(path)
+            records.append((path, embedding))
+    return records
+
+
+def _build_similar_index(signature, records):
+    """Build the search index of ``records`` (see _load_embedding_vectors)."""
+    paths_list = []
+    vectors = []
+    for path, emb_bytes in records:
+        if emb_bytes:
+            emb = np.frombuffer(emb_bytes, dtype=np.float32)
+            if emb.shape[0] == _EMBEDDING_DIM:
+                paths_list.append(path)
+                vectors.append(emb)
+    index = None
+    if vectors:
+        embeddings_np = np.vstack(vectors).astype(np.float32)
+        del vectors
+        if len(paths_list) > _GPU_MAX_K:
+            # Every match is wanted, and the GPU returns at most
+            # _GPU_MAX_K of them: build the CPU index directly.
+            faiss.normalize_L2(embeddings_np)
+            index = faiss.IndexFlatIP(_EMBEDDING_DIM)
+            index.add(embeddings_np)
+        else:
+            index = _build_faiss_index(embeddings_np)
+    return _SimilarIndex(signature, paths_list, index)
 
 
 class FaissPairSearcher:
@@ -322,8 +745,7 @@ class FaissPairSearcher:
         # Repeated paths would produce duplicated FAISS rows and an invalid
         # neighbor snapshot that forces a full rebuild on every run.
         self.paths = list(dict.fromkeys(
-            os.path.abspath(os.path.normpath(p)) for p in paths
-            if os.path.isfile(p)))
+            os.path.abspath(os.path.normpath(p)) for p in paths))
         self.threshold = threshold
         self.top_k = max(1, int(top_k))
         self._progress_callback = progress_callback
@@ -352,36 +774,51 @@ class FaissPairSearcher:
                 ``path1 < path2`` and similarity at or above the threshold,
                 ordered by descending similarity.
         """
+        self.neighbor_snapshot = None
+        try:
+            return self._run()
+        except _EmbeddingDatabaseCancelled:
+            return []
+
+    def _run(self):
         if not self.paths or not self._is_running():
+            return []
+
+        input_paths = tuple(self.paths)
+        completed, paths = call_abandonable(
+            lambda stopped, _progress: _existing_files(input_paths, stopped),
+            lambda: not self._is_running(), name="FaissPairPaths",
+            wait_for_slot=True)
+        if not completed or paths is None or not self._is_running():
+            return []
+        self.paths = paths
+        if not paths:
             return []
 
         pairs = {}
 
-        conn = _open_embeddings_db()
+        conn = _open_embeddings_db(self._is_running)
         try:
-            _refresh_embeddings(
+            refreshed = _refresh_embeddings(
                 conn, self.paths,
                 progress_callback=self._progress_callback,
                 is_running_callback=self._is_running)
+            if not self._is_running():
+                return []
 
             # Load exactly the embeddings of the requested paths. The query
             # is chunked to stay below SQLite's variable-number limit.
-            cursor = conn.cursor()
             paths_list = []
             embeddings_list = []
-            chunk_size = 400
-            for start in range(0, len(self.paths), chunk_size):
-                chunk = self.paths[start:start + chunk_size]
-                placeholders = ",".join("?" * len(chunk))
-                cursor.execute(
-                    f"SELECT path, embedding FROM embeddings "
-                    f"WHERE path IN ({placeholders})", chunk)
-                for path, emb_bytes in cursor.fetchall():
-                    if emb_bytes:
-                        emb = np.frombuffer(emb_bytes, dtype=np.float32)
-                        if emb.shape[0] == _EMBEDDING_DIM:
-                            paths_list.append(path)
-                            embeddings_list.append(emb)
+            records = _load_current_embeddings(conn, self.paths, self._is_running)
+            if records is None:
+                return []
+            for path, emb_bytes, _stamp, _generation in records:
+                if emb_bytes:
+                    emb = np.frombuffer(emb_bytes, dtype=np.float32)
+                    if emb.shape[0] == _EMBEDDING_DIM:
+                        paths_list.append(path)
+                        embeddings_list.append(emb)
         finally:
             conn.close()
 
@@ -426,7 +863,8 @@ class FaissPairSearcher:
             logger.warning("Invalid cached AI neighbors; rebuilding them.")
         old_neighbors = previous["neighbors"] if valid_previous else {}
         current = set(paths_list)
-        old_paths = (current & set(old_neighbors)) - (self._query_paths or set())
+        changed_paths = (self._query_paths or set()) | (refreshed or set())
+        old_paths = (current & set(old_neighbors)) - changed_paths
         removed = set(old_neighbors) - old_paths
         new_rows = [i for i, path in enumerate(paths_list) if path not in old_paths]
         affected_rows = [
@@ -487,7 +925,6 @@ class FaissPairSearcher:
         if not self._is_running():
             return []
 
-        self.neighbor_snapshot = {"top_k": self.top_k, "neighbors": neighbors}
         for path, found in neighbors.items():
             i = path_indexes[path]
             for target_path, dist in found:
@@ -503,6 +940,13 @@ class FaissPairSearcher:
 
         results = sorted(pairs.values(),
                          key=lambda item: item[2], reverse=True)
+        conn = _open_embeddings_db(self._is_running)
+        try:
+            if not _check_embedding_snapshot(conn, records, self._is_running):
+                return []
+        finally:
+            conn.close()
+        self.neighbor_snapshot = {"top_k": self.top_k, "neighbors": neighbors}
         return results
 
 
@@ -576,10 +1020,13 @@ class FAISSSimilarSearchWorker(QThread):
                     self.visible_paths.append(abs_path)
             self.visible_paths_set = seen
 
-    def stop(self):
-        """Requests the worker to abort and waits until it has finished."""
+    def request_stop(self):
+        """Ask the worker to abort, without waiting for it."""
         self._is_running = False
-        self.wait()
+
+    def stop(self):
+        """Ask the worker to abort and wait for it, for a bounded time."""
+        stop_thread(self)
 
     def _get_all_images(self):
         """
@@ -598,9 +1045,12 @@ class FAISSSimilarSearchWorker(QThread):
             list: Unique absolute paths of the allowed images.
         """
         if self.visible_paths:
-            return [path for path in self.visible_paths
-                    if os.path.isfile(path) and
-                    os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS]
+            paths = tuple(self.visible_paths)
+            completed, found = call_abandonable(
+                lambda stopped, _progress: _existing_files(
+                    paths, stopped, IMAGE_EXTENSIONS),
+                lambda: not self._is_running, name="SimilarVisiblePaths")
+            return found if completed and found is not None else []
 
         # The background walk lets stop() return at once, even while a
         # folder of a slow mount is being listed.
@@ -636,18 +1086,25 @@ class FAISSSimilarSearchWorker(QThread):
         """
         conn = None
         try:
-            conn = _open_embeddings_db()
-            cursor = conn.cursor()
-
+            conn = _open_embeddings_db(lambda: self._is_running)
             # 1. Scan filesystem for allowed images
             self.progress_update.emit(0, 0, "Scanning files...")
             disk_images = self._get_all_images()
+            if not self._is_running:
+                return
             disk_images_set = set(disk_images)
 
             # Ensure target image is in the set to be indexed
-            if os.path.exists(self.target_path) and self.target_path not in disk_images_set:
-                disk_images.append(self.target_path)
-                disk_images_set.add(self.target_path)
+            if self.target_path not in disk_images_set:
+                target_path = self.target_path
+                completed, exists = call_abandonable(
+                    lambda _stopped, _progress: os.path.exists(target_path),
+                    lambda: not self._is_running, name="SimilarTargetPath")
+                if not completed or not self._is_running:
+                    return
+                if exists:
+                    disk_images.append(target_path)
+                    disk_images_set.add(target_path)
 
             # 2-5. Refresh the embedding cache (prunes deleted files and
             # generates vectors for new/modified images).
@@ -656,70 +1113,79 @@ class FAISSSimilarSearchWorker(QThread):
                 progress_callback=lambda cur, total, msg:
                 self.progress_update.emit(cur, total, msg),
                 is_running_callback=lambda: self._is_running)
+            if not self._is_running:
+                return
 
             # 6. Load the embeddings from DB to build FAISS index. When the
             # search is restricted to the displayed thumbnails, only the
             # entries belonging to that scope are taken into the index.
-            cursor.execute("SELECT path, embedding FROM embeddings")
-            # The cache keeps entries outside the current scope, so restrict
-            # the records to the scanned images.
-            all_db_records = [
-                record for record in cursor.fetchall()
-                if record[0] in disk_images_set
-            ]
-            if self.visible_paths_set:
-                all_db_records = [
-                    record for record in all_db_records
-                    if record[0] in self.visible_paths_set
-                ]
+            selected_paths = (disk_images_set & self.visible_paths_set
+                              if self.visible_paths_set else disk_images_set)
+            validated_paths = set(selected_paths)
+            if self.query_image is None and self.target_path in disk_images_set:
+                validated_paths.add(self.target_path)
+            # Only the stamps are read here; the vectors are read when the
+            # index of this scope has to be built again.
+            all_db_records = _load_current_embeddings(
+                conn, validated_paths, lambda: self._is_running,
+                include_vectors=False)
+            if all_db_records is None:
+                return
+            versions = {path: (stamp, generation)
+                        for path, _embedding, stamp, generation in all_db_records}
+            signature = {path: version for path, version in versions.items()
+                         if path in selected_paths}
+            entry = _cached_similar_index(signature)
+            if entry is None:
+                records = _load_embedding_vectors(
+                    conn, signature, lambda: self._is_running)
+                if records is None:
+                    return
+                entry = _build_similar_index(signature, records)
+                del records
+                _remember_similar_index(entry)
+            if not self._is_running:
+                return
 
-            paths_list = []
-            embeddings_list = []
             target_emb = None
-
-            for path, emb_bytes in all_db_records:
-                if emb_bytes:
-                    emb = np.frombuffer(emb_bytes, dtype=np.float32)
-                    # Just double check dimensions
-                    if emb.shape[0] == 1024:
-                        paths_list.append(path)
-                        embeddings_list.append(emb)
-                        if path == self.target_path:
-                            target_emb = emb
-
             if self.query_image is not None:
                 target_emb = _embed_single_image(
-                    self.target_path, self.query_image)
+                    self.target_path, self.query_image,
+                    is_running_callback=lambda: self._is_running)
                 if target_emb is None:
                     raise ValueError("Could not calculate selection embedding")
-            elif target_emb is None and os.path.exists(self.target_path):
-                # Calculate query target embedding if not already cached.
-                # The connection is not safe to share across threads, so the
-                # helper reopens the cache on its own; the query vector is
-                # still inserted by _refresh_embeddings above for new images.
-                target_emb = _embed_single_image(self.target_path)
+            else:
+                target_emb = entry.vector(self.target_path)
+                if target_emb is None and self.target_path in versions:
+                    target_records = _load_embedding_vectors(
+                        conn, {self.target_path: versions[self.target_path]},
+                        lambda: self._is_running)
+                    if target_records is None:
+                        return
+                    emb_bytes = target_records[0][1]
+                    if emb_bytes:
+                        emb = np.frombuffer(emb_bytes, dtype=np.float32)
+                        if emb.shape[0] == _EMBEDDING_DIM:
+                            target_emb = emb
+                if target_emb is None and self.target_path in disk_images_set:
+                    # Calculate query target embedding if not already cached.
+                    # The connection is not safe to share across threads, so
+                    # the helper reopens the cache on its own; the query
+                    # vector is still inserted by _refresh_embeddings above
+                    # for new images.
+                    target_emb = _embed_single_image(
+                        self.target_path,
+                        is_running_callback=lambda: self._is_running)
 
+            paths_list = entry.paths
             results = []
-            if target_emb is not None and embeddings_list:
-                embeddings_np = np.vstack(embeddings_list).astype(np.float32)
-                # Normalize just to be sure
-                faiss.normalize_L2(embeddings_np)
-
-                index = _build_faiss_index(embeddings_np)
-
+            if target_emb is not None and entry.index is not None:
                 query_emb = target_emb.reshape(1, 1024).astype(np.float32)
                 faiss.normalize_L2(query_emb)
 
                 # Search all of them
                 k = len(paths_list)
-                # If we successfully migrated to a GPU index, enforce the CUDA k-selection limit
-                if hasattr(faiss, 'GpuIndex') and isinstance(index, faiss.GpuIndex):
-                    max_gpu_k = 2048
-                    if k > max_gpu_k:
-                        logger.info(f"Requested k={k} exceeds GPU constraints. Capping k at {max_gpu_k} for CUDA execution.")
-                        k = max_gpu_k
-
-                distances, indexes = index.search(query_emb, k)
+                distances, indexes = entry.search(query_emb, k)
 
                 for dist, idx in zip(distances[0], indexes[0]):
                     if idx < 0 or idx >= len(paths_list):
@@ -734,11 +1200,15 @@ class FAISSSimilarSearchWorker(QThread):
                         results.append((matched_path, sim_pct))
 
             results.sort(key=lambda x: x[1], reverse=True)
+            if not _check_embedding_snapshot(
+                    conn, all_db_records, lambda: self._is_running):
+                return
             self.results_found.emit(results)
 
         except Exception as e:
-            logger.error(f"FAISSSimilarSearchWorker error: {e}", exc_info=True)
-            self.error.emit(str(e))
+            if self._is_running:
+                logger.error(f"FAISSSimilarSearchWorker error: {e}", exc_info=True)
+                self.error.emit(str(e))
         finally:
             if conn:
                 conn.close()
