@@ -22,6 +22,8 @@ import struct
 import time as time_module
 import collections
 import shutil
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import lmdb
 from pathlib import Path
 import PIL.Image
@@ -477,6 +479,13 @@ class DuplicateCache(QObject):
         # In-memory cache for hashes: (dev, inode) -> (hash_value, mtime, path)
         self._hash_cache = {}
         self._hash_cache_lock = QReadWriteLock()
+        # Write transaction shared by the pairs marked inside
+        # batched_writes(), and the thread that opened it.
+        self._batch_txn = None
+        self._batch_owner = None
+        # (path, file stamp) -> content digest read by
+        # prefetch_content_digests for the current batch.
+        self._prefetched_digests = {}
 
         self.lmdb_open()
 
@@ -1489,6 +1498,101 @@ class DuplicateCache(QObject):
             return None
         return self._get_pair_lmdb_key_from_ids(dev1, inode1, dev2, inode2)
 
+    def _in_own_batch(self):
+        """Return whether this thread opened the current batched_writes()."""
+        return self._batch_txn is not None and \
+            self._batch_owner == threading.get_ident()
+
+    @contextmanager
+    def _db_write_lock(self):
+        """Hold the database lock, unless this thread's batch holds it."""
+        if self._in_own_batch():
+            yield
+        else:
+            with QMutexLocker(self._db_lock):
+                yield
+
+    @contextmanager
+    def _write_txn(self):
+        """Yield this thread's batch transaction, or a new one."""
+        if self._in_own_batch():
+            yield self._batch_txn
+        else:
+            with self._lmdb_env.begin(write=True) as txn:
+                yield txn
+
+    @contextmanager
+    def batched_writes(self):
+        """Store the pairs marked meanwhile in one transaction.
+
+        Keeping a group, or every listed pair, marks many pairs: one
+        transaction (and one disk sync) per call of mark_as_exception and
+        mark_as_pending made it slow. Only those two methods join the batch,
+        and only from the thread that opened it; other threads wait until it
+        ends. The batch is stored even if an error interrupts it: each pair
+        is complete on its own. The digests read by prefetch_content_digests
+        are forgotten at the end.
+        """
+        if not self._lmdb_env or self._in_own_batch():
+            yield
+            return
+        with QMutexLocker(self._db_lock):
+            txn = self._lmdb_env.begin(write=True)
+            self._batch_txn, self._batch_owner = txn, threading.get_ident()
+            try:
+                yield
+            finally:
+                self._batch_txn = self._batch_owner = None
+                self._prefetched_digests = {}
+                try:
+                    txn.commit()
+                except lmdb.Error:
+                    logger.exception("Could not store the marked pairs")
+
+    def prefetch_content_digests(self, paths, progress=None, workers=4):
+        """Read the files of pairs that are about to be marked as ignored.
+
+        mark_as_exception stores a digest of the contents of both files,
+        which reads them completely. Before marking many pairs, the files
+        are read here, several at a time (the caller runs this off the
+        interface thread and shows the progress). The digests are used by
+        the next batched_writes().
+
+        Args:
+            paths (Iterable[str]): The files.
+            progress (Callable[[int, int], None] | None): Called with the
+                files read so far and the total.
+            workers (int): Files read at the same time.
+
+        Returns:
+            int: Number of digests read.
+        """
+        stats = []
+        for path in dict.fromkeys(paths):
+            try:
+                stats.append((path, os.stat(path)))
+            except OSError:
+                continue
+
+        def digest(entry):
+            path, st = entry
+            try:
+                return ((path, self._exception_file_stamp(st)),
+                        self._exception_content_digest(path, st))
+            except OSError:
+                return None
+
+        found = {}
+        with ThreadPoolExecutor(max_workers=max(1, workers),
+                                thread_name_prefix="DigestRead") as pool:
+            for done, result in enumerate(pool.map(digest, stats), start=1):
+                if result is not None:
+                    found[result[0]] = result[1]
+                if progress is not None:
+                    progress(done, len(stats))
+        self._prefetched_digests.update(found)
+        return len(found)
+
     def mark_as_exception(self,
                           path1, path2, is_exception=True, similarity=None,
                           timestamp=None):
@@ -1518,8 +1622,11 @@ class DuplicateCache(QObject):
                    f"|{self._exception_file_stamp(stat2)}")
         if is_exception:
             try:
-                fingerprints = [self._exception_content_digest(path, st)
-                                for path, st in ((path1, stat1), (path2, stat2))]
+                fingerprints = [
+                    self._prefetched_digests.get(
+                        (path, self._exception_file_stamp(st)))
+                    or self._exception_content_digest(path, st)
+                    for path, st in ((path1, stat1), (path2, stat2))]
             except OSError as exc:
                 logger.warning("Cannot fingerprint ignored pair %s, %s: %s",
                                path1, path2, exc)
@@ -1527,8 +1634,8 @@ class DuplicateCache(QObject):
             val_str += "|" + "|".join(fingerprints)
         value = val_str.encode('utf-8')
 
-        with QMutexLocker(self._db_lock):
-            with self._lmdb_env.begin(write=True) as txn:
+        with self._db_write_lock():
+            with self._write_txn() as txn:
                 if is_exception:
                     txn.put(exception_key, value, db=self._exceptions_db)
                 else:
@@ -1821,8 +1928,8 @@ class DuplicateCache(QObject):
 
         ts = timestamp if timestamp is not None else int(time_module.time())
 
-        with QMutexLocker(self._db_lock):
-            with self._lmdb_env.begin(write=True) as txn:
+        with self._db_write_lock():
+            with self._write_txn() as txn:
                 if is_pending:
                     # Merge with any existing record for this same pair so a
                     # pair detected by both pipelines is stored only once.

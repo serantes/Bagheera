@@ -143,3 +143,97 @@ def test_deleting_images_forgets_them_in_the_duplicate_cache(images):
     duplicate_cache.forget_files.assert_called_once_with(
         {b: (st.st_dev, st.st_ino)})
     assert [item[0] for item in window.found_items_data] == [a, c]
+
+
+class _CountingEnv:
+    """LMDB environment wrapper counting the write transactions."""
+
+    def __init__(self, env):
+        self.env = env
+        self.writes = 0
+
+    def begin(self, *args, **kwargs):
+        if kwargs.get("write"):
+            self.writes += 1
+        return self.env.begin(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self.env, name)
+
+
+def test_batched_writes_store_many_pairs_in_one_transaction(cache, images):
+    a, b, c = images
+    pairs = [(a, b), (b, c), (a, c)]
+    for pair in pairs:
+        assert cache.mark_as_pending(*pair, True, similarity=95)
+    env = cache._lmdb_env
+    counting = cache._lmdb_env = _CountingEnv(env)
+    try:
+        with cache.batched_writes():
+            for pair in pairs:
+                assert cache.mark_as_exception(*pair, True, similarity=95)
+                assert cache.mark_as_pending(*pair, False)
+        assert counting.writes == 1
+    finally:
+        cache._lmdb_env = env
+
+    assert len(cache.get_all_exceptions_set()) == 3
+    assert cache.get_all_pending_duplicates(scan_paths=images) == []
+
+
+def test_prefetched_digests_are_used_when_marking(cache, images, monkeypatch):
+    a, b, c = images
+    reads = []
+    real_compute = DuplicateCache._compute_content_digest.__func__
+
+    def counting_compute(cls, path, expected_stat):
+        reads.append(path)
+        return real_compute(cls, path, expected_stat)
+
+    monkeypatch.setattr(DuplicateCache, "_compute_content_digest",
+                        classmethod(counting_compute))
+    monkeypatch.setattr(DuplicateCache, "_content_digest_cache", {})
+    progress = []
+
+    assert cache.prefetch_content_digests(
+        images, progress=lambda done, total: progress.append((done, total))) == 3
+    assert sorted(reads) == sorted(images)
+    assert progress[-1] == (3, 3)
+
+    reads.clear()
+    monkeypatch.setattr(DuplicateCache, "_content_digest_cache", {})
+    with cache.batched_writes():
+        assert cache.mark_as_exception(a, b, True, similarity=90)
+        assert cache.mark_as_exception(b, c, True, similarity=90)
+    assert reads == []  # The prefetched digests were used.
+    assert cache._prefetched_digests == {}
+
+
+def test_dialog_reads_the_files_of_many_pairs_in_a_thread():
+    """Keep Group / Keep All read the files off the interface thread."""
+    import threading
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from bagheeraview.core.duplicatedialog import DuplicateManagerDialog
+
+    QApplication.instance() or QApplication([])
+    calls = []
+
+    def prefetch(paths, progress=None):
+        calls.append((threading.current_thread(), list(paths)))
+        progress(len(paths), len(paths))
+
+    class Host(QWidget):
+        """A widget (the progress dialog needs a parent) with the method."""
+        cache = SimpleNamespace(prefetch_content_digests=prefetch)
+        _prefetch_digests = DuplicateManagerDialog._prefetch_digests
+
+    dups = [SimpleNamespace(path1="/a.jpg", path2="/b.jpg"),
+            SimpleNamespace(path1="/b.jpg", path2="/c.jpg")]
+    Host()._prefetch_digests(dups)
+
+    assert len(calls) == 1
+    assert calls[0][0] is not threading.main_thread()
+    assert calls[0][1] == ["/a.jpg", "/b.jpg", "/c.jpg"]
