@@ -6,9 +6,11 @@ A Python interface for the Baloo search wrapper.
 import ctypes
 import itertools
 import json
+import logging
 import os
 import re
 import sys
+import threading
 from os import stat as stat_path
 from pathlib import Path
 from stat import S_ISDIR
@@ -26,6 +28,9 @@ from pyparsing import (
 )
 
 ParserElement.enable_packrat()
+
+logger = logging.getLogger(__name__)
+_baloo_wrapper_lock = threading.Lock()
 
 
 PROP_ANALYSIS_PATTERN = re.compile(
@@ -377,7 +382,8 @@ class BagheeraSearcher:
 
     def get_baloo_info(self, file_path: str) -> Dict[str, str]:
         """Extract properties for a specific file directly from file."""
-        result = self.baloo_lib.get_file_properties(file_path.encode("utf-8"))
+        with _baloo_wrapper_lock:
+            result = self.baloo_lib.get_file_properties(file_path.encode("utf-8"))
         if not result:
             return {}
 
@@ -393,17 +399,20 @@ class BagheeraSearcher:
     def _execute_query(self, options: Dict[str, Any]) -> list:
         """Helper method to execute the query against the C wrapper."""
         query_json = json.dumps(options).encode("utf-8")
-        result_ptr = self.baloo_lib.execute_baloo_query(query_json)
+        with _baloo_wrapper_lock:
+            result_ptr = self.baloo_lib.execute_baloo_query(query_json)
 
-        if not result_ptr:
-            return []
+        if result_ptr is None:
+            raise RuntimeError("Baloo wrapper returned no query response")
 
         try:
             raw_results = result_ptr.decode("utf-8")
-            return json.loads(raw_results)
-        except json.JSONDecodeError as e:
-            print(f"JSON decode error from Baloo wrapper: {e}")
-            return []
+            results = json.loads(raw_results)
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise RuntimeError("Baloo wrapper returned an invalid query response") from e
+        if not isinstance(results, list):
+            raise RuntimeError("Baloo wrapper returned a non-list query response")
+        return results
 
     def _get_item_info(self, item, file_id, needs: dict) -> dict:
         """
@@ -528,11 +537,14 @@ class BagheeraSearcher:
                 query_options["directory"] = folder["path"]
                 files = self._execute_query(query_options)
                 if options.get("type") and options["type"].lower() != "folder":
-                    try:
-                        files = [item for item in files if not S_ISDIR(stat_path(item["path"]).st_mode)]
-                    except FileNotFoundError:
-                        # Baloo might have removed this file, skip this item.
-                        None
+                    filtered = []
+                    for item in files:
+                        try:
+                            if not S_ISDIR(stat_path(item["path"]).st_mode):
+                                filtered.append(item)
+                        except FileNotFoundError:
+                            logger.debug("Indexed file no longer exists: %s", item["path"])
+                    files = filtered
                 for item in filter_results(files, having):
                     file_id = int(item["id"], 16)
                     items.setdefault(file_id, item)

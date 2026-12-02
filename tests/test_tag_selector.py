@@ -1,4 +1,6 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace
 
 import lmdb
@@ -71,3 +73,29 @@ def test_tag_loading_logs_failure_and_keeps_previous_tags(monkeypatch, caplog):
     widgets.TagEditWidget.load_available_tags(editor)
     assert editor.available_tags == ["Existing"]
     assert "Failed to load Baloo tags: index unavailable" in caplog.text
+
+
+def test_concurrent_baloo_opens_share_one_environment(monkeypatch):
+    entered, release = Event(), Event()
+    opened = []
+    environment = object()
+
+    def open_env(*_args, **_kwargs):
+        opened.append(True)
+        entered.set()
+        if not release.wait(5):
+            raise TimeoutError("environment open was not released")
+        return environment
+
+    monkeypatch.setattr(BalooTools, "_shared_env", None)
+    monkeypatch.setattr(lmdb, "Environment", open_env)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(lambda: BalooTools().env)
+        try:
+            assert entered.wait(5)
+            second = pool.submit(lambda: BalooTools().env)
+        finally:
+            release.set()
+        assert first.result(timeout=5) is environment
+        assert second.result(timeout=5) is environment
+    assert len(opened) == 1

@@ -9,8 +9,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <mutex>
 #include <vector>
 #include <string>
+
+namespace {
+std::mutex baloo_operation_mutex;
+}
 
 // Use extern "C" to avoid C++ name mangling
 extern "C" {
@@ -18,6 +23,7 @@ extern "C" {
     // Add the attribute to force public visibility of the symbol
     __attribute__((visibility("default")))
     const char* execute_baloo_query(const char* options_json) {
+        std::lock_guard<std::mutex> guard(baloo_operation_mutex);
         // Parse JSON options
         QJsonDocument doc = QJsonDocument::fromJson(options_json);
         QJsonObject options = doc.object();
@@ -69,7 +75,7 @@ extern "C" {
         }
 
         QJsonDocument responseDoc(results);
-        static std::string output;
+        static thread_local std::string output;
         output = responseDoc.toJson(QJsonDocument::Compact).toStdString();
 
         return output.c_str();
@@ -80,6 +86,7 @@ extern "C" {
     // Force visibility so ctypes can see it
     __attribute__((visibility("default")))
     const char* get_file_properties(const char* path) {
+        std::lock_guard<std::mutex> guard(baloo_operation_mutex);
         QString filePath = QString::fromUtf8(path);
 
         // Detect MIME type
@@ -99,7 +106,7 @@ extern "C" {
         const auto props = result.properties();
         if (props.isEmpty()) return "";
 
-        static std::string output;
+        static thread_local std::string output;
         output = "";
 
         // Format the properties as a simple string: "Key:Value|Key:Value"

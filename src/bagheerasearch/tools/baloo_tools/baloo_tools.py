@@ -10,6 +10,7 @@ import lmdb
 import os
 import re
 import sys
+import threading
 import unicodedata
 from datetime import datetime
 from typing import List, Optional, Tuple
@@ -347,6 +348,7 @@ class BalooTools:
     """Class to interact directly with the Baloo LMDB index."""
     _shared_env: Optional[lmdb.Environment] = None
     _shared_dbs: dict = {}
+    _shared_lock = threading.RLock()
 
     def __init__(self) -> None:
         """Initializes the connection path and opens the Baloo LMDB environment."""
@@ -357,26 +359,28 @@ class BalooTools:
     @property
     def env(self) -> lmdb.Environment:
         """Lazy-load and cache the LMDB environment (opened once)."""
-        if BalooTools._shared_env is None:
-            try:
-                BalooTools._shared_env = lmdb.Environment(
-                    self.baloo_db_path,
-                    subdir=os.path.isdir(self.baloo_db_path),
-                    readonly=True,
-                    lock=False,
-                    max_dbs=20
-                )
-            except lmdb.Error as e:
-                print(f"Warning: Failed to open Baloo LMDB environment: "
-                      f"{e}", file=sys.stderr)
-                raise
-        return BalooTools._shared_env
+        with BalooTools._shared_lock:
+            if BalooTools._shared_env is None:
+                try:
+                    BalooTools._shared_env = lmdb.Environment(
+                        self.baloo_db_path,
+                        subdir=os.path.isdir(self.baloo_db_path),
+                        readonly=True,
+                        lock=False,
+                        max_dbs=20
+                    )
+                except lmdb.Error as e:
+                    print(f"Warning: Failed to open Baloo LMDB environment: "
+                          f"{e}", file=sys.stderr)
+                    raise
+            return BalooTools._shared_env
 
     def _open_db(self, name: bytes):
         """Cache opened database handles to avoid repeated open_db calls."""
-        if name not in BalooTools._shared_dbs:
-            BalooTools._shared_dbs[name] = self.env.open_db(name)
-        return BalooTools._shared_dbs[name]
+        with BalooTools._shared_lock:
+            if name not in BalooTools._shared_dbs:
+                BalooTools._shared_dbs[name] = self.env.open_db(name)
+            return BalooTools._shared_dbs[name]
 
     def list_tags(self) -> List[str]:
         """List indexed tags using the shared Baloo environment."""

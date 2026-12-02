@@ -451,3 +451,71 @@ def test_legacy_library_subquery_still_searches_inside_folders(monkeypatch, subq
     assert main_options["year"] == 2025
     assert queries[1]["directory"] == "/folder"
     assert queries[1]["query"] == subquery
+
+
+@pytest.mark.parametrize("response", [None, b"", b"not-json", b"{}", b"\xff"])
+def test_invalid_baloo_response_is_not_an_empty_search(response):
+    from types import SimpleNamespace
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    searcher = BagheeraSearcher.__new__(BagheeraSearcher)
+    searcher.baloo_lib = SimpleNamespace(execute_baloo_query=lambda _: response)
+    with pytest.raises(RuntimeError, match="Baloo wrapper"):
+        searcher._execute_query({})
+
+
+def test_baloo_wrapper_calls_are_serialized():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    entered, release, second_entered = Event(), Event(), Event()
+
+    def query(_):
+        entered.set()
+        if not release.wait(5):
+            raise TimeoutError("query was not released")
+        return b"[]"
+
+    def properties(_):
+        second_entered.set()
+        return b"Key:Value"
+
+    searcher = BagheeraSearcher.__new__(BagheeraSearcher)
+    searcher.baloo_lib = SimpleNamespace(
+        execute_baloo_query=query, get_file_properties=properties)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(searcher._execute_query, {})
+        try:
+            assert entered.wait(5)
+            second = pool.submit(searcher.get_baloo_info, "/photo")
+            assert not second_entered.wait(0.1)
+        finally:
+            release.set()
+        assert first.result(timeout=5) == []
+        assert second.result(timeout=5) == {"Key": "Value"}
+
+
+def test_combined_search_skips_each_missing_file_and_directory(tmp_path, monkeypatch):
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    valid = tmp_path / "image.jpg"
+    valid.touch()
+    directory = tmp_path / "folder"
+    directory.mkdir()
+    missing = tmp_path / "missing.jpg"
+    records = [
+        {"id": "2", "path": str(missing)},
+        {"id": "3", "path": str(directory)},
+        {"id": "4", "path": str(valid)},
+    ]
+    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda *_: None)
+    monkeypatch.setattr(
+        BagheeraSearcher, "_execute_query",
+        lambda _self, options: ([{"id": "1", "path": str(tmp_path)}]
+                                if options["type"] == "folder" else records))
+    options = {"having": None, "subqueries": [("AND", "child", None)],
+               "limit": 10, "offset": 0}
+    assert list(BagheeraSearcher().search_combined(
+        "main", {"type": "image"}, options)) == [records[2]]
