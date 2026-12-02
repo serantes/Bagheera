@@ -240,3 +240,81 @@ def test_closing_abandonable_worker_unblocks_its_caller():
     finally:
         release.set()
         caller.join(5)
+
+
+def _fill_slots(monkeypatch, attribute, module=utils):
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(module, attribute, slots)
+    assert slots.acquire(blocking=False)
+    return slots
+
+
+def _in_thread(function):
+    result = []
+    thread = threading.Thread(target=lambda: result.append(function()),
+                              daemon=True)
+    thread.start()
+    return thread, result
+
+
+def test_background_call_waits_for_a_free_slot(monkeypatch):
+    slots = _fill_slots(monkeypatch, "_abandonable_slots")
+    thread, result = _in_thread(
+        lambda: call_abandonable(lambda _s, _p: "done", lambda: False))
+    thread.join(0.3)
+    assert thread.is_alive() and result == []
+    slots.release()
+    thread.join(5)
+    assert result == [(True, "done")]
+
+
+def test_waiting_for_a_slot_can_be_cancelled(monkeypatch):
+    _fill_slots(monkeypatch, "_abandonable_slots")
+    stop = threading.Event()
+    called = []
+    thread, result = _in_thread(
+        lambda: call_abandonable(lambda _s, _p: called.append(1), stop.is_set))
+    thread.join(0.3)
+    assert thread.is_alive()
+    stop.set()
+    thread.join(2)
+    assert result == [(False, None)] and called == []
+
+
+def test_main_thread_never_waits_for_a_slot(monkeypatch):
+    _fill_slots(monkeypatch, "_abandonable_slots")
+    begin = time.monotonic()
+    with pytest.raises(RuntimeError, match="Too many background operations"):
+        call_abandonable(lambda _s, _p: None, lambda: False)
+    with pytest.raises(RuntimeError, match="Too many background operations"):
+        utils.AbandonableWorker("MainThreadWorker").call(
+            lambda: None, (), lambda: False)
+    assert time.monotonic() - begin < 0.5
+
+
+def test_abandonable_worker_waits_for_a_slot_on_first_call(monkeypatch):
+    slots = _fill_slots(monkeypatch, "_abandonable_slots")
+    # Creating a worker takes no slot.
+    worker = utils.AbandonableWorker("WaitingWorker")
+    try:
+        thread, result = _in_thread(
+            lambda: worker.call(lambda: "ok", (), lambda: False))
+        thread.join(0.3)
+        assert thread.is_alive()
+        slots.release()
+        thread.join(5)
+        assert result == [(True, "ok")]
+    finally:
+        worker.close()
+
+
+def test_closing_a_worker_cancels_its_wait_for_a_slot(monkeypatch):
+    _fill_slots(monkeypatch, "_abandonable_slots")
+    worker = utils.AbandonableWorker("ClosedWaitingWorker")
+    thread, result = _in_thread(
+        lambda: worker.call(lambda: "ok", (), lambda: False))
+    thread.join(0.3)
+    assert thread.is_alive()
+    worker.close()
+    thread.join(2)
+    assert result == [(False, None)]

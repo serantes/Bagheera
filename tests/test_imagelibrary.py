@@ -303,3 +303,29 @@ def test_library_threads_stop_while_a_folder_is_listed(
         assert time.monotonic() - started < 2
     finally:
         release.set()
+
+
+def test_background_walk_waits_for_a_free_slot(monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(imagelibrary, "_background_walk_slots", slots)
+    monkeypatch.setattr(imagelibrary, "iter_library_images",
+                        lambda *_args: iter(["/photo.jpg"]))
+    assert slots.acquire(blocking=False)
+    stop = threading.Event()
+    results = {}
+
+    def consume(key, should_stop):
+        results[key] = list(iter_library_images_background(None, should_stop))
+
+    waiting = threading.Thread(target=consume, args=("waiting", lambda: False))
+    cancelled = threading.Thread(target=consume, args=("cancelled", stop.is_set))
+    waiting.start()
+    cancelled.start()
+    waiting.join(0.3)
+    assert waiting.is_alive() and cancelled.is_alive()
+    stop.set()
+    cancelled.join(2)
+    assert results.get("cancelled") == []
+    slots.release()
+    waiting.join(5)
+    assert results.get("waiting") == ["/photo.jpg"]

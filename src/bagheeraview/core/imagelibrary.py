@@ -33,7 +33,7 @@ import stat
 import threading
 
 from .constants import APP_CONFIG, IMAGE_EXTENSIONS, SCANNER_SETTINGS_DEFAULTS
-from .utils import filter_hidden_entries
+from .utils import acquire_slot, filter_hidden_entries
 
 # Longest time iter_library_images_background takes to notice a stop request.
 _BACKGROUND_POLL_SECONDS = 0.1
@@ -192,8 +192,9 @@ def iter_library_images_background(settings, should_stop, extensions=None):
     generator ends within a fraction of a second of ``should_stop``
     returning True, and a QThread consuming it can be waited for. The
     abandoned walk ends on its own when the folder listing returns.
-    The number of outstanding walks is bounded; exhaustion is reported
-    rather than starting an additional thread.
+    The number of outstanding walks is bounded; when the limit is reached,
+    a background thread waits for a free slot until stopped, and the main
+    thread gets an error instead of starting another walk.
 
     Args:
         settings (tuple): See iter_library_images.
@@ -205,6 +206,7 @@ def iter_library_images_background(settings, should_stop, extensions=None):
         str: Absolute image paths, in the order of iter_library_images.
 
     Raises:
+        RuntimeError: The limit is reached in the main thread.
         Exception: Any error raised by the walk.
     """
     results = queue.Queue(maxsize=_BACKGROUND_QUEUE_SIZE)
@@ -237,10 +239,10 @@ def iter_library_images_background(settings, should_stop, extensions=None):
         finally:
             slots.release()
 
-    if should_stop():
+    if not acquire_slot(slots, should_stop,
+                        "Too many library scans are waiting for storage",
+                        poll_seconds=_BACKGROUND_POLL_SECONDS):
         return
-    if not slots.acquire(blocking=False):
-        raise RuntimeError("Too many library scans are waiting for storage")
     try:
         threading.Thread(target=walk, name="LibraryWalk", daemon=True).start()
     except BaseException:

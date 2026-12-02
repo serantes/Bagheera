@@ -49,7 +49,9 @@ Unreleased
   for SQLite locks. Similarity searches can cancel blocked initial path and
   embedding-cache cleanup checks, file-identity checks, image reads and waits
   for SQLite locks; interrupted cache writes are rolled back.
-  Abandoned filesystem calls and library walks are bounded.
+  Abandoned filesystem calls and library walks are bounded; when the
+  limit is reached, background tasks wait for a free slot and can still be
+  cancelled, instead of failing.
 - Closing windows and dialogs, cancelling duplicate detection and quitting
   no longer wait indefinitely for background threads. A thread that does not
   stop within two seconds finishes on its own. If threads are still running

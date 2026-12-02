@@ -35,6 +35,7 @@ _CHECK_PROGRESS_EVERY = 25
 _ABANDONABLE_POLL_SECONDS = 0.1
 _MAX_ABANDONABLE_CALLS = 16
 _abandonable_slots = threading.BoundedSemaphore(_MAX_ABANDONABLE_CALLS)
+_SLOTS_FULL = "Too many background operations are waiting for storage"
 
 
 def filter_hidden_entries(dirs, files, scan_hidden_dirs, scan_hidden_files):
@@ -155,8 +156,49 @@ def check_paths(paths, should_stop=None, progress=None, follow_symlinks=True):
     return result
 
 
+def acquire_slot(slots, should_stop, message, wait=None,
+                 poll_seconds=_ABANDONABLE_POLL_SECONDS):
+    """Take one of a limited number of background slots.
+
+    Abandoned calls keep their slot until the blocked call returns, so the
+    limit can be reached while storage is unavailable. A background thread
+    then waits for a slot until ``should_stop`` returns True; the main thread
+    never waits, so the interface cannot freeze.
+
+    Args:
+        slots (threading.Semaphore): The slots.
+        should_stop (Callable[[], bool]): Polled while waiting.
+        message (str): The error raised when not waiting.
+        wait (bool | None): Whether to wait for a slot; ``None`` waits
+            only outside the main thread.
+        poll_seconds (float): How often should_stop is polled.
+
+    Returns:
+        bool: True when a slot was taken, False when stopped first.
+
+    Raises:
+        RuntimeError: No slot is free and the caller does not wait.
+    """
+    if wait is None:
+        wait = threading.current_thread() is not threading.main_thread()
+    if should_stop():
+        return False
+    if slots.acquire(blocking=False):
+        pass
+    elif not wait:
+        raise RuntimeError(message)
+    else:
+        while not slots.acquire(timeout=poll_seconds):
+            if should_stop():
+                return False
+    if should_stop():
+        slots.release()
+        return False
+    return True
+
+
 def call_abandonable(function, should_stop, on_progress=None,
-                     name="AbandonableCall", wait_for_slot=False):
+                     name="AbandonableCall", wait_for_slot=None):
     """Run a function in a daemon thread, waiting for it only until stopped.
 
     A file system call on a slow or disconnected mount can block for minutes
@@ -165,7 +207,8 @@ def call_abandonable(function, should_stop, on_progress=None,
     within a fraction of a second of ``should_stop`` returning True; the
     abandoned call ends on its own. The function must not hold locks or
     database transactions that other threads need. Concurrent calls are
-    bounded; a full limit raises an error instead of starting another thread.
+    bounded; when the limit is reached, a background thread waits for a free
+    slot until stopped, and the main thread gets an error instead.
 
     Args:
         function (Callable): Called as ``function(stopped, progress)`` in
@@ -175,8 +218,9 @@ def call_abandonable(function, should_stop, on_progress=None,
         on_progress (Callable | None): Called in the calling thread with
             the arguments given to ``progress``.
         name (str): Name of the daemon thread.
-        wait_for_slot (bool): Wait cooperatively for capacity instead of
-            raising immediately when the limit is reached.
+        wait_for_slot (bool | None): Wait cooperatively for capacity
+            instead of raising when the limit is reached. ``None`` waits
+            only outside the main thread.
 
     Returns:
         tuple[bool, object]: ``(True, result)`` when the function returned,
@@ -204,18 +248,7 @@ def call_abandonable(function, should_stop, on_progress=None,
         finally:
             slots.release()
 
-    if should_stop():
-        return False, None
-    if wait_for_slot:
-        while not should_stop():
-            if slots.acquire(timeout=_ABANDONABLE_POLL_SECONDS):
-                break
-        else:
-            return False, None
-    elif not slots.acquire(blocking=False):
-        raise RuntimeError("Too many background operations are waiting for storage")
-    if should_stop():
-        slots.release()
+    if not acquire_slot(slots, should_stop, _SLOTS_FULL, wait_for_slot):
         return False, None
     try:
         threading.Thread(target=target, name=name, daemon=True).start()
@@ -249,9 +282,14 @@ class AbandonableWorker:
     """
 
     def __init__(self, name):
+        self._name = name
         self._requests = queue.SimpleQueue()
         self._results = queue.SimpleQueue()
         self._closed = threading.Event()
+        self._started = False
+
+    def _start(self, should_stop):
+        """Start the thread once a slot is free; False when stopped first."""
         requests, results, closed = self._requests, self._results, self._closed
         slots = _abandonable_slots
 
@@ -271,19 +309,28 @@ class AbandonableWorker:
             finally:
                 slots.release()
 
-        if not slots.acquire(blocking=False):
-            raise RuntimeError("Too many background operations are waiting for storage")
+        if not acquire_slot(slots, lambda: should_stop() or closed.is_set(),
+                            _SLOTS_FULL):
+            return False
         try:
-            threading.Thread(target=run, name=name, daemon=True).start()
+            threading.Thread(target=run, name=self._name, daemon=True).start()
         except BaseException:
             slots.release()
             raise
+        self._started = True
+        return True
 
     def call(self, function, args, should_stop):
-        """Return ``(False, None)`` on cancellation or ``(True, result)``."""
+        """Return ``(False, None)`` on cancellation or ``(True, result)``.
+
+        The worker thread starts on the first call, waiting for a free
+        background slot as described in :func:`acquire_slot`.
+        """
         if self._closed.is_set():
             raise RuntimeError("Background worker is closed")
         if should_stop():
+            return False, None
+        if not self._started and not self._start(should_stop):
             return False, None
         self._requests.put((function, args))
         while not should_stop() and not self._closed.is_set():

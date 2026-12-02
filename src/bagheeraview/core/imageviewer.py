@@ -268,11 +268,7 @@ class FilmstripLoader(QThread):
             return
         pending = _FilmstripPriority(self.items)
         self.items = []
-        try:
-            io_worker = AbandonableWorker("FilmstripStat")
-        except RuntimeError:
-            logger.exception("Could not start filmstrip thumbnail loader")
-            return
+        io_worker = AbandonableWorker("FilmstripStat")
         try:
             while pending.remaining:
                 if self._abort:
