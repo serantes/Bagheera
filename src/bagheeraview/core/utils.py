@@ -246,6 +246,38 @@ def _run_in_daemon_thread(name, job):
     worker.jobs.put((name, job))
 
 
+def start_abandonable(job, name="AbandonableJob"):
+    """Start ``job()`` in a daemon thread if an abandonable slot is free.
+
+    Unlike call_abandonable, nobody waits for the job: it must publish its
+    results and release what it holds by itself, and may outlive its owner
+    when the file system blocks.
+
+    Args:
+        job (Callable[[], None]): The work to run.
+        name (str): Name of the daemon thread while it runs the job.
+
+    Returns:
+        bool: True when started; False when every slot is taken.
+    """
+    slots = _abandonable_slots
+    if not slots.acquire(blocking=False):
+        return False
+
+    def run():
+        try:
+            job()
+        finally:
+            slots.release()
+
+    try:
+        _run_in_daemon_thread(name, run)
+    except BaseException:
+        slots.release()
+        raise
+    return True
+
+
 def call_abandonable(function, should_stop, on_progress=None,
                      name="AbandonableCall", wait_for_slot=None, discard=None):
     """Run a function in a daemon thread, waiting for it only until stopped.

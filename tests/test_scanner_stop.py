@@ -370,3 +370,202 @@ def test_load_limit_handles_the_chunk_queued_ahead(scan_workers):
     scanner._process_images(scanner.index, 0)
     assert [item[0] for item in found] == paths
     assert sorted(scan_workers.started) == paths  # Nothing scanned twice.
+
+
+def _fd_is_open(fd):
+    try:
+        os.fstat(fd)
+    except OSError:
+        return False
+    return True
+
+
+def _image_files(tmp_path, count):
+    paths = []
+    for number in range(count):
+        path = tmp_path / f"{number}.jpg"
+        path.write_bytes(b"x" * number)
+        paths.append(str(path))
+    return paths
+
+
+def _wait_until(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def test_open_ahead_hands_over_the_files_of_its_window(tmp_path):
+    files = _image_files(tmp_path, 6) + [str(tmp_path / "notes.txt")]
+    opener = imagescanner._OpenAhead(files, 0, depth=3)
+    try:
+        opener.advance(0)
+        fd, stat_result = opener.take(files[2], lambda: False)
+        try:
+            assert stat_result.st_size == 2
+        finally:
+            os.close(fd)
+        # Out of the window, or not an image: the worker opens it itself.
+        assert opener.take(files[4], lambda: False) is None
+        assert opener.take(files[6], lambda: False) is None
+        opener.advance(3)
+        fd, _ = opener.take(files[4], lambda: False)
+        os.close(fd)
+    finally:
+        opener.close()
+
+
+def test_open_ahead_closes_the_files_nobody_took(tmp_path, monkeypatch):
+    files = _image_files(tmp_path, 4)
+    opened = []
+    real_open = os.open
+
+    def tracked_open(path, flags, *args):
+        fd = real_open(path, flags, *args)
+        if path in files:
+            opened.append(fd)
+        return fd
+
+    monkeypatch.setattr(imagescanner.os, "open", tracked_open)
+    opener = imagescanner._OpenAhead(files, 0, depth=4)
+    opener.advance(0)
+    _wait_until(lambda: len(opened) == 4 and not opener._running)
+    fd, _ = opener.take(files[1], lambda: False)
+    os.close(fd)
+    # Files left behind by the scan (processed by priority) are closed.
+    opener.release_before(1)
+    assert not _fd_is_open(opened[0])
+    assert opener.take(files[0], lambda: False) is None
+    assert _fd_is_open(opened[2]) and _fd_is_open(opened[3])
+    opener.close()
+    assert not any(_fd_is_open(fd) for fd in opened[2:])
+
+
+def test_open_ahead_closes_files_opened_after_it_closed(tmp_path, monkeypatch):
+    files = _image_files(tmp_path, 2)
+    release, entered, opened = threading.Event(), threading.Event(), []
+    real_open = os.open
+
+    def blocked_open(path, flags, *args):
+        if path in files:
+            entered.set()
+            release.wait(5)
+            opened.append(real_open(path, flags, *args))
+            return opened[-1]
+        return real_open(path, flags, *args)
+
+    monkeypatch.setattr(imagescanner.os, "open", blocked_open)
+    opener = imagescanner._OpenAhead(files, 0, depth=2)
+    opener.advance(0)
+    assert entered.wait(5)
+    opener.close()
+    release.set()
+    _wait_until(lambda: not opener._running)
+    assert len(opened) == 1 and not _fd_is_open(opened[0])
+
+
+def test_open_ahead_does_not_stall_workers_on_a_blocked_file(tmp_path, monkeypatch):
+    files = _image_files(tmp_path, 3)
+    release = threading.Event()
+    real_open = os.open
+
+    def blocked_open(path, flags, *args):
+        if path == files[0]:
+            release.wait(5)
+        return real_open(path, flags, *args)
+
+    monkeypatch.setattr(imagescanner.os, "open", blocked_open)
+    monkeypatch.setattr(imagescanner, "_OPENED_AHEAD_WAIT_SECONDS", 0.2)
+    opener = imagescanner._OpenAhead(files, 0, depth=3)
+    try:
+        opener.advance(0)
+        begin = time.monotonic()
+        assert opener.take(files[1], lambda: False) is None
+        assert 0.15 < time.monotonic() - begin < 2
+        # The others no longer wait for a blocked opener.
+        begin = time.monotonic()
+        assert opener.take(files[2], lambda: False) is None
+        assert time.monotonic() - begin < 0.1
+        # A worker stopping does not wait either.
+        opener._stalled = False
+        begin = time.monotonic()
+        assert opener.take(files[2], lambda: True) is None
+        assert time.monotonic() - begin < 0.1
+    finally:
+        release.set()
+        opener.close()
+
+
+def test_open_ahead_reports_open_errors(tmp_path):
+    missing = str(tmp_path / "missing.jpg")
+    opener = imagescanner._OpenAhead([missing], 0, depth=1)
+    try:
+        opener.advance(0)
+        with pytest.raises(FileNotFoundError):
+            opener.take(missing, lambda: False)
+    finally:
+        opener.close()
+
+
+def test_open_ahead_without_a_free_slot_leaves_files_to_workers(tmp_path, monkeypatch):
+    files = _image_files(tmp_path, 1)
+    monkeypatch.setattr(utils, "_abandonable_slots", threading.BoundedSemaphore(1))
+    utils._abandonable_slots.acquire()
+    opener = imagescanner._OpenAhead(files, 0, depth=1)
+    opener.advance(0)
+    begin = time.monotonic()
+    assert opener.take(files[0], lambda: False) is None
+    assert time.monotonic() - begin < 0.1
+    opener.close()
+
+
+def _open_files_in(folder):
+    found = []
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            target = os.readlink(f"/proc/self/fd/{fd}")
+        except OSError:
+            continue
+        if target.startswith(str(folder) + os.sep):
+            found.append(target)
+    return found
+
+
+def test_scan_leaves_no_image_open(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(imagescanner, "APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(imagescanner, "CACHE_PATH", str(tmp_path / "cache"))
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    for number in range(150):
+        Image.new("RGB", (8, 8), (number, 0, 0)).save(folder / f"{number:03}.png")
+    cache = imagescanner.ThumbnailCache()
+    pool = QThreadPool()
+    pool.setMaxThreadCount(2)
+    try:
+        for prioritized in (False, True):
+            scanner = imagescanner.ImageScanner(
+                cache, [str(folder)], thread_pool_manager=None, viewers=[],
+                target_sizes=[], scan_max_level=0)
+            scanner.pool = pool
+            scanner.set_auto_load(True)
+            found, finished = [], []
+            scanner.images_found.connect(found.extend)
+            scanner.finished_scan.connect(finished.append)
+            if prioritized:
+                # Files processed first by priority are left behind by the
+                # scan position; their files opened ahead must be closed.
+                scanner.images_found.connect(lambda _batch: scanner.prioritize(
+                    [str(folder / f"{n:03}.png") for n in range(149, 100, -7)]))
+            scanner.start()
+            deadline = time.monotonic() + 30
+            while not finished:
+                assert time.monotonic() < deadline
+                app.processEvents()
+                time.sleep(0.005)
+            scanner.stop()
+            assert len({item[0] for item in found}) == 150
+            _wait_until(lambda: not _open_files_in(folder))
+    finally:
+        cache.lmdb_close()

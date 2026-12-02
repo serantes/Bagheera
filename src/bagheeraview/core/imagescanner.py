@@ -58,7 +58,8 @@ from .imageviewer import ImageViewer
 from .aliasui import stored_alias_index
 from .metadatamanager import load_common_metadata
 from .utils import (
-    call_abandonable, check_paths, linger, stop_thread, wait_for_thread)
+    call_abandonable, check_paths, linger, start_abandonable, stop_thread,
+    wait_for_thread)
 
 if HAVE_BAGHEERASEARCH_LIB:
     from bagheerasearch.core.app import build_search_request, parse_search_arguments
@@ -216,14 +217,178 @@ def _open_scan_image(path, should_stop):
     return opened if completed else None
 
 
+# How long a worker waits for the file opened ahead for it before opening
+# the file by itself (the opener may be blocked on another file).
+_OPENED_AHEAD_WAIT_SECONDS = 0.5
+_OPENER_POLL_SECONDS = 0.05
+_OPEN_AHEAD_MIN_DEPTH = 64
+
+
+class _OpenAhead:
+    """Open and stat the images of a scan ahead of their workers.
+
+    Handing each open to a daemon thread (see _open_scan_image) costs two
+    thread switches per image, a sixth of a scan of cached thumbnails. One
+    daemon thread opens the files instead, a window ahead of the scan
+    position, so a worker finds its file already open. A worker whose file
+    is out of the window, or not ready in time, opens it by itself; after
+    such a wait the others stop waiting until the opener makes progress, so
+    a blocked file does not stall the scan.
+
+    Each descriptor belongs to the opener until a worker takes it. Those
+    left behind by the scan (files processed first by priority) are closed
+    by release_before(), the rest by close(); the daemon thread closes the
+    files it opens after close().
+    """
+
+    def __init__(self, files, first, depth):
+        """
+        Args:
+            files (list[str]): The scan's file list, read only by the
+                thread calling advance().
+            first (int): Index of the first file to open.
+            depth (int): How many files of the list to open ahead of the
+                scan position.
+        """
+        self._files = files
+        self._depth = depth
+        self._limit = first  # Files before it were put in the window.
+        self._released = first  # Files before it are no longer waited for.
+        self._ready = threading.Condition()
+        self._queue = collections.deque()  # (index, path) still to open
+        self._expected = {}  # path -> index, in the window and not taken
+        self._opened = {}  # path -> (fd, stat_result) or OSError
+        self._running = False
+        self._closed = False
+        self._stalled = False
+
+    def _open_all(self):
+        while True:
+            with self._ready:
+                if self._closed or not self._queue:
+                    self._running = False
+                    return
+                index, path = self._queue.popleft()
+                if index < self._released:
+                    continue  # Processed already.
+            try:
+                fd = os.open(path, os.O_RDONLY)
+                try:
+                    result = (fd, os.fstat(fd))
+                except BaseException:
+                    os.close(fd)
+                    raise
+            except OSError as error:
+                result = error
+            with self._ready:
+                keep = (not self._closed and self._expected.get(path) == index
+                        and path not in self._opened)
+                if keep:
+                    self._opened[path] = result
+                    self._stalled = False
+                    self._ready.notify_all()
+            if not keep and isinstance(result, tuple):
+                _close_quietly(result[0], path)
+
+    def advance(self, front):
+        """Open the images up to ``depth`` files beyond index ``front``."""
+        limit = min(front + self._depth, len(self._files))
+        with self._ready:
+            if self._closed or limit <= self._limit:
+                return
+            for index in range(self._limit, limit):
+                path = self._files[index]
+                if os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS \
+                        and path not in self._expected:
+                    self._expected[path] = index
+                    self._queue.append((index, path))
+            self._limit = limit
+            if self._running or not self._queue:
+                return
+            self._running = True
+        if not start_abandonable(self._open_all, "ScannerOpenAhead"):
+            with self._ready:
+                # No slot: the workers open their files by themselves.
+                self._running = False
+                self._queue.clear()
+                self._expected.clear()
+
+    def release_before(self, index):
+        """Close the files before ``index`` that no worker took."""
+        with self._ready:
+            self._released = max(self._released, index)
+            stale = [path for path, position in self._expected.items()
+                     if position < index]
+            closing = []
+            for path in stale:
+                del self._expected[path]
+                result = self._opened.pop(path, None)
+                if isinstance(result, tuple):
+                    closing.append((path, result[0]))
+        for path, fd in closing:
+            _close_quietly(fd, path)
+
+    def take(self, path, should_stop):
+        """Return the file opened for a worker, waiting for it briefly.
+
+        Returns:
+            tuple | None: ``(fd, stat_result)``, now owned by the caller, or
+            None when the worker must open the file by itself.
+
+        Raises:
+            OSError: The error found opening the file.
+        """
+        deadline = time.monotonic() + _OPENED_AHEAD_WAIT_SECONDS
+        with self._ready:
+            if path not in self._expected:
+                return None
+            while path not in self._opened:
+                remaining = deadline - time.monotonic()
+                if (self._closed or self._stalled or not self._running
+                        or path not in self._expected or should_stop()):
+                    return None
+                if remaining <= 0:
+                    self._stalled = True
+                    return None
+                self._ready.wait(min(remaining, _OPENER_POLL_SECONDS))
+            del self._expected[path]
+            result = self._opened.pop(path)
+        if isinstance(result, OSError):
+            raise result
+        return result
+
+    def close(self):
+        """Close the files no worker took; later ones are closed when opened."""
+        with self._ready:
+            self._closed = True
+            leftover = list(self._opened.items())
+            self._opened.clear()
+            self._expected.clear()
+            self._queue.clear()
+            self._ready.notify_all()
+        for path, result in leftover:
+            if isinstance(result, tuple):
+                _close_quietly(result[0], path)
+
+
+def _close_quietly(fd, path):
+    try:
+        os.close(fd)
+    except OSError:
+        logger.exception("Could not close the unused image read of %s", path)
+
+
 class ScannerWorker(QRunnable):
     """
     Worker to process a single image in a thread pool.
     Handles thumbnail retrieval/generation and metadata loading.
     """
     def __init__(self, cache, path, target_sizes=None, load_metadata=True,  # Line 102
-                 signal_emitter=None, semaphore=None, force_thumbnail_refresh=False):
+                 signal_emitter=None, semaphore=None, force_thumbnail_refresh=False,
+                 opened_ahead=None):
         super().__init__()
+        # _OpenAhead that may have opened this worker's file.
+        self.opened_ahead = opened_ahead
         self.cache = cache
         self.path = path
         self.target_sizes = target_sizes
@@ -253,7 +418,16 @@ class ScannerWorker(QRunnable):
                 return
 
             # Optimize: Open file once to reuse FD for stat and xattrs
-            opened = _open_scan_image(self.path, lambda: self._is_cancelled)
+            opened = None
+            if self.opened_ahead is not None:
+                opened = self.opened_ahead.take(
+                    self.path, lambda: self._is_cancelled)
+                if self._is_cancelled:
+                    if opened is not None:
+                        _close_quietly(opened[0], self.path)
+                    return
+            if opened is None:
+                opened = _open_scan_image(self.path, lambda: self._is_cancelled)
             if opened is None:
                 return
             fd, stat_res = opened
@@ -3199,7 +3373,7 @@ class ImageScanner(QThread):
             i += 1
         return tasks, i
 
-    def _submit_chunk(self, paths):
+    def _submit_chunk(self, paths, opener=None):
         """Start the workers of a chunk.
 
         Returns:
@@ -3215,7 +3389,8 @@ class ImageScanner(QThread):
             for f_path in paths:
                 r = ScannerWorker(
                     self.cache, f_path, semaphore=sem, target_sizes=self.target_sizes,
-                    force_thumbnail_refresh=self.force_thumbnail_refresh)
+                    force_thumbnail_refresh=self.force_thumbnail_refresh,
+                    opened_ahead=opener)
                 r.setAutoDelete(False)
                 runnables.append(r)
                 self._current_workers.append(r)
@@ -3270,7 +3445,15 @@ class ImageScanner(QThread):
         if i >= len(self.all_files):
             self.finished_scan.emit(self.count)
             return
+        opener = [None]
+        try:
+            self._process_chunks(i, to_load, opener)
+        finally:
+            if opener[0] is not None:
+                opener[0].close()
 
+    def _process_chunks(self, i, to_load, opener_holder):
+        """The loop of _process_images; sets ``opener_holder[0]``."""
         if self.thread_pool_manager:
             max_threads = self.thread_pool_manager.default_thread_count
         else:
@@ -3279,12 +3462,15 @@ class ImageScanner(QThread):
                 SCANNER_SETTINGS_DEFAULTS.get("generation_threads", 4))
             self.pool.setMaxThreadCount(max_threads)
         chunk_size = max_threads * 2
+        opener = opener_holder[0] = _OpenAhead(
+            self.all_files, i, depth=max(_OPEN_AHEAD_MIN_DEPTH, chunk_size * 8))
 
         images_loaded = 0
         batch = []
         last_percent = -1
         current = None  # (semaphore, workers) of the chunk waited for
         current_paths = set()
+        current_end = ahead_end = i  # Index after the files in sequence
         while True:
             if not self._is_running:
                 if current is not None:
@@ -3300,8 +3486,10 @@ class ImageScanner(QThread):
             limit_reached = to_load > 0 and images_loaded >= to_load
             if i < len(self.all_files) and not limit_reached:
                 tasks, i = self._take_chunk(i, chunk_size, current_paths)
+                ahead_end = i
+                opener.advance(i)
                 if tasks:
-                    ahead = self._submit_chunk(tasks)
+                    ahead = self._submit_chunk(tasks, opener)
                     if ahead is None:
                         continue  # Stopped: handled at the top.
                     ahead_paths = set(tasks)
@@ -3311,6 +3499,7 @@ class ImageScanner(QThread):
                         continue  # A range of skipped files only.
                     break
                 current, current_paths = ahead, ahead_paths
+                current_end = ahead_end
                 continue
 
             finished = self._wait_chunk(current)
@@ -3333,7 +3522,9 @@ class ImageScanner(QThread):
                         if percent != last_percent:
                             self.progress_percent.emit(percent)
                             last_percent = percent
+            opener.release_before(current_end)
             current, current_paths = ahead, ahead_paths
+            current_end = ahead_end
 
             # Emit batch if size is enough (responsiveness optimization)
             batch_size = APP_CONFIG.get(
