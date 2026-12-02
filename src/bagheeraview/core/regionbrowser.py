@@ -66,6 +66,7 @@ from .regionutils import (
     RegionSelection, clamp_region_geometry, normalize_region_type,
     region_display_name, region_geom_key, region_tag_tree,
     region_type_for_tag, region_type_label, resolve_region_tag)
+from .utils import stop_thread
 from .xmpmanager import XmpManager
 
 logger = logging.getLogger(__name__)
@@ -1148,9 +1149,12 @@ class RegionBrowser(QObject):
         self._library_paths = []
         self._library_set = set()
         self._library_scanning = False
+        self._library_error = ""
+        self._region_error = ""
 
         self.index.files_changed.connect(self._on_files_changed)
         self.index.progress_changed.connect(self._on_progress)
+        self.index.read_failed.connect(self._on_region_read_failed)
         self.crop_cache.crop_ready.connect(self.model.on_crop_ready)
         self.page.back_requested.connect(self.leave)
         self.view.doubleClicked.connect(self.open_index)
@@ -1392,6 +1396,7 @@ class RegionBrowser(QObject):
         """List the library images again, from scratch."""
         self._tree_cache.clear()
         self._library_settings = settings
+        self._library_error = ""
         self._library_generation += 1
         self._library_paths = []
         self._library_set = set()
@@ -1402,6 +1407,7 @@ class RegionBrowser(QObject):
                                            self)
             scanner.paths_found.connect(self._on_library_paths)
             scanner.scan_finished.connect(self._on_library_scanned)
+            scanner.scan_failed.connect(self._on_library_scan_failed)
             self._library_scanner = scanner
             scanner.start()
         self._update_status()
@@ -1450,6 +1456,14 @@ class RegionBrowser(QObject):
         self._update_status()
         self._schedule_tree_refresh()
 
+    @Slot(int, str)
+    def _on_library_scan_failed(self, generation, error):
+        if generation != self._library_generation:
+            return
+        self._library_scanning = False
+        self._library_error = i18nc("@info:status", "Library scan failed: %1", error)
+        self._update_status()
+
     def _scope_paths(self):
         """Return the paths whose regions are shown or counted."""
         if not self._displayed_only:
@@ -1472,13 +1486,25 @@ class RegionBrowser(QObject):
             self._tree_timer.start()
 
     @Slot(int, int)
-    def _on_progress(self, _pending, _total):
+    def _on_progress(self, pending, total):
+        if total and pending == total:
+            self._region_error = ""
+        self._update_status()
+
+    @Slot(str, str)
+    def _on_region_read_failed(self, path, error):
+        self._region_error = i18nc(
+            "@info:status", "Could not read regions for %1: %2", path, error)
         self._update_status()
 
     def _update_status(self):
         """Show the search and reading progress in the page and the tree."""
         pending, total = self.index.progress()
-        if not self._displayed_only and self._library_scanning:
+        if not self._displayed_only and self._library_error:
+            text = self._library_error
+        elif self._region_error:
+            text = self._region_error
+        elif not self._displayed_only and self._library_scanning:
             text = i18nc("@info:status", "Searching images: %1 found",
                          len(self._library_paths))
         elif pending:
@@ -1605,7 +1631,7 @@ class RegionBrowser(QObject):
         for scanner in scanners:
             scanner.abort()
         for scanner in scanners:
-            scanner.wait()
+            stop_thread(scanner, request_stop=scanner.abort)
         self.index.stop()
         self.crop_cache.stop()
 

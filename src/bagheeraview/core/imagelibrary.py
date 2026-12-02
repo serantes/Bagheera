@@ -29,6 +29,7 @@ Functions:
 """
 import os
 import queue
+import stat
 import threading
 
 from .constants import APP_CONFIG, IMAGE_EXTENSIONS, SCANNER_SETTINGS_DEFAULTS
@@ -36,6 +37,9 @@ from .utils import filter_hidden_entries
 
 # Longest time iter_library_images_background takes to notice a stop request.
 _BACKGROUND_POLL_SECONDS = 0.1
+_BACKGROUND_QUEUE_SIZE = 1024
+_MAX_BACKGROUND_WALKS = 8
+_background_walk_slots = threading.BoundedSemaphore(_MAX_BACKGROUND_WALKS)
 _WALK_DONE = object()
 
 
@@ -142,13 +146,20 @@ def iter_library_images(settings, should_stop=None, extensions=None):
             return
         if root_path in excluded:
             continue
-        if os.path.isfile(root_path):
+        root_stat = os.stat(root_path)
+        if stat.S_ISREG(root_stat.st_mode):
             hidden = os.path.basename(root_path).startswith(".")
             if os.path.splitext(root_path)[1].lower() in extensions and \
                     (scan_hidden_files or not hidden):
                 yield root_path
             continue
-        for root, dirs, files in os.walk(root_path):
+        if not stat.S_ISDIR(root_stat.st_mode):
+            raise OSError(f"Library path is not a file or directory: {root_path}")
+
+        def raise_walk_error(error):
+            raise error
+
+        for root, dirs, files in os.walk(root_path, onerror=raise_walk_error):
             if should_stop is not None and should_stop():
                 return
             filter_hidden_entries(dirs, files, scan_hidden_dirs,
@@ -181,6 +192,8 @@ def iter_library_images_background(settings, should_stop, extensions=None):
     generator ends within a fraction of a second of ``should_stop``
     returning True, and a QThread consuming it can be waited for. The
     abandoned walk ends on its own when the folder listing returns.
+    The number of outstanding walks is bounded; exhaustion is reported
+    rather than starting an additional thread.
 
     Args:
         settings (tuple): See iter_library_images.
@@ -194,25 +207,45 @@ def iter_library_images_background(settings, should_stop, extensions=None):
     Raises:
         Exception: Any error raised by the walk.
     """
-    results = queue.SimpleQueue()
+    results = queue.Queue(maxsize=_BACKGROUND_QUEUE_SIZE)
+    slots = _background_walk_slots
     # Set when the consumer is done, even if it stopped iterating early.
     abandoned = threading.Event()
 
     def stopped():
         return abandoned.is_set() or should_stop()
 
+    def send(item):
+        while not stopped():
+            try:
+                results.put(item, timeout=_BACKGROUND_POLL_SECONDS)
+                return
+            except queue.Full:
+                continue
+
     def walk():
         try:
-            for path in iter_library_images(settings, stopped, extensions):
-                if stopped():
-                    break
-                results.put(path)
-        except Exception as exc:  # noqa: BLE001 - re-raised by the consumer
-            results.put(_WalkError(exc))
+            try:
+                for path in iter_library_images(settings, stopped, extensions):
+                    if stopped():
+                        break
+                    send(path)
+            except Exception as exc:  # noqa: BLE001 - re-raised by the consumer
+                send(_WalkError(exc))
+            finally:
+                send(_WALK_DONE)
         finally:
-            results.put(_WALK_DONE)
+            slots.release()
 
-    threading.Thread(target=walk, name="LibraryWalk", daemon=True).start()
+    if should_stop():
+        return
+    if not slots.acquire(blocking=False):
+        raise RuntimeError("Too many library scans are waiting for storage")
+    try:
+        threading.Thread(target=walk, name="LibraryWalk", daemon=True).start()
+    except BaseException:
+        slots.release()
+        raise
     try:
         while not should_stop():
             try:

@@ -195,6 +195,86 @@ def test_background_walk_raises_the_walk_errors(monkeypatch):
         next(walk)
 
 
+def test_walk_reports_unreadable_directory(tmp_path, monkeypatch):
+    def denied(_path):
+        raise PermissionError("directory unavailable")
+
+    monkeypatch.setattr(os, "scandir", denied)
+    with pytest.raises(PermissionError, match="directory unavailable"):
+        list(iter_library_images(((str(tmp_path),), (), False, False)))
+
+
+def test_failed_region_scan_reports_error_not_success(qapp, monkeypatch):
+    def broken(*_args):
+        yield "/first.jpg"
+        raise OSError("listing failed")
+
+    monkeypatch.setattr(imagelibrary, "iter_library_images", broken)
+    worker = RegionLibraryScanner((("/library",), (), False, False), 42)
+    finished, failed = [], []
+    worker.scan_finished.connect(lambda *args: finished.append(args))
+    worker.scan_failed.connect(lambda *args: failed.append(args))
+    worker.run()
+    assert not finished
+    assert failed == [(42, "listing failed")]
+
+
+def test_failed_library_count_reports_error(qapp, monkeypatch):
+    def broken(*_args):
+        raise OSError("listing failed")
+        yield
+
+    monkeypatch.setattr(imagelibrary, "iter_library_images", broken)
+    worker = DuplicateFileCounter(["/library"], [], IMAGE_EXTENSIONS)
+    errors = []
+    worker.count_failed.connect(errors.append)
+    worker.run()
+    assert errors == ["listing failed"]
+
+
+def test_background_walk_can_stop_with_full_queue(monkeypatch):
+    monkeypatch.setattr(imagelibrary, "_BACKGROUND_QUEUE_SIZE", 1)
+    monkeypatch.setattr(
+        imagelibrary, "iter_library_images",
+        lambda *_: iter(str(i) for i in range(1000)))
+    stop = threading.Event()
+    walk = iter_library_images_background(None, stop.is_set)
+    assert next(walk) == "0"
+    stop.set()
+    walk.close()
+
+
+def test_abandoned_walks_are_bounded_and_slots_are_released(monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(imagelibrary, "_background_walk_slots", slots)
+
+    def blocked(*_args):
+        entered.set()
+        release.wait(5)
+        yield "/photo.jpg"
+
+    monkeypatch.setattr(imagelibrary, "iter_library_images", blocked)
+    stop = threading.Event()
+    walk = iter_library_images_background(None, stop.is_set)
+    result = []
+    consumer = threading.Thread(target=lambda: result.extend(walk))
+    consumer.start()
+    try:
+        assert entered.wait(5)
+        stop.set()
+        consumer.join(2)
+        assert not consumer.is_alive()
+        with pytest.raises(RuntimeError, match="Too many library scans"):
+            list(iter_library_images_background(None, lambda: False))
+        assert list(iter_library_images_background(None, lambda: True)) == []
+    finally:
+        release.set()
+        consumer.join(5)
+    assert slots.acquire(timeout=5)
+    slots.release()
+
+
 @pytest.mark.parametrize(
     ("make_thread", "stop"),
     [(lambda: RegionLibraryScanner((("/library",), (), False, False), 1),

@@ -101,6 +101,15 @@ def test_region_page_replaces_and_restores_the_image_view(window, photos):
 
     browser.leave()
     assert window.central_stack.currentWidget() is window._thumbnail_area
+
+
+def test_region_read_failure_is_visible(window):
+    browser = window.region_browser
+    browser.index.read_failed.emit("/photos/a.jpg", "storage unavailable")
+    assert "/photos/a.jpg" in browser.page.status_label.text()
+    assert "storage unavailable" in browser.page.status_label.text()
+    browser._on_progress(1, 1)
+    assert browser._region_error == ""
     assert not window.is_region_view_active()
 
 

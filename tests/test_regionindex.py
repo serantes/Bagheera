@@ -1,6 +1,8 @@
 """Region index: stored region lists, change notifications and loading."""
 import os
+import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -236,6 +238,99 @@ def test_loader_reads_files_in_the_background(qapp, tmp_path, xmp_regions):
         # Loaded files are not requested again.
         index.ensure(paths)
         assert not index.is_loading()
+    finally:
+        index.stop()
+
+
+@pytest.mark.parametrize("stage", ["stat", "regions", "metadata"])
+def test_loader_stops_during_blocked_io_without_using_store_afterward(
+        qapp, image, monkeypatch, stage):
+    entered, release, completed = (threading.Event() for _ in range(3))
+    store = FakeStore()
+    store_closed = threading.Event()
+    writes = []
+    original_write = store.set_regions_record
+
+    def write(*args):
+        assert not store_closed.is_set()
+        writes.append(args)
+        original_write(*args)
+
+    def block():
+        entered.set()
+        release.wait(5)
+        completed.set()
+
+    original_stat = os.stat
+
+    def stat(path, *args, **kwargs):
+        if stage == "stat" and path == image:
+            block()
+        return original_stat(path, *args, **kwargs)
+
+    def regions(_path):
+        if stage == "regions":
+            block()
+        return [FACE]
+
+    def metadata(_path):
+        if stage == "metadata":
+            block()
+        return SimpleNamespace(tags=[], rating=0)
+
+    monkeypatch.setattr(store, "set_regions_record", write)
+    monkeypatch.setattr(regionindex.os, "stat", stat)
+    monkeypatch.setattr(regionindex.XmpManager, "load_regions", regions)
+    monkeypatch.setattr(regionindex, "load_common_metadata", metadata)
+    loader = regionindex.RegionIndexLoader(store)
+    loader.request([image])
+    loader.start()
+    try:
+        assert entered.wait(5)
+        start = time.monotonic()
+        loader.stop()
+        assert time.monotonic() - start < 2
+        assert not loader.isRunning()
+        store_closed.set()
+        release.set()
+        assert completed.wait(5)
+        assert writes == []
+    finally:
+        release.set()
+        loader.stop()
+
+
+def test_failed_refresh_keeps_existing_regions_and_can_be_retried(
+        qapp, image, xmp_regions, monkeypatch):
+    index = RegionIndex(None)
+    failures = []
+    index.read_failed.connect(lambda path, error: failures.append((path, error)))
+    try:
+        _save(index, image, [FACE])
+        previous = index.get(image)
+
+        def fail(_path):
+            raise RuntimeError("storage unavailable")
+
+        monkeypatch.setattr(regionindex.XmpManager, "load_regions", fail)
+        index.ensure([image], refresh=True)
+        deadline = time.monotonic() + 5
+        while not failures and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        assert failures == [(image, "storage unavailable")]
+        assert index.get(image) == previous
+        assert not index.is_loading()
+
+        monkeypatch.setattr(regionindex.XmpManager, "load_regions",
+                            lambda _path: [PET])
+        index.ensure([image], refresh=True)
+        deadline = time.monotonic() + 5
+        while index.is_loading() and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        assert not index.is_loading()
+        assert [region.name for region in index.get(image).regions] == ["Rex"]
     finally:
         index.stop()
 

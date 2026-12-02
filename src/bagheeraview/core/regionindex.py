@@ -26,6 +26,7 @@ Functions:
 import collections
 import logging
 import os
+import threading
 import time
 
 from PySide6.QtCore import (
@@ -36,6 +37,7 @@ from .metadatamanager import load_common_metadata
 from .regionutils import (
     FileRegions, file_cache_key, regions_from_dicts, regions_from_json,
     regions_to_json)
+from .utils import AbandonableWorker, stop_thread
 from .xmpmanager import (
     XmpManager, add_regions_saved_listener, remove_regions_saved_listener)
 
@@ -54,17 +56,21 @@ _SCANNER_BATCH_SIZE = 2000
 _SCANNER_BATCH_MS = 300
 
 
-def _file_regions(path, st, regions):
+def _read_direct(function, *args):
+    return function(*args)
+
+
+def _file_regions(path, st, regions, read=_read_direct):
     """Build the FileRegions of a file, with its tags when it has regions."""
     tags, rating = None, 0
     if regions:
-        metadata = load_common_metadata(path)
+        metadata = read(load_common_metadata, path)
         tags, rating = tuple(metadata.tags), metadata.rating
     return FileRegions(path, st.st_dev, st.st_ino, st.st_ctime, regions,
                        st.st_mtime, tags, rating)
 
 
-def read_file_regions(path, store=None, force=False):
+def read_file_regions(path, store=None, force=False, *, _read=_read_direct):
     """Return the regions of a file, from the store when still valid.
 
     Args:
@@ -81,7 +87,7 @@ def read_file_regions(path, store=None, force=False):
         regions), or ``None`` when the file cannot be accessed.
     """
     try:
-        st = os.stat(path)
+        st = _read(os.stat, path)
     except OSError:
         return None
     file_key = file_cache_key(st.st_dev, st.st_ino)
@@ -93,14 +99,18 @@ def read_file_regions(path, store=None, force=False):
             except ValueError:
                 pass  # Corrupted entry: read the XMP data again.
             else:
-                return _file_regions(path, st, regions)
+                return _file_regions(path, st, regions, _read)
 
-    regions = regions_from_dicts(XmpManager.load_regions(path))
-    file_regions = _file_regions(path, st, regions)
+    regions = regions_from_dicts(_read(XmpManager.load_regions, path))
+    file_regions = _file_regions(path, st, regions, _read)
     if store is not None:
         store.set_regions_record(st.st_dev, st.st_ino, st.st_ctime, path,
                                  regions_to_json(regions))
     return file_regions
+
+
+class _ReadStopped(Exception):
+    pass
 
 
 class RegionIndexLoader(QThread):
@@ -115,6 +125,7 @@ class RegionIndexLoader(QThread):
             tuples.
     """
     loaded = Signal(list)
+    failed = Signal(str, int, str)
 
     def __init__(self, store, parent=None):
         """Initialize the loader.
@@ -134,6 +145,7 @@ class RegionIndexLoader(QThread):
         self._mutex = QMutex()
         self._condition = QWaitCondition()
         self._stop_flag = False
+        self._stop_event = threading.Event()
 
     def request(self, paths, priority=False, force=False, token=0):
         """Queue paths to be read.
@@ -200,27 +212,35 @@ class RegionIndexLoader(QThread):
         finally:
             self._mutex.unlock()
 
-    def stop(self):
-        """Stop the thread and wait for it to finish."""
+    def request_stop(self):
+        """Ask the thread to stop, without waiting for it."""
         self._mutex.lock()
         self._stop_flag = True
+        self._stop_event.set()
         self._queue.clear()
         self._queued.clear()
         self._condition.wakeAll()
         self._mutex.unlock()
-        self.wait()
+
+    def stop(self):
+        """Stop the thread and wait for it, for a bounded time."""
+        stop_thread(self)
 
     def run(self):
         """Read queued paths and report them in batches."""
         self.setPriority(QThread.LowPriority)
         batch = []
         batch_started = None
+        io_worker = None
         while True:
             self._mutex.lock()
             if self._stop_flag:
                 self._mutex.unlock()
                 break
             if not self._queue:
+                if io_worker is not None:
+                    io_worker.close()
+                    io_worker = None
                 if batch:
                     self._mutex.unlock()
                     self.loaded.emit(batch)
@@ -238,10 +258,24 @@ class RegionIndexLoader(QThread):
             self._mutex.unlock()
 
             try:
-                file_regions = read_file_regions(path, self._store, force)
-            except Exception:
+                if io_worker is None:
+                    io_worker = AbandonableWorker("RegionIndexRead")
+
+                def read(function, *args):
+                    completed, result = io_worker.call(
+                        function, args, self._stop_event.is_set)
+                    if not completed:
+                        raise _ReadStopped
+                    return result
+
+                file_regions = read_file_regions(
+                    path, self._store, force, _read=read)
+            except _ReadStopped:
+                break
+            except Exception as error:
                 logger.exception("Error reading the regions of %s", path)
-                file_regions = None
+                self.failed.emit(path, token, str(error))
+                continue
 
             batch.append((path, file_regions, token))
             if batch_started is None:
@@ -250,6 +284,8 @@ class RegionIndexLoader(QThread):
                     _monotonic_ms() - batch_started >= _LOADER_BATCH_MS:
                 self.loaded.emit(batch)
                 batch, batch_started = [], None
+        if io_worker is not None:
+            io_worker.close()
         if batch:
             self.loaded.emit(batch)
 
@@ -283,6 +319,7 @@ class RegionIndex(QObject):
     """
     files_changed = Signal(list)
     progress_changed = Signal(int, int)
+    read_failed = Signal(str, str)
 
     def __init__(self, store, parent=None, start_loader=True):
         """Initialize the index.
@@ -307,6 +344,7 @@ class RegionIndex(QObject):
 
         self._loader = RegionIndexLoader(store, self)
         self._loader.loaded.connect(self._on_loaded)
+        self._loader.failed.connect(self._on_read_failed)
         self._can_start_loader = start_loader
 
         self._changes_timer = QTimer(self)
@@ -422,6 +460,17 @@ class RegionIndex(QObject):
         self.progress_changed.emit(len(self._requested),
                                    self._requested_total)
         self._changes_timer.start()
+
+    @Slot(str, int, str)
+    def _on_read_failed(self, path, token, error):
+        if self._stopped or self._expected.get(path) != token:
+            return
+        self._requested.discard(path)
+        self._expected.pop(path, None)
+        if not self._requested:
+            self._requested_total = 0
+        self.progress_changed.emit(len(self._requested), self._requested_total)
+        self.read_failed.emit(path, error)
 
     # --- Changes ---
 
@@ -577,6 +626,7 @@ class RegionLibraryScanner(QThread):
     """
     paths_found = Signal(list, int)
     scan_finished = Signal(int, int)
+    scan_failed = Signal(int, str)
 
     def __init__(self, settings, generation, parent=None):
         """Initialize the scanner (call start() to run it).
@@ -603,9 +653,9 @@ class RegionLibraryScanner(QThread):
         self._abort = True
 
     def cancel(self):
-        """Stop the scan and wait for it (application shutdown, tests)."""
-        self.abort()
-        self.wait()
+        """Stop the scan and wait for it, for a bounded time (application
+        shutdown, tests)."""
+        stop_thread(self, request_stop=self.abort)
 
     def run(self):
         """Walk the library folders and report the images in batches."""
@@ -623,8 +673,11 @@ class RegionLibraryScanner(QThread):
                     total += len(batch)
                     self.paths_found.emit(batch, generation)
                     batch, started = [], _monotonic_ms()
-        except Exception:
+        except Exception as error:
             logger.exception("Error listing the library images")
+            if not self._abort:
+                self.scan_failed.emit(generation, str(error))
+            return
         if self._abort:
             return
         if batch:
