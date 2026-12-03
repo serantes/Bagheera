@@ -145,6 +145,34 @@ development libraries and tools installed:
 ```bash
 zypper install kf6-baloo-devel kf6-kcoreaddons-devel python313-pyside6 pkgconf gcc
 ```
+
+### PySide6 Must Match the Installed Qt
+
+PySide6 uses private Qt interfaces, so it only works with the exact Qt
+version it was built for. Rolling distributions sometimes update Qt before
+PySide6 (for example, Qt 6.12.1 with PySide6 6.12.0). Bagheera then crashes
+at random with a segmentation fault. Check both versions; they must be the
+same:
+
+```bash
+python3 -c "import PySide6; from PySide6.QtCore import qVersion; print('PySide6', PySide6.__version__, '- Qt', qVersion())"
+```
+
+If they differ, update the system again until the distribution publishes the
+matching PySide6 (on openSUSE: `zypper se -s python313-pyside6`).
+
+Do not work around it by installing PySide6 from PyPI (`pip install
+PySide6`) in the virtual environment. That PySide6 brings its own Qt, which
+cannot be mixed in one process with the system Qt that the Baloo wrapper
+loads. The "Bagheera" search engine then fails with an error such as:
+
+```text
+Error during bagheerasearch library call: .../PySide6/Qt/lib/libQt6Core.so.6: version `Qt_6.12.1_PRIVATE_API' not found (required by /lib64/libQt6Xml.so.6)
+```
+
+If you need a PyPI PySide6 meanwhile, choose the "Baloo" file search engine
+in Settings > Scanner: it runs `baloosearch` in its own process, but does
+not support the Bagheera query syntax (`HAVING` clauses, people aliases).
 ### Manual Compilation (Development)
 
 If you need to compile the Baloo wrapper manually due to compilation issues or

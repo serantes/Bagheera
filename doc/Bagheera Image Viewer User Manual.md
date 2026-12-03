@@ -800,3 +800,27 @@ bagheeraview [file:/path_to_file | file:/directory | search:/query]
 bagheeraview --x11 [file:/path_to_file | file:/directory | search:/query] # Force X11 platform (for layouts)
 bagheeraview --resolution 1920x1080 [file:/path_to_file | file:/directory | search:/query] # Force window resolution
 ```
+
+## 10. Troubleshooting
+
+### 10.1. Random crashes after a system update
+
+PySide6 uses private Qt interfaces, so it only works with the exact Qt version
+it was built for. Rolling distributions sometimes update Qt before PySide6
+(for example, Qt 6.12.1 with PySide6 6.12.0), and Bagheera then crashes at
+random with a segmentation fault. Check that both versions are the same:
+
+```bash
+python3 -c "import PySide6; from PySide6.QtCore import qVersion; print('PySide6', PySide6.__version__, '- Qt', qVersion())"
+```
+
+If they differ, update the system again once the distribution publishes the
+matching PySide6 (on openSUSE: `zypper se -s python313-pyside6`).
+
+Installing PySide6 from PyPI (`pip install PySide6`) is not a solution: it
+brings its own Qt, which cannot be mixed in one process with the system Qt
+used by the Baloo wrapper, so the "Bagheera" search engine fails with an error
+such as ``version `Qt_6.12.1_PRIVATE_API' not found``. If you must use it
+meanwhile, choose the "Baloo" file search engine in Settings > Scanner. It
+runs `baloosearch` in its own process, but does not support the Bagheera
+query syntax (`HAVING` clauses, people aliases).

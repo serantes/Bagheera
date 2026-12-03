@@ -492,3 +492,27 @@ bagheeraview [file:/ruta_al_archivo | file:/directorio | search:/consulta]
 bagheeraview --x11 [file:/ruta_al_archivo | file:/directorio | search:/consulta] # Fuerza el servidor X11 (necesario para guardar diseños)
 bagheeraview --resolution 1920x1080 [file:/ruta_al_archivo | file:/directorio | search:/consulta] # Establece una resolución de ventana fija
 ```
+## 10. Solución de problemas
+
+### 10.1. Cierres inesperados tras una actualización del sistema
+
+PySide6 usa interfaces privadas de Qt, así que solo funciona con la versión
+exacta de Qt para la que se compiló. Las distribuciones de actualización
+continua a veces actualizan Qt antes que PySide6 (por ejemplo, Qt 6.12.1 con
+PySide6 6.12.0), y entonces Bagheera se cierra al azar con un fallo de
+segmentación. Comprueba que las dos versiones coinciden:
+
+```bash
+python3 -c "import PySide6; from PySide6.QtCore import qVersion; print('PySide6', PySide6.__version__, '- Qt', qVersion())"
+```
+
+Si no coinciden, vuelve a actualizar el sistema cuando la distribución publique
+el PySide6 correspondiente (en openSUSE: `zypper se -s python313-pyside6`).
+
+Instalar PySide6 desde PyPI (`pip install PySide6`) no es una solución: trae su
+propio Qt, que no puede mezclarse en un mismo proceso con el Qt del sistema que
+usa el wrapper de Baloo, y el motor de búsqueda «Bagheera» falla con un error
+como ``version `Qt_6.12.1_PRIVATE_API' not found``. Si mientras tanto necesitas
+usarlo, elige el motor de búsqueda de archivos «Baloo» en Ajustes > Escáner.
+Ejecuta `baloosearch` en su propio proceso, pero no admite la sintaxis de
+consultas de Bagheera (cláusulas `HAVING`, alias de personas).
