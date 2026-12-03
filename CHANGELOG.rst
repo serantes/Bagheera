@@ -22,7 +22,10 @@ Unreleased
   "library_scopes", with the folders as lists instead of comma separated
   text, so a folder name can hold a comma). The settings of older versions
   are migrated when loaded and their keys removed: older versions will not
-  find the library folders nor the visible tags.
+  find the library folders nor the visible tags. Going back to an older
+  version is not supported: if it is used to change the folders or the
+  visible tags, those changes are discarded when this version is started
+  again, which keeps the settings it had saved.
 - The region browser no longer freezes the interface while a large library
   is listed (for example after switching scopes) with regions shown. Each
   batch of the walk rebuilt every row, so each one cost more than the
