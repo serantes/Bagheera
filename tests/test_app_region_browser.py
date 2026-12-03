@@ -348,8 +348,7 @@ def test_all_regions_of_the_library(window, photos, tmp_path, monkeypatch):
     """Unchecking "Only in displayed images" shows the whitelist images."""
     paths, regions = photos
     tags = {paths[0]: ["Person/Joe"], paths[1]: ["Person/Joe", "Person/Ann"]}
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", str(tmp_path))
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_blacklist", "")
+    monkeypatch.setitem(app.APP_CONFIG, "library", {"whitelist": [str(tmp_path)]})
     monkeypatch.setitem(app.APP_CONFIG, "region_browser_displayed_only", True)
     # Files outside the current set get their tags with their regions.
     monkeypatch.setattr(
@@ -396,7 +395,7 @@ def test_all_regions_of_the_library(window, photos, tmp_path, monkeypatch):
 
 
 def test_library_needs_a_whitelist(window, monkeypatch):
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", "")
+    monkeypatch.setitem(app.APP_CONFIG, "library", {})
     monkeypatch.setitem(app.APP_CONFIG, "region_browser_displayed_only", True)
     browser = _open_regions_tab(window)
     browser.tree.displayed_only_check.setChecked(False)
@@ -417,7 +416,7 @@ def test_leaving_the_library_does_not_wait_for_a_slow_folder(
         yield from ()
 
     monkeypatch.setattr(imagelibrary, "iter_library_images", slow_walk)
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", str(tmp_path))
+    monkeypatch.setitem(app.APP_CONFIG, "library", {"whitelist": [str(tmp_path)]})
     browser = _open_regions_tab(window)
     try:
         browser.tree.displayed_only_check.setChecked(False)
@@ -517,7 +516,7 @@ def test_tag_and_rating_of_regions_outside_the_current_set(
     paths, _regions = photos
     tags = {paths[0]: ["Person/Joe"], paths[1]: ["Person/Ann", "Person/Joe"]}
     _write_tags(tags)
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", str(tmp_path))
+    monkeypatch.setitem(app.APP_CONFIG, "library", {"whitelist": [str(tmp_path)]})
     _load(window, paths[:1], tags)  # Only a.jpg is displayed.
     browser = _open_regions_tab(window)
     browser.tree.displayed_only_check.setChecked(False)
@@ -573,3 +572,50 @@ def test_main_menu_shows_regions_after_history(window, monkeypatch):
 
     regions.trigger()
     assert window.browse_tabs.currentWidget() is window.regions_tab
+
+
+def test_library_batches_are_added_to_the_model_together(window, monkeypatch):
+    """Each batch of the library walk used to reset the model."""
+    browser = window.region_browser
+    browser._displayed_only = False
+    generation = browser._library_generation
+    added = []
+    monkeypatch.setattr(browser.model, "extend_scope", added.append)
+    monkeypatch.setattr(browser.index, "ensure", lambda *args, **kwargs: None)
+
+    browser._on_library_paths(["/l/a.jpg", "/l/b.jpg"], generation)
+    browser._on_library_paths(["/l/b.jpg", "/l/c.jpg"], generation)
+    assert added == []  # Waiting for the flush timer.
+    assert browser._library_flush_timer.isActive()
+    assert browser._library_paths == ["/l/a.jpg", "/l/b.jpg", "/l/c.jpg"]
+
+    browser._on_library_scanned(generation, 3)  # The end flushes at once.
+    assert added == [["/l/a.jpg", "/l/b.jpg", "/l/c.jpg"]]
+    assert not browser._library_flush_timer.isActive()
+    assert browser._library_flush_timer.interval() >= 1000
+
+    # Batches of an abandoned walk are dropped.
+    browser._on_library_paths(["/l/d.jpg"], generation)
+    browser._drop_pending_library_paths()
+    browser._flush_library_paths()
+    assert added == [["/l/a.jpg", "/l/b.jpg", "/l/c.jpg"]]
+
+
+def test_region_view_lays_out_in_batches_without_reading_each_row(
+        window, monkeypatch):
+    """Grouped views size every row: tens of thousands took seconds."""
+    from PySide6.QtWidgets import QListView
+
+    browser = window.region_browser
+    assert browser.view.layoutMode() == QListView.Batched
+    model = browser.model
+    model._rows = [model._header_row("Person/Ann")]
+    model._sort_keys = [model._rows[0].sort_key]
+    model._selection = RegionSelection("Face")
+    reads = []
+    monkeypatch.setattr(type(model), "data",
+                        lambda self, *args: reads.append(args))
+    delegate = browser.view.itemDelegate()
+    size = delegate.sizeHint(None, model.index(0, 0))
+    assert size.height() == delegate.HEADER_HEIGHT
+    assert reads == []

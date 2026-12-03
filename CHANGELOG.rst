@@ -13,6 +13,23 @@ Unreleased
   main menu switches scopes at once, without restarting; work already
   running keeps the library it started with. The caches are shared by all
   the scopes.
+- The new Library tab of the settings gathers the library: its scopes,
+  their folders and their visible tags (moved from the Duplicates and Tags
+  tabs). Each scope decides the tags shown in the tag editor: it uses the
+  filters of the full library (by default), adds its own to them, or uses
+  only its own. Switching scopes updates the tag editor at once.
+- The library settings are stored in a new layout ("library" and
+  "library_scopes", with the folders as lists instead of comma separated
+  text, so a folder name can hold a comma). The settings of older versions
+  are migrated when loaded and their keys removed: older versions will not
+  find the library folders nor the visible tags.
+- The region browser no longer freezes the interface while a large library
+  is listed (for example after switching scopes) with regions shown. Each
+  batch of the walk rebuilt every row, so each one cost more than the
+  previous; now the batches are added together and only their files are
+  matched. The region view lays out its rows in batches and sizes them
+  without reading each row, so tens of thousands of grouped regions no
+  longer block it for seconds on every update.
 - New ``--library NAME`` option to start in a library scope (the name is
   matched ignoring case; an empty name is the full library). It only
   applies to that run: the saved active scope does not change unless

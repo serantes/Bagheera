@@ -43,8 +43,8 @@ def test_whitelist_scans_respect_hidden_settings(
 
     whitelist = [str(root), str(explicit)]
     blacklist = {str(root / "blocked"), str(explicit / "blocked")}
-    monkeypatch.setitem(APP_CONFIG, "duplicate_whitelist", ",".join(whitelist))
-    monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", ",".join(blacklist))
+    monkeypatch.setitem(APP_CONFIG, "library", {
+        "whitelist": list(whitelist), "blacklist": sorted(blacklist)})
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_dirs", scan_dirs)
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_files", scan_files)
 
@@ -90,8 +90,7 @@ def test_hidden_directory_explicitly_whitelisted_below_visible_root(
     image.touch()
     (nested / "excluded.jpg").touch()
     whitelist = [str(root), str(hidden)]
-    monkeypatch.setitem(APP_CONFIG, "duplicate_whitelist", ",".join(whitelist))
-    monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", "")
+    monkeypatch.setitem(APP_CONFIG, "library", {"whitelist": whitelist})
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_dirs", False)
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_files", False)
 
@@ -115,8 +114,7 @@ def test_similar_search_hidden_file_whitelist_obeys_file_setting(
 def test_settings_count_uses_unsaved_hidden_options(qapp, tmp_path, monkeypatch):
     (tmp_path / "visible.jpg").touch()
     (tmp_path / ".hidden.jpg").touch()
-    monkeypatch.setitem(APP_CONFIG, "duplicate_whitelist", str(tmp_path))
-    monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", "")
+    monkeypatch.setitem(APP_CONFIG, "library", {"whitelist": [str(tmp_path)]})
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_dirs", False)
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_files", False)
     dialog = SettingsDialog()
