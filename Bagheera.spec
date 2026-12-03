@@ -9,6 +9,9 @@
 %define pythons python3
 # The only compiled artifact is a helper .so; no usable debuginfo is generated
 %global debug_package %{nil}
+# OBS forces __debug_package when the project enables debuginfo; without a
+# -debuginfo subpackage the extracted .debug file would be left unpackaged
+%global __debug_install_post %{nil}
 
 Name:           bagheera
 Version:        1.3.2
