@@ -1251,6 +1251,9 @@ class RegionBrowser(QObject):
         self._library_paths = []
         self._library_set = set()
         self._library_stale = set()
+        # Whether the model scope must take the list again: the batches of
+        # the walk are added to it directly (see _flush_library_paths).
+        self._library_scope_dirty = False
         self._library_scanning = False
         self._library_error = ""
         self._region_error = ""
@@ -1498,8 +1501,12 @@ class RegionBrowser(QObject):
             settings = library_settings()
             if settings != self._library_settings:
                 self._start_library_scan(settings)
-            self.model.set_scope(self._library_scope_paths(),
-                                 update=rebuild)
+            # The filters of the current set do not change the library:
+            # copying the list of a large library for each one is wasted.
+            if self._library_scope_dirty:
+                self._library_scope_dirty = False
+                self.model.set_scope(self._library_scope_paths(),
+                                     update=rebuild)
         self._schedule_tree_refresh()
 
     def _start_library_scan(self, settings):
@@ -1565,6 +1572,7 @@ class RegionBrowser(QObject):
         self._library_paths = []
         self._library_set = set()
         self._library_stale = set()
+        self._library_scope_dirty = True
         self._drop_pending_library_paths()
 
     def _library_scope_paths(self):
@@ -1732,6 +1740,7 @@ class RegionBrowser(QObject):
             # _library_scope_paths); the order of the list does not matter.
             self._library_set.discard(old_path)
             self._library_stale.add(old_path)
+            self._library_scope_dirty = True
             if new_path in self._library_stale:
                 # Renamed back: its entry is still in the list.
                 self._library_stale.discard(new_path)

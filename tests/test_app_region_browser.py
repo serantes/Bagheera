@@ -670,3 +670,31 @@ def test_settings_rebuild_the_rows_only_when_the_regions_change(
     monkeypatch.setattr(browser, "_region_size_hint", lambda: "bigger")
     browser.on_settings_changed()
     assert rebuilds == [1] and layouts == [1, 1]
+
+
+def test_filter_changes_do_not_copy_the_library_scope(window, monkeypatch):
+    """The filters of the current set do not change the library."""
+    from bagheeraview.core import regionbrowser
+
+    browser = window.region_browser
+    browser._displayed_only = False
+    browser._active = True
+    settings = ((os.sep + "l",), (), False, False)
+    monkeypatch.setattr(regionbrowser, "library_settings", lambda: settings)
+    monkeypatch.setattr(browser, "_start_library_scan",
+                        lambda new: setattr(browser, "_library_settings", new)
+                        or browser._clear_library_paths())
+    monkeypatch.setattr(browser.index, "rename", lambda old, new: None)
+    scopes = []
+    monkeypatch.setattr(browser.model, "set_scope",
+                        lambda paths, update=True: scopes.append(list(paths)))
+
+    browser.refresh_scope()  # A new library: the model scope is emptied.
+    assert scopes == [[]]
+    browser._library_paths = ["/l/a.jpg"]
+    browser._library_set = {"/l/a.jpg"}
+    browser.refresh_scope()  # A filter of the current set changed.
+    assert scopes == [[]]
+    browser.notify_rename("/l/a.jpg", "/l/b.jpg")
+    browser.refresh_scope()
+    assert scopes == [[], ["/l/b.jpg"]]
