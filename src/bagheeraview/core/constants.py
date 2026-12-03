@@ -142,6 +142,25 @@ def clear_session_value(key):
     _SESSION_VALUES.pop(key, None)
 
 
+def rename_session_value(key, old, new):
+    """Follow the rename of a value of a key set with set_session_value.
+
+    Both the session value and the saved one may name the renamed thing
+    (e.g. a library scope): each one that does takes the new name, so the
+    session value is still not saved and the saved one is kept.
+
+    Args:
+        key (str): Configuration key.
+        old: Previous value.
+        new: New value.
+    """
+    if key not in _SESSION_VALUES or old == new:
+        return
+    session, saved = _SESSION_VALUES[key]
+    _SESSION_VALUES[key] = (new if session == old else session,
+                            new if saved == old else saved)
+
+
 def save_app_config():
     """Saves the main application configuration to the JSON file."""
     try:
