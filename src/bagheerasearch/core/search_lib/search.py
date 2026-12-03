@@ -42,6 +42,9 @@ PROP_ANALYSIS_PATTERN = re.compile(
 def with_alias_tags(tags: list, alias_index) -> list:
     """Add to the tags of a file the aliases of those tags.
 
+    The aliases of a level apply to its subtags (see
+    AliasIndex.inherited_aliases): a file tagged "Travel/Xapón/Kyoto" gets
+    the aliases of "Travel/Xapón", as Baloo finds it by ``tags="Travel/Xapón"``.
     The aliases are expanded like the tags themselves (every word, and
     without accents; see BalooTools._expand_tags), so HAVING clauses compare
     them as if the file had them as tags.
@@ -55,7 +58,7 @@ def with_alias_tags(tags: list, alias_index) -> list:
     """
     if not tags or not alias_index:
         return tags
-    aliases = [alias for tag in tags for alias in alias_index.aliases(tag)]
+    aliases = [alias for tag in tags for alias in alias_index.inherited_aliases(tag)]
     if not aliases:
         return tags
     return sorted(set(tags) | set(BalooTools._expand_tags(aliases)))
@@ -312,7 +315,7 @@ def _get_evaluator() -> EvaluateExpression:
 class BagheeraSearcher:
     """Class to handle Baloo searches and interact with the C wrapper.
 
-    With an alias index, a person is found by any of their names: tags terms
+    With an alias index, a tag is found by any of its names: tags terms
     whose value is an alias also look for the tags with that alias (see
     expand_tag_aliases), and HAVING clauses see the aliases of the tags of
     each file (see with_alias_tags).

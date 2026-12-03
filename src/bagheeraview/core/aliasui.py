@@ -1,11 +1,11 @@
 """
-Person aliases in the user interface of Bagheera Image Viewer.
+Tag aliases in the user interface of Bagheera Image Viewer.
 
-The aliases of a person (see bagheerasearch.tools.alias_tools and
-tag_information) appear in the tag tree and in the region browser as
-children of the person, marked as aliases: "↪" before the name, italic and
-in a dimmed color. "★" marks the real name, on the person or on one of the
-aliases. The marks are painted by AliasDelegate, so the text of the items
+The aliases of a tag (see bagheerasearch.tools.alias_tools and
+tag_information), whatever it stands for (a person, a place...), appear in
+the tag tree and in the region browser as children of the tag, marked as
+aliases: "↪" before the name, italic and in a dimmed color. "★" marks the
+real name, on the tag or on one of the aliases. The marks are painted by AliasDelegate, so the text of the items
 stays the plain name.
 
 Classes:
@@ -51,7 +51,7 @@ def stored_alias_index():
     try:
         return get_tag_information_store().alias_index()
     except Exception:  # noqa: BLE001 - the interface works without aliases
-        logger.warning("Could not read the person aliases", exc_info=True)
+        logger.warning("Could not read the tag aliases", exc_info=True)
         return AliasIndex()
 
 

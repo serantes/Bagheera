@@ -1,4 +1,4 @@
-"""Bagheera Search finds a person by any of their names."""
+"""Bagheera Search finds a tag by any of its names."""
 import importlib
 import sys
 from types import ModuleType
@@ -17,6 +17,10 @@ ALIASES = AliasIndex({
     "Person/Ana García": (["Anita", "Ana López"], None),
     "Person/Carmen Ruiz": (["Abuela"], None),
     "Person/Rosa Vidal": (["Abuela"], None),
+    # Aliases are not only for people.
+    "Places/Japan/Kyoto/Kinkaku-ji": (["Rokuon-ji", "金閣寺"], "Rokuon-ji"),
+    "Travel": (["Viaxes"], None),
+    "Travel/Xapón": (["Nihon", "日本"], None),
 })
 
 
@@ -29,6 +33,9 @@ ALIASES = AliasIndex({
      '(tag:Abuela OR tags="Person/Carmen Ruiz" OR tags="Person/Rosa Vidal")'),
     ("(tags:Anita OR type:Image) beach",
      '((tags:Anita OR tags="Person/Ana García") OR type:Image) beach'),
+    ("tags:rokuon-ji",
+     '(tags:rokuon-ji OR tags="Places/Japan/Kyoto/Kinkaku-ji")'),
+    ('tags:"金閣寺"', '(tags:"金閣寺" OR tags="Places/Japan/Kyoto/Kinkaku-ji")'),
     ("tags:Ana", "tags:Ana"),
     ("Anita", "Anita"),
     ('filename:"tags:Anita"', 'filename:"tags:Anita"'),
@@ -62,6 +69,25 @@ def test_with_alias_tags_adds_the_alias_terms():
     assert with_alias_tags(["Places/Beach"], ALIASES) == ["Places/Beach"]
 
 
+def test_inherited_aliases_include_the_levels_above():
+    assert ALIASES.inherited_aliases("Travel/Xapón/Kyoto") == ["Viaxes", "Nihon", "日本"]
+    assert ALIASES.inherited_aliases("Travel/Xapón") == ["Viaxes", "Nihon", "日本"]
+    assert ALIASES.inherited_aliases("Travel") == ["Viaxes"]
+    # Only whole levels: "Travel/Xa" is not a level of "Travel/Xapón".
+    assert ALIASES.inherited_aliases("Travel/Xa") == ["Viaxes"]
+    assert ALIASES.inherited_aliases("Places/Beach") == []
+    assert AliasIndex().inherited_aliases("Travel/Xapón") == []
+
+
+def test_with_alias_tags_adds_the_aliases_of_the_levels_above():
+    expanded = with_alias_tags(BalooTools._expand_tags(["Travel/Xapón/Kyoto"]), ALIASES)
+
+    for term in ("Nihon", "日本", "Viaxes"):
+        assert term in expanded
+    # An alias replaces a whole name, not a level of a path.
+    assert "Travel/Nihon/Kyoto" not in expanded
+
+
 @pytest.fixture
 def searcher(monkeypatch):
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper",
@@ -80,12 +106,14 @@ def test_parse_properties_expands_the_aliases(searcher):
     ("tags=López", True),
     ("NOT tags=Anita", False),
     ("tags=Abuela", False),
+    ("tags=Nihon", True),
+    ("tags=Nihon AND tags=Kyoto", True),
 ])
 def test_having_sees_the_aliases_of_the_tags(searcher, monkeypatch, having, matches):
     # The package has a "search" function that hides the module.
     search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
     monkeypatch.setattr(search_module, "get_xattr_terms", lambda _file_id: {
-        "tags": BalooTools._expand_tags(["Person/Ana García"])})
+        "tags": BalooTools._expand_tags(["Person/Ana García", "Travel/Xapón/Kyoto"])})
     needs = {"xattr": True, "property": False, "mimetype": False, "dates": False}
 
     info = searcher._get_item_info({"path": "/photos/a.jpg"}, 1, needs)

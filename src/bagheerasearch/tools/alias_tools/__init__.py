@@ -1,4 +1,4 @@
-"""Person aliases shared by Bagheera Image Viewer and Bagheera Search."""
+"""Tag aliases shared by Bagheera Image Viewer and Bagheera Search."""
 from .alias_tools import (
     ALIASES_DB_NAME, FORBIDDEN_ALIAS_CHARACTERS, AliasError, AliasIndex,
     clean_alias, clean_aliases, decode_aliases, encode_aliases,

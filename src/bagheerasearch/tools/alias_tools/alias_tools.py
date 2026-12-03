@@ -1,9 +1,11 @@
 """
-Person aliases shared by Bagheera Image Viewer and Bagheera Search.
+Tag aliases shared by Bagheera Image Viewer and Bagheera Search.
 
-A tag (the canonical name of a person) can have aliases: other names the
-person is known by (a nickname, a former or stage name, the name in another
-script). One of the names can be marked as the real name. They are stored
+Any tag can have aliases: other names of what it stands for. A person may
+have a nickname, a former or stage name or the name in another script; a
+place, its official and its common name ("Kinkaku-ji" and "Rokuon-ji"); any
+other tag, its synonyms. One of the names can be marked as the real name.
+Nothing here depends on the kind of tag. They are stored
 by Bagheera Image Viewer in the "aliases" database of its tag information
 LMDB environment, keyed by the full tag, and never written to the images.
 
@@ -85,7 +87,7 @@ def normalize_name(text):
 
 
 def tag_name(tag):
-    """Return the last level of a tag: the name of the person."""
+    """Return the last level of a tag: the name it is known by."""
     return tag.rsplit("/", 1)[-1]
 
 
@@ -263,6 +265,29 @@ class AliasIndex:
         entry = self._entries.get(tag)
         return list(entry[0]) if entry else []
 
+    def inherited_aliases(self, tag):
+        """Return the aliases of a tag and of every level above it.
+
+        The aliases of a level apply to its subtags: "Travel/Xapón/Kyoto"
+        gets those of "Travel" and "Travel/Xapón" as well as its own.
+
+        Args:
+            tag (str): The full tag.
+
+        Returns:
+            list[str]: The aliases, from the top level down, without
+            repeating one.
+        """
+        if not self._entries:
+            return []
+        result = []
+        levels = tag.split("/")
+        for depth in range(1, len(levels) + 1):
+            for alias in self.aliases("/".join(levels[:depth])):
+                if alias not in result:
+                    result.append(alias)
+        return result
+
     def real_name(self, tag):
         """Return the real name marked for a tag, or ``None``."""
         entry = self._entries.get(tag)
@@ -302,9 +327,15 @@ def expand_tag_aliases(query_text, alias_index):
     """Add to a Baloo query the tags of the aliases it looks for.
 
     Each ``tags:`` or ``tags=`` term whose value is an alias becomes an OR
-    of the term and the tags that have that alias, so a person is found by
-    any of their names. The term itself is kept: images may carry the alias
-    as a tag of their own. An alias of several people finds all of them.
+    of the term and the tags that have that alias, so a tag is found by any
+    of its names. The term itself is kept: images may carry the alias as a
+    tag of their own. An alias of several tags finds all of them.
+
+    An alias stands for a whole value, never for a level of a path: if
+    "Travel/Xapón" has the alias "Nihon", ``tags:Nihon`` is expanded but
+    ``tags:"Travel/Nihon/Kyoto"`` is left as written and does not find
+    "Travel/Xapón/Kyoto". ``tags:Nihon`` does find it: Baloo matches the
+    subtags of a ``tags=`` value.
 
     Args:
         query_text (str | None): A Baloo query.

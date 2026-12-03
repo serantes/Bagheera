@@ -19,10 +19,15 @@ developed and planned tools are:
 - **Image Similarity Search:** Powered by FAISS for fast feature vector matching.
 - **Person Identification:** Facial detection and recognition using deep learning
   embeddings.
-- **Person Aliases:** Other names of a person (a nickname, a former or stage
-  name, the name in another script) and the name marked as the real one,
-  kept by Bagheera and never written to the images. They are shown under the
-  person's tag, name faces and find people in searches.
+- **Tag Aliases:** Other names of any tag: a person's nickname, former or
+  stage name or name in another script, a place's official and common names
+  (Kinkaku-ji and Rokuon-ji), synonyms... One of them can be marked as the
+  real name. Bagheera keeps them and never writes them to the images. They
+  are shown under their tag, name faces and find the tag and its subtags in
+  searches (an alias of `Travel/Xapón` also finds `Travel/Xapón/Kyoto`). An
+  alias stands for a whole name, not for a level of a path: if
+  `Travel/Xapón` has the alias `Nihon`, searching `tags:Nihon` finds it, but
+  `tags:"Travel/Nihon/Kyoto"` does not find `Travel/Xapón/Kyoto`.
 - **Batch Regions:** The main menu's Regions section detects faces or pets in
   displayed images or in the duplicate scanner's whitelist (excluding its
   blacklist). Faces use the usual recognition and unknown-person settings;
@@ -172,7 +177,7 @@ Error during bagheerasearch library call: .../PySide6/Qt/lib/libQt6Core.so.6: ve
 
 If you need a PyPI PySide6 meanwhile, choose the "Baloo" file search engine
 in Settings > Scanner: it runs `baloosearch` in its own process, but does
-not support the Bagheera query syntax (`HAVING` clauses, people aliases).
+not support the Bagheera query syntax (`HAVING` clauses, tag aliases).
 ### Manual Compilation (Development)
 
 If you need to compile the Baloo wrapper manually due to compilation issues or

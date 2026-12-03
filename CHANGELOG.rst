@@ -5,6 +5,13 @@ Changelog
 Unreleased
 ==========
 
+- Aliases are not only for people: any tag can have them, such as the
+  official and common names of a place (Kinkaku-ji and Rokuon-ji). The
+  aliases of a level also apply to its subtags in HAVING clauses, as they
+  already did in the queries sent to Baloo: if "Travel/Xapón" has the alias
+  "Nihon", "tags=Nihon" finds the images tagged "Travel/Xapón/Kyoto". An
+  alias still replaces a whole name, not a level of a path:
+  'tags:"Travel/Nihon/Kyoto"' does not find them.
 - Reverse image search no longer uploads the image to uguu.se: it failed
   for every engine whenever that host was down, and it left the image at a
   public address. The image now goes straight to each engine: Bing, TinEye
