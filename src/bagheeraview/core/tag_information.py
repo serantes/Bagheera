@@ -1,7 +1,7 @@
-"""LMDB storage for tag information, person aliases and Markdown templates.
+"""LMDB storage for tag information, tag aliases and Markdown templates.
 
 Besides the Markdown information of the tags, the store keeps the aliases of
-each tag (other names of a person) and the name marked as its real name, in
+each tag (other names of what it stands for) and the name marked as its real name, in
 the format of bagheerasearch.tools.alias_tools, which Bagheera Search reads
 too. Aliases are kept by tag, not by information document: a document can
 be shared by different tags (see associate).

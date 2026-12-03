@@ -673,9 +673,9 @@ REGION_KEY_ROLE = Qt.UserRole + 12
 REGION_ROLE = Qt.UserRole + 13
 
 # --- Data roles for the tag and region trees ---
-# Alias nodes: the full tag of the person the alias belongs to.
+# Alias nodes: the full tag the alias belongs to.
 ALIAS_OF_ROLE = Qt.UserRole + 20
-# True for the node whose name is the person's real name.
+# True for the node whose name is the tag's real name.
 REAL_NAME_ROLE = Qt.UserRole + 21
 # Comparison form of the node text (see alias_tools.normalize_name).
 NORMALIZED_TEXT_ROLE = Qt.UserRole + 22

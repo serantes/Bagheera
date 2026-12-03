@@ -1,7 +1,7 @@
 """Dialogs for editing tag information stored in LMDB.
 
 Besides the Markdown information, the editor shows the aliases of the tag
-(other names of a person) and which name is the real one, above the text;
+(other names of what the tag stands for) and which name is the real one, above the text;
 they are saved with it (see tag_information and aliasui).
 """
 

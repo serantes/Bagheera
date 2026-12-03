@@ -208,7 +208,7 @@ class SearchWorker(QThread):
         if not HAVE_SEARCH_LIB:
             return
         try:
-            # People are found by any of their names (see alias_tools).
+            # Tags are found by any of their names (see alias_tools).
             searcher = BagheeraSearcher(alias_index=load_alias_index())
             results = []
             for result in searcher.search(

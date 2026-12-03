@@ -211,7 +211,7 @@ def main() -> None:
     parser.add_argument("-t", "--type", help=i18nc("@info:shell", "type of Baloo data to be searched"))
     parser.add_argument("-v", "--verbose", action="store_true", help=i18nc("@info:shell", "Verbose mode"))
     parser.add_argument("--no-aliases", action="store_true",
-                        help=i18nc("@info:shell", "search the tags as written, not the people by their aliases"))
+                        help=i18nc("@info:shell", "search the tags as written, without their aliases"))
 
     parser.add_argument("--day", type=int, help=i18nc("@info:shell", "day fixed filter, --month is required"))
     parser.add_argument("--month", type=int, help=i18nc("@info:shell", "month fixed filter, --year is required"))
@@ -244,7 +244,7 @@ def main() -> None:
     # elif "last_sort_order" in user_config:
     #     args.sort = user_config["last_sort_order"]
 
-    # People are found by any of their names (see alias_tools).
+    # Tags are found by any of their names (see alias_tools).
     from ..tools.alias_tools import expand_tag_aliases, load_alias_index
     alias_index = None if args.no_aliases else load_alias_index()
 

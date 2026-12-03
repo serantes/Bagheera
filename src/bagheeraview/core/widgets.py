@@ -293,7 +293,7 @@ class TagTreeView(QTreeView):
     remove_from_quick_tags_requested = Signal(object)
     tag_info_requested = Signal(object)
     group_by_tag_requested = Signal(object)
-    # Person aliases (see aliasui).
+    # Tag aliases (see aliasui).
     add_alias_requested = Signal(object)
     convert_to_alias_requested = Signal(object)
     real_name_requested = Signal(object)
@@ -429,7 +429,7 @@ class TagTreeView(QTreeView):
                     super().contextMenuEvent(event)
 
     def _alias_context_menu(self, event, index, item):
-        """Show the menu of an alias: the searches act on its person."""
+        """Show the menu of an alias: the searches act on its tag."""
         menu = QMenu(self)
         search_action = menu.addAction(
             QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag"))
@@ -829,7 +829,7 @@ class TagEditWidget(QWidget):
         self._visible_tag_blacklist = []
         self._visible_tag_filter_config = None
         self.tag_info_store = get_tag_information_store(TAG_INFO_DB_PATH)
-        # Person aliases, shown as children of their tags (see aliasui).
+        # Tag aliases, shown as children of their tags (see aliasui).
         self.alias_index = AliasIndex()
         self._load_visible_tag_filters()
 
@@ -1263,7 +1263,7 @@ class TagEditWidget(QWidget):
     def reconstruct_path(self, item):
         """Builds the full hierarchical tag path from a model item.
 
-        The path of an alias is the tag of its person.
+        The path of an alias is the tag it belongs to.
         """
         alias_of = item.data(ALIAS_OF_ROLE) if item is not None else None
         if alias_of:
@@ -1487,7 +1487,7 @@ class TagEditWidget(QWidget):
                     except Exception:
                         pass
 
-    # --- Person aliases ---
+    # --- Tag aliases ---
 
     def _tag_and_alias(self, proxy_index):
         """Return the tag of a tree index and, for an alias node, the alias."""

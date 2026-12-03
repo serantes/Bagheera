@@ -859,7 +859,7 @@ class RegionTreeWidget(QWidget):
         self.tree = RegionTreeView()
         self.tree.setHeaderHidden(True)
         self.tree.setColumnCount(1)
-        # Person aliases are children of their tags (see aliasui).
+        # Tag aliases are children of their tags (see aliasui).
         self.tree.setItemDelegate(AliasDelegate(self.tree))
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tree.currentItemChanged.connect(self._on_current_item_changed)
