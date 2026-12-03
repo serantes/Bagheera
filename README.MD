@@ -29,9 +29,10 @@ developed and planned tools are:
   `Travel/Xapón` has the alias `Nihon`, searching `tags:Nihon` finds it, but
   `tags:"Travel/Nihon/Kyoto"` does not find `Travel/Xapón/Kyoto`.
 - **Batch Regions:** The main menu's Regions section detects faces or pets in
-  displayed images or in the duplicate scanner's whitelist (excluding its
-  blacklist). Faces use the usual recognition and unknown-person settings;
-  an optional forced tag overrides recognition. Pets require a forced tag.
+  displayed images or in the library (the folders of its active scope, set in
+  Settings > Library). Faces use the usual recognition and unknown-person
+  settings; an optional forced tag overrides recognition. Pets require a
+  forced tag.
   Cancellation stops after the current image's detection. The same section
   offers person recognition maintenance, which deletes the reference faces
   of images that no longer exist.

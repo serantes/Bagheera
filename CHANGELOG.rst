@@ -18,14 +18,14 @@ Unreleased
   and Yandex receive it from Bagheera, and Google Lens from the browser,
   through a local page that submits it. When some engines fail, the others
   still open and a message tells which ones failed.
-- Library scopes: besides the full library, the Duplicates settings can
-  keep named scopes, each one with its own whitelist and blacklist. The
+- Library scopes: besides the full library, the settings can keep named
+  scopes, each one with its own whitelist and blacklist. The
   active scope replaces the full library in duplicate detection, region
   scans, the region browser and similar image searches, so the work can be
   limited to a part of the images. The new "Library Scope" submenu of the
   main menu switches scopes at once, without restarting; work already
   running keeps the library it started with. The caches are shared by all
-  the scopes.
+  the scopes. The manuals describe the library and the new options.
 - The new Library tab of the settings gathers the library: its scopes,
   their folders and their visible tags (moved from the Duplicates and Tags
   tabs). Each scope decides the tags shown in the tag editor: it uses the

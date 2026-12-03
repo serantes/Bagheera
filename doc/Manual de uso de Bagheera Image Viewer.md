@@ -103,9 +103,10 @@ Permite consultar y modificar las etiquetas asignadas a las imágenes selecciona
 * **Árbol de etiquetas**: Estructura jerárquica con el catálogo de etiquetas.
   * **⭐ ETIQUETAS USADAS**: Muestra las etiquetas asociadas a las imágenes seleccionadas.
   * **📂 TODAS LAS ETIQUETAS**: Muestra las etiquetas indexadas por Baloo,
-    filtrables mediante las expresiones regulares de Ajustes > Etiquetas >
-    Etiquetas visibles. Si se oculta una etiqueta padre, también se ocultan sus
-    descendientes.
+    filtrables mediante las expresiones regulares de etiquetas visibles del
+    ámbito activo de la biblioteca (ver [Biblioteca](#77-biblioteca)). Si se
+    oculta una etiqueta padre, también se ocultan sus descendientes. Al cambiar
+    de ámbito, el árbol se actualiza al momento.
 * **Buscador de etiquetas**: Filtra las etiquetas disponibles en el árbol.
 * **Añadir etiqueta (`+`)**: Abre un cuadro de diálogo para crear una nueva etiqueta. Puedes crear estructuras jerárquicas usando la barra diagonal (por ejemplo, `Naturaleza/Animales`).
 * **Actualizar etiquetas**: Recarga la lista de etiquetas desde la base de datos de Baloo.
@@ -118,13 +119,14 @@ Permite consultar y modificar las etiquetas asignadas a las imágenes selecciona
 * **Códigos de formato e indicación visual**:
   * *Texto en cursiva*: Indica una asignación parcial (la etiqueta no está presente en todos los archivos seleccionados).
   * Texto en azul: Indica que la etiqueta se ha modificado localmente pero los cambios aún no se han guardado en el archivo.
-* **Alias de personas**: Una persona puede tener varios nombres (un apodo, un nombre anterior o artístico, su nombre en otro alfabeto). Los demás nombres son alias de la etiqueta: los guarda Bagheera y no se escriben en las imágenes.
+* **Alias de etiquetas**: Cualquier etiqueta puede tener otros nombres: el apodo de una persona, su nombre anterior o artístico o su nombre en otro alfabeto, el nombre oficial y el común de un lugar (Kinkaku-ji y Rokuon-ji), sinónimos... Los demás nombres son alias de la etiqueta: los guarda Bagheera y no se escriben en las imágenes.
   * Aparecen debajo de su etiqueta, tras **↪** y en cursiva atenuada. **★** marca el nombre elegido como nombre real, en la etiqueta o en uno de sus alias. Marcar un alias aplica su etiqueta.
   * La barra de búsqueda encuentra las etiquetas por cualquiera de sus nombres, sin distinguir mayúsculas, acentos (*Kono* encuentra *Kōno*) ni katakana de hiragana.
   * Menú de una etiqueta: **Añadir alias...**, **Marcar como nombre real** (si la etiqueta tiene alias) y **Convertir en alias de...**, que fusiona la etiqueta con otra y conserva su nombre como alias. Menú de un alias: **Renombrar alias...**, **Eliminar alias**, **Marcar como nombre real** y **Usar como nombre de la etiqueta...**, que renombra la etiqueta al alias y conserva el nombre anterior como alias.
   * Al renombrar una etiqueta se ofrece **Conservar el nombre anterior como alias**. Renombrar sobre una etiqueta que ya existe fusiona las dos; si ambas tienen información distinta, se elige cuál conservar o se unen.
   * **Editar la información de la etiqueta** muestra los alias, separados por comas, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia pueden usar cualquiera de los nombres.
-  * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran a las personas por sus alias.
+  * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran las etiquetas por sus alias.
+  * En las búsquedas, los alias de una etiqueta valen también para sus subetiquetas: si `Travel/Xapón` tiene el alias `Nihon`, `tags=Nihon` encuentra las imágenes con la etiqueta `Travel/Xapón/Kyoto`. Un alias sustituye un nombre completo, no un nivel de una ruta: `tags:"Travel/Nihon/Kyoto"` no las encuentra.
 
 #### Información
 
@@ -188,7 +190,7 @@ Guarda un registro de las búsquedas y carpetas abiertas recientemente.
 
 Muestra como miniaturas las regiones (rostros, mascotas, cuerpos, objetos y lugares) guardadas en las imágenes de la carpeta o búsqueda actual, en lugar de las miniaturas de las imágenes. Solo se usan las imágenes que pasan los filtros activos.
 
-* **Solo en las imágenes mostradas**: Marcada por defecto, las regiones salen de las imágenes de la carpeta o búsqueda actual, como se describe arriba. Si se desmarca, se muestran las regiones de todas las imágenes: por ahora, las de las carpetas de la lista blanca de detección de duplicados, salvo las de su lista negra (ver [Duplicados](#76-duplicados)), con los archivos y carpetas ocultos solo si lo indican las opciones del Escáner. Las carpetas se recorren de nuevo cada vez que se desmarca la opción o cambian esas opciones; la opción se recuerda entre sesiones.
+* **Solo en las imágenes mostradas**: Marcada por defecto, las regiones salen de las imágenes de la carpeta o búsqueda actual, como se describe arriba. Si se desmarca, se muestran las regiones de todas las imágenes de la biblioteca: las de su ámbito activo (ver [Biblioteca](#77-biblioteca)), con los archivos y carpetas ocultos solo si lo indican las opciones del Escáner. Las carpetas se recorren de nuevo cada vez que se desmarca la opción, cambia el ámbito activo o cambian esas opciones; la opción se recuerda entre sesiones.
 * **Árbol de regiones**: Muestra cada tipo de región con su número de regiones. Debajo aparecen las etiquetas a las que pertenecen, siguiendo la jerarquía de etiquetas, y una entrada **Sin nombre** con las regiones que no tienen nombre o cuyo nombre no coincide con ninguna etiqueta de la imagen. La primera vez las regiones se leen en segundo plano y quedan en la caché, así que las siguientes visitas son inmediatas; el progreso se muestra bajo el árbol.
 * **Buscar regiones**: Filtra el árbol por etiqueta.
 * **Al seleccionar una entrada**, la cuadrícula muestra las miniaturas de sus regiones (512 píxeles como máximo, manteniendo la proporción). Al seleccionar un tipo de región o una etiqueta con etiquetas por debajo, las regiones se agrupan por etiqueta. Las miniaturas siguen el control de tamaño y el orden de la ventana principal; el desplegable de agrupación de la barra de estado no se aplica a ellas y queda desactivado.
@@ -347,8 +349,8 @@ Se accede mediante el icono de menú (tres puntos o barras horizontales) situado
 
 * **Detectar en la búsqueda actual**: Analiza únicamente las imágenes visibles en la cuadrícula en ese momento.
 * **Forzar análisis completo de la búsqueda**: Recalcula todas las huellas digitales de las imágenes visibles, ignorando los datos guardados en caché.
-* **Detectar en todo**: Escanea las carpetas incluidas en la lista blanca de Ajustes en busca de duplicados (omitirá las carpetas de la lista negra).
-* **Forzar análisis completo de todo**: Recalcula las huellas de todas las carpetas de la lista blanca.
+* **Detectar en todo**: Busca duplicados en las imágenes de la biblioteca (su ámbito activo, ver [Biblioteca](#77-biblioteca)).
+* **Forzar análisis completo de todo**: Recalcula las huellas de todas las imágenes de la biblioteca.
 * **Revisar ignorados**: Abre una ventana para gestionar las parejas de duplicados marcadas previamente como "ignoradas".
 * **Mantenimiento de huellas**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*). Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
 * **Borrar base de datos de huellas**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
@@ -387,18 +389,22 @@ Las etiquetas de resolución y tamaño muestran en distinto color cuál de los d
 
 ### 6.3. Regiones
 
-* **Buscar personas y mascotas**: Abre el diálogo de detección por lotes, que detecta regiones de rostros y mascotas en varias imágenes a la vez.
+* **Buscar personas y mascotas**: Abre el diálogo de detección por lotes, que detecta regiones de rostros y mascotas en varias imágenes a la vez: las mostradas o, si se desmarca **Buscar solo en las imágenes mostradas**, las de la biblioteca (su ámbito activo).
 * **Mantenimiento del reconocimiento de personas**: Revisa las caras de referencia del reconocimiento de personas (las caras con nombre que se usan para reconocer a la gente) y propone eliminar las que pertenecen a imágenes que ya no existen, por ejemplo porque se borraron o se movieron con otro programa. Las caras de imágenes en carpetas no disponibles, como una unidad desconectada, se indican aparte y se conservan salvo que elijas eliminarlas también. La comprobación se hace en segundo plano y no se elimina nada sin confirmación. Al renombrar, mover o borrar imágenes desde Bagheera, sus caras de referencia se actualizan solas.
 
-### 6.4. Ajustes
+### 6.4. Ámbito de la biblioteca
+
+Elige el ámbito activo de la biblioteca (ver [Biblioteca](#77-biblioteca)): **Biblioteca completa** o uno de los ámbitos con nombre. El cambio se aplica al momento, sin reiniciar: la detección de duplicados, la detección de regiones, el navegador de regiones y la búsqueda de imágenes similares usan el nuevo ámbito, y el editor de etiquetas muestra sus etiquetas visibles. El trabajo que ya esté en marcha conserva la biblioteca con la que empezó. **Editar ámbitos de la biblioteca...** abre los Ajustes en la pestaña Biblioteca.
+
+### 6.5. Ajustes
 
 Abre el panel de configuración general (ver Sección 7).
 
-### 6.5. Idioma
+### 6.6. Idioma
 
 Permite cambiar el idioma de la aplicación. Requiere reiniciar Bagheera para aplicar los cambios de forma completa.
 
-### 6.6. Acerca de
+### 6.7. Acerca de
 
 Muestra la versión de la aplicación y la información del autor.
 
@@ -416,18 +422,9 @@ El cuadro de diálogo de Ajustes permite personalizar el funcionamiento de la ap
 
 ### 7.2. Etiquetas
 
-La subpestaña **Etiquetas rápidas** configura las etiquetas usadas recientemente.
-En **Etiquetas visibles**, introduce expresiones regulares (una por línea) para
-filtrar el árbol de **TODAS LAS ETIQUETAS**:
-
-* Una lista blanca vacía incluye todas las etiquetas; si contiene expresiones,
-  cada etiqueta debe coincidir con al menos una.
-* Las coincidencias de la lista negra se excluyen. Una lista negra vacía no
-  excluye ninguna etiqueta.
-* Las expresiones se comparan con la ruta jerárquica completa. Si se oculta una
-  etiqueta padre, también se ocultan sus descendientes.
-* **ETIQUETAS USADAS** siempre muestra todas las etiquetas asignadas a las
-  imágenes seleccionadas, sin aplicar estos filtros.
+Configura las etiquetas rápidas (las usadas recientemente). Las etiquetas
+visibles del árbol de **TODAS LAS ETIQUETAS** se configuran para cada ámbito de
+la biblioteca en la pestaña [Biblioteca](#77-biblioteca).
 
 ### 7.3. Regiones
 
@@ -466,10 +463,30 @@ Configuración para la detección de rostros, mascotas, cuerpos u objetos:
 * **Umbral de similitud IA**: Tolerancia del modelo de inteligencia artificial (del 70% al 100%).
 * **Confirmar borrado**: Pide confirmación antes de enviar un archivo duplicado a la papelera.
 * **Deducir parejas ignoradas**: Si se conservan A-B y B-C, ignora también A-C salvo que sea más parecida que ellas o un duplicado exacto (activado por defecto).
-* **Lista blanca**: Directorios incluidos al usar **Detectar en todo**, al detectar regiones en todas las imágenes, al buscar imágenes similares y al mostrar las regiones de todas las imágenes.
-* **Lista negra**: Directorios omitidos en esos mismos análisis.
-* **Cómo se combinan las dos listas**: Para cada imagen decide la carpeta más cercana de cualquiera de las dos listas: si es de la lista blanca se incluye y si es de la lista negra se excluye. Por ejemplo, con `/fotos` en la lista blanca, `/fotos/viejas` en la lista negra y `/fotos/viejas/mejores` otra vez en la lista blanca, se incluyen las imágenes de `/fotos/viejas/mejores` y no el resto de `/fotos/viejas`. Una carpeta que esté en las dos listas se excluye. Todas las funciones que usan estas listas siguen esta regla.
 * **Enviar a la papelera por defecto**: Define si la tecla `Supr` mueve las fotos a la papelera o las elimina definitivamente del disco duro.
+
+Las carpetas que usa **Detectar en todo** son las de la biblioteca (ver [Biblioteca](#77-biblioteca)).
+
+### 7.7. Biblioteca
+
+La biblioteca es el conjunto de carpetas que usan la detección de duplicados (**Detectar en todo**), la detección de regiones por lotes, el navegador de regiones (con **Solo en las imágenes mostradas** desmarcada) y la búsqueda de imágenes similares. Un **ámbito de la biblioteca** la limita a una parte de tus imágenes, por ejemplo un viaje o el archivo familiar, y puede mostrar otras etiquetas en el editor de etiquetas. Todos los ámbitos comparten las cachés, así que cambiar de ámbito no vuelve a calcular nada.
+
+* **Ámbito de la biblioteca**: Elige el ámbito cuyos ajustes se muestran: **Biblioteca completa** o un ámbito con nombre. El ámbito elegido pasa a ser el activo al aceptar el diálogo. Los botones de al lado crean un ámbito nuevo (empieza con las carpetas mostradas), renombran el elegido y lo eliminan (sus carpetas no se tocan). El ámbito activo también se puede cambiar desde el menú principal (ver [Ámbito de la biblioteca](#64-ámbito-de-la-biblioteca)) o con la opción `--library`.
+
+La subpestaña **Carpetas** configura las carpetas del ámbito mostrado:
+
+* **Lista blanca (carpetas a incluir)**: Carpetas que forman la biblioteca. Dentro de ellas se aplican las opciones de carpetas y archivos ocultos del Escáner. Una carpeta puesta expresamente en la lista blanca se recorre aunque esté oculta; las carpetas ocultas que contenga y los archivos ocultos siguen sus opciones.
+* **Lista negra (carpetas a excluir)**: Carpetas de dentro de la lista blanca que quedan fuera de la biblioteca.
+* **Cómo se combinan las dos listas**: Para cada imagen decide la carpeta más cercana de cualquiera de las dos listas: si es de la lista blanca se incluye y si es de la lista negra se excluye. Por ejemplo, con `/fotos` en la lista blanca, `/fotos/viejas` en la lista negra y `/fotos/viejas/mejores` otra vez en la lista blanca, se incluyen las imágenes de `/fotos/viejas/mejores` y no el resto de `/fotos/viejas`. Una carpeta que esté en las dos listas se excluye. Todas las funciones que usan la biblioteca siguen esta regla.
+* Debajo de las listas se cuentan en segundo plano las imágenes de las carpetas mostradas.
+
+La subpestaña **Etiquetas visibles** configura las expresiones regulares (una por línea) que filtran el árbol de **TODAS LAS ETIQUETAS** del editor de etiquetas:
+
+* Una lista blanca vacía incluye todas las etiquetas; si contiene expresiones, cada etiqueta debe coincidir con al menos una.
+* Las coincidencias de la lista negra se excluyen. Una lista negra vacía no excluye ninguna etiqueta.
+* Las expresiones se comparan con la ruta jerárquica completa. Si se oculta una etiqueta padre, también se ocultan sus descendientes.
+* **ETIQUETAS USADAS** siempre muestra todas las etiquetas asignadas a las imágenes seleccionadas, sin aplicar estos filtros.
+* Un ámbito con nombre elige cómo filtra las etiquetas en **Etiquetas visibles**: **Usar las de la biblioteca completa** (por defecto; se muestran sin poder editarlas), **Añadir estas a las de la biblioteca completa** o **Usar solo estas**.
 
 ## 8. Atajos de teclado
 
@@ -491,7 +508,18 @@ Bagheera Image Viewer se puede iniciar directamente desde la consola pasando par
 bagheeraview [file:/ruta_al_archivo | file:/directorio | search:/consulta]
 bagheeraview --x11 [file:/ruta_al_archivo | file:/directorio | search:/consulta] # Fuerza el servidor X11 (necesario para guardar diseños)
 bagheeraview --resolution 1920x1080 [file:/ruta_al_archivo | file:/directorio | search:/consulta] # Establece una resolución de ventana fija
+bagheeraview --library NOMBRE [...]   # Empieza en un ámbito de la biblioteca
+bagheeraview --config-dir RUTA [...]  # Usa otra carpeta de configuración
+bagheeraview --data-dir RUTA [...]    # Usa otra carpeta de datos
 ```
+
+* **`--library NOMBRE`** (o `--library=NOMBRE`): Empieza en un ámbito de la biblioteca (ver [Biblioteca](#77-biblioteca)). El nombre tiene que coincidir exactamente o, si no hay ninguno así, sin distinguir mayúsculas; un nombre vacío es la biblioteca completa. Solo vale para esa ejecución: el ámbito activo guardado no cambia salvo que se elija otro durante la sesión. Con un nombre desconocido termina mostrando los ámbitos disponibles.
+* **`--config-dir RUTA`** y **`--data-dir RUTA`**: Eligen la carpeta de la configuración y la de las cachés y los datos (miniaturas, huellas, regiones, información de etiquetas...), para tener configuraciones separadas, por ejemplo una con una biblioteca más pequeña. Las variables de entorno `BAGHEERA_CONFIG_DIR` y `BAGHEERA_DATA_DIR` hacen lo mismo; las opciones las establecen, así que las herramientas de alias de Bagheera Search usan las mismas carpetas. Los modelos de detección descargados se quedan en la carpeta de datos por defecto y los comparten todas las configuraciones.
+
+Por defecto la configuración se guarda en `$XDG_CONFIG_HOME/iserantes/bagheeraview` (`~/.config/iserantes/bagheeraview`) y los datos en `$XDG_DATA_HOME/iserantes/bagheeraview` (`~/.local/share/iserantes/bagheeraview`). Si `XDG_DATA_HOME` apunta a otro sitio, se sigue usando una carpeta `~/.local/share/iserantes/bagheeraview` existente hasta que exista la de `XDG_DATA_HOME`.
+
+Los mensajes de la línea de comandos se muestran en el idioma de la aplicación; los de `--config-dir` y `--data-dir` siguen `BAGHEERA_LANG` o el idioma del sistema, porque se muestran antes de leer la configuración.
+
 ## 10. Solución de problemas
 
 ### 10.1. Cierres inesperados tras una actualización del sistema

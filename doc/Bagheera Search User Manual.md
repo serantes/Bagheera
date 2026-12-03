@@ -23,8 +23,8 @@ bagheerasearch "your query terms" [options]
 - `--year [YYYY]`: Filters results by a specific year.
 - `--month [MM]`: Filters results by month (requires `--year`).
 - `--day [DD]`: Filters results by day (requires `--year` and `--month`).
-- `--no-aliases`: Searches the tags as written, not the people by their aliases
-  (see [Person Aliases](#person-aliases)).
+- `--no-aliases`: Searches the tags as written, not by their aliases (see
+  [Tag Aliases](#tag-aliases)).
 - `--version`: Displays the current version of the **Bagheera Search**.
 
 Without subqueries, the type and date filters apply to the main search. With
@@ -147,11 +147,12 @@ Tags are stored with a path-like structure (e.g., `Person/Julia`).
 - **Space Handling**: To search for tags containing spaces (e.g., "María Callas"), quote the value, `tags:"María Callas"`, or use underscores: `tags=María_Callas`. You can also search for the individual parts: `tags:Maria AND tags:Callas`.
 - **Normalization**: Both **Baloo** and **Bagheera** automatically handle accents and diacritics. Searching for `tags:vacacion` will match "Vacación".
 
-### Person Aliases
+### Tag Aliases
 
-**Bagheera Image Viewer** can give a tag aliases: other names of a person (a
-nickname, a former or stage name, the name in another script). **Bagheera
-Search** reads them and finds a person by any of their names:
+**Bagheera Image Viewer** can give any tag aliases: other names of a person (a
+nickname, a former or stage name, the name in another script), the official
+and common names of a place (Kinkaku-ji and Rokuon-ji), synonyms...
+**Bagheera Search** reads them and finds a tag by any of its names:
 
 - A `tags:` or `tags=` term whose value is an alias also looks for the tags
   with that alias: `tags:Anita` becomes `(tags:Anita OR tags="Person/Ana García")`.
@@ -159,8 +160,16 @@ Search** reads them and finds a person by any of their names:
   accents and katakana versus hiragana.
 - In `HAVING`, the aliases of the tags of a file count as tags of the file:
   `HAVING "tags=Anita"` keeps the files tagged `Person/Ana García`.
+- The aliases of a tag also apply to its subtags: if `Travel/Xapón` has the
+  alias `Nihon`, `tags=Nihon` finds the files tagged `Travel/Xapón/Kyoto`,
+  both in the query and in `HAVING`.
+- An alias replaces a whole name, not a level of a path:
+  `tags:"Travel/Nihon/Kyoto"` does not find `Travel/Xapón/Kyoto`.
 - `-v` shows the query with the aliases, and `--no-aliases` searches the tags
   as written.
+- The aliases are read from the data folder of Bagheera Image Viewer. When it
+  uses another one (its `--data-dir` option), set the same folder in the
+  `BAGHEERA_DATA_DIR` environment variable to search with its aliases.
 
 ---
 

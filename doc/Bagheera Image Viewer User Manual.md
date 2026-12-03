@@ -160,8 +160,9 @@ selected images.
 * **Tag Tree View**: Displays a hierarchical list of tags.
   * **⭐ USED TAGS**: Shows tags currently applied to the selected images.
   * **📂 ALL TAGS**: Shows available tags from your Baloo index, optionally
-    filtered by the whitelist and blacklist regular expressions in Settings >
-    Tags > Visible tags. A hidden parent also hides its descendants.
+    filtered by the visible tag regular expressions of the active library
+    scope (see [Library](#77-library)). A hidden parent also hides its
+    descendants. Switching scopes updates the tree at once.
 * **Search Bar**: Filters the tags displayed in the tree view.
 * **Add Tag Button (`+`)**: Opens a dialog to create a new tag. You can use `/`
   to create hierarchical tags (e.g., `Nature/Animals`).
@@ -184,9 +185,10 @@ selected images.
     selected files (partial selection).
   * Blue Text: Indicates that the tag change is pending and has not yet been
     saved to the file's metadata.
-* **Person aliases**: A person can be known by several names (a nickname, a
-  former or stage name, the name in another script). The other names are
-  aliases of the tag: Bagheera keeps them, they are not written to the images.
+* **Tag aliases**: Any tag can have other names: a person's nickname, former
+  or stage name or name in another script, a place's official and common
+  names (Kinkaku-ji and Rokuon-ji), synonyms... The other names are aliases of
+  the tag: Bagheera keeps them, they are not written to the images.
   * They are shown under their tag, after **↪** and in a dimmed italic font.
     **★** marks the name chosen as the real name, on the tag or on one of its
     aliases. Checking an alias applies its tag.
@@ -205,8 +207,12 @@ selected images.
     real name above the text. The web and Wikipedia searches can use any of
     the names.
   * When naming a face, typing an alias gives its tag, and the list offers
-    *alias → name*. The **Regions** tab and Bagheera Search find people by
-    their aliases too.
+    *alias → name*. The **Regions** tab and Bagheera Search find tags by their
+    aliases too.
+  * In searches, the aliases of a tag also apply to its subtags: if
+    `Travel/Xapón` has the alias `Nihon`, `tags=Nihon` finds the images tagged
+    `Travel/Xapón/Kyoto`. An alias stands for a whole name, not for a level of
+    a path: `tags:"Travel/Nihon/Kyoto"` does not find them.
 
 #### Information
 
@@ -300,12 +306,11 @@ thumbnails. Only the images that pass the current filters are used.
 
 * **Only in displayed images**: Checked by default, the regions come from the
   images of the current folder or search, as described above. When unchecked,
-  the regions of all the images are shown: for now, the images in the folders
-  of the duplicate detection whitelist, except those in its blacklist (see
-  [Duplicates](#76-duplicates)), including hidden files and folders only when
-  the Scanner settings say so. The folders are searched again each time the
-  option is unchecked or those settings change; the option is remembered
-  between sessions.
+  the regions of all the images of the library are shown: the images of its
+  active scope (see [Library](#77-library)), including hidden files and
+  folders only when the Scanner settings say so. The folders are searched
+  again each time the option is unchecked, the active scope changes or those
+  settings change; the option is remembered between sessions.
 * **Region Tree**: Lists each region type with its number of regions. Below it
   are the tags the regions belong to, following the tag hierarchy, and an
   **Unnamed** entry with the regions that have no name or whose name does not
@@ -557,10 +562,10 @@ points icon or similar) in the top bar.
   currently displayed in the thumbnail grid.
 * **Force full analysis**: Forces a complete re-analysis of hashes for the
   current search, even if cached data exists.
-* **Detect all**: Scans predefined whitelist directories (configured in Settings)
-  for duplicates, excluding blacklisted paths.
+* **Detect all**: Scans the images of the library (its active scope, see
+  [Library](#77-library)) for duplicates.
 * **Force full all analysis**: Forces a complete re-analysis of hashes for all
-  whitelisted directories.
+  the images of the library.
 * **Review ignored**: Opens a dialog to review and manage previously ignored
   duplicate pairs.
 * **Hashes maintenance**: Removes stale hash entries from the duplicate database
@@ -636,7 +641,9 @@ chain of slightly different images does not end up in a single huge group.
 ### 6.3. Regions
 
 * **Scan for persons & pets**: Opens the batch detection dialog, which detects
-  face and pet regions in several images at once.
+  face and pet regions in several images at once: those displayed or, with
+  **Search only in displayed images** unchecked, those of the library (its
+  active scope).
 * **Person recognition maintenance**: Checks the reference faces of person
   recognition (the named faces used to recognize people) and offers to delete
   the ones whose image no longer exists, for example because it was deleted or
@@ -646,16 +653,25 @@ chain of slightly different images does not end up in a single huge group.
   is deleted without confirmation. Renaming, moving or deleting images from
   Bagheera keeps their reference faces up to date on its own.
 
-### 6.4. Settings
+### 6.4. Library Scope
+
+Chooses the active library scope (see [Library](#77-library)): **Full
+library** or one of the named scopes. The change applies at once, without
+restarting: duplicate detection, region scans, the region browser and
+similar image searches use the new scope, and the tag editor shows its
+visible tags. Work already running keeps the library it started with.
+**Edit Library Scopes...** opens the Settings on the Library tab.
+
+### 6.5. Settings
 
 Opens the Settings dialog (see Section 7).
 
-### 6.5. Language
+### 6.6. Language
 
 Allows you to change the application's display language. A restart is required
 for changes to take full effect.
 
-### 6.6. About
+### 6.7. About
 
 Displays information about the Bagheera Image Viewer, including its version and
 author.
@@ -681,17 +697,9 @@ various aspects of Bagheera's behavior.
 
 ### 7.2. Tags
 
-The **Quick tags** sub-tab configures the recently used tags. In **Visible tags**,
-enter regular expressions (one per line) to filter the **ALL TAGS** tree:
-
-* An empty whitelist includes every tag; otherwise, a tag must match at least
-  one whitelist expression.
-* A matching blacklist expression excludes a tag. An empty blacklist excludes
-  nothing.
-* Expressions are matched against the full hierarchical tag path. If a parent
-  tag is hidden, its descendants are hidden too.
-* **USED TAGS** always shows tags applied to the selected images, regardless of
-  these filters.
+Configures the quick tags (the recently used tags). The visible tags of the
+**ALL TAGS** tree are set for each library scope in the
+[Library](#77-library) tab.
 
 ### 7.3. Regions
 
@@ -755,25 +763,62 @@ Configure settings related to face, pet, body, object, and landmark detection.
   moving a duplicate image to the trash.
 * **Deduce ignored pairs**: When A-B and B-C are kept, also ignore A-C unless it
   is more similar than them or an exact duplicate (enabled by default).
-* **Whitelist (folders to include)**: Comma-separated paths of folders to scan
-  when using 'Detect all', detecting regions in all the images, searching for
-  similar images, or showing the regions of all the images. The scanner's
-  hidden directory and file settings apply within these folders. A folder
-  explicitly listed in the whitelist is scanned even if it is hidden; hidden
-  directories below it and hidden files still follow their respective
+* **Delete button sends to trash by default**: If checked, pressing the Delete
+  key will move files to the trash. If unchecked, it will permanently delete
+  them.
+
+The folders used by **Detect all** are those of the library (see
+[Library](#77-library)).
+
+### 7.7. Library
+
+The library is the set of folders used by duplicate detection ('Detect all'),
+region scans, the region browser (with **Only in displayed images**
+unchecked) and similar image searches. A **library scope** limits it to a
+part of your images, for example a single trip or a family archive, and can
+show other tags in the tag editor. The caches are shared by all the scopes,
+so switching scopes does not compute anything again.
+
+* **Library scope**: Chooses the scope whose settings are shown: **Full
+  library** or a named scope. The selected scope becomes the active one when
+  the dialog is accepted. The buttons next to it create a new scope (it starts
+  with the folders shown), rename the selected one and delete it (its folders
+  are not changed). The active scope can also be changed from the main menu
+  (see [Library Scope](#64-library-scope)) or with the `--library` option.
+
+The **Folders** sub-tab sets the folders of the scope shown:
+
+* **Whitelist (folders to include)**: Folders that form the library. The
+  scanner's hidden directory and file settings apply within these folders. A
+  folder explicitly listed in the whitelist is scanned even if it is hidden;
+  hidden directories below it and hidden files still follow their respective
   settings.
-* **Blacklist (folders to exclude)**: Comma-separated paths of folders to ignore
-  in those same scans.
+* **Blacklist (folders to exclude)**: Folders inside the whitelist that are
+  left out of the library.
 * **How both lists combine**: For each image, the closest folder listed in
   either list decides: the image is included when it is a whitelist folder
   and excluded when it is a blacklist folder. For example, with `/photos` in
   the whitelist, `/photos/old` in the blacklist and `/photos/old/best` in the
   whitelist again, the images of `/photos/old/best` are included and the rest
   of `/photos/old` is not. A folder listed in both lists is excluded. Every
-  feature that uses these lists follows this rule.
-* **Delete button sends to trash by default**: If checked, pressing the Delete
-  key will move files to the trash. If unchecked, it will permanently delete
-  them.
+  feature that uses the library follows this rule.
+* The number of images in the folders shown is counted in the background below
+  the lists.
+
+The **Visible tags** sub-tab sets the regular expressions (one per line) that
+filter the **ALL TAGS** tree of the tag editor:
+
+* An empty whitelist includes every tag; otherwise, a tag must match at least
+  one whitelist expression.
+* A matching blacklist expression excludes a tag. An empty blacklist excludes
+  nothing.
+* Expressions are matched against the full hierarchical tag path. If a parent
+  tag is hidden, its descendants are hidden too.
+* **USED TAGS** always shows tags applied to the selected images, regardless of
+  these filters.
+* A named scope chooses how it filters the tags with **Visible tags**: **Use
+  those of the full library** (the default; they are shown read-only), **Add
+  these to those of the full library**, or **Use only these**.
 
 ## 8. Keyboard Shortcuts
 
@@ -801,7 +846,36 @@ You can launch Bagheera Image Viewer with specific arguments:
 bagheeraview [file:/path_to_file | file:/directory | search:/query]
 bagheeraview --x11 [file:/path_to_file | file:/directory | search:/query] # Force X11 platform (for layouts)
 bagheeraview --resolution 1920x1080 [file:/path_to_file | file:/directory | search:/query] # Force window resolution
+bagheeraview --library NAME [...]   # Start in a library scope
+bagheeraview --config-dir PATH [...] # Use another configuration folder
+bagheeraview --data-dir PATH [...]   # Use another data folder
 ```
+
+* **`--library NAME`** (or `--library=NAME`): Starts in a library scope (see
+  [Library](#77-library)). The name is matched exactly or, failing that,
+  ignoring case; an empty name is the full library. It only applies to that
+  run: the saved active scope does not change unless another one is chosen
+  during the session. An unknown name stops with the list of the available
+  scopes.
+* **`--config-dir PATH`** and **`--data-dir PATH`**: Choose the folder of the
+  configuration and the folder of the caches and data (thumbnails, hashes,
+  regions, tag information...), so separate setups, for example one with a
+  smaller library, can be kept apart. The `BAGHEERA_CONFIG_DIR` and
+  `BAGHEERA_DATA_DIR` environment variables do the same; the options set them,
+  so the tag alias tools of Bagheera Search follow the same folders. The
+  downloaded detection models stay in the default data folder and are shared
+  by all the setups.
+
+By default the configuration is kept in `$XDG_CONFIG_HOME/iserantes/bagheeraview`
+(`~/.config/iserantes/bagheeraview`) and the data in
+`$XDG_DATA_HOME/iserantes/bagheeraview` (`~/.local/share/iserantes/bagheeraview`).
+When `XDG_DATA_HOME` points elsewhere, an existing
+`~/.local/share/iserantes/bagheeraview` folder keeps being used until the
+`XDG_DATA_HOME` one exists.
+
+The command line messages are shown in the application language; those of
+`--config-dir` and `--data-dir` follow `BAGHEERA_LANG` or the system language,
+since they are shown before the configuration is read.
 
 ## 10. Troubleshooting
 
