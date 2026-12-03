@@ -3,7 +3,7 @@ Bagheera Search Tool: a search tool for Baloo.
 """
 
 __appname__ = "BagheeraSearch"
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 __author__ = "Ignacio Serantes"
 __email__ = "kde@aynoa.net"
 __license__ = "GPLv3"

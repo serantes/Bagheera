@@ -2,8 +2,8 @@
 Changelog
 =========
 
-Unreleased
-==========
+Version 1.3.2
+=============
 
 - Search reports invalid Baloo responses and handles concurrent searches
   and disappearing files safely. The native wrapper also serializes its
