@@ -33,6 +33,15 @@ Unreleased
   matched. The region view lays out its rows in batches and sizes them
   without reading each row, so tens of thousands of grouped regions no
   longer block it for seconds on every update.
+- The region browser is faster with large libraries. Choosing a tag in the
+  tree reuses the tags already resolved for the tree and no longer parses
+  the region root settings for each region (about three times faster); the
+  batches of a library being listed are merged without going through every
+  row (four times faster at the end of a 40,000 image library). Accepting
+  the settings only rebuilds the rows when the region root tags or the
+  library change, changing the filters of the thumbnails no longer copies
+  the library list, and renaming many files no longer searches the list
+  once per file.
 - New ``--library NAME`` option to start in a library scope (the name is
   matched ignoring case; an empty name is the full library). It only
   applies to that run: the saved active scope does not change unless
