@@ -170,6 +170,20 @@ def test_get_region_roots_uses_defaults_and_first_owner():
     assert constants.get_region_roots("body_tags", config) == ["Body"]
 
 
+def test_get_region_roots_follow_setting_changes():
+    """The roots are cached by the values of the settings."""
+    config = {"person_tags": "People"}
+    assert constants.get_region_roots("person_tags", config) == ["People"]
+    roots = constants.get_region_roots("person_tags", config)
+    roots.append("Changed")  # Callers get their own list.
+    assert constants.get_region_roots("person_tags", config) == ["People"]
+    config["person_tags"] = "Folk"
+    assert constants.get_region_roots("person_tags", config) == ["Folk"]
+    # A value that cannot be hashed is not cached, but still read.
+    assert constants.get_region_roots(
+        "body_tags", {"person_tags": ["x"]}) == ["Body"]
+
+
 @pytest.mark.parametrize(
     ("values", "expected"),
     [

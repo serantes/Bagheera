@@ -271,6 +271,11 @@ def find_duplicate_region_root(values):
     return None
 
 
+# Roots of each region type by the values of the settings (see
+# get_region_roots).
+_REGION_ROOTS_CACHE = {}
+
+
 def get_region_roots(config_key, config=None):
     """Return the effective root tags of a region type.
 
@@ -278,6 +283,24 @@ def get_region_roots(config_key, config=None):
     owned by a type listed earlier in ``REGION_TAG_TYPES`` are skipped.
     """
     config = APP_CONFIG if config is None else config
+    # Resolving each region asks for the roots: parse the settings once
+    # for each value they take.
+    try:
+        cache_key = (config_key,
+                     tuple(config.get(key, "") for key in REGION_ROOT_TAG_KEYS))
+        roots = _REGION_ROOTS_CACHE.get(cache_key)
+    except TypeError:  # Values that cannot be hashed are not cached.
+        return _region_roots(config_key, config)
+    if roots is None:
+        if len(_REGION_ROOTS_CACHE) >= 64:
+            _REGION_ROOTS_CACHE.clear()
+        roots = _REGION_ROOTS_CACHE[cache_key] = tuple(
+            _region_roots(config_key, config))
+    return list(roots)
+
+
+
+def _region_roots(config_key, config):
     owned = set()
     for key, default in REGION_TAG_TYPES:
         roots = [root for root in
