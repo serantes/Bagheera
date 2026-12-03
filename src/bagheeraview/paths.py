@@ -9,7 +9,8 @@ and the tools of the suite use the same folders.
 
 The application constants are computed when they are imported, so the
 options must be read before the application is imported: this module only
-uses the standard library and bagheeraview.cli reads them here first.
+uses the standard library (and the Qt-free translation helpers), and
+bagheeraview.cli reads them here first.
 
 Functions:
     config_dir: Folder of the configuration file.
@@ -19,6 +20,8 @@ Functions:
     apply_dir_options: The same, setting the environment variables.
 """
 import os
+
+from .core.i18n import i18nc
 
 PROG_ID = "bagheeraview"
 ORGANIZATION_DIR = "iserantes"
@@ -89,6 +92,10 @@ def models_dir():
     return default_data_dir()
 
 
+def _requires_folder(option):
+    return i18nc("@info:shell", "%1 requires a folder", option)
+
+
 def extract_dir_options(args):
     """Remove the folder options from command line arguments.
 
@@ -116,12 +123,12 @@ def extract_dir_options(args):
             continue
         if not sep:
             if i + 1 >= len(args):
-                raise ValueError(f"{name} requires a folder")
+                raise ValueError(_requires_folder(name))
             value = args[i + 1]
             i += 1
         i += 1
         if not value.strip():
-            raise ValueError(f"{name} requires a folder")
+            raise ValueError(_requires_folder(name))
         overrides[DIR_OPTIONS[name]] = _normalize(value.strip())
     return remaining, overrides
 

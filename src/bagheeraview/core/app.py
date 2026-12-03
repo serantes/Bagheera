@@ -162,13 +162,18 @@ def _parse_resolution_value(value):
     """
     parts = value.strip().upper().split("X")
     if len(parts) != 2:
-        raise ValueError(f"expected <width>x<height>, got {value!r}")
+        raise ValueError(i18nc("@info:shell",
+                               "expected <width>x<height>, got %1", repr(value)))
     try:
         width, height = int(parts[0]), int(parts[1])
     except ValueError:
-        raise ValueError(f"dimensions must be integers, got {value!r}")
+        raise ValueError(i18nc("@info:shell",
+                               "dimensions must be integers, got %1",
+                               repr(value)))
     if width <= 0 or height <= 0:
-        raise ValueError(f"dimensions must be positive, got {width}x{height}")
+        raise ValueError(i18nc("@info:shell",
+                               "dimensions must be positive, got %1x%2",
+                               width, height))
     return width, height
 
 
@@ -182,16 +187,19 @@ def _extract_resolution(args):
     i = 0
     while i < len(args):
         if args[i] == "--resolution":
-            print(f"Setting resolution to {args[i + 1]}")
             if i + 1 >= len(args):
-                print("Error: --resolution requires a value "
-                      "(e.g. --resolution 1920x1080)", file=sys.stderr)
+                print(i18nc("@info:shell",
+                            "Error: --resolution requires a value "
+                            "(e.g. --resolution 1920x1080)"), file=sys.stderr)
                 sys.exit(2)
             try:
                 resolution = _parse_resolution_value(args[i + 1])
             except ValueError as exc:
-                print(f"Error: invalid --resolution: {exc}", file=sys.stderr)
+                print(i18nc("@info:shell", "Error: invalid --resolution: %1",
+                            exc), file=sys.stderr)
                 sys.exit(2)
+            print(i18nc("@info:shell", "Setting resolution to %1x%2",
+                        *resolution))
             i += 2
         else:
             remaining.append(args[i])
@@ -217,7 +225,8 @@ def _extract_library(args):
             continue
         if not sep:
             if i + 1 >= len(args):
-                print("Error: --library requires a library scope name",
+                print(i18nc("@info:shell",
+                            "Error: --library requires a library scope name"),
                       file=sys.stderr)
                 sys.exit(2)
             value = args[i + 1]
@@ -237,9 +246,11 @@ def _apply_library_option(name):
         return
     scope = find_scope(name)
     if scope is None:
-        names = ", ".join(scope_names()) or "-"
-        print(f"Error: unknown library scope {name!r}. "
-              f"Available scopes: {names}", file=sys.stderr)
+        names = ", ".join(scope_names()) or i18nc(
+            "@info:shell no library scopes", "none")
+        print(i18nc("@info:shell",
+                    "Error: unknown library scope \"%1\". Available scopes: %2",
+                    name, names), file=sys.stderr)
         sys.exit(2)
     set_session_value(LIBRARY_SCOPE_KEY, scope)
 
@@ -9749,7 +9760,7 @@ def _restart_for_dir_options():
     try:
         _remaining, overrides = extract_dir_options(sys.argv[1:])
     except ValueError as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(i18nc("@info:shell", "Error: %1", error), file=sys.stderr)
         sys.exit(2)
     if overrides:
         os.execv(sys.executable,

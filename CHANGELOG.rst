@@ -17,6 +17,10 @@ Unreleased
   matched ignoring case; an empty name is the full library). It only
   applies to that run: the saved active scope does not change unless
   another one is chosen during the session.
+- The command line messages are translated. Those of ``--config-dir`` and
+  ``--data-dir`` follow ``BAGHEERA_LANG`` or the system language, since
+  they are shown before the configuration is read. ``--resolution``
+  without a value reports the error instead of failing with an exception.
 - New ``--config-dir`` and ``--data-dir`` options, and the matching
   ``BAGHEERA_CONFIG_DIR`` and ``BAGHEERA_DATA_DIR`` environment variables,
   choose the folders of the configuration and of the caches and data, so
