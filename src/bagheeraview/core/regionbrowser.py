@@ -1211,8 +1211,12 @@ class RegionBrowser(QObject):
         self._tree_cache = {}
         self._tree_min_interval_ms = 0
         self._library_generation = 0
+        # Library images found by the walk (in the order found), the same
+        # as a set, and those renamed or moved away that are still in the
+        # list (see notify_rename and _library_scope_paths).
         self._library_paths = []
         self._library_set = set()
+        self._library_stale = set()
         self._library_scanning = False
         self._library_error = ""
         self._region_error = ""
@@ -1308,9 +1312,7 @@ class RegionBrowser(QObject):
             self._library_generation += 1
             self._library_scanning = False
             self._library_settings = None
-            self._library_paths = []
-            self._library_set = set()
-            self._drop_pending_library_paths()
+            self._clear_library_paths()
             self._tree_cache.clear()
             self.index.cancel_pending(keep=self.main_win.region_scope_paths())
         self.refresh_scope()
@@ -1462,7 +1464,8 @@ class RegionBrowser(QObject):
             settings = library_settings()
             if settings != self._library_settings:
                 self._start_library_scan(settings)
-            self.model.set_scope(self._library_paths, update=rebuild)
+            self.model.set_scope(self._library_scope_paths(),
+                                 update=rebuild)
         self._schedule_tree_refresh()
 
     def _start_library_scan(self, settings):
@@ -1471,9 +1474,7 @@ class RegionBrowser(QObject):
         self._library_settings = settings
         self._library_error = ""
         self._library_generation += 1
-        self._library_paths = []
-        self._library_set = set()
-        self._drop_pending_library_paths()
+        self._clear_library_paths()
         self._retire_library_scanner()
         self._library_scanning = bool(settings[0])
         if self._library_scanning:
@@ -1525,6 +1526,26 @@ class RegionBrowser(QObject):
         if not self._library_flush_timer.isActive():
             self._library_flush_timer.start()
 
+    def _clear_library_paths(self):
+        """Forget the library images found (a new walk starts)."""
+        self._library_paths = []
+        self._library_set = set()
+        self._library_stale = set()
+        self._drop_pending_library_paths()
+
+    def _library_scope_paths(self):
+        """Return the library images, without those renamed away.
+
+        notify_rename leaves them in the list, so renaming many files
+        does not search the whole list once per file.
+        """
+        if self._library_stale:
+            stale = self._library_stale
+            self._library_paths = [path for path in self._library_paths
+                                   if path not in stale]
+            self._library_stale = set()
+        return self._library_paths
+
     def _drop_pending_library_paths(self):
         self._library_flush_timer.stop()
         self._library_flush_timer.setInterval(0)  # Show a new list soon.
@@ -1570,7 +1591,7 @@ class RegionBrowser(QObject):
     def _scope_paths(self):
         """Return the paths whose regions are shown or counted."""
         if not self._displayed_only:
-            return self._library_paths
+            return self._library_scope_paths()
         return self.model.scope() or self.main_win.region_scope_paths()
 
     @Slot(list)
@@ -1609,7 +1630,7 @@ class RegionBrowser(QObject):
             text = self._region_error
         elif not self._displayed_only and self._library_scanning:
             text = i18nc("@info:status", "Searching images: %1 found",
-                         len(self._library_paths))
+                         len(self._library_set))
         elif pending:
             text = i18nc("@info:status", "Reading regions: %1 of %2",
                          total - pending, total)
@@ -1673,12 +1694,16 @@ class RegionBrowser(QObject):
         """A file was moved or renamed."""
         self.index.rename(old_path, new_path)
         if old_path in self._library_set:
-            position = self._library_paths.index(old_path)
+            # The old path leaves the list on the next scope refresh (see
+            # _library_scope_paths); the order of the list does not matter.
             self._library_set.discard(old_path)
-            if new_path in self._library_set:
-                del self._library_paths[position]
-            else:
-                self._library_paths[position] = new_path
+            self._library_stale.add(old_path)
+            if new_path in self._library_stale:
+                # Renamed back: its entry is still in the list.
+                self._library_stale.discard(new_path)
+                self._library_set.add(new_path)
+            elif new_path not in self._library_set:
+                self._library_paths.append(new_path)
                 self._library_set.add(new_path)
         self.schedule_scope_refresh()
 

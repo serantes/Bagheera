@@ -601,6 +601,30 @@ def test_library_batches_are_added_to_the_model_together(window, monkeypatch):
     assert added == [["/l/a.jpg", "/l/b.jpg", "/l/c.jpg"]]
 
 
+
+def test_library_renames_do_not_search_the_list(window, monkeypatch):
+    """Each rename used to look up its path in the whole library list."""
+    browser = window.region_browser
+    browser._displayed_only = False
+    monkeypatch.setattr(browser.model, "extend_scope", lambda paths: None)
+    monkeypatch.setattr(browser.index, "ensure", lambda *args, **kwargs: None)
+    monkeypatch.setattr(browser.index, "rename", lambda old, new: None)
+    browser._on_library_paths(["/l/a.jpg", "/l/b.jpg", "/l/c.jpg"],
+                              browser._library_generation)
+
+    class NoIndex(list):
+        def index(self, *args):
+            raise AssertionError("linear search")
+    browser._library_paths = NoIndex(browser._library_paths)
+
+    browser.notify_rename("/l/a.jpg", "/l/z.jpg")  # Renamed.
+    browser.notify_rename("/l/b.jpg", "/l/c.jpg")  # Over another image.
+    browser.notify_rename("/l/z.jpg", "/l/a.jpg")  # Renamed back.
+    browser.notify_rename("/elsewhere.jpg", "/l/x.jpg")  # Not in the library.
+    assert sorted(browser._library_scope_paths()) == ["/l/a.jpg", "/l/c.jpg"]
+    assert browser._library_set == {"/l/a.jpg", "/l/c.jpg"}
+    assert browser._scope_paths() == browser._library_scope_paths()
+
 def test_region_view_lays_out_in_batches_without_reading_each_row(
         window, monkeypatch):
     """Grouped views size every row: tens of thousands took seconds."""
