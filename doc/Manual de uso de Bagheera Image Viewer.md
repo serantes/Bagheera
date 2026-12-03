@@ -312,7 +312,7 @@ exiv date** para aplicarla al archivo.
   * **Abrir con otra aplicación...**: Muestra las aplicaciones compatibles con el tipo de archivo.
 * **Abrir y buscar ubicación**: Escanea la carpeta contenedora y la establece como la búsqueda activa.
 * **Abrir ubicación con Dolphin**: Abre la carpeta de la imagen en el gestor de archivos.
-* **Búsqueda inversa de imágenes**: Sube la imagen a un alojamiento temporal y abre búsquedas en todos los motores disponibles o en Bing, Google, TinEye o Yandex. Está disponible en los menús contextuales de miniaturas y del visor.
+* **Búsqueda inversa de imágenes**: Envía la imagen directamente a todos los motores disponibles o a Bing, Google, TinEye o Yandex, y abre sus resultados en el navegador, sin pasar por ningún alojamiento intermedio. Google Lens recibe la imagen desde el propio navegador, mediante una pequeña página local. Está disponible en los menús contextuales de miniaturas y del visor.
 * **Renombrar...**: Permite cambiar el nombre del archivo.
 * **Mover a...**: Traslada la imagen a otra carpeta.
 * **Copiar a...**: Duplica la imagen en otra ubicación.
