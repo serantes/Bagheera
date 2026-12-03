@@ -65,9 +65,9 @@ def _isolate_library_settings(monkeypatch):
     """
     from bagheeraview.core.constants import APP_CONFIG
     monkeypatch.setitem(APP_CONFIG, "region_browser_displayed_only", True)
-    monkeypatch.setitem(APP_CONFIG, "duplicate_whitelist", "")
-    monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", "")
-    # An active library scope of the user would replace those lists.
+    # The full library without folders nor visible tag filters, and no
+    # scopes (an active scope of the user would replace the full library).
+    monkeypatch.setitem(APP_CONFIG, "library", {})
     monkeypatch.setitem(APP_CONFIG, "library_scope", "")
     monkeypatch.setitem(APP_CONFIG, "library_scopes", {})
 

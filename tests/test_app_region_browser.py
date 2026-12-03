@@ -348,8 +348,7 @@ def test_all_regions_of_the_library(window, photos, tmp_path, monkeypatch):
     """Unchecking "Only in displayed images" shows the whitelist images."""
     paths, regions = photos
     tags = {paths[0]: ["Person/Joe"], paths[1]: ["Person/Joe", "Person/Ann"]}
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", str(tmp_path))
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_blacklist", "")
+    monkeypatch.setitem(app.APP_CONFIG, "library", {"whitelist": [str(tmp_path)]})
     monkeypatch.setitem(app.APP_CONFIG, "region_browser_displayed_only", True)
     # Files outside the current set get their tags with their regions.
     monkeypatch.setattr(
@@ -396,7 +395,7 @@ def test_all_regions_of_the_library(window, photos, tmp_path, monkeypatch):
 
 
 def test_library_needs_a_whitelist(window, monkeypatch):
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", "")
+    monkeypatch.setitem(app.APP_CONFIG, "library", {})
     monkeypatch.setitem(app.APP_CONFIG, "region_browser_displayed_only", True)
     browser = _open_regions_tab(window)
     browser.tree.displayed_only_check.setChecked(False)
@@ -417,7 +416,7 @@ def test_leaving_the_library_does_not_wait_for_a_slow_folder(
         yield from ()
 
     monkeypatch.setattr(imagelibrary, "iter_library_images", slow_walk)
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", str(tmp_path))
+    monkeypatch.setitem(app.APP_CONFIG, "library", {"whitelist": [str(tmp_path)]})
     browser = _open_regions_tab(window)
     try:
         browser.tree.displayed_only_check.setChecked(False)
@@ -517,7 +516,7 @@ def test_tag_and_rating_of_regions_outside_the_current_set(
     paths, _regions = photos
     tags = {paths[0]: ["Person/Joe"], paths[1]: ["Person/Ann", "Person/Joe"]}
     _write_tags(tags)
-    monkeypatch.setitem(app.APP_CONFIG, "duplicate_whitelist", str(tmp_path))
+    monkeypatch.setitem(app.APP_CONFIG, "library", {"whitelist": [str(tmp_path)]})
     _load(window, paths[:1], tags)  # Only a.jpg is displayed.
     browser = _open_regions_tab(window)
     browser.tree.displayed_only_check.setChecked(False)

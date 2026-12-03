@@ -32,7 +32,7 @@ def test_parse_folder_list():
 
 
 def test_library_settings():
-    config = {"duplicate_whitelist": "/a,/b", "duplicate_blacklist": "/a/x",
+    config = {"library": {"whitelist": ["/a", "/b"], "blacklist": ["/a/x"]},
               "scan_hidden_dirs": True}
     assert library_settings(config) == (("/a", "/b"), ("/a/x",), True, False)
 
@@ -122,8 +122,8 @@ def test_every_feature_lists_the_same_images(qapp, tmp_path, monkeypatch):
     whitelist = [str(tmp_path), str(tmp_path / "sub"),
                  str(tmp_path / "skip/keep")]
     blacklist = [str(tmp_path / "skip")]
-    monkeypatch.setitem(APP_CONFIG, "duplicate_whitelist", ",".join(whitelist))
-    monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", ",".join(blacklist))
+    monkeypatch.setitem(APP_CONFIG, "library", {"whitelist": whitelist,
+                                                "blacklist": blacklist})
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_dirs", False)
     monkeypatch.setitem(APP_CONFIG, "scan_hidden_files", False)
     expected = ["a.jpg", "skip/keep/e.jpg", "sub/b.jpg"]

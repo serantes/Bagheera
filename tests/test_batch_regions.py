@@ -129,7 +129,7 @@ def test_pets_require_tag_and_missing_whitelist_warn(window, monkeypatch):
     library(monkeypatch, [])
     dialog.displayed_check.setChecked(False)
     dialog.start()
-    assert warnings[-1] == i18nc("@label", "Whitelist is empty. Please configure it in Settings.")
+    assert warnings[-1] == i18nc("@info", "The library has no folders. Add them in Settings > Library.")
 
 
 def prepare_save(dialog, monkeypatch, existing):

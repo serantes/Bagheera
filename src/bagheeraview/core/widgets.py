@@ -59,6 +59,7 @@ from .constants import (
     remove_duplicate_region_roots, save_app_config, ALIAS_OF_ROLE,
     NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
+from .imagelibrary import visible_tag_filters
 from .i18n import i18nc
 from .tag_information import get_tag_information_store
 from .tag_information_editor import TagInformationEditor
@@ -945,9 +946,12 @@ class TagEditWidget(QWidget):
             )
 
     def _load_visible_tag_filters(self):
-        """Compiles the configured regular expressions for the ALL TAGS tree."""
-        whitelist = tuple(APP_CONFIG.get("visible_tags_whitelist", []))
-        blacklist = tuple(APP_CONFIG.get("visible_tags_blacklist", []))
+        """Compiles the configured regular expressions for the ALL TAGS tree.
+
+        The filters are those of the active library scope (see
+        imagelibrary.visible_tag_filters).
+        """
+        whitelist, blacklist = visible_tag_filters()
         config = (whitelist, blacklist)
         if config == self._visible_tag_filter_config:
             return False

@@ -1,8 +1,8 @@
 """
 Image library folders for Bagheera.
 
-The library is made of the folders of the duplicate detection whitelist,
-minus those of its blacklist. Every feature that works on "all the images"
+The library is made of the folders of its whitelist, minus those of its
+blacklist (Settings > Library). Every feature that works on "all the images"
 (duplicate detection, batch region detection, the similar image search, the
 region browser and the image count of the settings dialog) lists the images
 with this module, so they all follow the same rule.
@@ -19,22 +19,29 @@ scanner settings include them. Whitelisted folders are walked even if they
 are hidden (they were chosen explicitly); whitelisted image files follow the
 hidden file setting.
 
-Library scopes: besides the full library (the "duplicate_whitelist" and
-"duplicate_blacklist" settings), the configuration can hold named scopes,
-each one with its own whitelist and blacklist ("library_scopes"). The
-active one ("library_scope") replaces the full library in every feature,
-so the work can be limited to a part of the images without walking or
-indexing the rest. The caches are kept by path, so they are shared by all
-the scopes. The hidden folder and file settings are common to all of them.
+Library scopes: the full library ("library" in the configuration) can be
+narrowed with named scopes ("library_scopes"), each one with its own
+whitelist and blacklist. The active one ("library_scope") replaces the full
+library in every feature, so the work can be limited to a part of the images
+without walking or indexing the rest. The caches are kept by path, so they
+are shared by all the scopes. The hidden folder and file settings are common
+to all of them.
+
+Each scope also decides the tags shown in the "All tags" tree of the tag
+editor (regular expressions matched against the tag path): it uses those of
+the full library, adds its own to them, or replaces them with its own (see
+VISIBLE_TAGS_MODES).
 
 Functions:
     parse_folder_list: Entries of a comma separated folder list.
     scope_names: Names of the library scopes.
     active_scope: Name of the active scope.
+    scope_settings: Folders and visible tag filters of a scope.
     scope_lists: Whitelist and blacklist of a scope.
     set_active_scope: Choose the active scope.
     find_scope: Name of a scope given by the user.
-    set_scopes: Replace the scopes and their lists.
+    set_scopes: Replace the scopes and their settings.
+    visible_tag_filters: Visible tag filters of the active scope.
     library_settings: Lists and hidden settings of the configuration.
     is_path_allowed: Whether the lists include a path.
     iter_library_images: Image paths of the library.
@@ -79,17 +86,66 @@ def parse_folder_list(value):
                                if part and part.strip()))
 
 
-#: Name of the full library: the lists of the duplicate detection settings.
+#: Name of the full library.
 FULL_LIBRARY = ""
 
-_SCOPES_KEY = "library_scopes"
+#: Configuration key of the full library.
+LIBRARY_KEY = "library"
+#: Configuration key of the named scopes.
+SCOPES_KEY = "library_scopes"
 #: Configuration key of the active scope.
 LIBRARY_SCOPE_KEY = "library_scope"
 
+#: Visible tag modes of a named scope: use the filters of the full library,
+#: add the scope's own filters to them, or use only the scope's own filters.
+VISIBLE_TAGS_INHERIT = "inherit"
+VISIBLE_TAGS_MERGE = "merge"
+VISIBLE_TAGS_OVERRIDE = "override"
+VISIBLE_TAGS_MODES = (VISIBLE_TAGS_INHERIT, VISIBLE_TAGS_MERGE,
+                      VISIBLE_TAGS_OVERRIDE)
+
 
 def _scopes(config):
-    scopes = config.get(_SCOPES_KEY)
+    scopes = config.get(SCOPES_KEY)
     return scopes if isinstance(scopes, dict) else {}
+
+
+def _patterns(value):
+    """Return regular expressions as a list without blank entries."""
+    if isinstance(value, str):
+        value = value.splitlines()
+    if not isinstance(value, (list, tuple)):
+        return []
+    return list(dict.fromkeys(pattern.strip() for pattern in value
+                              if isinstance(pattern, str) and pattern.strip()))
+
+
+def normalize_scope(data, named=True):
+    """Return the settings of a scope in their stored form.
+
+    Args:
+        data (dict | None): Settings as stored or edited; missing values are
+            empty, and the folder lists can be comma separated strings.
+        named (bool): Whether the scope is a named one (the full library has
+            no visible tag mode).
+
+    Returns:
+        dict: ``whitelist`` and ``blacklist`` (absolute folders),
+        ``visible_tags_whitelist`` and ``visible_tags_blacklist`` (regular
+        expressions) and, for a named scope, ``visible_tags_mode``.
+    """
+    data = data if isinstance(data, dict) else {}
+    scope = {
+        "whitelist": list(parse_folder_list(data.get("whitelist"))),
+        "blacklist": list(parse_folder_list(data.get("blacklist"))),
+        "visible_tags_whitelist": _patterns(data.get("visible_tags_whitelist")),
+        "visible_tags_blacklist": _patterns(data.get("visible_tags_blacklist")),
+    }
+    if named:
+        mode = data.get("visible_tags_mode")
+        scope["visible_tags_mode"] = mode if mode in VISIBLE_TAGS_MODES \
+            else VISIBLE_TAGS_INHERIT
+    return scope
 
 
 def scope_names(config=None):
@@ -120,29 +176,35 @@ def active_scope(config=None):
     return name if name in _scopes(config) else FULL_LIBRARY
 
 
-def scope_lists(name, config=None):
-    """Return the whitelist and blacklist of a scope, as stored.
+def scope_settings(name, config=None):
+    """Return the settings of a scope (see normalize_scope).
 
     Args:
         name (str): Scope name, or FULL_LIBRARY.
         config (dict | None): Configuration (APP_CONFIG by default).
 
     Returns:
-        tuple[str, str]: The comma separated whitelist and blacklist. An
-        unknown scope has empty lists.
+        dict: A copy of the settings; an unknown scope has empty ones.
     """
     config = APP_CONFIG if config is None else config
     if name == FULL_LIBRARY:
-        source = {"whitelist": config.get(
-                      "duplicate_whitelist",
-                      SCANNER_SETTINGS_DEFAULTS["duplicate_whitelist"]),
-                  "blacklist": config.get(
-                      "duplicate_blacklist",
-                      SCANNER_SETTINGS_DEFAULTS["duplicate_blacklist"])}
-    else:
-        source = _scopes(config).get(name)
-        source = source if isinstance(source, dict) else {}
-    return (source.get("whitelist") or "", source.get("blacklist") or "")
+        return normalize_scope(config.get(LIBRARY_KEY), named=False)
+    return normalize_scope(_scopes(config).get(name))
+
+
+def scope_lists(name, config=None):
+    """Return the whitelist and blacklist of a scope.
+
+    Args:
+        name (str): Scope name, or FULL_LIBRARY.
+        config (dict | None): Configuration (APP_CONFIG by default).
+
+    Returns:
+        tuple[tuple[str, ...], tuple[str, ...]]: Absolute folders of the
+        whitelist and the blacklist. An unknown scope has empty lists.
+    """
+    scope = scope_settings(name, config)
+    return tuple(scope["whitelist"]), tuple(scope["blacklist"])
 
 
 def set_active_scope(name, config=None):
@@ -183,31 +245,47 @@ def find_scope(name, config=None):
     return matches[0] if len(matches) == 1 else None
 
 
-def set_scopes(lists, config=None):
-    """Replace the library scopes and the lists of the full library.
+def set_scopes(scopes, config=None):
+    """Replace the library scopes and the settings of the full library.
 
     Args:
-        lists (dict[str, tuple]): Whitelist and blacklist of each scope by
-            name, as iterables of folders or comma separated strings. The
-            FULL_LIBRARY entry, if present, sets the lists of the full
-            library; scopes that are not given are removed.
+        scopes (dict[str, dict]): Settings of each scope by name (see
+            normalize_scope). The FULL_LIBRARY entry, if present, sets the
+            full library; named scopes that are not given are removed.
         config (dict | None): Configuration (APP_CONFIG by default).
     """
     config = APP_CONFIG if config is None else config
-
-    def joined(value):
-        return ",".join(parse_folder_list(value))
-
-    scopes = {}
-    for name, (whitelist, blacklist) in lists.items():
-        if name == FULL_LIBRARY:
-            config["duplicate_whitelist"] = joined(whitelist)
-            config["duplicate_blacklist"] = joined(blacklist)
-        else:
-            scopes[name] = {"whitelist": joined(whitelist),
-                            "blacklist": joined(blacklist)}
-    config[_SCOPES_KEY] = scopes
+    if FULL_LIBRARY in scopes:
+        config[LIBRARY_KEY] = normalize_scope(scopes[FULL_LIBRARY], named=False)
+    config[SCOPES_KEY] = {name: normalize_scope(data)
+                          for name, data in scopes.items()
+                          if name != FULL_LIBRARY}
     set_active_scope(config.get(LIBRARY_SCOPE_KEY) or FULL_LIBRARY, config)
+
+
+def visible_tag_filters(config=None):
+    """Return the visible tag filters of the active scope.
+
+    Args:
+        config (dict | None): Configuration (APP_CONFIG by default).
+
+    Returns:
+        tuple[tuple[str, ...], tuple[str, ...]]: Whitelist and blacklist
+        regular expressions, after applying the scope's visible tag mode.
+    """
+    config = APP_CONFIG if config is None else config
+    full = scope_settings(FULL_LIBRARY, config)
+    name = active_scope(config)
+    keys = ("visible_tags_whitelist", "visible_tags_blacklist")
+    if name == FULL_LIBRARY:
+        return tuple(tuple(full[key]) for key in keys)
+    scope = scope_settings(name, config)
+    mode = scope["visible_tags_mode"]
+    if mode == VISIBLE_TAGS_INHERIT:
+        return tuple(tuple(full[key]) for key in keys)
+    if mode == VISIBLE_TAGS_OVERRIDE:
+        return tuple(tuple(scope[key]) for key in keys)
+    return tuple(tuple(dict.fromkeys(full[key] + scope[key])) for key in keys)
 
 
 def library_settings(config=None):
@@ -225,8 +303,8 @@ def library_settings(config=None):
     """
     config = APP_CONFIG if config is None else config
     whitelist, blacklist = scope_lists(active_scope(config), config)
-    return (parse_folder_list(whitelist),
-            parse_folder_list(blacklist),
+    return (whitelist,
+            blacklist,
             bool(config.get("scan_hidden_dirs",
                             SCANNER_SETTINGS_DEFAULTS["scan_hidden_dirs"])),
             bool(config.get("scan_hidden_files",

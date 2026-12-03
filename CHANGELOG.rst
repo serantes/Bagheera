@@ -13,6 +13,16 @@ Unreleased
   main menu switches scopes at once, without restarting; work already
   running keeps the library it started with. The caches are shared by all
   the scopes.
+- The new Library tab of the settings gathers the library: its scopes,
+  their folders and their visible tags (moved from the Duplicates and Tags
+  tabs). Each scope decides the tags shown in the tag editor: it uses the
+  filters of the full library (by default), adds its own to them, or uses
+  only its own. Switching scopes updates the tag editor at once.
+- The library settings are stored in a new layout ("library" and
+  "library_scopes", with the folders as lists instead of comma separated
+  text, so a folder name can hold a comma). The settings of older versions
+  are migrated when loaded and their keys removed: older versions will not
+  find the library folders nor the visible tags.
 - New ``--library NAME`` option to start in a library scope (the name is
   matched ignoring case; an empty name is the full library). It only
   applies to that run: the saved active scope does not change unless

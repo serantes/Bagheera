@@ -3368,7 +3368,8 @@ class MainWindow(QMainWindow):
 
         settings_action = menu.addAction(QIcon.fromTheme("preferences-system"),
                                          i18nc("@action:inmenu", "Settings"))
-        settings_action.triggered.connect(self.show_settings_dialog)
+        settings_action.triggered.connect(
+            lambda _checked=False: self.show_settings_dialog())
 
         menu.addSeparator()
 
@@ -3398,7 +3399,8 @@ class MainWindow(QMainWindow):
         edit_action = scope_menu.addAction(
             QIcon.fromTheme("configure"),
             i18nc("@action:inmenu", "Edit Library Scopes..."))
-        edit_action.triggered.connect(self.show_settings_dialog)
+        edit_action.triggered.connect(
+            lambda _checked=False: self.show_settings_dialog(library=True))
 
     def set_library_scope(self, name):
         """Make a library scope the active one and follow it.
@@ -3419,10 +3421,18 @@ class MainWindow(QMainWindow):
             status_lbl.setText(i18nc("@info:status", "Library scope: %1", label))
 
     def _library_changed(self):
-        """List the library again where it is shown."""
+        """Follow a change of the library or of the active scope.
+
+        The library is listed again where it is shown, and the tag editor
+        applies the visible tag filters of the active scope.
+        """
         dialog = getattr(self, "batch_regions_dialog", None)
         if dialog is not None and dialog.isVisible():
             dialog.update_paths()
+        sidebar = getattr(self, "_sidebar_content", None) or {}
+        tag_editor = sidebar.get(getattr(self, "tag_edit_widget", None))
+        if tag_editor is not None:
+            tag_editor.refresh_visible_tag_filters()
 
     def show_batch_regions(self):
         if self.batch_regions_dialog is None:
@@ -3444,7 +3454,7 @@ class MainWindow(QMainWindow):
         if not settings[0]:
             QMessageBox.warning(
                 self, i18nc("@title:window", "Warning"),
-                i18nc("@info", "Whitelist is empty. Please configure it in Settings."))
+                i18nc("@info", "The library has no folders. Add them in Settings > Library."))
             return
 
         # By default, we use optimized (incremental) mode to avoid repeating
@@ -3658,9 +3668,16 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'shortcut_controller') and self.shortcut_controller:
             self.shortcut_controller.show_help()
 
-    def show_settings_dialog(self):
+    def show_settings_dialog(self, library=False):
+        """Open the settings dialog and apply its changes when accepted.
+
+        Args:
+            library (bool): Open it on the Library tab.
+        """
         old_region_margin = region_thumbnail_margin()
         dlg = SettingsDialog(self)
+        if library:
+            dlg.settings_tabs.setCurrentWidget(dlg.library_tab)
         if dlg.exec():
             # Update settings that affect the main window immediately
             new_interval = APP_CONFIG.get("thumbnails_refresh_interval",

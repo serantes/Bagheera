@@ -50,8 +50,9 @@ from .constants import (
 from .i18n import i18nc
 from .utils import stop_thread
 from .imagelibrary import (
-    FULL_LIBRARY, active_scope, iter_library_images_background,
-    parse_folder_list, scope_lists, scope_names, set_active_scope,
+    FULL_LIBRARY, VISIBLE_TAGS_INHERIT, VISIBLE_TAGS_MERGE,
+    VISIBLE_TAGS_OVERRIDE, active_scope, iter_library_images_background,
+    normalize_scope, scope_names, scope_settings, set_active_scope,
     set_scopes)
 from .modeldownload import (
     ModelOperationCancelled, download_model, model_is_valid_cancellable)
@@ -263,8 +264,7 @@ class SettingsDialog(QDialog):
 
         tags_tab = QWidget()
         tags_layout = QVBoxLayout(tags_tab)
-        self.tags_sub_tabs = QTabWidget()
-        tags_layout.addWidget(self.tags_sub_tabs)
+        tags_layout.setContentsMargins(0, 0, 0, 0)
 
         scanner_tab = QWidget()
         scanner_layout = QVBoxLayout(scanner_tab)
@@ -682,125 +682,6 @@ class SettingsDialog(QDialog):
             self.duplicate_ai_enabled_check.setEnabled(False)
             self.duplicate_ai_threshold_slider.setEnabled(False)
 
-        def create_path_list_ui(label_text, tooltip):
-            container = QWidget()
-            v_layout = QVBoxLayout(container)
-            v_layout.setContentsMargins(0, 0, 0, 0)
-            v_layout.addWidget(QLabel(label_text))
-            h_layout = QHBoxLayout()
-            lst = PathListWidget(self._add_path_to_list)
-            lst.setToolTip(tooltip)
-            lst.setMinimumHeight(100)
-            h_layout.addWidget(lst)
-            btn_vbox = QVBoxLayout()
-            add_btn = QPushButton()
-            add_btn.setIcon(QIcon.fromTheme("list-add"))
-            add_btn.setFixedWidth(30)
-            rem_btn = QPushButton()
-            rem_btn.setIcon(QIcon.fromTheme("list-remove"))
-            rem_btn.setFixedWidth(30)
-            btn_vbox.addWidget(add_btn)
-            btn_vbox.addWidget(rem_btn)
-            btn_vbox.addStretch()
-            h_layout.addLayout(btn_vbox)
-            v_layout.addLayout(h_layout)
-            return container, lst, add_btn, rem_btn
-
-        # Library scope: the lists below belong to the selected scope, which
-        # becomes the active one when the dialog is accepted.
-        scope_layout = QHBoxLayout()
-        scope_label = QLabel(i18nc("@label:listbox", "Library scope:"))
-        self.library_scope_combo = QComboBox()
-        self.library_scope_combo.setSizeAdjustPolicy(
-            QComboBox.AdjustToContents)
-        scope_tooltip = i18nc(
-            "@info:tooltip",
-            "Folders that form the library used by duplicate detection, region "
-            "scans, the region browser and similar image searches. A scope "
-            "limits them to a part of your images; the selected scope becomes "
-            "the active one.")
-        scope_label.setToolTip(scope_tooltip)
-        self.library_scope_combo.setToolTip(scope_tooltip)
-        scope_add = QPushButton()
-        scope_add.setIcon(QIcon.fromTheme("list-add"))
-        scope_add.setToolTip(i18nc("@info:tooltip", "New library scope"))
-        self.library_scope_rename_btn = QPushButton()
-        self.library_scope_rename_btn.setIcon(QIcon.fromTheme("edit-rename"))
-        self.library_scope_rename_btn.setToolTip(
-            i18nc("@info:tooltip", "Rename library scope"))
-        self.library_scope_remove_btn = QPushButton()
-        self.library_scope_remove_btn.setIcon(QIcon.fromTheme("list-remove"))
-        self.library_scope_remove_btn.setToolTip(
-            i18nc("@info:tooltip", "Delete library scope"))
-        for button in (scope_add, self.library_scope_rename_btn,
-                       self.library_scope_remove_btn):
-            button.setFixedWidth(30)
-        scope_layout.addWidget(scope_label)
-        scope_layout.addWidget(self.library_scope_combo)
-        scope_layout.addWidget(scope_add)
-        scope_layout.addWidget(self.library_scope_rename_btn)
-        scope_layout.addWidget(self.library_scope_remove_btn)
-        scope_layout.addStretch()
-        duplicates_layout.addLayout(scope_layout)
-        self._scope_lists = {}
-        self._editing_scope = FULL_LIBRARY
-        self.library_scope_combo.currentIndexChanged.connect(
-            self._on_library_scope_changed)
-        scope_add.clicked.connect(self.add_library_scope)
-        self.library_scope_rename_btn.clicked.connect(
-            self.rename_library_scope)
-        self.library_scope_remove_btn.clicked.connect(
-            self.remove_library_scope)
-
-        # Whitelist
-        wl_cont, self.duplicate_whitelist_list, wl_add, wl_rem = create_path_list_ui(
-            i18nc("@label", "Whitelist (folders to include):"),
-            i18nc("@info:tooltip", "Comma-separated paths of folders to scan when using 'Detect all'."))
-        wl_add.clicked.connect(self.add_whitelist_path)
-        wl_rem.clicked.connect(self.remove_whitelist_path)
-        duplicates_layout.addWidget(wl_cont)
-
-        # Blacklist
-        bl_cont, self.duplicate_blacklist_list, bl_add, bl_rem = create_path_list_ui(
-            i18nc("@label", "Blacklist (folders to exclude):"),
-            i18nc("@info:tooltip", "Comma-separated paths of folders to ignore during 'Detect all' scans."))
-        bl_add.clicked.connect(self.add_blacklist_path)
-        bl_rem.clicked.connect(self.remove_blacklist_path)
-        duplicates_layout.addWidget(bl_cont)
-
-        # Image Count Layout
-        count_layout = QHBoxLayout()
-        self.duplicate_scan_count_label = QLabel()
-        self.duplicate_scan_count_label.setStyleSheet(
-            "color: #3498db; font-weight: bold;")
-        self.duplicate_scan_progress = QProgressBar()
-        self.duplicate_scan_progress.setRange(0, 0)  # Indeterminate mode
-        self.duplicate_scan_progress.setFixedHeight(10)
-        self.duplicate_scan_progress.setFixedWidth(100)
-        self.duplicate_scan_progress.hide()
-        count_layout.addWidget(self.duplicate_scan_count_label)
-        count_layout.addWidget(self.duplicate_scan_progress)
-        count_layout.addStretch()
-        duplicates_layout.addLayout(count_layout)
-
-        # Timer for debounced count update
-        self.count_update_timer = QTimer(self)
-        self.count_update_timer.setSingleShot(True)
-        self.count_update_timer.setInterval(500)
-        self.count_update_timer.timeout.connect(self.update_duplicate_scan_count)
-
-        self.duplicate_whitelist_list.model().rowsInserted.connect(
-            lambda *args: self.count_update_timer.start())
-        self.duplicate_whitelist_list.model().rowsRemoved.connect(
-            lambda *args: self.count_update_timer.start())
-        self.duplicate_blacklist_list.model().rowsInserted.connect(
-            lambda *args: self.count_update_timer.start())
-        self.duplicate_blacklist_list.model().rowsRemoved.connect(
-            lambda *args: self.count_update_timer.start())
-        self.scan_hidden_dirs_checkbox.toggled.connect(
-            lambda checked: self.count_update_timer.start())
-        self.scan_hidden_files_checkbox.toggled.connect(
-            lambda checked: self.count_update_timer.start())
 
         self.default_delete_to_trash_checkbox = QCheckBox(
             i18nc("@option:check", "Delete key sends to trash by default"))
@@ -872,43 +753,7 @@ class SettingsDialog(QDialog):
         qt_btns_layout.addStretch()
         quick_tags_layout.addLayout(qt_btns_layout)
 
-        visible_tags_tab = QWidget()
-        visible_tags_layout = QVBoxLayout(visible_tags_tab)
-        visible_tags_description = QLabel(
-            i18nc(
-                "@label",
-                "Use one regular expression per line. Whitelist matches are required when configured; blacklist matches "
-                "always exclude. Matching is done against the full hierarchical tag path. Hiding a parent also hides its "
-                "descendants. Used Tags are never filtered."))
-        visible_tags_description.setWordWrap(True)
-        visible_tags_layout.addWidget(visible_tags_description)
-
-        visible_tags_controls = QHBoxLayout()
-        whitelist_layout = QVBoxLayout()
-        whitelist_label = QLabel(
-            i18nc("@label", "Whitelist (include matches):"))
-        self.visible_tags_whitelist_edit = QPlainTextEdit()
-        self.visible_tags_whitelist_edit.setToolTip(
-            i18nc("@info:tooltip", "Leave empty to include all tags. Enter one regular expression per line."))
-        whitelist_layout.addWidget(whitelist_label)
-        whitelist_layout.addWidget(self.visible_tags_whitelist_edit)
-        visible_tags_controls.addLayout(whitelist_layout)
-
-        blacklist_layout = QVBoxLayout()
-        blacklist_label = QLabel(
-            i18nc("@label", "Blacklist (exclude matches):"))
-        self.visible_tags_blacklist_edit = QPlainTextEdit()
-        self.visible_tags_blacklist_edit.setToolTip(
-            i18nc("@info:tooltip", "Leave empty to exclude no tags. Enter one regular expression per line."))
-        blacklist_layout.addWidget(blacklist_label)
-        blacklist_layout.addWidget(self.visible_tags_blacklist_edit)
-        visible_tags_controls.addLayout(blacklist_layout)
-        visible_tags_layout.addLayout(visible_tags_controls)
-        visible_tags_layout.addStretch()
-
-        self.tags_sub_tabs.addTab(quick_tags_tab, i18nc("@title:tab", "Quick tags"))
-        self.tags_sub_tabs.addTab(
-            visible_tags_tab, i18nc("@title:tab", "Visible tags"))
+        tags_layout.addWidget(quick_tags_tab)
 
         regions_tab = QWidget()
         regions_layout = QVBoxLayout(regions_tab)
@@ -1341,7 +1186,10 @@ class SettingsDialog(QDialog):
         tabs.addTab(tags_tab, i18nc("@title:tab", "Tags"))
         tabs.addTab(regions_tab, i18nc("@title:tab", "Regions"))
         tabs.addTab(scanner_tab, i18nc("@title:tab", "Scanner"))
+        self.library_tab = self._build_library_tab()
+        tabs.addTab(self.library_tab, i18nc("@title:tab", "Library"))
         tabs.addTab(duplicates_tab, i18nc("@title:tab", "Duplicates"))
+        self.settings_tabs = tabs
 
         # --- Button Box ---
         button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -1351,6 +1199,206 @@ class SettingsDialog(QDialog):
 
         # Load current settings
         self.load_settings()
+
+    def _create_path_list_ui(self, label_text, tooltip):
+        """Return a folder list with its add and remove buttons."""
+        container = QWidget()
+        v_layout = QVBoxLayout(container)
+        v_layout.setContentsMargins(0, 0, 0, 0)
+        v_layout.addWidget(QLabel(label_text))
+        h_layout = QHBoxLayout()
+        lst = PathListWidget(self._add_path_to_list)
+        lst.setToolTip(tooltip)
+        lst.setMinimumHeight(100)
+        h_layout.addWidget(lst)
+        btn_vbox = QVBoxLayout()
+        add_btn = QPushButton()
+        add_btn.setIcon(QIcon.fromTheme("list-add"))
+        add_btn.setFixedWidth(30)
+        rem_btn = QPushButton()
+        rem_btn.setIcon(QIcon.fromTheme("list-remove"))
+        rem_btn.setFixedWidth(30)
+        btn_vbox.addWidget(add_btn)
+        btn_vbox.addWidget(rem_btn)
+        btn_vbox.addStretch()
+        h_layout.addLayout(btn_vbox)
+        v_layout.addLayout(h_layout)
+        return container, lst, add_btn, rem_btn
+
+    def _build_library_tab(self):
+        """Build the Library tab: the scopes, their folders and visible tags.
+
+        The settings shown belong to the scope selected at the top, which
+        becomes the active one when the dialog is accepted.
+        """
+        library_tab = QWidget()
+        library_layout = QVBoxLayout(library_tab)
+
+        description = QLabel(i18nc(
+            "@label",
+            "The library is the set of folders used by duplicate detection, "
+            "region scans, the region browser and similar image searches. A "
+            "scope limits it to a part of your images and can show other tags "
+            "in the tag editor; the selected scope becomes the active one."))
+        description.setWordWrap(True)
+        library_layout.addWidget(description)
+
+        scope_layout = QHBoxLayout()
+        scope_label = QLabel(i18nc("@label:listbox", "Library scope:"))
+        self.library_scope_combo = QComboBox()
+        self.library_scope_combo.setSizeAdjustPolicy(
+            QComboBox.AdjustToContents)
+        scope_add = QPushButton()
+        scope_add.setIcon(QIcon.fromTheme("list-add"))
+        scope_add.setToolTip(i18nc("@info:tooltip", "New library scope"))
+        self.library_scope_rename_btn = QPushButton()
+        self.library_scope_rename_btn.setIcon(QIcon.fromTheme("edit-rename"))
+        self.library_scope_rename_btn.setToolTip(
+            i18nc("@info:tooltip", "Rename library scope"))
+        self.library_scope_remove_btn = QPushButton()
+        self.library_scope_remove_btn.setIcon(QIcon.fromTheme("list-remove"))
+        self.library_scope_remove_btn.setToolTip(
+            i18nc("@info:tooltip", "Delete library scope"))
+        for button in (scope_add, self.library_scope_rename_btn,
+                       self.library_scope_remove_btn):
+            button.setFixedWidth(30)
+        scope_layout.addWidget(scope_label)
+        scope_layout.addWidget(self.library_scope_combo)
+        scope_layout.addWidget(scope_add)
+        scope_layout.addWidget(self.library_scope_rename_btn)
+        scope_layout.addWidget(self.library_scope_remove_btn)
+        scope_layout.addStretch()
+        library_layout.addLayout(scope_layout)
+        self._scopes = {}
+        self._editing_scope = FULL_LIBRARY
+        self._visible_tags_mode = None
+        self.library_scope_combo.currentIndexChanged.connect(
+            self._on_library_scope_changed)
+        scope_add.clicked.connect(self.add_library_scope)
+        self.library_scope_rename_btn.clicked.connect(
+            self.rename_library_scope)
+        self.library_scope_remove_btn.clicked.connect(
+            self.remove_library_scope)
+
+        self.library_sub_tabs = QTabWidget()
+        library_layout.addWidget(self.library_sub_tabs)
+
+        # --- Folders ---
+        folders_page = QWidget()
+        folders_layout = QVBoxLayout(folders_page)
+        wl_cont, self.library_whitelist_list, wl_add, wl_rem = \
+            self._create_path_list_ui(
+                i18nc("@label", "Whitelist (folders to include):"),
+                i18nc("@info:tooltip", "Folders that form the library."))
+        wl_add.clicked.connect(self.add_whitelist_path)
+        wl_rem.clicked.connect(self.remove_whitelist_path)
+        folders_layout.addWidget(wl_cont)
+
+        bl_cont, self.library_blacklist_list, bl_add, bl_rem = \
+            self._create_path_list_ui(
+                i18nc("@label", "Blacklist (folders to exclude):"),
+                i18nc("@info:tooltip",
+                      "Folders inside the whitelist that are left out of the "
+                      "library. The closest folder decides."))
+        bl_add.clicked.connect(self.add_blacklist_path)
+        bl_rem.clicked.connect(self.remove_blacklist_path)
+        folders_layout.addWidget(bl_cont)
+
+        count_layout = QHBoxLayout()
+        self.duplicate_scan_count_label = QLabel()
+        self.duplicate_scan_count_label.setStyleSheet(
+            "color: #3498db; font-weight: bold;")
+        self.duplicate_scan_progress = QProgressBar()
+        self.duplicate_scan_progress.setRange(0, 0)  # Indeterminate mode
+        self.duplicate_scan_progress.setFixedHeight(10)
+        self.duplicate_scan_progress.setFixedWidth(100)
+        self.duplicate_scan_progress.hide()
+        count_layout.addWidget(self.duplicate_scan_count_label)
+        count_layout.addWidget(self.duplicate_scan_progress)
+        count_layout.addStretch()
+        folders_layout.addLayout(count_layout)
+        self.library_sub_tabs.addTab(
+            folders_page, i18nc("@title:tab", "Folders"))
+
+        # Debounced count of the library images.
+        self.count_update_timer = QTimer(self)
+        self.count_update_timer.setSingleShot(True)
+        self.count_update_timer.setInterval(500)
+        self.count_update_timer.timeout.connect(self.update_duplicate_scan_count)
+        for list_widget in (self.library_whitelist_list,
+                            self.library_blacklist_list):
+            list_widget.model().rowsInserted.connect(
+                lambda *args: self.count_update_timer.start())
+            list_widget.model().rowsRemoved.connect(
+                lambda *args: self.count_update_timer.start())
+        self.scan_hidden_dirs_checkbox.toggled.connect(
+            lambda checked: self.count_update_timer.start())
+        self.scan_hidden_files_checkbox.toggled.connect(
+            lambda checked: self.count_update_timer.start())
+
+        # --- Visible tags ---
+        self.visible_tags_page = QWidget()
+        visible_tags_layout = QVBoxLayout(self.visible_tags_page)
+        visible_tags_description = QLabel(
+            i18nc(
+                "@label",
+                "Use one regular expression per line. Whitelist matches are required when configured; blacklist matches "
+                "always exclude. Matching is done against the full hierarchical tag path. Hiding a parent also hides its "
+                "descendants. Used Tags are never filtered."))
+        visible_tags_description.setWordWrap(True)
+        visible_tags_layout.addWidget(visible_tags_description)
+
+        self.visible_tags_mode_widget = QWidget()
+        mode_layout = QHBoxLayout(self.visible_tags_mode_widget)
+        mode_layout.setContentsMargins(0, 0, 0, 0)
+        mode_label = QLabel(i18nc("@label:listbox", "Visible tags:"))
+        self.visible_tags_mode_combo = QComboBox()
+        self.visible_tags_mode_combo.addItem(
+            i18nc("@item:inlistbox visible tags mode",
+                  "Use those of the full library"), VISIBLE_TAGS_INHERIT)
+        self.visible_tags_mode_combo.addItem(
+            i18nc("@item:inlistbox visible tags mode",
+                  "Add these to those of the full library"), VISIBLE_TAGS_MERGE)
+        self.visible_tags_mode_combo.addItem(
+            i18nc("@item:inlistbox visible tags mode",
+                  "Use only these"), VISIBLE_TAGS_OVERRIDE)
+        mode_tooltip = i18nc(
+            "@info:tooltip",
+            "How this scope decides the tags shown: with the filters of the "
+            "full library, with them plus its own, or only with its own.")
+        mode_label.setToolTip(mode_tooltip)
+        self.visible_tags_mode_combo.setToolTip(mode_tooltip)
+        self.visible_tags_mode_combo.currentIndexChanged.connect(
+            self._on_visible_tags_mode_changed)
+        mode_layout.addWidget(mode_label)
+        mode_layout.addWidget(self.visible_tags_mode_combo)
+        mode_layout.addStretch()
+        visible_tags_layout.addWidget(self.visible_tags_mode_widget)
+
+        visible_tags_controls = QHBoxLayout()
+        whitelist_layout = QVBoxLayout()
+        whitelist_label = QLabel(
+            i18nc("@label", "Whitelist (include matches):"))
+        self.visible_tags_whitelist_edit = QPlainTextEdit()
+        self.visible_tags_whitelist_edit.setToolTip(
+            i18nc("@info:tooltip", "Leave empty to include all tags. Enter one regular expression per line."))
+        whitelist_layout.addWidget(whitelist_label)
+        whitelist_layout.addWidget(self.visible_tags_whitelist_edit)
+        visible_tags_controls.addLayout(whitelist_layout)
+
+        blacklist_layout = QVBoxLayout()
+        blacklist_label = QLabel(
+            i18nc("@label", "Blacklist (exclude matches):"))
+        self.visible_tags_blacklist_edit = QPlainTextEdit()
+        self.visible_tags_blacklist_edit.setToolTip(
+            i18nc("@info:tooltip", "Leave empty to exclude no tags. Enter one regular expression per line."))
+        blacklist_layout.addWidget(blacklist_label)
+        blacklist_layout.addWidget(self.visible_tags_blacklist_edit)
+        visible_tags_controls.addLayout(blacklist_layout)
+        visible_tags_layout.addLayout(visible_tags_controls)
+        self.library_sub_tabs.addTab(
+            self.visible_tags_page, i18nc("@title:tab", "Visible tags"))
+        return library_tab
 
     def load_settings(self):
         """Loads settings from the application configuration."""
@@ -1494,13 +1542,11 @@ class SettingsDialog(QDialog):
         self.duplicate_transitive_ignore_checkbox.setChecked(
             APP_CONFIG.get("duplicate_transitive_ignore", True))
 
-        self._scope_lists = {
-            name: tuple(list(parse_folder_list(value))
-                        for value in scope_lists(name))
-            for name in (FULL_LIBRARY, *scope_names())}
+        self._scopes = {name: scope_settings(name)
+                        for name in (FULL_LIBRARY, *scope_names())}
         self._editing_scope = active_scope()
         self._fill_library_scope_combo(self._editing_scope)
-        self._show_scope_lists(self._editing_scope)
+        self._show_scope(self._editing_scope)
 
         self.scan_max_level_spin.setValue(scan_max_level)
         self.scan_batch_size_spin.setValue(scan_batch_size)
@@ -1620,10 +1666,6 @@ class SettingsDialog(QDialog):
         self.quick_tags_list.clear()
         for tag in mru_tags:
             self.quick_tags_list.addItem(tag)
-        self.visible_tags_whitelist_edit.setPlainText(
-            "\n".join(APP_CONFIG.get("visible_tags_whitelist", [])))
-        self.visible_tags_blacklist_edit.setPlainText(
-            "\n".join(APP_CONFIG.get("visible_tags_blacklist", [])))
         self.update_duplicate_scan_count()
 
     def set_button_color(self, color_str):
@@ -1900,24 +1942,8 @@ class SettingsDialog(QDialog):
 
     def accept(self):
         """Saves settings and closes the dialog."""
-        visible_tag_patterns = {
-            "visible_tags_whitelist": self.visible_tags_whitelist_edit,
-            "visible_tags_blacklist": self.visible_tags_blacklist_edit,
-        }
-        for edit in visible_tag_patterns.values():
-            for pattern in edit.toPlainText().splitlines():
-                pattern = pattern.strip()
-                if not pattern:
-                    continue
-                try:
-                    re.compile(pattern)
-                except re.error as error:
-                    QMessageBox.warning(
-                        self,
-                        i18nc("@title:window", "Invalid regular expression"),
-                        i18nc("@info", "Invalid regular expression '%1':\n%2", pattern, error))
-                    edit.setFocus()
-                    return
+        if not self._validate_visible_tag_patterns():
+            return
 
         if not self._validate_region_root_tags():
             return
@@ -2002,8 +2028,8 @@ class SettingsDialog(QDialog):
             self.duplicate_confirm_delete_checkbox.isChecked()
         APP_CONFIG["duplicate_transitive_ignore"] = \
             self.duplicate_transitive_ignore_checkbox.isChecked()
-        self._store_scope_lists()
-        set_scopes(self._scope_lists)
+        self._store_scope()
+        set_scopes(self._scopes)
         set_active_scope(self._editing_scope)
 
         qt_tags = [
@@ -2011,16 +2037,6 @@ class SettingsDialog(QDialog):
             for i in range(self.quick_tags_list.count())
         ]
         APP_CONFIG["mru_tags"] = qt_tags
-        APP_CONFIG["visible_tags_whitelist"] = [
-            pattern.strip()
-            for pattern in self.visible_tags_whitelist_edit.toPlainText().splitlines()
-            if pattern.strip()
-        ]
-        APP_CONFIG["visible_tags_blacklist"] = [
-            pattern.strip()
-            for pattern in self.visible_tags_blacklist_edit.toPlainText().splitlines()
-            if pattern.strip()
-        ]
 
         APP_CONFIG["viewer_auto_resize_window"] = \
             self.viewer_auto_resize_check.isChecked()
@@ -2232,25 +2248,74 @@ class SettingsDialog(QDialog):
     def _list_paths(list_widget):
         return [list_widget.item(i).text() for i in range(list_widget.count())]
 
-    def _store_scope_lists(self):
-        """Keep the lists shown for the scope being edited."""
-        self._scope_lists[self._editing_scope] = (
-            self._list_paths(self.duplicate_whitelist_list),
-            self._list_paths(self.duplicate_blacklist_list))
+    def _store_scope(self):
+        """Keep the settings shown for the scope being edited."""
+        scope = self._scopes.setdefault(self._editing_scope, {})
+        scope["whitelist"] = self._list_paths(self.library_whitelist_list)
+        scope["blacklist"] = self._list_paths(self.library_blacklist_list)
+        if self._visible_tags_editable():
+            # Read-only edits show the full library's filters instead.
+            self._store_visible_tags(scope)
+        if self._editing_scope != FULL_LIBRARY:
+            scope["visible_tags_mode"] = \
+                self.visible_tags_mode_combo.currentData()
 
-    def _show_scope_lists(self, name):
-        """Show the lists of a scope and edit them from now on."""
+    def _store_visible_tags(self, scope):
+        scope["visible_tags_whitelist"] = \
+            self.visible_tags_whitelist_edit.toPlainText().splitlines()
+        scope["visible_tags_blacklist"] = \
+            self.visible_tags_blacklist_edit.toPlainText().splitlines()
+
+    def _show_scope(self, name):
+        """Show the settings of a scope and edit them from now on."""
         self._editing_scope = name
-        whitelist, blacklist = self._scope_lists.get(name, ([], []))
-        for list_widget, paths in ((self.duplicate_whitelist_list, whitelist),
-                                   (self.duplicate_blacklist_list, blacklist)):
+        scope = self._scopes.get(name) or normalize_scope(
+            {}, named=name != FULL_LIBRARY)
+        for list_widget, key in ((self.library_whitelist_list, "whitelist"),
+                                 (self.library_blacklist_list, "blacklist")):
             list_widget.clear()
-            for path in paths:
+            for path in scope.get(key, []):
                 self._add_path_to_list(list_widget, path)
         is_scope = name != FULL_LIBRARY
+        mode = scope.get("visible_tags_mode", VISIBLE_TAGS_INHERIT)
+        combo = self.visible_tags_mode_combo
+        combo.blockSignals(True)
+        combo.setCurrentIndex(max(0, combo.findData(mode)))
+        combo.blockSignals(False)
+        self._visible_tags_mode = mode if is_scope else None
+        self.visible_tags_mode_widget.setVisible(is_scope)
+        self._show_visible_tags()
         self.library_scope_rename_btn.setEnabled(is_scope)
         self.library_scope_remove_btn.setEnabled(is_scope)
         self.count_update_timer.start()
+
+    def _visible_tags_editable(self):
+        """Whether the visible tag edits hold the filters of the scope shown.
+
+        A scope that uses the full library's filters shows them read-only.
+        """
+        return self._editing_scope == FULL_LIBRARY or \
+            self._visible_tags_mode != VISIBLE_TAGS_INHERIT
+
+    def _show_visible_tags(self):
+        editable = self._visible_tags_editable()
+        source = self._scopes.get(
+            self._editing_scope if editable else FULL_LIBRARY) or {}
+        for edit, key in ((self.visible_tags_whitelist_edit,
+                           "visible_tags_whitelist"),
+                          (self.visible_tags_blacklist_edit,
+                           "visible_tags_blacklist")):
+            edit.setPlainText("\n".join(source.get(key, [])))
+            edit.setReadOnly(not editable)
+            edit.setEnabled(editable)
+
+    def _on_visible_tags_mode_changed(self, _index):
+        scope = self._scopes.setdefault(self._editing_scope, {})
+        if self._visible_tags_editable():
+            self._store_visible_tags(scope)
+        self._visible_tags_mode = self.visible_tags_mode_combo.currentData()
+        scope["visible_tags_mode"] = self._visible_tags_mode
+        self._show_visible_tags()
 
     def _fill_library_scope_combo(self, selected):
         combo = self.library_scope_combo
@@ -2258,7 +2323,7 @@ class SettingsDialog(QDialog):
         combo.clear()
         combo.addItem(i18nc("@item:inlistbox library scope", "Full library"),
                       FULL_LIBRARY)
-        names = sorted((name for name in self._scope_lists
+        names = sorted((name for name in self._scopes
                         if name != FULL_LIBRARY),
                        key=lambda name: (name.casefold(), name))
         for name in names:
@@ -2266,12 +2331,54 @@ class SettingsDialog(QDialog):
         combo.setCurrentIndex(max(0, combo.findData(selected)))
         combo.blockSignals(False)
 
+    def _select_library_scope(self, name):
+        """Show a scope, keeping the edits of the one shown."""
+        self._store_scope()
+        self._fill_library_scope_combo(name)
+        self._show_scope(name)
+
     def _on_library_scope_changed(self, index):
         name = self.library_scope_combo.itemData(index)
         if name is None or name == self._editing_scope:
             return
-        self._store_scope_lists()
-        self._show_scope_lists(name)
+        self._store_scope()
+        self._show_scope(name)
+
+    def _validate_visible_tag_patterns(self):
+        """Check the regular expressions of every scope.
+
+        Shows the first invalid one and returns False when there is one.
+        """
+        self._store_scope()
+        names = [FULL_LIBRARY] + sorted(
+            name for name in self._scopes if name != FULL_LIBRARY)
+        edits = (("visible_tags_whitelist", self.visible_tags_whitelist_edit),
+                 ("visible_tags_blacklist", self.visible_tags_blacklist_edit))
+        for name in names:
+            scope = self._scopes[name]
+            if name != FULL_LIBRARY and \
+                    scope.get("visible_tags_mode") == VISIBLE_TAGS_INHERIT:
+                continue  # Its own filters are not used.
+            for key, edit in edits:
+                for pattern in scope.get(key, []):
+                    pattern = pattern.strip()
+                    if not pattern:
+                        continue
+                    try:
+                        re.compile(pattern)
+                    except re.error as error:
+                        self._select_library_scope(name)
+                        self.settings_tabs.setCurrentWidget(self.library_tab)
+                        self.library_sub_tabs.setCurrentWidget(
+                            self.visible_tags_page)
+                        QMessageBox.warning(
+                            self,
+                            i18nc("@title:window", "Invalid regular expression"),
+                            i18nc("@info", "Invalid regular expression '%1':\n%2",
+                                  pattern, error))
+                        edit.setFocus()
+                        return False
+        return True
 
     def _ask_library_scope_name(self, title, current=""):
         """Ask for a new scope name; return it, or None when cancelled."""
@@ -2282,7 +2389,7 @@ class SettingsDialog(QDialog):
             name = name.strip() if ok else ""
             if not name or name == current:
                 return None
-            if name not in self._scope_lists:
+            if name not in self._scopes:
                 return name
             QMessageBox.warning(
                 self, title,
@@ -2291,16 +2398,23 @@ class SettingsDialog(QDialog):
             current = name
 
     def add_library_scope(self):
-        """Create a scope starting with the lists shown."""
+        """Create a scope starting with the folders shown.
+
+        A scope created from the full library uses its visible tags; one
+        created from another scope copies all its settings.
+        """
         name = self._ask_library_scope_name(
             i18nc("@title:window", "New Library Scope"))
         if name is None:
             return
-        self._store_scope_lists()
-        self._scope_lists[name] = tuple(
-            list(paths) for paths in self._scope_lists[self._editing_scope])
+        self._store_scope()
+        source = self._scopes[self._editing_scope]
+        if self._editing_scope == FULL_LIBRARY:
+            source = {"whitelist": source["whitelist"],
+                      "blacklist": source["blacklist"]}
+        self._scopes[name] = normalize_scope(source)
         self._fill_library_scope_combo(name)
-        self._show_scope_lists(name)
+        self._show_scope(name)
 
     def rename_library_scope(self):
         old = self._editing_scope
@@ -2310,8 +2424,8 @@ class SettingsDialog(QDialog):
             i18nc("@title:window", "Rename Library Scope"), old)
         if name is None:
             return
-        self._store_scope_lists()
-        self._scope_lists[name] = self._scope_lists.pop(old)
+        self._store_scope()
+        self._scopes[name] = self._scopes.pop(old)
         self._editing_scope = name
         self._fill_library_scope_combo(name)
 
@@ -2325,42 +2439,42 @@ class SettingsDialog(QDialog):
                   "are not changed.", name))
         if answer != QMessageBox.Yes:
             return
-        del self._scope_lists[name]
+        del self._scopes[name]
         self._fill_library_scope_combo(FULL_LIBRARY)
-        self._show_scope_lists(FULL_LIBRARY)
+        self._show_scope(FULL_LIBRARY)
 
     def add_whitelist_path(self):
         """Opens a directory dialog to add a folder to the whitelist."""
         dir_path = QFileDialog.getExistingDirectory(self, i18nc("@title:window", "Select"))
         if dir_path:
-            self._add_path_to_list(self.duplicate_whitelist_list, dir_path)
+            self._add_path_to_list(self.library_whitelist_list, dir_path)
 
     def remove_whitelist_path(self):
         """Removes the selected folders from the whitelist list."""
-        for item in self.duplicate_whitelist_list.selectedItems():
-            self.duplicate_whitelist_list.takeItem(
-                self.duplicate_whitelist_list.row(item))
+        for item in self.library_whitelist_list.selectedItems():
+            self.library_whitelist_list.takeItem(
+                self.library_whitelist_list.row(item))
 
     def add_blacklist_path(self):
         """Opens a directory dialog to add a folder to the blacklist."""
         dir_path = QFileDialog.getExistingDirectory(self, i18nc("@title:window", "Select"))
         if dir_path:
-            self._add_path_to_list(self.duplicate_blacklist_list, dir_path)
+            self._add_path_to_list(self.library_blacklist_list, dir_path)
 
     def remove_blacklist_path(self):
         """Removes the selected folders from the blacklist list."""
-        for item in self.duplicate_blacklist_list.selectedItems():
-            self.duplicate_blacklist_list.takeItem(
-                self.duplicate_blacklist_list.row(item))
+        for item in self.library_blacklist_list.selectedItems():
+            self.library_blacklist_list.takeItem(
+                self.library_blacklist_list.row(item))
 
     def update_duplicate_scan_count(self):
-        """Calculates and updates the count of images for 'Detect all' scan."""
+        """Count the images of the folders shown in the Library tab."""
         self._stop_counter_thread()
 
-        whitelist_paths = [self.duplicate_whitelist_list.item(i).text()
-                           for i in range(self.duplicate_whitelist_list.count())]
-        blacklist_paths = [self.duplicate_blacklist_list.item(i).text()
-                           for i in range(self.duplicate_blacklist_list.count())]
+        whitelist_paths = [self.library_whitelist_list.item(i).text()
+                           for i in range(self.library_whitelist_list.count())]
+        blacklist_paths = [self.library_blacklist_list.item(i).text()
+                           for i in range(self.library_blacklist_list.count())]
 
         whitelist = [os.path.abspath(os.path.expanduser(p.strip()))
                      for p in whitelist_paths if p.strip()]
@@ -2369,7 +2483,7 @@ class SettingsDialog(QDialog):
 
         if not whitelist:
             self.duplicate_scan_count_label.setText(
-                i18nc("@label", "Images found for 'Detect all': %1", 0))
+                i18nc("@label", "Images in the library: %1", 0))
             self.duplicate_scan_progress.hide()
             return
 
@@ -2386,7 +2500,7 @@ class SettingsDialog(QDialog):
     def _on_counter_updated(self, c):
         try:
             self.duplicate_scan_count_label.setText(
-                i18nc("@label", "Images found for 'Detect all': %1", c))
+                i18nc("@label", "Images in the library: %1", c))
         except RuntimeError:
             pass
 

@@ -309,7 +309,7 @@ class BatchRegionsDialog(QDialog):
         if self.paths is None:
             QMessageBox.warning(
                 self, i18nc("@title:window", "Warning"),
-                i18nc("@info", "Whitelist is empty. Please configure it in Settings."))
+                i18nc("@info", "The library has no folders. Add them in Settings > Library."))
             return
         if not self.paths:
             QMessageBox.information(self, i18nc("@title:window", "Regions"), i18nc("@info", "There are no images to search."))

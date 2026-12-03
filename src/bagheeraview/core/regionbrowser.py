@@ -749,9 +749,8 @@ class RegionTreeWidget(QWidget):
         self.displayed_only_check.setToolTip(i18nc(
             "@info:tooltip",
             "Show the regions of the images in the thumbnails. When "
-            "unchecked, the regions of all the images in the duplicate "
-            "detection whitelist folders are shown, except those in the "
-            "blacklist."))
+            "unchecked, the regions of all the images of the library (its "
+            "active scope) are shown."))
         self.displayed_only_check.setChecked(displayed_only)
         self.displayed_only_check.toggled.connect(self.displayed_only_toggled)
         layout.addWidget(self.displayed_only_check)
@@ -1521,10 +1520,10 @@ class RegionBrowser(QObject):
                 not self._library_settings[0]:
             empty = i18nc(
                 "@info",
-                "Add folders to the whitelist in Settings > Duplicates to "
+                "Add folders to the whitelist in Settings > Library to "
                 "show the regions of all the images.")
         else:
-            empty = i18nc("@info", "No regions in the whitelist folders.")
+            empty = i18nc("@info", "No regions in the library folders.")
         self.tree.set_status(text, empty)
 
     @Slot()

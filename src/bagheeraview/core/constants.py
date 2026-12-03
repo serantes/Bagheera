@@ -290,6 +290,68 @@ def deepest_region_tags(tags, roots):
 
 
 # --- CONFIGURATION LOADING ---
+# Keys of the library settings before version 1.4: the folder lists were
+# comma separated strings named after duplicate detection, and the visible
+# tag filters were global. See migrate_library_config.
+_LEGACY_LIBRARY_KEYS = {
+    "duplicate_whitelist": "whitelist",
+    "duplicate_blacklist": "blacklist",
+    "visible_tags_whitelist": "visible_tags_whitelist",
+    "visible_tags_blacklist": "visible_tags_blacklist",
+}
+
+
+def _split_folders(value):
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def migrate_library_config(config):
+    """Move the library settings of older versions to the current layout.
+
+    The full library is kept in "library" and the named scopes in
+    "library_scopes", with the folder lists as JSON arrays (a comma
+    separated string could not hold a folder name with a comma). The old
+    keys are removed. imagelibrary reads and writes this layout; this
+    function only runs on load, before that module can be imported.
+
+    Args:
+        config (dict): Configuration, changed in place.
+
+    Returns:
+        bool: Whether anything was migrated.
+    """
+    changed = False
+    library = config.get("library")
+    if not isinstance(library, dict):
+        library = {}
+    for old_key, new_key in _LEGACY_LIBRARY_KEYS.items():
+        if old_key not in config:
+            continue
+        value = config.pop(old_key)
+        changed = True
+        if new_key in library:
+            continue
+        if new_key.startswith("visible_tags"):
+            # Regular expressions may hold commas: they were always lists.
+            library[new_key] = list(value) if isinstance(value, list) else []
+        else:
+            library[new_key] = _split_folders(value)
+    if changed or "library" in config:
+        config["library"] = library
+    scopes = config.get("library_scopes")
+    if isinstance(scopes, dict):
+        for scope in scopes.values():
+            if not isinstance(scope, dict):
+                continue
+            for key in ("whitelist", "blacklist"):
+                if isinstance(scope.get(key), str):
+                    scope[key] = _split_folders(scope[key])
+                    changed = True
+    return changed
+
+
 def load_app_config():
     """Loads the main application configuration from the JSON file."""
     if not os.path.exists(CONFIG_PATH):
@@ -306,6 +368,7 @@ def load_app_config():
                 if key in loaded_config:
                     loaded_config[key] = normalize_root_tags(loaded_config[key])
             remove_duplicate_region_roots(loaded_config)
+            migrate_library_config(loaded_config)
 
             return loaded_config
     except (json.JSONDecodeError, OSError):
@@ -379,8 +442,6 @@ SCANNER_SETTINGS_DEFAULTS = {
     "duplicate_transitive_ignore": True,
     "duplicate_group_max_size": 20,  # Max files per group (0 = no limit)
     "default_delete_to_trash": True,
-    "duplicate_whitelist": "",
-    "duplicate_blacklist": "",
     "regions_reset_to_face": False,
     "next_region_type": "Face",
     "last_region_name": "",

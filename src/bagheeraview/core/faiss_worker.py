@@ -24,7 +24,7 @@ from PySide6.QtGui import QImage
 from .constants import (APP_CONFIG, MODELS_DIR, IMAGE_EXTENSIONS,
                         DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS,
                         FAISS_EMBEDDINGS_DB_PATH)
-from .imagelibrary import iter_library_images_background
+from .imagelibrary import iter_library_images_background, parse_folder_list
 from .embeddingcache import ensure_generation_table
 from .i18n import i18nc
 from .modeldownload import (ModelOperationCancelled, download_model,
@@ -979,9 +979,10 @@ class FAISSSimilarSearchWorker(QThread):
             target_path (str): Path of the image to find similar images for.
             threshold (int): Minimum similarity percentage (0-100) required
                 for a result to be reported.
-            whitelist_str (str): Comma separated list of allowed paths;
-                defaults to the target's directory when empty.
-            blacklist_str (str): Comma separated list of excluded paths.
+            whitelist_str (str | Iterable[str]): Allowed paths, as a list
+                or comma separated; defaults to the target's directory
+                when empty.
+            blacklist_str (str | Iterable[str]): Excluded paths, the same.
             visible_paths (list, optional): When provided, only these paths are
                 searched instead of walking the whitelist/blacklist folders.
                 The original display order of the thumbnails is preserved.
@@ -997,10 +998,8 @@ class FAISSSimilarSearchWorker(QThread):
         self.scan_hidden_files = APP_CONFIG.get(
             "scan_hidden_files", SCANNER_SETTINGS_DEFAULTS["scan_hidden_files"])
 
-        self.whitelist = [os.path.abspath(os.path.expanduser(p.strip()))
-                          for p in whitelist_str.split(',') if p.strip()]
-        self.blacklist = [os.path.abspath(os.path.expanduser(p.strip()))
-                          for p in blacklist_str.split(',') if p.strip()]
+        self.whitelist = list(parse_folder_list(whitelist_str))
+        self.blacklist = list(parse_folder_list(blacklist_str))
 
         # Fallback if whitelist is empty
         if not self.whitelist:

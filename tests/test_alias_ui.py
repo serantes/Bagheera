@@ -31,9 +31,8 @@ def store(tmp_path, monkeypatch):
 def tree(store, monkeypatch):
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(widgets.TagEditWidget, "load_available_tags", lambda self: None)
-    # The user's configuration could hide some tags.
-    monkeypatch.setitem(widgets.APP_CONFIG, "visible_tags_whitelist", [])
-    monkeypatch.setitem(widgets.APP_CONFIG, "visible_tags_blacklist", [])
+    # The user's configuration could hide some tags (conftest empties the
+    # library settings, visible tag filters included).
     tag_widget = widgets.TagEditWidget()
     tag_widget.available_tags = [IORI, KUREA, "Gals/Asian/Kōno Yui", "Places/Beach"]
     tag_widget.set_files_data({"/photos/a.jpg": {IORI}})
