@@ -21,7 +21,7 @@ import faiss
 import PIL.Image
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QImage
-from .constants import (APP_CONFIG, APP_DATA_DIR, IMAGE_EXTENSIONS,
+from .constants import (APP_CONFIG, MODELS_DIR, IMAGE_EXTENSIONS,
                         DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS,
                         FAISS_EMBEDDINGS_DB_PATH)
 from .imagelibrary import iter_library_images_background
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/image_embedder/" \
             "mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite"
 MODEL_SHA256 = "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40"
-MODEL_PATH = os.path.join(APP_DATA_DIR, "mobilenet_v3_small.tflite")
+MODEL_PATH = os.path.join(MODELS_DIR, "mobilenet_v3_small.tflite")
 DB_PATH = FAISS_EMBEDDINGS_DB_PATH
 
 # MediaPipe MobileNet V3 Small embedding dimension.

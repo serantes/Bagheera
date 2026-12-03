@@ -28,6 +28,7 @@ from .constants import (
 )
 from .i18n import i18nc
 from .faiss_worker import FAISSSimilarSearchWorker
+from .imagelibrary import active_scope, scope_lists
 from .imageviewer import ImagePane, rating_menu_label
 from .personrecognition import PersonRecognitionDB
 from .propertiesdialog import PropertiesDialog
@@ -195,8 +196,7 @@ class SimilarImagesDialog(QDialog):
         self.progress_bar.show()
         self.progress_bar.setRange(0, 0)
 
-        whitelist = APP_CONFIG.get("duplicate_whitelist", "")
-        blacklist = APP_CONFIG.get("duplicate_blacklist", "")
+        whitelist, blacklist = scope_lists(active_scope())
 
         visible_paths = None
         proxy_model = getattr(self.main_win, "proxy_model", None)

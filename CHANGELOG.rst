@@ -2,6 +2,38 @@
 Changelog
 =========
 
+Unreleased
+==========
+
+- Library scopes: besides the full library, the Duplicates settings can
+  keep named scopes, each one with its own whitelist and blacklist. The
+  active scope replaces the full library in duplicate detection, region
+  scans, the region browser and similar image searches, so the work can be
+  limited to a part of the images. The new "Library Scope" submenu of the
+  main menu switches scopes at once, without restarting; work already
+  running keeps the library it started with. The caches are shared by all
+  the scopes.
+- New ``--library NAME`` option to start in a library scope (the name is
+  matched ignoring case; an empty name is the full library). It only
+  applies to that run: the saved active scope does not change unless
+  another one is chosen during the session.
+- The command line messages are translated. Those of ``--config-dir`` and
+  ``--data-dir`` follow ``BAGHEERA_LANG`` or the system language, since
+  they are shown before the configuration is read. ``--resolution``
+  without a value reports the error instead of failing with an exception.
+- New ``--config-dir`` and ``--data-dir`` options, and the matching
+  ``BAGHEERA_CONFIG_DIR`` and ``BAGHEERA_DATA_DIR`` environment variables,
+  choose the folders of the configuration and of the caches and data, so
+  separate setups (for example with a smaller library) can be kept apart.
+  The downloaded detection models stay in the default data folder and are
+  shared. The tag alias tools of Bagheera Search follow the data folder too.
+- The data folder follows ``XDG_DATA_HOME``. An existing
+  ``~/.local/share/iserantes/bagheeraview`` folder keeps being used until
+  the ``XDG_DATA_HOME`` one exists.
+- Installed launchers must be reinstalled to use the new entry point
+  (``bagheeraview.cli``); older ones still accept the options by starting
+  the application again through it.
+
 Version 1.3.2
 =============
 

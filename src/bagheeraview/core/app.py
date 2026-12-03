@@ -77,7 +77,8 @@ from .constants import (
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES, XATTR_NAME,
-    save_app_config, PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
+    save_app_config, set_session_value, clear_session_value,
+    PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, deepest_region_tags, get_region_roots
 )
@@ -120,7 +121,10 @@ from .metadatamanager import (
 )
 from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
-from .imagelibrary import library_settings
+from ..paths import extract_dir_options
+from .imagelibrary import (
+    FULL_LIBRARY, LIBRARY_SCOPE_KEY, active_scope, find_scope,
+    library_settings, scope_names, set_active_scope)
 from .utils import (
     SHUTDOWN_WAIT_MS, application_exit, cancel_deferred_starts,
     lingering_threads, request_forced_exit, run_when_few_lingering,
@@ -158,13 +162,18 @@ def _parse_resolution_value(value):
     """
     parts = value.strip().upper().split("X")
     if len(parts) != 2:
-        raise ValueError(f"expected <width>x<height>, got {value!r}")
+        raise ValueError(i18nc("@info:shell",
+                               "expected <width>x<height>, got %1", repr(value)))
     try:
         width, height = int(parts[0]), int(parts[1])
     except ValueError:
-        raise ValueError(f"dimensions must be integers, got {value!r}")
+        raise ValueError(i18nc("@info:shell",
+                               "dimensions must be integers, got %1",
+                               repr(value)))
     if width <= 0 or height <= 0:
-        raise ValueError(f"dimensions must be positive, got {width}x{height}")
+        raise ValueError(i18nc("@info:shell",
+                               "dimensions must be positive, got %1x%2",
+                               width, height))
     return width, height
 
 
@@ -178,21 +187,72 @@ def _extract_resolution(args):
     i = 0
     while i < len(args):
         if args[i] == "--resolution":
-            print(f"Setting resolution to {args[i + 1]}")
             if i + 1 >= len(args):
-                print("Error: --resolution requires a value "
-                      "(e.g. --resolution 1920x1080)", file=sys.stderr)
+                print(i18nc("@info:shell",
+                            "Error: --resolution requires a value "
+                            "(e.g. --resolution 1920x1080)"), file=sys.stderr)
                 sys.exit(2)
             try:
                 resolution = _parse_resolution_value(args[i + 1])
             except ValueError as exc:
-                print(f"Error: invalid --resolution: {exc}", file=sys.stderr)
+                print(i18nc("@info:shell", "Error: invalid --resolution: %1",
+                            exc), file=sys.stderr)
                 sys.exit(2)
+            print(i18nc("@info:shell", "Setting resolution to %1x%2",
+                        *resolution))
             i += 2
         else:
             remaining.append(args[i])
             i += 1
     return remaining, resolution
+
+
+def _extract_library(args):
+    """Extract the '--library <name>' flag from CLI args.
+
+    Accepts '--library NAME' and '--library=NAME'; an empty name is the
+    full library and the last flag wins. Returns (remaining_args, name),
+    with name None when the flag is absent. Exits with a clear error when
+    the value is missing.
+    """
+    remaining, name = [], None
+    i = 0
+    while i < len(args):
+        option, sep, value = args[i].partition("=")
+        if option != "--library":
+            remaining.append(args[i])
+            i += 1
+            continue
+        if not sep:
+            if i + 1 >= len(args):
+                print(i18nc("@info:shell",
+                            "Error: --library requires a library scope name"),
+                      file=sys.stderr)
+                sys.exit(2)
+            value = args[i + 1]
+            i += 1
+        name = value
+        i += 1
+    return remaining, name
+
+
+def _apply_library_option(name):
+    """Make the scope given with --library the active one for this session.
+
+    The configuration keeps the scope it had: the option only applies to
+    this run. Exits with the available names when the scope is unknown.
+    """
+    if name is None:
+        return
+    scope = find_scope(name)
+    if scope is None:
+        names = ", ".join(scope_names()) or i18nc(
+            "@info:shell no library scopes", "none")
+        print(i18nc("@info:shell",
+                    "Error: unknown library scope \"%1\". Available scopes: %2",
+                    name, names), file=sys.stderr)
+        sys.exit(2)
+    set_session_value(LIBRARY_SCOPE_KEY, scope)
 
 
 def _initial_file_path(args):
@@ -3207,6 +3267,8 @@ class MainWindow(QMainWindow):
 
         menu.addSeparator()
 
+        self._add_library_scope_menu(menu)
+
         duplicates_menu = menu.addMenu(
             QIcon.fromTheme("edit-find-replace"), i18nc("@title:menu", "Duplicates"))
         duplicates_menu.setEnabled(HAVE_IMAGEHASH)
@@ -3309,6 +3371,53 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self.show_about_dialog)
 
         menu.exec(self.menu_btn.mapToGlobal(QPoint(0, self.menu_btn.height())))
+
+    def _add_library_scope_menu(self, menu):
+        """Add the submenu that chooses the active library scope."""
+        scope_menu = menu.addMenu(QIcon.fromTheme("folder-pictures"),
+                                  i18nc("@title:menu", "Library Scope"))
+        group = QActionGroup(scope_menu)
+        group.setExclusive(True)
+        current = active_scope()
+        entries = [(FULL_LIBRARY,
+                    i18nc("@item:inmenu library scope", "Full library"))]
+        entries += [(name, name.replace("&", "&&")) for name in scope_names()]
+        for name, text in entries:
+            action = scope_menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.triggered.connect(
+                lambda _checked=False, name=name: self.set_library_scope(name))
+            group.addAction(action)
+        scope_menu.addSeparator()
+        edit_action = scope_menu.addAction(
+            QIcon.fromTheme("configure"),
+            i18nc("@action:inmenu", "Edit Library Scopes..."))
+        edit_action.triggered.connect(self.show_settings_dialog)
+
+    def set_library_scope(self, name):
+        """Make a library scope the active one and follow it.
+
+        The work already running keeps the library it started with.
+        """
+        if name == active_scope():
+            return
+        set_active_scope(name)
+        # A scope chosen here is saved, even over one given with --library.
+        clear_session_value(LIBRARY_SCOPE_KEY)
+        save_app_config()
+        _notify_region_browser(self, "on_settings_changed")
+        self._library_changed()
+        label = name or i18nc("@item:inmenu library scope", "Full library")
+        status_lbl = getattr(self, "status_lbl", None)
+        if status_lbl is not None:
+            status_lbl.setText(i18nc("@info:status", "Library scope: %1", label))
+
+    def _library_changed(self):
+        """List the library again where it is shown."""
+        dialog = getattr(self, "batch_regions_dialog", None)
+        if dialog is not None and dialog.isVisible():
+            dialog.update_paths()
 
     def show_batch_regions(self):
         if self.batch_regions_dialog is None:
@@ -3598,6 +3707,7 @@ class MainWindow(QMainWindow):
             if region_thumbnail_margin() != old_region_margin:
                 _notify_region_browser(self, "on_margin_changed")
             _notify_region_browser(self, "on_settings_changed")
+            self._library_changed()
 
     def open_sidebar_tab(self, widget):
         """Show the dock and select a tab, including nested Metadata/Browse tabs."""
@@ -9638,10 +9748,30 @@ class MainWindow(QMainWindow):
         dialog.show()
 
 
+def _restart_for_dir_options():
+    """Start again through bagheeraview.cli when folder options are left.
+
+    The constants (and the folders they hold) were computed when this
+    module was imported, before main() could read --config-dir or
+    --data-dir. bagheeraview.cli reads them first and removes them, so they
+    only reach this point from a launcher installed with the previous entry
+    point: run the application again through bagheeraview.cli.
+    """
+    try:
+        _remaining, overrides = extract_dir_options(sys.argv[1:])
+    except ValueError as error:
+        print(i18nc("@info:shell", "Error: %1", error), file=sys.stderr)
+        sys.exit(2)
+    if overrides:
+        os.execv(sys.executable,
+                 [sys.executable, "-m", "bagheeraview", *sys.argv[1:]])
+
+
 def main():
+    """The main entry point for the Bagheera Image Viewer application."""
+    _restart_for_dir_options()
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu"
 
-    """The main entry point for the Bagheera Image Viewer application."""
     app = QApplication(sys.argv)
 
     # Raise the QPixmapCache limit (Qt's default is 10 MB). setCacheLimit()
@@ -9660,6 +9790,8 @@ def main():
 
     args = [a for a in sys.argv[1:] if a != "--x11"]
     args, resolution = _extract_resolution(args)
+    args, library = _extract_library(args)
+    _apply_library_option(library)
     initial_path = _initial_file_path(args)
     executor = ThreadPoolExecutor(max_workers=1) if initial_path else None
     try:

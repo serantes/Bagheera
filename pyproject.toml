@@ -64,7 +64,7 @@ test = ["pytest"]
 [project.scripts]
 bagheerasearch = "bagheerasearch.core.app:main"
 bagheeragui = "bagheeragui.gui.main:main"
-bagheeraview = "bagheeraview.core.app:main"
+bagheeraview = "bagheeraview.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

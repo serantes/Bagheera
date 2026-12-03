@@ -67,6 +67,9 @@ def _isolate_library_settings(monkeypatch):
     monkeypatch.setitem(APP_CONFIG, "region_browser_displayed_only", True)
     monkeypatch.setitem(APP_CONFIG, "duplicate_whitelist", "")
     monkeypatch.setitem(APP_CONFIG, "duplicate_blacklist", "")
+    # An active library scope of the user would replace those lists.
+    monkeypatch.setitem(APP_CONFIG, "library_scope", "")
+    monkeypatch.setitem(APP_CONFIG, "library_scopes", {})
 
 
 @pytest.fixture(scope="session")
