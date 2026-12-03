@@ -77,7 +77,8 @@ from .constants import (
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES, XATTR_NAME,
-    save_app_config, PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
+    save_app_config, set_session_value, clear_session_value,
+    PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, deepest_region_tags, get_region_roots
 )
@@ -122,8 +123,8 @@ from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
 from ..paths import extract_dir_options
 from .imagelibrary import (
-    FULL_LIBRARY, active_scope, library_settings, scope_names,
-    set_active_scope)
+    FULL_LIBRARY, LIBRARY_SCOPE_KEY, active_scope, find_scope,
+    library_settings, scope_names, set_active_scope)
 from .utils import (
     SHUTDOWN_WAIT_MS, application_exit, cancel_deferred_starts,
     lingering_threads, request_forced_exit, run_when_few_lingering,
@@ -196,6 +197,51 @@ def _extract_resolution(args):
             remaining.append(args[i])
             i += 1
     return remaining, resolution
+
+
+def _extract_library(args):
+    """Extract the '--library <name>' flag from CLI args.
+
+    Accepts '--library NAME' and '--library=NAME'; an empty name is the
+    full library and the last flag wins. Returns (remaining_args, name),
+    with name None when the flag is absent. Exits with a clear error when
+    the value is missing.
+    """
+    remaining, name = [], None
+    i = 0
+    while i < len(args):
+        option, sep, value = args[i].partition("=")
+        if option != "--library":
+            remaining.append(args[i])
+            i += 1
+            continue
+        if not sep:
+            if i + 1 >= len(args):
+                print("Error: --library requires a library scope name",
+                      file=sys.stderr)
+                sys.exit(2)
+            value = args[i + 1]
+            i += 1
+        name = value
+        i += 1
+    return remaining, name
+
+
+def _apply_library_option(name):
+    """Make the scope given with --library the active one for this session.
+
+    The configuration keeps the scope it had: the option only applies to
+    this run. Exits with the available names when the scope is unknown.
+    """
+    if name is None:
+        return
+    scope = find_scope(name)
+    if scope is None:
+        names = ", ".join(scope_names()) or "-"
+        print(f"Error: unknown library scope {name!r}. "
+              f"Available scopes: {names}", file=sys.stderr)
+        sys.exit(2)
+    set_session_value(LIBRARY_SCOPE_KEY, scope)
 
 
 def _initial_file_path(args):
@@ -3346,6 +3392,8 @@ class MainWindow(QMainWindow):
         if name == active_scope():
             return
         set_active_scope(name)
+        # A scope chosen here is saved, even over one given with --library.
+        clear_session_value(LIBRARY_SCOPE_KEY)
         save_app_config()
         _notify_region_browser(self, "on_settings_changed")
         self._library_changed()
@@ -9731,6 +9779,8 @@ def main():
 
     args = [a for a in sys.argv[1:] if a != "--x11"]
     args, resolution = _extract_resolution(args)
+    args, library = _extract_library(args)
+    _apply_library_option(library)
     initial_path = _initial_file_path(args)
     executor = ThreadPoolExecutor(max_workers=1) if initial_path else None
     try:

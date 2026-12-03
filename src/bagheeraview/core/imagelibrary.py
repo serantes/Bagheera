@@ -33,6 +33,7 @@ Functions:
     active_scope: Name of the active scope.
     scope_lists: Whitelist and blacklist of a scope.
     set_active_scope: Choose the active scope.
+    find_scope: Name of a scope given by the user.
     set_scopes: Replace the scopes and their lists.
     library_settings: Lists and hidden settings of the configuration.
     is_path_allowed: Whether the lists include a path.
@@ -82,7 +83,8 @@ def parse_folder_list(value):
 FULL_LIBRARY = ""
 
 _SCOPES_KEY = "library_scopes"
-_ACTIVE_SCOPE_KEY = "library_scope"
+#: Configuration key of the active scope.
+LIBRARY_SCOPE_KEY = "library_scope"
 
 
 def _scopes(config):
@@ -114,7 +116,7 @@ def active_scope(config=None):
         str: The name, or FULL_LIBRARY when no existing scope is active.
     """
     config = APP_CONFIG if config is None else config
-    name = config.get(_ACTIVE_SCOPE_KEY) or FULL_LIBRARY
+    name = config.get(LIBRARY_SCOPE_KEY) or FULL_LIBRARY
     return name if name in _scopes(config) else FULL_LIBRARY
 
 
@@ -151,8 +153,34 @@ def set_active_scope(name, config=None):
         config (dict | None): Configuration (APP_CONFIG by default).
     """
     config = APP_CONFIG if config is None else config
-    config[_ACTIVE_SCOPE_KEY] = name if name in _scopes(config) \
+    config[LIBRARY_SCOPE_KEY] = name if name in _scopes(config) \
         else FULL_LIBRARY
+
+
+def find_scope(name, config=None):
+    """Return the scope a user given name refers to.
+
+    The name must match exactly or, failing that, ignoring case when that
+    identifies a single scope. An empty name is the full library.
+
+    Args:
+        name (str): Name given by the user.
+        config (dict | None): Configuration (APP_CONFIG by default).
+
+    Returns:
+        str | None: The scope name, FULL_LIBRARY, or None when no scope
+        matches.
+    """
+    config = APP_CONFIG if config is None else config
+    name = name.strip()
+    if not name:
+        return FULL_LIBRARY
+    names = scope_names(config)
+    if name in names:
+        return name
+    matches = [scope for scope in names
+               if scope.casefold() == name.casefold()]
+    return matches[0] if len(matches) == 1 else None
 
 
 def set_scopes(lists, config=None):
@@ -179,7 +207,7 @@ def set_scopes(lists, config=None):
             scopes[name] = {"whitelist": joined(whitelist),
                             "blacklist": joined(blacklist)}
     config[_SCOPES_KEY] = scopes
-    set_active_scope(config.get(_ACTIVE_SCOPE_KEY) or FULL_LIBRARY, config)
+    set_active_scope(config.get(LIBRARY_SCOPE_KEY) or FULL_LIBRARY, config)
 
 
 def library_settings(config=None):

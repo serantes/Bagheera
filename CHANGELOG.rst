@@ -13,6 +13,10 @@ Unreleased
   main menu switches scopes at once, without restarting; work already
   running keeps the library it started with. The caches are shared by all
   the scopes.
+- New ``--library NAME`` option to start in a library scope (the name is
+  matched ignoring case; an empty name is the full library). It only
+  applies to that run: the saved active scope does not change unless
+  another one is chosen during the session.
 - New ``--config-dir`` and ``--data-dir`` options, and the matching
   ``BAGHEERA_CONFIG_DIR`` and ``BAGHEERA_DATA_DIR`` environment variables,
   choose the folders of the configuration and of the caches and data, so

@@ -114,11 +114,45 @@ TAG_INFO_TEMPLATE = "tag_info_template.md"
 TAG_INFO_DB_PATH = os.path.join(APP_DATA_DIR, "tag_information")
 
 
+# Values set for this session only (e.g. from the command line), by key:
+# (session value, saved value or _NOT_SAVED). See set_session_value.
+_SESSION_VALUES = {}
+_NOT_SAVED = object()
+
+
+def set_session_value(key, value):
+    """Set a configuration value for this session without saving it.
+
+    The configuration file keeps its previous value while the key holds
+    this one; once something else changes the key, the new value is saved
+    as usual.
+
+    Args:
+        key (str): Configuration key.
+        value: Value for this session.
+    """
+    saved = _SESSION_VALUES[key][1] if key in _SESSION_VALUES \
+        else APP_CONFIG.get(key, _NOT_SAVED)
+    _SESSION_VALUES[key] = (value, saved)
+    APP_CONFIG[key] = value
+
+
+def clear_session_value(key):
+    """Save the current value of a key set with set_session_value."""
+    _SESSION_VALUES.pop(key, None)
+
+
 def save_app_config():
     """Saves the main application configuration to the JSON file."""
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
         config_to_save = APP_CONFIG.copy()
+        for key, (session, saved) in _SESSION_VALUES.items():
+            if config_to_save.get(key, _NOT_SAVED) == session:
+                if saved is _NOT_SAVED:
+                    config_to_save.pop(key, None)
+                else:
+                    config_to_save[key] = saved
         # Default values for session properties must be reset.
         # config_to_save["last_region_type"] = "Face"
         # config_to_save["last_region_name"] = ""

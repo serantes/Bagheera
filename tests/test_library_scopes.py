@@ -207,3 +207,85 @@ def test_library_walk_uses_the_active_scope(tmp_path, monkeypatch):
               "library_scope": "only b"}
     images = list(imagelibrary.iter_library_images(library_settings(config)))
     assert images == [os.path.join(tmp_path, "b", "2.jpg")]
+
+
+def test_find_scope_matches_exactly_or_without_case():
+    config = _config()
+    config["library_scopes"]["TRIPS"] = {"whitelist": "/x"}
+    assert imagelibrary.find_scope("Family", config) == "Family"
+    assert imagelibrary.find_scope("family", config) == "Family"
+    assert imagelibrary.find_scope("trips", config) == "trips"
+    assert imagelibrary.find_scope("Trips", config) is None  # ambiguous
+    assert imagelibrary.find_scope("  ", config) == FULL_LIBRARY
+    assert imagelibrary.find_scope("gone", config) is None
+
+
+@pytest.mark.parametrize(("args", "expected"), [
+    (["--library", "trips", "/photos"], (["/photos"], "trips")),
+    (["/photos", "--library=Family"], (["/photos"], "Family")),
+    (["--library="], ([], "")),
+    (["/photos"], (["/photos"], None)),
+])
+def test_extract_library(args, expected):
+    assert app._extract_library(args) == expected
+
+
+def test_extract_library_requires_a_value(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        app._extract_library(["--library"])
+    assert exit_info.value.code == 2
+    assert "--library requires" in capsys.readouterr().err
+
+
+def test_unknown_library_lists_the_scopes(restore_config, capsys):
+    APP_CONFIG["library_scopes"] = {"trips": {"whitelist": "/t"}}
+    with pytest.raises(SystemExit) as exit_info:
+        app._apply_library_option("gone")
+    assert exit_info.value.code == 2
+    assert "Available scopes: trips" in capsys.readouterr().err
+
+
+@pytest.fixture
+def saved_config(restore_config, tmp_path, monkeypatch):
+    """Save the configuration to a temporary file and read it back."""
+    import json
+    from bagheeraview.core import constants
+
+    path = tmp_path / "bagheeraviewrc"
+    monkeypatch.setattr(constants, "CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(constants, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(constants, "_SESSION_VALUES", {})
+
+    def read():
+        constants.save_app_config()
+        return json.loads(path.read_text())
+    return read
+
+
+def test_library_option_is_not_saved(saved_config):
+    APP_CONFIG["library_scopes"] = {"trips": {"whitelist": "/t"},
+                                    "Family": {"whitelist": "/f"}}
+    APP_CONFIG["library_scope"] = "Family"
+    app._apply_library_option("TRIPS")
+    assert active_scope() == "trips"
+    assert saved_config()["library_scope"] == "Family"
+
+
+def test_library_option_without_saved_scope_is_not_saved(saved_config):
+    APP_CONFIG["library_scopes"] = {"trips": {"whitelist": "/t"}}
+    APP_CONFIG.pop("library_scope", None)
+    app._apply_library_option("trips")
+    assert "library_scope" not in saved_config()
+
+
+def test_scope_chosen_later_is_saved(saved_config, monkeypatch):
+    APP_CONFIG["library_scopes"] = {"trips": {"whitelist": "/t"},
+                                    "Family": {"whitelist": "/f"}}
+    APP_CONFIG["library_scope"] = FULL_LIBRARY
+    app._apply_library_option("trips")
+    window = SimpleNamespace(_library_changed=lambda: None)
+    app.MainWindow.set_library_scope(window, "Family")
+    assert saved_config()["library_scope"] == "Family"
+    # Choosing the scope of the option again is saved too.
+    app.MainWindow.set_library_scope(window, "trips")
+    assert saved_config()["library_scope"] == "trips"
