@@ -3213,6 +3213,11 @@ class MainWindow(QMainWindow):
         self._add_sidebar_menu_action(
             menu, "view-history", i18nc("@action:inmenu", "Show History"),
             "show_history_tab", self.history_tab)
+        if hasattr(self, "regions_tab"):
+            self._add_sidebar_menu_action(
+                menu, "edit-image-face-recognize",
+                i18nc("@action:inmenu", "Show Regions"),
+                "show_regions_tab", self.regions_tab)
 
         if hasattr(self, "layouts_tab"):
             self._add_sidebar_menu_action(

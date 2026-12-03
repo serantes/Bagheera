@@ -549,3 +549,27 @@ def test_tag_and_rating_of_regions_outside_the_current_set(
     assert {row.rating for row in browser.model.region_rows()} == {4}
     # Refreshing the rows keeps the selection.
     assert browser.selected_paths() == [paths[1]]
+
+
+def test_main_menu_shows_regions_after_history(window, monkeypatch):
+    menus = []
+
+    class RecordingMenu(app.QMenu):
+        """Keep the menu instead of showing it (exec would wait for a click)."""
+
+        def exec(self, *args):
+            menus.append(self)
+
+    monkeypatch.setattr(app, "QMenu", RecordingMenu)
+    window.show_main_menu()
+    actions = [action for action in menus[0].actions()
+               if not action.isSeparator()]
+    texts = [action.text().split("\t")[0] for action in actions]
+    history = texts.index(app.i18nc("@action:inmenu", "Show History"))
+    regions = actions[history + 1]
+    assert texts[history + 1] == app.i18nc("@action:inmenu", "Show Regions")
+    # The shortcut of the tab is shown next to the text.
+    assert "\t" in regions.text()
+
+    regions.trigger()
+    assert window.browse_tabs.currentWidget() is window.regions_tab
