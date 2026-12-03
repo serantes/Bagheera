@@ -2035,8 +2035,8 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
 
 
 class _ReverseSearchThread(QThread):
-    """Prepares and uploads an image for reverse search in the background."""
-    urls_ready = Signal(dict)
+    """Sends an image to the reverse-search engines in the background."""
+    urls_ready = Signal(dict, dict)
     failed = Signal(str)
 
     def __init__(self, image_path, engines, parent=None):
@@ -2047,8 +2047,9 @@ class _ReverseSearchThread(QThread):
     def run(self):
         try:
             from .reverse_image_search import get_search_urls
-            self.urls_ready.emit(
-                get_search_urls(self._image_path, engines=self._engines))
+            urls, errors = get_search_urls(
+                self._image_path, engines=self._engines)
+            self.urls_ready.emit(urls, errors)
         except Exception as error:  # noqa: BLE001 - report to the GUI
             self.failed.emit(str(error))
 
@@ -8735,7 +8736,7 @@ class MainWindow(QMainWindow):
         self.process_term(f"file:/{target}")
 
     def open_reverse_image_search(self, image_path, engines=None):
-        """Upload an image and open its reverse-search results in a browser."""
+        """Send an image to the search engines and open their results in a browser."""
         if not image_path or not os.path.isfile(image_path):
             QMessageBox.critical(self, i18nc("@title:window", "Error"), i18nc("@info", "File not found"))
             return
@@ -8744,8 +8745,8 @@ class MainWindow(QMainWindow):
             box = QMessageBox(QMessageBox.Question, i18nc("@title:window", "Reverse Image Search"),
                               i18nc(
                                   "@info",
-                                  "The image will be uploaded to a public temporary host (uguu.se) so the search engines can "
-                                  "read it. Continue?"),
+                                  "The image will be sent to the selected search engines (Bing, Google Lens, TinEye or "
+                                  "Yandex), which may keep it according to their own policies. Continue?"),
                               QMessageBox.Yes | QMessageBox.No, self)
             box.setDefaultButton(QMessageBox.No)
             dont_ask = QCheckBox(i18nc("@option:check", "Don't ask again"))
@@ -8765,10 +8766,17 @@ class MainWindow(QMainWindow):
         self.status_lbl.setText(i18nc("@label", "Reverse Image Search") + "…")
         worker.start()
 
-    def _on_reverse_search_ready(self, urls):
-        from .reverse_image_search import open_search_urls
+    def _on_reverse_search_ready(self, urls, errors):
+        from .reverse_image_search import SEARCH_ENGINES, open_search_urls
         self.status_lbl.setText(i18nc("@label", "Ready"))
         open_search_urls(urls)
+        if errors:
+            details = "\n".join(
+                f"{SEARCH_ENGINES[engine]['name']}: {message}"
+                for engine, message in errors.items())
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Reverse Image Search"),
+                i18nc("@info", "Some search engines could not be queried:\n%1", details))
 
     def populate_reverse_image_search_submenu(self, menu, image_path):
         """Adds the all-engines and per-engine reverse-search actions."""

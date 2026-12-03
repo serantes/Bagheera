@@ -60,3 +60,25 @@ def test_viewer_reverse_search_submenu_uses_current_image():
         menu, path)
     menu.deleteLater()
     app.processEvents()
+
+
+def test_reverse_search_ready_opens_results_and_reports_failures(monkeypatch):
+    QApplication.instance() or QApplication([])
+    from bagheeraview.core import app as app_module
+    from bagheeraview.core import reverse_image_search
+
+    opened = Mock()
+    warning = Mock()
+    monkeypatch.setattr(reverse_image_search, "open_search_urls", opened)
+    monkeypatch.setattr(app_module.QMessageBox, "warning", warning)
+    owner = SimpleNamespace(status_lbl=Mock())
+
+    MainWindow._on_reverse_search_ready(
+        owner, {"bing": "https://bing.example/"}, {"tineye": "down"})
+
+    opened.assert_called_once_with({"bing": "https://bing.example/"})
+    assert "TinEye: down" in warning.call_args.args[2]
+
+    warning.reset_mock()
+    MainWindow._on_reverse_search_ready(owner, {"bing": "https://bing.example/"}, {})
+    warning.assert_not_called()

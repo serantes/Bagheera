@@ -5,6 +5,12 @@ Changelog
 Unreleased
 ==========
 
+- Reverse image search no longer uploads the image to uguu.se: it failed
+  for every engine whenever that host was down, and it left the image at a
+  public address. The image now goes straight to each engine: Bing, TinEye
+  and Yandex receive it from Bagheera, and Google Lens from the browser,
+  through a local page that submits it. When some engines fail, the others
+  still open and a message tells which ones failed.
 - Library scopes: besides the full library, the Duplicates settings can
   keep named scopes, each one with its own whitelist and blacklist. The
   active scope replaces the full library in duplicate detection, region

@@ -503,10 +503,12 @@ to apply it to the file.
   applies it as the current search.
 * **Open location with Dolphin**: Opens the image's directory in the file
   manager.
-* **Reverse Image Search**: Uploads the selected image to temporary image
-  hosting and opens searches in all available engines or in Bing, Google,
-  TinEye, or Yandex. This option is available in both the thumbnail and image
-  viewer context menus.
+* **Reverse Image Search**: Sends the selected image straight to all
+  available engines or to Bing, Google, TinEye, or Yandex, and opens their
+  results in the browser. No intermediate image host is used. Google Lens
+  receives the image from the browser itself, through a small local page.
+  This option is available in both the thumbnail and image viewer context
+  menus.
 * **Rename...**: Renames the selected image.
 * **Move to...**: Moves the selected image to a new location.
 * **Copy to...**: Copies the selected image to a new location.
