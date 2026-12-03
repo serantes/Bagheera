@@ -288,3 +288,57 @@ def test_extend_scope_adds_only_the_new_rows(qapp, library):
     assert rows(model) == [("a.jpg", "Joe"), ("b.jpg", "Joe")]
     assert model.scope() == ["/p/a.jpg", "/p/b.jpg", "/p/missing.jpg"]
     assert not resets
+
+
+def _big_library(count):
+    lib = Library()
+    names = ["Ann", "Joe", "Eve", ""]
+    for i in range(count):
+        name = names[i % len(names)]
+        tags = [f"Person/{name}"] if name else []
+        lib.add(f"/lib/{i:05d}.jpg", tags,
+                [region(name, 0.2), region("Joe", 0.6)], mtime=float(i % 7))
+    return lib
+
+
+def _model_state(model):
+    return (rows(model), model.is_grouped(),
+            {path: sorted(row.rid for row in found)
+             for path, found in model._by_path.items()},
+            {key: sorted(row.rid for row in found)
+             for key, found in model._by_key.items()},
+            dict(model._group_counts))
+
+
+@pytest.mark.parametrize("selection", [
+    RegionSelection("Face"), RegionSelection("Face", "Person/Joe")])
+@pytest.mark.parametrize("sort_mode", ["name_asc", "date_desc"])
+def test_many_files_are_merged_like_a_rebuild(qapp, selection, sort_mode):
+    """Batches above _RECONCILE_LIMIT are merged, not rebuilt from scratch."""
+    lib = _big_library(1000)
+    paths = list(lib.items)
+    model = RegionListModel(lib.regions.get, lib.key)
+    model.set_item_provider(lib.items.get)
+    model.set_sort_mode(sort_mode)
+    model.set_scope(paths[:100])
+    model.set_selection(selection)
+    matched = []
+    original = model._matches_for
+    model._matches_for = lambda path: matched.append(path) or original(path)
+    for start in range(100, 1000, 450):  # Two batches of 450 files.
+        model.extend_scope(paths[start:start + 450])
+    # Only the files of each batch were matched (not the whole scope).
+    assert len(matched) == 900
+
+    expected = RegionListModel(lib.regions.get, lib.key)
+    expected.set_item_provider(lib.items.get)
+    expected.set_sort_mode(sort_mode)
+    expected.set_scope(paths)
+    expected.set_selection(selection)
+    assert _model_state(model) == _model_state(expected)
+
+    # Leaving the scope in bulk removes their rows and empty groups.
+    model.set_scope(paths[:50])
+    expected.set_scope(paths[:50])
+    expected.rebuild()
+    assert _model_state(model) == _model_state(expected)

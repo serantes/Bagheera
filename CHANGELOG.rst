@@ -23,6 +23,13 @@ Unreleased
   text, so a folder name can hold a comma). The settings of older versions
   are migrated when loaded and their keys removed: older versions will not
   find the library folders nor the visible tags.
+- The region browser no longer freezes the interface while a large library
+  is listed (for example after switching scopes) with regions shown. Each
+  batch of the walk rebuilt every row, so each one cost more than the
+  previous; now the batches are added together and only their files are
+  matched. The region view lays out its rows in batches and sizes them
+  without reading each row, so tens of thousands of grouped regions no
+  longer block it for seconds on every update.
 - New ``--library NAME`` option to start in a library scope (the name is
   matched ignoring case; an empty name is the full library). It only
   applies to that run: the saved active scope does not change unless

@@ -1701,11 +1701,20 @@ class RegionThumbnailDelegate(ThumbnailDelegate):
                          fm.elidedText(label, Qt.ElideMiddle, text_w))
 
     def sizeHint(self, option, index):
-        """Headers span the whole width of the region view."""
-        if index and index.isValid() and \
-                index.data(ITEM_TYPE_ROLE) == 'header':
-            return QSize(self.view.viewport().width() - 5, self.HEADER_HEIGHT)
-        return super().sizeHint(option, index)
+        """Headers span the whole width of the region view.
+
+        Grouped views ask for the size of every row on each layout: read
+        the row kind straight from the region model, and do not let the
+        base class read it again.
+        """
+        if index is not None and index.isValid():
+            row_at = getattr(index.model(), "row_at", None)
+            row = row_at(index.row()) if row_at is not None else None
+            kind = row.kind if row is not None else index.data(ITEM_TYPE_ROLE)
+            if kind == 'header':
+                return QSize(self.view.viewport().width() - 5,
+                             self.HEADER_HEIGHT)
+        return super().sizeHint(option, None)
 
     def helpEvent(self, event, view, option, index):
         """Show the default tooltips (no header controls)."""

@@ -35,6 +35,7 @@ Functions:
 import functools
 import logging
 import os
+import heapq
 import time
 from bisect import bisect_left
 
@@ -71,9 +72,19 @@ from .xmpmanager import XmpManager
 
 logger = logging.getLogger(__name__)
 
-# Above this number of changed files, the model is rebuilt instead of being
+# Above this number of changed files, the model is reset instead of being
 # updated row by row (a reset is cheaper than thousands of row signals).
 _RECONCILE_LIMIT = 300
+
+# Rows laid out by the region view between two event loop iterations.
+_LAYOUT_BATCH_SIZE = 2000
+
+# Library images found by the walk are added to the model at most once per
+# interval: _LIBRARY_FLUSH_FACTOR times what the last addition took, between
+# these limits (milliseconds).
+_LIBRARY_FLUSH_MIN_MS = 1000
+_LIBRARY_FLUSH_MAX_MS = 5000
+_LIBRARY_FLUSH_FACTOR = 4
 # Name history attribute of the main window for each region type.
 _HISTORY_ATTRIBUTES = {
     "Pet": "pet_names_history",
@@ -338,7 +349,7 @@ class RegionListModel(QAbstractListModel):
             if matches or path in self._by_path:
                 pending.append((path, matches))
         if len(pending) > _RECONCILE_LIMIT:
-            self.rebuild()
+            self._reconcile_many(pending)
             return
         for path, matches in pending:
             if not self._grouped and \
@@ -359,6 +370,56 @@ class RegionListModel(QAbstractListModel):
                         self._replace_row(old, new)
                 else:
                     self._insert_row(new)
+
+    def _reconcile_many(self, pending):
+        """Replace the rows of many files in one model reset.
+
+        Only the given files are matched again; their new rows are merged
+        with the others, which keep their order. A full rebuild would match
+        every file of the scope again: while the library is listed in
+        batches, that made each batch cost more than the previous one.
+
+        Args:
+            pending (list[tuple[str, list]]): Each file with its matches.
+        """
+        changed = {path for path, _matches in pending}
+        new_rows = [self._row_from_match(match)
+                    for _path, matches in pending for match in matches]
+        if not self._grouped and \
+                self._needs_grouping(row.tag for row in new_rows):
+            self.rebuild()
+            return
+        self.beginResetModel()
+        counts = dict(self._group_counts)
+        kept = []
+        for row in self._rows:
+            if row.kind == "region" and row.path in changed:
+                counts[row.group] -= 1
+            elif row.kind == "region":
+                kept.append(row)
+        for row in new_rows:
+            counts[row.group] = counts.get(row.group, 0) + 1
+        counts = {group: count for group, count in counts.items() if count}
+        additions = new_rows
+        if self._grouped:
+            # Headers are rebuilt from the groups left (they are few).
+            additions = new_rows + [self._header_row(group) for group in counts]
+        additions.sort(key=lambda row: row.sort_key)
+        rows = list(heapq.merge(kept, additions, key=lambda row: row.sort_key))
+        self._rows = rows
+        self._sort_keys = [row.sort_key for row in rows]
+        self._group_counts = counts
+        for path in changed:
+            for row in self._by_path.pop(path, []):
+                keyed = self._by_key.get(row.key)
+                if keyed is not None:
+                    keyed.discard(row)
+                    if not keyed:
+                        self._by_key.pop(row.key, None)
+        for row in new_rows:
+            self._by_path.setdefault(row.path, []).append(row)
+            self._by_key.setdefault(row.key, set()).add(row)
+        self.endResetModel()
 
     def _position_of(self, row):
         position = bisect_left(self._sort_keys, row.sort_key)
@@ -569,6 +630,11 @@ class RegionListView(QListView):
         self.setResizeMode(QListView.Adjust)
         self.setMovement(QListView.Static)
         self.setUniformItemSizes(True)
+        # Grouped views have no uniform sizes: laying out tens of thousands
+        # of regions asks the delegate for each size and takes seconds. In
+        # batches, the interface keeps responding meanwhile.
+        self.setLayoutMode(QListView.Batched)
+        self.setBatchSize(_LAYOUT_BATCH_SIZE)
         self.setSpacing(5)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -1177,6 +1243,13 @@ class RegionBrowser(QObject):
         self._scope_timer.setSingleShot(True)
         self._scope_timer.setInterval(200)
         self._scope_timer.timeout.connect(self.refresh_scope)
+        # Library images found by the walk and not in the model yet: they
+        # are added together, at most once per interval (see
+        # _on_library_paths).
+        self._pending_library_paths = []
+        self._library_flush_timer = QTimer(self)
+        self._library_flush_timer.setSingleShot(True)
+        self._library_flush_timer.timeout.connect(self._flush_library_paths)
         self._tree_timer = QTimer(self)
         self._tree_timer.setSingleShot(True)
         self._tree_timer.setInterval(400)
@@ -1237,6 +1310,7 @@ class RegionBrowser(QObject):
             self._library_settings = None
             self._library_paths = []
             self._library_set = set()
+            self._drop_pending_library_paths()
             self._tree_cache.clear()
             self.index.cancel_pending(keep=self.main_win.region_scope_paths())
         self.refresh_scope()
@@ -1399,6 +1473,7 @@ class RegionBrowser(QObject):
         self._library_generation += 1
         self._library_paths = []
         self._library_set = set()
+        self._drop_pending_library_paths()
         self._retire_library_scanner()
         self._library_scanning = bool(settings[0])
         if self._library_scanning:
@@ -1443,7 +1518,35 @@ class RegionBrowser(QObject):
         # The library is not followed by the file system watcher: files
         # already indexed are checked again (changed ones are reported).
         self.index.ensure(new, refresh=True)
+        # Updating the rows (and laying out the view) costs about the same
+        # for a batch as for many: add the batches together, so a large
+        # library does not keep the interface busy while it is listed.
+        self._pending_library_paths.extend(new)
+        if not self._library_flush_timer.isActive():
+            self._library_flush_timer.start()
+
+    def _drop_pending_library_paths(self):
+        self._library_flush_timer.stop()
+        self._library_flush_timer.setInterval(0)  # Show a new list soon.
+        self._pending_library_paths = []
+
+    @Slot()
+    def _flush_library_paths(self):
+        """Add the library images found since the last flush to the model.
+
+        The next flush waits several times what this one took (at least
+        _LIBRARY_FLUSH_MIN_MS), so the interface stays responsive.
+        """
+        self._library_flush_timer.stop()
+        new, self._pending_library_paths = self._pending_library_paths, []
+        if not new:
+            return
+        started = time.monotonic()
         self.model.extend_scope(new)
+        elapsed_ms = (time.monotonic() - started) * 1000
+        self._library_flush_timer.setInterval(int(min(
+            _LIBRARY_FLUSH_MAX_MS,
+            max(_LIBRARY_FLUSH_MIN_MS, elapsed_ms * _LIBRARY_FLUSH_FACTOR))))
         self._update_status()
         self._schedule_tree_refresh()
 
@@ -1451,6 +1554,7 @@ class RegionBrowser(QObject):
     def _on_library_scanned(self, generation, _total):
         if generation != self._library_generation:
             return
+        self._flush_library_paths()
         self._library_scanning = False
         self._update_status()
         self._schedule_tree_refresh()
@@ -1599,11 +1703,13 @@ class RegionBrowser(QObject):
     def on_settings_changed(self):
         """Region root tags may have changed: resolve every region again.
 
-        The library folders may have changed too: they are listed again.
+        The library folders (or the active library scope) may have changed
+        too: they are listed again, before the rows are rebuilt, so the
+        rows of the previous library are not built again for nothing.
         """
         self._tree_cache.clear()
         if not self._displayed_only:
-            self.schedule_scope_refresh()
+            self.refresh_scope(rebuild=False)
         if self._active:
             self.model.rebuild()
             self._update_grid()
@@ -1623,6 +1729,7 @@ class RegionBrowser(QObject):
         """Stop the background work (application shutdown)."""
         self._scope_timer.stop()
         self._tree_timer.stop()
+        self._drop_pending_library_paths()
         self._library_generation += 1
         scanners = list(self._retired_scanners)
         if self._library_scanner is not None:
