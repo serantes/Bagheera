@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QObject, Signal, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QIcon, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -825,6 +825,27 @@ def test_filmstrip_loader_stops_outside_its_radius(qapp, tmp_path):
     assert loaded == [3, 4, 5, 6, 7]
 
 
+def test_filmstrip_loader_reports_thumbnails_not_generated_yet(qapp, tmp_path):
+    paths = []
+    for n in range(3):
+        path = tmp_path / f"{n}.jpg"
+        path.touch()
+        paths.append((n, str(path)))
+    found = QImage(4, 4, QImage.Format_RGB32)
+    cache = Mock()
+    cache.get_thumbnail.side_effect = lambda path, *_a, **_k: SimpleNamespace(
+        image=found if path.endswith("1.jpg") else QImage())
+    loader = imageviewer.FilmstripLoader(cache, paths, 128)
+    loaded, missing = [], []
+    loader.thumbnail_loaded.connect(lambda row, _p, _i: loaded.append(row),
+                                    Qt.DirectConnection)
+    loader.thumbnail_missing.connect(lambda row, _p: missing.append(row),
+                                     Qt.DirectConnection)
+    loader.start()
+    assert loader.wait(5000)
+    assert loaded == [1] and sorted(missing) == [0, 2]
+
+
 def test_direct_viewer_filmstrip_bounds_memory_and_loads_around_position(
         qapp, tmp_path, monkeypatch):
     images = tmp_path / "images"
@@ -884,3 +905,29 @@ def test_direct_viewer_filmstrip_bounds_memory_and_loads_around_position(
         else:
             cache.lmdb_close()
         qapp.processEvents()
+
+
+def test_filmstrip_window_starts_loading_only_when_the_center_lacks_thumbnails(
+        qapp, monkeypatch):
+    model = imageviewer.FilmstripModel(QIcon())
+    model.set_paths([f"/{n}" for n in range(400)])
+    image = QImage(4, 4, QImage.Format_RGB32)
+    for n in range(0, 300):
+        model.set_thumbnail(f"/{n}", image)
+    started = []
+    viewer = SimpleNamespace(
+        filmstrip=SimpleNamespace(isHidden=lambda: False, model=lambda: model),
+        controller=SimpleNamespace(index=0), filmstrip_loader=None,
+        _filmstrip_load_radius=lambda: 200, _filmstrip_window=(0, -1),
+        _start_filmstrip_loader=lambda center, radius: started.append(center))
+    monkeypatch.setattr(imageviewer, "run_when_few_lingering",
+                        lambda _kind, callback, key: callback())
+    load = imageviewer.ImageViewer._load_filmstrip_window
+    # Rows 300-399 lack thumbnails, but they are far from the center.
+    load(viewer, 150)
+    assert started == [] and viewer._filmstrip_window == (-50, 350)
+    load(viewer, 199)
+    assert started == []
+    # Near the center: the whole window is loaded.
+    load(viewer, 250)
+    assert started == [250]

@@ -121,3 +121,55 @@ def test_unloaded_rows_can_be_limited_to_a_range(qapp):
     assert model.unloaded_rows(3, 5) == [(3, "/3"), (5, "/5")]
     assert model.unloaded_rows(-5, 1) == [(0, "/0"), (1, "/1")]
     assert model.unloaded_rows(8, 50) == [(8, "/8"), (9, "/9")]
+
+
+def test_has_unloaded_rows_matches_unloaded_rows(qapp):
+    model = FilmstripModel(QIcon())
+    model.set_paths([f"/{n}" for n in range(10)])
+    image = QImage(4, 4, QImage.Format_RGB32)
+    for n in (2, 3, 4, 7):
+        model.set_thumbnail(f"/{n}", image)
+    for first, last in ((2, 4), (0, 9), (3, 3), (5, 6), (-5, 1), (8, 50), (7, 7),
+                        (6, 5), (12, 20)):
+        assert model.has_unloaded_rows(first, last) == bool(
+            model.unloaded_rows(first, last)), (first, last)
+    assert model.has_unloaded_rows()
+
+
+def test_model_answers_only_the_roles_it_uses(qapp):
+    fallback = QIcon()
+    model = FilmstripModel(fallback)
+    model.set_paths(["/a"])
+    model.set_size_hint(QSize(10, 12))
+    index = model.index(0, 0)
+    assert model.data(index) is None
+    assert model.data(index, Qt.ToolTipRole) is None
+    assert model.data(index, Qt.SizeHintRole) == QSize(10, 12)
+    assert model.data(index, FILMSTRIP_PATH_ROLE) == "/a"
+    assert model.data(index, FILMSTRIP_LOADED_ROLE) is False
+    assert model.data(index, Qt.DecorationRole) is fallback
+    assert model.data(model.index(5, 0), Qt.DecorationRole) is None
+    assert model.flags(index) & Qt.ItemIsSelectable
+
+
+def test_rows_without_a_thumbnail_yet_are_not_looked_for_again(qapp):
+    model = FilmstripModel(QIcon())
+    model.set_paths(["/a", "/b", "/c"])
+    model.mark_missing("/b")
+    model.mark_missing("/unknown")
+    assert model.unloaded_rows() == [(0, "/a"), (2, "/c")]
+    assert not model.has_unloaded_rows(1, 1)
+    assert model.has_unloaded_rows(0, 2)
+    # Announced by the cache: looked for again.
+    model.forget_missing("/b")
+    assert model.has_unloaded_rows(1, 1)
+    model.mark_missing("/b")
+    # A thumbnail set directly clears the mark too.
+    model.set_thumbnail("/b", QImage(4, 4, QImage.Format_RGB32))
+    model.discard_thumbnail("/b")
+    assert model.unloaded_rows(1, 1) == [(1, "/b")]
+    # Paths no longer shown are forgotten.
+    model.mark_missing("/c")
+    model.set_paths(["/a", "/b"])
+    model.set_paths(["/a", "/b", "/c"])
+    assert model.unloaded_rows(2, 2) == [(2, "/c")]

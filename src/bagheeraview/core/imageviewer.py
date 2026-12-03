@@ -251,6 +251,8 @@ class _FilmstripPriority:
 class FilmstripLoader(QThread):
     """Thread to load filmstrip thumbnails asynchronously."""
     thumbnail_loaded = Signal(int, str, QImage)
+    # A row whose thumbnail is not in the cache (not generated yet).
+    thumbnail_missing = Signal(int, str)
 
     def __init__(self, cache, items_to_load, icon_size, radius=None):
         super().__init__()
@@ -291,10 +293,15 @@ class FilmstripLoader(QThread):
                     res = self.cache.get_thumbnail(
                         path, self.icon_size, curr_mtime=st.st_mtime,
                         inode=st.st_ino, device_id=st.st_dev)
-                    if not self._abort and res.image and not res.image.isNull():
+                    if self._abort:
+                        return
+                    if res.image and not res.image.isNull():
                         self.thumbnail_loaded.emit(index, path, res.image)
+                    else:
+                        self.thumbnail_missing.emit(index, path)
                 except Exception:
                     logger.exception("Could not load filmstrip thumbnail for %s", path)
+                    self.thumbnail_missing.emit(index, path)
         finally:
             io_worker.close()
 
@@ -449,11 +456,23 @@ class FastTagMenu(QMenu):
 
 FILMSTRIP_PATH_ROLE = Qt.UserRole
 FILMSTRIP_LOADED_ROLE = Qt.UserRole + 1
+# Plain values: the model answers these for every row painted.
+_DISPLAY_ROLE = int(Qt.DisplayRole)
+_DECORATION_ROLE = int(Qt.DecorationRole)
+_SIZE_HINT_ROLE = int(Qt.SizeHintRole)
+_PATH_ROLE = int(FILMSTRIP_PATH_ROLE)
+_LOADED_ROLE = int(FILMSTRIP_LOADED_ROLE)
+_FILMSTRIP_ROLES = frozenset(
+    (_DECORATION_ROLE, _SIZE_HINT_ROLE, _PATH_ROLE, _LOADED_ROLE))
+_FILMSTRIP_ITEM_FLAGS = (
+    Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled)
 # Memory kept for filmstrip thumbnails; the least recently shown are
 # dropped first and loaded again when they come back into view.
 FILMSTRIP_MAX_ICON_BYTES = 96 * 1024 * 1024
 # Rows loaded on each side of the current or visible image, at most.
 FILMSTRIP_LOAD_RADIUS = 500
+# Rows around the center that always start a load when they lack thumbnails.
+_FILMSTRIP_NEAR_ROWS = 32
 
 
 class FilmstripModel(QIdentityProxyModel):
@@ -477,6 +496,9 @@ class FilmstripModel(QIdentityProxyModel):
         # path -> (icon, bytes), least recently used first.
         self._icons = OrderedDict()
         self._icon_bytes = 0
+        # Paths whose thumbnail was looked for and not found; they are not
+        # looked for again until one is announced (see forget_missing).
+        self._missing = set()
         self.max_bytes = FILMSTRIP_MAX_ICON_BYTES
         self._fallback_icon = fallback_icon
         self._size_hint = QSize()
@@ -484,29 +506,32 @@ class FilmstripModel(QIdentityProxyModel):
     def set_size_hint(self, size):
         self._size_hint = QSize(size)
 
-    def data(self, index, role=Qt.DisplayRole):
-        row = index.row()
-        if not index.isValid() or not 0 <= row < len(self.paths):
+    def data(self, index, role=_DISPLAY_ROLE):
+        # Called for every role of every row painted: the roles not used
+        # (most of them) are answered first.
+        if role not in _FILMSTRIP_ROLES:
             return None
-        if role == Qt.DecorationRole:
-            path = self.paths[row]
+        if role == _SIZE_HINT_ROLE:
+            return self._size_hint
+        row = index.row()
+        paths = self.paths
+        if not 0 <= row < len(paths) or not index.isValid():
+            return None
+        path = paths[row]
+        if role == _DECORATION_ROLE:
             entry = self._icons.get(path)
             if entry is None:
                 return self._fallback_icon
             self._icons.move_to_end(path)
             return entry[0]
-        if role == FILMSTRIP_PATH_ROLE:
-            return self.paths[row]
-        if role == FILMSTRIP_LOADED_ROLE:
-            return self.paths[row] in self._icons
-        if role == Qt.SizeHintRole:
-            return self._size_hint
-        return None
+        if role == _PATH_ROLE:
+            return path
+        return path in self._icons
 
     def flags(self, index):
         if not index.isValid():
             return Qt.NoItemFlags
-        return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled
+        return _FILMSTRIP_ITEM_FLAGS
 
     def _index_rows(self):
         # Paths are normally unique: map each one to its row in C speed and
@@ -558,6 +583,7 @@ class FilmstripModel(QIdentityProxyModel):
         rows = self._rows
         self._icons = OrderedDict(
             (path, entry) for path, entry in self._icons.items() if path in rows)
+        self._missing.intersection_update(rows)
         self._icon_bytes = sum(entry[1] for entry in self._icons.values())
         self._source.setStringList(paths)
 
@@ -590,9 +616,30 @@ class FilmstripModel(QIdentityProxyModel):
         """
         first = max(first, 0)
         last = len(self.paths) - 1 if last is None else min(last, len(self.paths) - 1)
-        icons = self._icons
+        icons, missing = self._icons, self._missing
         return [(row, self.paths[row]) for row in range(first, last + 1)
-                if self.paths[row] not in icons]
+                if self.paths[row] not in icons and self.paths[row] not in missing]
+
+    def has_unloaded_rows(self, first=0, last=None):
+        """Return whether a row from ``first`` to ``last`` lacks its thumbnail."""
+        first = max(first, 0)
+        last = len(self.paths) - 1 if last is None else min(last, len(self.paths) - 1)
+        if last < first:
+            return False
+        icons, missing = self._icons, self._missing
+        if all(map(icons.__contains__, self.paths[first:last + 1])):
+            return False
+        return any(path not in icons and path not in missing
+                   for path in self.paths[first:last + 1])
+
+    def mark_missing(self, path):
+        """Remember that ``path`` has no thumbnail to load yet."""
+        if path in self._rows and path not in self._icons:
+            self._missing.add(path)
+
+    def forget_missing(self, path):
+        """Look for the thumbnail of ``path`` again on the next load."""
+        self._missing.discard(path)
 
     def has_path(self, path):
         return path in self._rows
@@ -605,6 +652,7 @@ class FilmstripModel(QIdentityProxyModel):
         old = self._icons.pop(path, None)
         if old is not None:
             self._icon_bytes -= old[1]
+        self._missing.discard(path)
         size = max(image.sizeInBytes(), 1)
         self._icons[path] = (QIcon(QPixmap.fromImage(image)), size)
         self._icon_bytes += size
@@ -660,18 +708,24 @@ class FilmStripWidget(QListView):
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setDragEnabled(True)
+        # A step of the viewer scrolls the strip several times (selection,
+        # centering, layout): notify once those changes are done.
+        self._viewport_timer = QTimer(self)
+        self._viewport_timer.setSingleShot(True)
+        self._viewport_timer.setInterval(0)
+        self._viewport_timer.timeout.connect(self.viewport_changed.emit)
         self.horizontalScrollBar().valueChanged.connect(
-            lambda _value: self.viewport_changed.emit())
+            lambda _value: self._viewport_timer.start())
         self.verticalScrollBar().valueChanged.connect(
-            lambda _value: self.viewport_changed.emit())
+            lambda _value: self._viewport_timer.start())
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.viewport_changed.emit()
+        self._viewport_timer.start()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.viewport_changed.emit()
+        self._viewport_timer.start()
 
     @property
     def controller(self):
@@ -2516,7 +2570,11 @@ class ImageViewer(QWidget):
             # Already loaded around here; rows that failed are not retried.
             return
         model = self.filmstrip.model()
-        if not model.unloaded_rows(center - radius, center + radius):
+        # Each load covers the whole window, but a new one starts only when
+        # rows near the center lack their thumbnail: stepping through the
+        # images would otherwise start a thread for every row entering it.
+        near = max(radius // 2, min(radius, _FILMSTRIP_NEAR_ROWS))
+        if not model.has_unloaded_rows(center - near, center + near):
             return
         # Loaders replaced while blocked on storage would pile up.
         run_when_few_lingering(
@@ -2534,6 +2592,7 @@ class ImageViewer(QWidget):
         loader.center = center
         loader.set_target_index(center)
         loader.thumbnail_loaded.connect(self._on_filmstrip_thumb_loaded)
+        loader.thumbnail_missing.connect(self._on_filmstrip_thumb_missing)
         loader.finished.connect(self._on_filmstrip_loader_finished)
         self.filmstrip_loader = loader
         loader.start()
@@ -2554,11 +2613,19 @@ class ImageViewer(QWidget):
         if model.path(index) == path and not model.is_loaded(index):
             model.set_thumbnail(path, image)
 
+    @Slot(int, str)
+    def _on_filmstrip_thumb_missing(self, index, path):
+        model = self.filmstrip.model()
+        if model.path(index) == path:
+            model.mark_missing(path)
+
     @Slot(str, int)
     def _on_filmstrip_cache_loaded(self, path, _size):
         model = self.filmstrip.model()
+        model.forget_missing(path)
         first, last = self._filmstrip_window
-        # Thumbnails generated far away would only push out the nearby ones.
+        # Thumbnails generated far away would only push out the nearby ones;
+        # they are loaded when the window reaches them.
         if not any(first <= row <= last for row in model.rows_of(path)):
             return
         result = self.cache.get_thumbnail(
