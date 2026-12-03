@@ -643,3 +643,30 @@ def test_region_view_lays_out_in_batches_without_reading_each_row(
     size = delegate.sizeHint(None, model.index(0, 0))
     assert size.height() == delegate.HEADER_HEIGHT
     assert reads == []
+
+
+def test_settings_rebuild_the_rows_only_when_the_regions_change(
+        window, monkeypatch):
+    """Every accepted settings dialog used to rebuild every row."""
+    from bagheeraview.core.constants import APP_CONFIG
+
+    browser = window.region_browser
+    browser._active = True
+    rebuilds, layouts = [], []
+    monkeypatch.setattr(browser.model, "rebuild", lambda: rebuilds.append(1))
+    monkeypatch.setattr(browser.view, "doItemsLayout",
+                        lambda: layouts.append(1))
+    browser._update_grid()
+    layouts.clear()
+
+    browser.on_settings_changed()  # Nothing of the regions changed.
+    assert rebuilds == [] and layouts == []
+
+    monkeypatch.setitem(APP_CONFIG, "person_tags", "People")
+    browser.on_settings_changed()
+    assert rebuilds == [1] and layouts == [1]
+
+    # A new thumbnail size only lays the rows out again.
+    monkeypatch.setattr(browser, "_region_size_hint", lambda: "bigger")
+    browser.on_settings_changed()
+    assert rebuilds == [1] and layouts == [1, 1]

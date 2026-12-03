@@ -55,7 +55,8 @@ from .aliasui import (
 from .constants import (
     ALIAS_OF_ROLE, APP_CONFIG, DIR_ROLE, GROUP_NAME_ROLE, ITEM_TYPE_ROLE,
     MTIME_ROLE, NORMALIZED_TEXT_ROLE, PATH_ROLE, RATING_ROLE, REAL_NAME_ROLE,
-    REGION_KEY_ROLE, REGION_ROLE, REGION_TYPE_TAG_KEYS, TAGS_ROLE,
+    REGION_KEY_ROLE, REGION_ROLE, REGION_ROOT_TAG_KEYS, REGION_TYPE_TAG_KEYS,
+    TAGS_ROLE,
     THUMBNAILS_BG_COLOR_DEFAULT, XATTR_NAME)
 from .i18n import i18nc, i18ncp
 from .metadatamanager import XattrManager, load_common_metadata
@@ -1239,6 +1240,10 @@ class RegionBrowser(QObject):
         self._tree_cache = {}
         self.model.set_resolve_cache(self._tree_cache)
         self._tree_min_interval_ms = 0
+        # Region root settings and size of the region thumbnails when the
+        # rows were last built and laid out (see on_settings_changed).
+        self._settings_roots = self._region_roots_settings()
+        self._grid_hint = None
         self._library_generation = 0
         # Library images found by the walk (in the order found), the same
         # as a set, and those renamed or moved away that are still in the
@@ -1754,20 +1759,39 @@ class RegionBrowser(QObject):
             self.model.rebuild()
             self._update_grid()
 
-    def on_settings_changed(self):
-        """Region root tags may have changed: resolve every region again.
+    @staticmethod
+    def _region_roots_settings():
+        return tuple(map(APP_CONFIG.get, REGION_ROOT_TAG_KEYS))
 
-        The library folders (or the active library scope) may have changed
-        too: they are listed again, before the rows are rebuilt, so the
-        rows of the previous library are not built again for nothing.
+    def _region_size_hint(self):
+        delegate = self.view.itemDelegate()
+        return delegate.sizeHint(None, None) if delegate is not None else None
+
+    def on_settings_changed(self):
+        """Follow the settings that change the regions shown.
+
+        When the region root tags change, every region is resolved again.
+        When the library folders (or the active library scope) change, they
+        are listed again before the rows are rebuilt, so the rows of the
+        previous library are not built again for nothing. Other settings
+        rebuild nothing: in a large library a rebuild takes seconds.
         """
-        self._tree_cache.clear()
+        roots = self._region_roots_settings()
+        roots_changed = roots != self._settings_roots
+        self._settings_roots = roots
+        if roots_changed:
+            self._tree_cache.clear()
+        library_changed = False
         if not self._displayed_only:
-            self.refresh_scope(rebuild=False)
+            library_changed = library_settings() != self._library_settings
+            self.refresh_scope(rebuild=not library_changed)
         if self._active:
-            self.model.rebuild()
-            self._update_grid()
-        if self._tree_active:
+            if roots_changed or library_changed:
+                self.model.rebuild()
+                self._update_grid()
+            elif self._region_size_hint() != self._grid_hint:
+                self._update_grid()  # The thumbnail size or text changed.
+        if self._tree_active and roots_changed:
             self._schedule_tree_refresh()
 
     def on_background_changed(self):
@@ -1802,6 +1826,7 @@ class RegionBrowser(QObject):
 
     def _update_grid(self):
         delegate = self.view.itemDelegate()
+        self._grid_hint = self._region_size_hint()
         grouped = self.model.is_grouped()
         self.view.setUniformItemSizes(not grouped)
         if grouped or delegate is None:
