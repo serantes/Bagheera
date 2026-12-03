@@ -87,9 +87,13 @@ class _RecordingPainter(QPainter):
     def __init__(self, device):
         super().__init__(device)
         self.texts = []
+        self.line_height = None
 
     def drawText(self, rect, flags, text):
         self.texts.append((QRect(rect), text))
+        # The delegate sets its own font size and restores the painter's
+        # afterwards: measure the line with the font the text is drawn in.
+        self.line_height = self.fontMetrics().height()
         super().drawText(rect, flags, text)
 
 
@@ -105,10 +109,9 @@ def _paint_folder(delegate, name):
     option.rect = QRect(0, 0, 170, 260)
     try:
         delegate.paint(painter, option, model.index(0, 0))
-        line_height = painter.fontMetrics().height()
     finally:
         painter.end()
-    return painter.texts, line_height
+    return painter.texts, painter.line_height
 
 
 def test_folder_names_use_their_own_line_setting(monkeypatch):
