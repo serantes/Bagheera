@@ -32,15 +32,16 @@ import os
 import re
 import unicodedata
 
+from bagheeraview.paths import data_dir
+
 logger = logging.getLogger(__name__)
 
 #: Named database of the tag information environment holding the aliases.
 ALIASES_DB_NAME = b"aliases"
 
-#: Tag information environment of Bagheera Image Viewer.
-DEFAULT_TAG_INFO_PATH = os.path.join(
-    os.path.expanduser("~/.local/share"), "iserantes", "bagheeraview",
-    "tag_information")
+#: Tag information environment of Bagheera Image Viewer (its data folder
+#: follows BAGHEERA_DATA_DIR, see bagheeraview.paths).
+DEFAULT_TAG_INFO_PATH = os.path.join(data_dir(), "tag_information")
 
 #: Characters an alias cannot contain: they separate the levels of a tag
 #: and the tags of a file.

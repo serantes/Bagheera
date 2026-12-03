@@ -120,6 +120,7 @@ from .metadatamanager import (
 )
 from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
+from ..paths import extract_dir_options
 from .imagelibrary import library_settings
 from .utils import (
     SHUTDOWN_WAIT_MS, application_exit, cancel_deferred_starts,
@@ -9638,10 +9639,30 @@ class MainWindow(QMainWindow):
         dialog.show()
 
 
+def _restart_for_dir_options():
+    """Start again through bagheeraview.cli when folder options are left.
+
+    The constants (and the folders they hold) were computed when this
+    module was imported, before main() could read --config-dir or
+    --data-dir. bagheeraview.cli reads them first and removes them, so they
+    only reach this point from a launcher installed with the previous entry
+    point: run the application again through bagheeraview.cli.
+    """
+    try:
+        _remaining, overrides = extract_dir_options(sys.argv[1:])
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(2)
+    if overrides:
+        os.execv(sys.executable,
+                 [sys.executable, "-m", "bagheeraview", *sys.argv[1:]])
+
+
 def main():
+    """The main entry point for the Bagheera Image Viewer application."""
+    _restart_for_dir_options()
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu"
 
-    """The main entry point for the Bagheera Image Viewer application."""
     app = QApplication(sys.argv)
 
     # Raise the QPixmapCache limit (Qt's default is 10 MB). setCacheLimit()

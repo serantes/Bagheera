@@ -2,6 +2,22 @@
 Changelog
 =========
 
+Unreleased
+==========
+
+- New ``--config-dir`` and ``--data-dir`` options, and the matching
+  ``BAGHEERA_CONFIG_DIR`` and ``BAGHEERA_DATA_DIR`` environment variables,
+  choose the folders of the configuration and of the caches and data, so
+  separate setups (for example with a smaller library) can be kept apart.
+  The downloaded detection models stay in the default data folder and are
+  shared. The tag alias tools of Bagheera Search follow the data folder too.
+- The data folder follows ``XDG_DATA_HOME``. An existing
+  ``~/.local/share/iserantes/bagheeraview`` folder keeps being used until
+  the ``XDG_DATA_HOME`` one exists.
+- Installed launchers must be reinstalled to use the new entry point
+  (``bagheeraview.cli``); older ones still accept the options by starting
+  the application again through it.
+
 Version 1.3.2
 =============
 

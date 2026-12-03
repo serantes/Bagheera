@@ -24,6 +24,7 @@ import contextlib
 
 from PySide6.QtCore import Qt
 
+from .. import paths
 from .i18n import SYSTEM_LANGUAGE, i18nc, kli18nc, set_language, translated
 
 # --- PLATFORM WORKAROUNDS ---
@@ -71,15 +72,14 @@ DISK_CACHE_MAX_BYTES = 10 * 1024 * 1024 * 1024
 
 # --- PATHS ---
 CONFIG_FILE = f"{PROG_ID}rc"
-# XDG_CONFIG_HOME is often unset: the XDG specification defaults it to
-# ~/.config (os.path.join(None, ...) would stop the application at import).
-CONFIG_LOCATION = os.environ.get('XDG_CONFIG_HOME') or \
-    os.path.expanduser('~/.config')
-CONFIG_DIR = os.path.join(CONFIG_LOCATION, 'iserantes', PROG_ID)
+# The folders follow XDG and can be replaced with the --config-dir and
+# --data-dir options (see bagheeraview.paths). The models are shared by
+# every data folder.
+CONFIG_DIR = paths.config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILE)
 
-APP_DATA_LOCATION = os.path.expanduser('~/.local/share')
-APP_DATA_DIR = os.path.join(APP_DATA_LOCATION, 'iserantes', PROG_ID)
+APP_DATA_DIR = paths.data_dir()
+MODELS_DIR = paths.models_dir()
 
 CACHE_PATH = os.path.join(APP_DATA_DIR, "thumbnails")
 
@@ -482,7 +482,7 @@ def _load_face_recognition():
 
 
 MEDIAPIPE_FACE_MODEL_PATH = os.path.join(
-    APP_DATA_DIR, "blaze_face_short_range.tflite")
+    MODELS_DIR, "blaze_face_short_range.tflite")
 MEDIAPIPE_FACE_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/face_detector/"
     "blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
@@ -491,7 +491,7 @@ MEDIAPIPE_FACE_MODEL_SHA256 = (
     "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f")
 
 MEDIAPIPE_OBJECT_MODEL_PATH = os.path.join(
-    APP_DATA_DIR, "efficientdet_lite0.tflite")
+    MODELS_DIR, "efficientdet_lite0.tflite")
 MEDIAPIPE_OBJECT_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/object_detector/"
     "efficientdet_lite0/float16/1/efficientdet_lite0.tflite"
