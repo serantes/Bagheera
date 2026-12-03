@@ -29,6 +29,7 @@ Functions:
     region_type_roots: Root tags configured for a region type.
     region_type_for_tag: Region type whose roots own a tag.
     resolve_region_tag: Full tag of a region from its short name.
+    resolved_region_tags: Resolved tags of the regions of a file, cached.
     region_tag_tree: Region counts per type and tag for the region browser.
     oriented_pil_image: Apply the EXIF orientation to a Pillow image.
 
@@ -44,7 +45,8 @@ import struct
 from dataclasses import dataclass, field, replace
 
 from .constants import (
-    DEFAULT_REGION_TYPE, REGION_TYPE_TAG_KEYS, get_region_roots)
+    APP_CONFIG, DEFAULT_REGION_TYPE, REGION_ROOT_TAG_KEYS, REGION_TYPE_TAG_KEYS,
+    get_region_roots)
 from .i18n import i18nc
 
 logger = logging.getLogger(__name__)
@@ -438,6 +440,47 @@ class RegionSelection:
         return (self.region_type, self.tag, False)
 
 
+# Key of the region root settings in the caches of resolved_region_tags.
+_ROOTS_KEY = object()
+
+
+def resolved_region_tags(path, file_regions, tags, cache=None, config=None):
+    """Return the resolved tag of each region of a file.
+
+    Args:
+        path (str): The file.
+        file_regions (FileRegions): Its indexed regions.
+        tags (Iterable[str] | None): Its tags.
+        cache (dict | None): Results of previous calls by path, reused
+            while the file keeps the same FileRegions object and tags. It
+            is emptied when the region root tags change.
+        config (dict | None): Configuration to read (APP_CONFIG by default).
+
+    Returns:
+        tuple[tuple[str, str | None], ...]: ``(type, tag)`` of each region,
+        in the order of ``file_regions.regions``.
+    """
+    tags_key = tuple(tags or ())
+    if cache is not None:
+        # The roots decide between tags with the same last level.
+        roots = tuple(map((APP_CONFIG if config is None else config).get,
+                          REGION_ROOT_TAG_KEYS))
+        if cache.get(_ROOTS_KEY) != roots:
+            cache.clear()
+            cache[_ROOTS_KEY] = roots
+    entry = cache.get(path) if cache is not None else None
+    if entry is not None and entry[0] is file_regions and \
+            entry[1] == tags_key:
+        return entry[2]
+    resolved = tuple(
+        (region.type, resolve_region_tag(region.name, region.type, tags_key,
+                                         config))
+        for region in file_regions.regions)
+    if cache is not None:
+        cache[path] = (file_regions, tags_key, resolved)
+    return resolved
+
+
 def region_tag_tree(items, regions_provider, config=None, cache=None):
     """Count the regions of a set of files per type and tag.
 
@@ -464,18 +507,8 @@ def region_tag_tree(items, regions_provider, config=None, cache=None):
         file_regions = regions_provider(path)
         if not file_regions or not file_regions.regions:
             continue
-        tags_key = tuple(tags or ())
-        entry = cache.get(path) if cache is not None else None
-        if entry is not None and entry[0] is file_regions and \
-                entry[1] == tags_key:
-            resolved = entry[2]
-        else:
-            resolved = tuple(
-                (region.type, resolve_region_tag(
-                    region.name, region.type, tags_key, config))
-                for region in file_regions.regions)
-            if cache is not None:
-                cache[path] = (file_regions, tags_key, resolved)
+        resolved = resolved_region_tags(path, file_regions, tags, cache,
+                                        config)
         for region_type, tag in resolved:
             node = tree.get(region_type)
             if node is None:

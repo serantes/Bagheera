@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, DEFAULT_FACE_BOX_COLOR,
     DEFAULT_PET_BOX_COLOR, DEFAULT_OBJECT_BOX_COLOR, DEFAULT_LANDMARK_BOX_COLOR,
+    rename_session_value,
     FACES_MENU_MAX_ITEMS_DEFAULT, MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL,
     MEDIAPIPE_FACE_MODEL_SHA256,
     AVAILABLE_PET_ENGINES, DEFAULT_BODY_BOX_COLOR,
@@ -50,7 +51,7 @@ from .constants import (
 from .i18n import i18nc
 from .utils import stop_thread
 from .imagelibrary import (
-    FULL_LIBRARY, VISIBLE_TAGS_INHERIT, VISIBLE_TAGS_MERGE,
+    FULL_LIBRARY, LIBRARY_SCOPE_KEY, VISIBLE_TAGS_INHERIT, VISIBLE_TAGS_MERGE,
     VISIBLE_TAGS_OVERRIDE, active_scope, iter_library_images_background,
     normalize_scope, scope_names, scope_settings, set_active_scope,
     set_scopes)
@@ -1270,6 +1271,8 @@ class SettingsDialog(QDialog):
         scope_layout.addStretch()
         library_layout.addLayout(scope_layout)
         self._scopes = {}
+        # Original name of each renamed scope -> its current name.
+        self._scope_renames = {}
         self._editing_scope = FULL_LIBRARY
         self._visible_tags_mode = None
         self.library_scope_combo.currentIndexChanged.connect(
@@ -1544,6 +1547,7 @@ class SettingsDialog(QDialog):
 
         self._scopes = {name: scope_settings(name)
                         for name in (FULL_LIBRARY, *scope_names())}
+        self._scope_renames = {}
         self._editing_scope = active_scope()
         self._fill_library_scope_combo(self._editing_scope)
         self._show_scope(self._editing_scope)
@@ -2030,6 +2034,9 @@ class SettingsDialog(QDialog):
             self.duplicate_transitive_ignore_checkbox.isChecked()
         self._store_scope()
         set_scopes(self._scopes)
+        for old, new in self._scope_renames.items():
+            # A scope given with --library (or the saved one) was renamed.
+            rename_session_value(LIBRARY_SCOPE_KEY, old, new)
         set_active_scope(self._editing_scope)
 
         qt_tags = [
@@ -2426,6 +2433,9 @@ class SettingsDialog(QDialog):
             return
         self._store_scope()
         self._scopes[name] = self._scopes.pop(old)
+        original = next((first for first, current in
+                         self._scope_renames.items() if current == old), old)
+        self._scope_renames[original] = name
         self._editing_scope = name
         self._fill_library_scope_combo(name)
 

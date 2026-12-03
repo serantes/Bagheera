@@ -35,7 +35,6 @@ Functions:
 import functools
 import logging
 import os
-import heapq
 import time
 from bisect import bisect_left
 
@@ -56,7 +55,8 @@ from .aliasui import (
 from .constants import (
     ALIAS_OF_ROLE, APP_CONFIG, DIR_ROLE, GROUP_NAME_ROLE, ITEM_TYPE_ROLE,
     MTIME_ROLE, NORMALIZED_TEXT_ROLE, PATH_ROLE, RATING_ROLE, REAL_NAME_ROLE,
-    REGION_KEY_ROLE, REGION_ROLE, REGION_TYPE_TAG_KEYS, TAGS_ROLE,
+    REGION_KEY_ROLE, REGION_ROLE, REGION_ROOT_TAG_KEYS, REGION_TYPE_TAG_KEYS,
+    TAGS_ROLE,
     THUMBNAILS_BG_COLOR_DEFAULT, XATTR_NAME)
 from .i18n import i18nc, i18ncp
 from .metadatamanager import XattrManager, load_common_metadata
@@ -66,7 +66,8 @@ from .regionindex import RegionIndex, RegionLibraryScanner
 from .regionutils import (
     RegionSelection, clamp_region_geometry, normalize_region_type,
     region_display_name, region_geom_key, region_tag_tree,
-    region_type_for_tag, region_type_label, resolve_region_tag)
+    region_type_for_tag, region_type_label, resolve_region_tag,
+    resolved_region_tags)
 from .utils import stop_thread
 from .xmpmanager import XmpManager
 
@@ -165,6 +166,7 @@ class RegionListModel(QAbstractListModel):
         self._regions_provider = regions_provider
         self._crop_key_provider = crop_key_provider
         self._item_provider = lambda _path: None
+        self._resolve_cache = {}
         self._rows = []
         self._sort_keys = []
         self._by_path = {}  # path -> list of region rows
@@ -181,6 +183,15 @@ class RegionListModel(QAbstractListModel):
     def set_item_provider(self, provider):
         """Set the callable returning ``(mtime, tags, rating)`` of a path."""
         self._item_provider = provider
+
+    def set_resolve_cache(self, cache):
+        """Share the resolved tags of the files (see resolved_region_tags).
+
+        Changing the selection then only matches the regions again, and
+        the tag tree and the rows resolve each file once. The cache must
+        be cleared when the region root tags change.
+        """
+        self._resolve_cache = cache
 
     def selection(self):
         """Return the current RegionSelection (or None)."""
@@ -277,13 +288,13 @@ class RegionListModel(QAbstractListModel):
         if not file_regions or not file_regions.regions:
             return []
         mtime, tags, rating = item
-        matches = []
-        for region in file_regions.regions:
-            tag = resolve_region_tag(region.name, region.type, tags)
-            if self._selection.matches(region.type, tag):
-                matches.append((path, file_regions, region, tag, mtime,
-                                rating or 0))
-        return matches
+        resolved = resolved_region_tags(path, file_regions, tags,
+                                        self._resolve_cache)
+        matches = self._selection.matches
+        return [(path, file_regions, region, tag, mtime, rating or 0)
+                for region, (region_type, tag) in zip(file_regions.regions,
+                                                      resolved)
+                if matches(region_type, tag)]
 
     def _row_from_match(self, match):
         path, file_regions, region, tag, mtime, rating = match
@@ -377,7 +388,9 @@ class RegionListModel(QAbstractListModel):
         Only the given files are matched again; their new rows are merged
         with the others, which keep their order. A full rebuild would match
         every file of the scope again: while the library is listed in
-        batches, that made each batch cost more than the previous one.
+        batches, that made each batch cost more than the previous one. The
+        rows that stay are copied in blocks, so a batch costs little more
+        than the rows it brings.
 
         Args:
             pending (list[tuple[str, list]]): Each file with its matches.
@@ -390,24 +403,39 @@ class RegionListModel(QAbstractListModel):
             self.rebuild()
             return
         self.beginResetModel()
-        counts = dict(self._group_counts)
-        kept = []
-        for row in self._rows:
-            if row.kind == "region" and row.path in changed:
-                counts[row.group] -= 1
-            elif row.kind == "region":
-                kept.append(row)
+        old_counts = self._group_counts
+        counts = dict(old_counts)
+        removed = [row for path in changed
+                   for row in self._by_path.get(path, ())]
+        for row in removed:
+            counts[row.group] -= 1
         for row in new_rows:
             counts[row.group] = counts.get(row.group, 0) + 1
+        gone = {group for group, count in counts.items() if not count}
         counts = {group: count for group, count in counts.items() if count}
+        rows, keys = self._rows, self._sort_keys
+        if removed or gone:
+            dropped = {id(row) for row in removed}
+            rows = [row for row in rows if id(row) not in dropped and
+                    not (row.kind == "header" and row.group in gone)]
+            keys = [row.sort_key for row in rows]
         additions = new_rows
         if self._grouped:
-            # Headers are rebuilt from the groups left (they are few).
-            additions = new_rows + [self._header_row(group) for group in counts]
+            additions = new_rows + [self._header_row(group) for group in counts
+                                    if group not in old_counts]
         additions.sort(key=lambda row: row.sort_key)
-        rows = list(heapq.merge(kept, additions, key=lambda row: row.sort_key))
-        self._rows = rows
-        self._sort_keys = [row.sort_key for row in rows]
+        merged_rows, merged_keys, start = [], [], 0
+        for row in additions:
+            position = bisect_left(keys, row.sort_key, start)
+            merged_rows += rows[start:position]
+            merged_keys += keys[start:position]
+            merged_rows.append(row)
+            merged_keys.append(row.sort_key)
+            start = position
+        merged_rows += rows[start:]
+        merged_keys += keys[start:]
+        self._rows = merged_rows
+        self._sort_keys = merged_keys
         self._group_counts = counts
         for path in changed:
             for row in self._by_path.pop(path, []):
@@ -1205,14 +1233,27 @@ class RegionBrowser(QObject):
         # folder on a slow mount can take minutes to list).
         self._retired_scanners = set()
         self._library_settings = None  # Settings of the last scan.
-        # Resolved tags per file for the tree (see region_tag_tree), and
-        # the shortest time between two tree refreshes, which grows with
-        # the time a refresh takes (large libraries).
+        # Resolved tags per file for the tree and the rows (see
+        # resolved_region_tags), and the shortest time between two tree
+        # refreshes, which grows with the time a refresh takes (large
+        # libraries).
         self._tree_cache = {}
+        self.model.set_resolve_cache(self._tree_cache)
         self._tree_min_interval_ms = 0
+        # Region root settings and size of the region thumbnails when the
+        # rows were last built and laid out (see on_settings_changed).
+        self._settings_roots = self._region_roots_settings()
+        self._grid_hint = None
         self._library_generation = 0
+        # Library images found by the walk (in the order found), the same
+        # as a set, and those renamed or moved away that are still in the
+        # list (see notify_rename and _library_scope_paths).
         self._library_paths = []
         self._library_set = set()
+        self._library_stale = set()
+        # Whether the model scope must take the list again: the batches of
+        # the walk are added to it directly (see _flush_library_paths).
+        self._library_scope_dirty = False
         self._library_scanning = False
         self._library_error = ""
         self._region_error = ""
@@ -1308,9 +1349,7 @@ class RegionBrowser(QObject):
             self._library_generation += 1
             self._library_scanning = False
             self._library_settings = None
-            self._library_paths = []
-            self._library_set = set()
-            self._drop_pending_library_paths()
+            self._clear_library_paths()
             self._tree_cache.clear()
             self.index.cancel_pending(keep=self.main_win.region_scope_paths())
         self.refresh_scope()
@@ -1462,7 +1501,12 @@ class RegionBrowser(QObject):
             settings = library_settings()
             if settings != self._library_settings:
                 self._start_library_scan(settings)
-            self.model.set_scope(self._library_paths, update=rebuild)
+            # The filters of the current set do not change the library:
+            # copying the list of a large library for each one is wasted.
+            if self._library_scope_dirty:
+                self._library_scope_dirty = False
+                self.model.set_scope(self._library_scope_paths(),
+                                     update=rebuild)
         self._schedule_tree_refresh()
 
     def _start_library_scan(self, settings):
@@ -1471,9 +1515,7 @@ class RegionBrowser(QObject):
         self._library_settings = settings
         self._library_error = ""
         self._library_generation += 1
-        self._library_paths = []
-        self._library_set = set()
-        self._drop_pending_library_paths()
+        self._clear_library_paths()
         self._retire_library_scanner()
         self._library_scanning = bool(settings[0])
         if self._library_scanning:
@@ -1525,6 +1567,27 @@ class RegionBrowser(QObject):
         if not self._library_flush_timer.isActive():
             self._library_flush_timer.start()
 
+    def _clear_library_paths(self):
+        """Forget the library images found (a new walk starts)."""
+        self._library_paths = []
+        self._library_set = set()
+        self._library_stale = set()
+        self._library_scope_dirty = True
+        self._drop_pending_library_paths()
+
+    def _library_scope_paths(self):
+        """Return the library images, without those renamed away.
+
+        notify_rename leaves them in the list, so renaming many files
+        does not search the whole list once per file.
+        """
+        if self._library_stale:
+            stale = self._library_stale
+            self._library_paths = [path for path in self._library_paths
+                                   if path not in stale]
+            self._library_stale = set()
+        return self._library_paths
+
     def _drop_pending_library_paths(self):
         self._library_flush_timer.stop()
         self._library_flush_timer.setInterval(0)  # Show a new list soon.
@@ -1570,7 +1633,7 @@ class RegionBrowser(QObject):
     def _scope_paths(self):
         """Return the paths whose regions are shown or counted."""
         if not self._displayed_only:
-            return self._library_paths
+            return self._library_scope_paths()
         return self.model.scope() or self.main_win.region_scope_paths()
 
     @Slot(list)
@@ -1609,7 +1672,7 @@ class RegionBrowser(QObject):
             text = self._region_error
         elif not self._displayed_only and self._library_scanning:
             text = i18nc("@info:status", "Searching images: %1 found",
-                         len(self._library_paths))
+                         len(self._library_set))
         elif pending:
             text = i18nc("@info:status", "Reading regions: %1 of %2",
                          total - pending, total)
@@ -1673,12 +1736,17 @@ class RegionBrowser(QObject):
         """A file was moved or renamed."""
         self.index.rename(old_path, new_path)
         if old_path in self._library_set:
-            position = self._library_paths.index(old_path)
+            # The old path leaves the list on the next scope refresh (see
+            # _library_scope_paths); the order of the list does not matter.
             self._library_set.discard(old_path)
-            if new_path in self._library_set:
-                del self._library_paths[position]
-            else:
-                self._library_paths[position] = new_path
+            self._library_stale.add(old_path)
+            self._library_scope_dirty = True
+            if new_path in self._library_stale:
+                # Renamed back: its entry is still in the list.
+                self._library_stale.discard(new_path)
+                self._library_set.add(new_path)
+            elif new_path not in self._library_set:
+                self._library_paths.append(new_path)
                 self._library_set.add(new_path)
         self.schedule_scope_refresh()
 
@@ -1700,20 +1768,39 @@ class RegionBrowser(QObject):
             self.model.rebuild()
             self._update_grid()
 
-    def on_settings_changed(self):
-        """Region root tags may have changed: resolve every region again.
+    @staticmethod
+    def _region_roots_settings():
+        return tuple(map(APP_CONFIG.get, REGION_ROOT_TAG_KEYS))
 
-        The library folders (or the active library scope) may have changed
-        too: they are listed again, before the rows are rebuilt, so the
-        rows of the previous library are not built again for nothing.
+    def _region_size_hint(self):
+        delegate = self.view.itemDelegate()
+        return delegate.sizeHint(None, None) if delegate is not None else None
+
+    def on_settings_changed(self):
+        """Follow the settings that change the regions shown.
+
+        When the region root tags change, every region is resolved again.
+        When the library folders (or the active library scope) change, they
+        are listed again before the rows are rebuilt, so the rows of the
+        previous library are not built again for nothing. Other settings
+        rebuild nothing: in a large library a rebuild takes seconds.
         """
-        self._tree_cache.clear()
+        roots = self._region_roots_settings()
+        roots_changed = roots != self._settings_roots
+        self._settings_roots = roots
+        if roots_changed:
+            self._tree_cache.clear()
+        library_changed = False
         if not self._displayed_only:
-            self.refresh_scope(rebuild=False)
+            library_changed = library_settings() != self._library_settings
+            self.refresh_scope(rebuild=not library_changed)
         if self._active:
-            self.model.rebuild()
-            self._update_grid()
-        if self._tree_active:
+            if roots_changed or library_changed:
+                self.model.rebuild()
+                self._update_grid()
+            elif self._region_size_hint() != self._grid_hint:
+                self._update_grid()  # The thumbnail size or text changed.
+        if self._tree_active and roots_changed:
             self._schedule_tree_refresh()
 
     def on_background_changed(self):
@@ -1748,6 +1835,7 @@ class RegionBrowser(QObject):
 
     def _update_grid(self):
         delegate = self.view.itemDelegate()
+        self._grid_hint = self._region_size_hint()
         grouped = self.model.is_grouped()
         self.view.setUniformItemSizes(not grouped)
         if grouped or delegate is None:

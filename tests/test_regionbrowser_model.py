@@ -342,3 +342,74 @@ def test_many_files_are_merged_like_a_rebuild(qapp, selection, sort_mode):
     expected.set_scope(paths[:50])
     expected.rebuild()
     assert _model_state(model) == _model_state(expected)
+
+
+def test_selection_changes_reuse_the_resolved_tags(qapp, library, monkeypatch):
+    """Each click in the tag tree used to resolve every region again."""
+    calls = []
+    original = regionutils.resolve_region_tag
+
+    def counting(*args, **kwargs):
+        calls.append(args[0])
+        return original(*args, **kwargs)
+    monkeypatch.setattr(regionutils, "resolve_region_tag", counting)
+    model = make_model(library)
+    model.set_selection(RegionSelection("Face", "Person/Family/Joe"))
+    resolved = len(calls)
+    assert resolved == 5  # Every region once.
+    model.set_selection(RegionSelection("Face", "Person/Ann"))
+    model.set_selection(RegionSelection("Pet"))
+    assert len(calls) == resolved
+    assert rows(model) == [("H", "Pets/Rex (1)"), ("a.jpg", "Rex")]
+    # New tags of a file resolve its regions again.
+    library.items["/p/a.jpg"] = (1.0, ["Person/Family/Joe", "Pets/Max"], 0)
+    model.reconcile(["/p/a.jpg"])
+    assert len(calls) == resolved + 2
+
+
+def test_resolved_tags_cache_follows_the_root_settings(qapp, monkeypatch):
+    """A tag rename can change the roots without clearing the cache."""
+    from bagheeraview.core import constants
+
+    monkeypatch.setattr(regionutils, "get_region_roots",
+                        constants.get_region_roots)
+    config = {"person_tags": "Person"}
+    file_regions = FileRegions("/p/a.jpg", 1, 1, 0.0,
+                               regions_from_dicts([region("Joe", 0.2)]))
+    tags = ["Friends/Joe", "Person/Joe"]
+    cache = {}
+    assert regionutils.resolved_region_tags(
+        "/p/a.jpg", file_regions, tags, cache, config) == (
+            ("Face", "Person/Joe"),)
+    config["person_tags"] = "Friends"
+    assert regionutils.resolved_region_tags(
+        "/p/a.jpg", file_regions, tags, cache, config) == (
+            ("Face", "Friends/Joe"),)
+
+
+@pytest.mark.parametrize("sort_mode", ["name_asc", "date_desc"])
+def test_many_changed_files_move_between_groups_like_a_rebuild(qapp,
+                                                               sort_mode):
+    """Files of a bulk update can change group, leave one or open one."""
+    lib = _big_library(1000)
+    paths = list(lib.items)
+    model = RegionListModel(lib.regions.get, lib.key)
+    model.set_item_provider(lib.items.get)
+    model.set_sort_mode(sort_mode)
+    model.set_scope(paths)
+    model.set_selection(RegionSelection("Face"))
+    assert model.is_grouped()
+    changed = paths[::2]
+    for path in changed:
+        mtime, tags, rating = lib.items[path]
+        # Each region now resolves to a tag of a new group.
+        lib.items[path] = (mtime, [f"Person/New/{tag.rsplit('/', 1)[-1]}"
+                                   for tag in tags], rating)
+    model.reconcile(changed)
+
+    expected = RegionListModel(lib.regions.get, lib.key)
+    expected.set_item_provider(lib.items.get)
+    expected.set_sort_mode(sort_mode)
+    expected.set_scope(paths)
+    expected.set_selection(RegionSelection("Face"))
+    assert _model_state(model) == _model_state(expected)

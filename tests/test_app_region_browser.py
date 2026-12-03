@@ -601,6 +601,30 @@ def test_library_batches_are_added_to_the_model_together(window, monkeypatch):
     assert added == [["/l/a.jpg", "/l/b.jpg", "/l/c.jpg"]]
 
 
+
+def test_library_renames_do_not_search_the_list(window, monkeypatch):
+    """Each rename used to look up its path in the whole library list."""
+    browser = window.region_browser
+    browser._displayed_only = False
+    monkeypatch.setattr(browser.model, "extend_scope", lambda paths: None)
+    monkeypatch.setattr(browser.index, "ensure", lambda *args, **kwargs: None)
+    monkeypatch.setattr(browser.index, "rename", lambda old, new: None)
+    browser._on_library_paths(["/l/a.jpg", "/l/b.jpg", "/l/c.jpg"],
+                              browser._library_generation)
+
+    class NoIndex(list):
+        def index(self, *args):
+            raise AssertionError("linear search")
+    browser._library_paths = NoIndex(browser._library_paths)
+
+    browser.notify_rename("/l/a.jpg", "/l/z.jpg")  # Renamed.
+    browser.notify_rename("/l/b.jpg", "/l/c.jpg")  # Over another image.
+    browser.notify_rename("/l/z.jpg", "/l/a.jpg")  # Renamed back.
+    browser.notify_rename("/elsewhere.jpg", "/l/x.jpg")  # Not in the library.
+    assert sorted(browser._library_scope_paths()) == ["/l/a.jpg", "/l/c.jpg"]
+    assert browser._library_set == {"/l/a.jpg", "/l/c.jpg"}
+    assert browser._scope_paths() == browser._library_scope_paths()
+
 def test_region_view_lays_out_in_batches_without_reading_each_row(
         window, monkeypatch):
     """Grouped views size every row: tens of thousands took seconds."""
@@ -619,3 +643,58 @@ def test_region_view_lays_out_in_batches_without_reading_each_row(
     size = delegate.sizeHint(None, model.index(0, 0))
     assert size.height() == delegate.HEADER_HEIGHT
     assert reads == []
+
+
+def test_settings_rebuild_the_rows_only_when_the_regions_change(
+        window, monkeypatch):
+    """Every accepted settings dialog used to rebuild every row."""
+    from bagheeraview.core.constants import APP_CONFIG
+
+    browser = window.region_browser
+    browser._active = True
+    rebuilds, layouts = [], []
+    monkeypatch.setattr(browser.model, "rebuild", lambda: rebuilds.append(1))
+    monkeypatch.setattr(browser.view, "doItemsLayout",
+                        lambda: layouts.append(1))
+    browser._update_grid()
+    layouts.clear()
+
+    browser.on_settings_changed()  # Nothing of the regions changed.
+    assert rebuilds == [] and layouts == []
+
+    monkeypatch.setitem(APP_CONFIG, "person_tags", "People")
+    browser.on_settings_changed()
+    assert rebuilds == [1] and layouts == [1]
+
+    # A new thumbnail size only lays the rows out again.
+    monkeypatch.setattr(browser, "_region_size_hint", lambda: "bigger")
+    browser.on_settings_changed()
+    assert rebuilds == [1] and layouts == [1, 1]
+
+
+def test_filter_changes_do_not_copy_the_library_scope(window, monkeypatch):
+    """The filters of the current set do not change the library."""
+    from bagheeraview.core import regionbrowser
+
+    browser = window.region_browser
+    browser._displayed_only = False
+    browser._active = True
+    settings = ((os.sep + "l",), (), False, False)
+    monkeypatch.setattr(regionbrowser, "library_settings", lambda: settings)
+    monkeypatch.setattr(browser, "_start_library_scan",
+                        lambda new: setattr(browser, "_library_settings", new)
+                        or browser._clear_library_paths())
+    monkeypatch.setattr(browser.index, "rename", lambda old, new: None)
+    scopes = []
+    monkeypatch.setattr(browser.model, "set_scope",
+                        lambda paths, update=True: scopes.append(list(paths)))
+
+    browser.refresh_scope()  # A new library: the model scope is emptied.
+    assert scopes == [[]]
+    browser._library_paths = ["/l/a.jpg"]
+    browser._library_set = {"/l/a.jpg"}
+    browser.refresh_scope()  # A filter of the current set changed.
+    assert scopes == [[]]
+    browser.notify_rename("/l/a.jpg", "/l/b.jpg")
+    browser.refresh_scope()
+    assert scopes == [[], ["/l/b.jpg"]]

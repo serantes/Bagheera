@@ -304,6 +304,47 @@ def test_scope_chosen_later_is_saved(saved_config, monkeypatch):
     assert saved_config()["library_scope"] == "trips"
 
 
+
+def _accept_renamed(qapp, monkeypatch, old, new):
+    """Rename a scope in the settings dialog and accept it."""
+    monkeypatch.setattr(settings, "save_app_config", lambda: None)
+    monkeypatch.setattr(SettingsDialog, "update_duplicate_scan_count",
+                        lambda self: None)
+    dlg = SettingsDialog()
+    try:
+        _select(dlg, old)
+        monkeypatch.setattr(settings.QInputDialog, "getText",
+                            lambda *args: (new, True))
+        dlg.rename_library_scope()
+        dlg.accept()
+    finally:
+        dlg.count_update_timer.stop()
+        dlg.close()
+
+
+def test_renaming_the_library_option_scope_is_not_saved(
+        qapp, saved_config, monkeypatch):
+    APP_CONFIG["library_scopes"] = {"trips": {"whitelist": "/t"},
+                                    "Family": {"whitelist": "/f"}}
+    APP_CONFIG["library_scope"] = "Family"
+    app._apply_library_option("trips")
+    _accept_renamed(qapp, monkeypatch, "trips", "Holidays")
+    assert active_scope() == "Holidays"
+    assert saved_config()["library_scope"] == "Family"
+
+
+def test_renaming_the_saved_scope_keeps_it_saved(
+        qapp, saved_config, monkeypatch):
+    APP_CONFIG["library_scopes"] = {"trips": {"whitelist": "/t"},
+                                    "Family": {"whitelist": "/f"}}
+    APP_CONFIG["library_scope"] = "Family"
+    app._apply_library_option("trips")
+    # The saved scope is renamed twice; the one of the option stays active.
+    _accept_renamed(qapp, monkeypatch, "Family", "Kin")
+    _accept_renamed(qapp, monkeypatch, "Kin", "Relatives")
+    APP_CONFIG["library_scope"] = "trips"
+    assert saved_config()["library_scope"] == "Relatives"
+
 # --- Visible tags of the scopes ---
 
 def test_visible_tag_filters_follow_the_mode_of_the_active_scope():

@@ -142,6 +142,25 @@ def clear_session_value(key):
     _SESSION_VALUES.pop(key, None)
 
 
+def rename_session_value(key, old, new):
+    """Follow the rename of a value of a key set with set_session_value.
+
+    Both the session value and the saved one may name the renamed thing
+    (e.g. a library scope): each one that does takes the new name, so the
+    session value is still not saved and the saved one is kept.
+
+    Args:
+        key (str): Configuration key.
+        old: Previous value.
+        new: New value.
+    """
+    if key not in _SESSION_VALUES or old == new:
+        return
+    session, saved = _SESSION_VALUES[key]
+    _SESSION_VALUES[key] = (new if session == old else session,
+                            new if saved == old else saved)
+
+
 def save_app_config():
     """Saves the main application configuration to the JSON file."""
     try:
@@ -252,6 +271,11 @@ def find_duplicate_region_root(values):
     return None
 
 
+# Roots of each region type by the values of the settings (see
+# get_region_roots).
+_REGION_ROOTS_CACHE = {}
+
+
 def get_region_roots(config_key, config=None):
     """Return the effective root tags of a region type.
 
@@ -259,6 +283,24 @@ def get_region_roots(config_key, config=None):
     owned by a type listed earlier in ``REGION_TAG_TYPES`` are skipped.
     """
     config = APP_CONFIG if config is None else config
+    # Resolving each region asks for the roots: parse the settings once
+    # for each value they take.
+    try:
+        cache_key = (config_key,
+                     tuple(config.get(key, "") for key in REGION_ROOT_TAG_KEYS))
+        roots = _REGION_ROOTS_CACHE.get(cache_key)
+    except TypeError:  # Values that cannot be hashed are not cached.
+        return _region_roots(config_key, config)
+    if roots is None:
+        if len(_REGION_ROOTS_CACHE) >= 64:
+            _REGION_ROOTS_CACHE.clear()
+        roots = _REGION_ROOTS_CACHE[cache_key] = tuple(
+            _region_roots(config_key, config))
+    return list(roots)
+
+
+
+def _region_roots(config_key, config):
     owned = set()
     for key, default in REGION_TAG_TYPES:
         roots = [root for root in
