@@ -66,7 +66,8 @@ from .regionindex import RegionIndex, RegionLibraryScanner
 from .regionutils import (
     RegionSelection, clamp_region_geometry, normalize_region_type,
     region_display_name, region_geom_key, region_tag_tree,
-    region_type_for_tag, region_type_label, resolve_region_tag)
+    region_type_for_tag, region_type_label, resolve_region_tag,
+    resolved_region_tags)
 from .utils import stop_thread
 from .xmpmanager import XmpManager
 
@@ -165,6 +166,7 @@ class RegionListModel(QAbstractListModel):
         self._regions_provider = regions_provider
         self._crop_key_provider = crop_key_provider
         self._item_provider = lambda _path: None
+        self._resolve_cache = {}
         self._rows = []
         self._sort_keys = []
         self._by_path = {}  # path -> list of region rows
@@ -181,6 +183,15 @@ class RegionListModel(QAbstractListModel):
     def set_item_provider(self, provider):
         """Set the callable returning ``(mtime, tags, rating)`` of a path."""
         self._item_provider = provider
+
+    def set_resolve_cache(self, cache):
+        """Share the resolved tags of the files (see resolved_region_tags).
+
+        Changing the selection then only matches the regions again, and
+        the tag tree and the rows resolve each file once. The cache must
+        be cleared when the region root tags change.
+        """
+        self._resolve_cache = cache
 
     def selection(self):
         """Return the current RegionSelection (or None)."""
@@ -277,13 +288,13 @@ class RegionListModel(QAbstractListModel):
         if not file_regions or not file_regions.regions:
             return []
         mtime, tags, rating = item
-        matches = []
-        for region in file_regions.regions:
-            tag = resolve_region_tag(region.name, region.type, tags)
-            if self._selection.matches(region.type, tag):
-                matches.append((path, file_regions, region, tag, mtime,
-                                rating or 0))
-        return matches
+        resolved = resolved_region_tags(path, file_regions, tags,
+                                        self._resolve_cache)
+        matches = self._selection.matches
+        return [(path, file_regions, region, tag, mtime, rating or 0)
+                for region, (region_type, tag) in zip(file_regions.regions,
+                                                      resolved)
+                if matches(region_type, tag)]
 
     def _row_from_match(self, match):
         path, file_regions, region, tag, mtime, rating = match
@@ -1205,10 +1216,12 @@ class RegionBrowser(QObject):
         # folder on a slow mount can take minutes to list).
         self._retired_scanners = set()
         self._library_settings = None  # Settings of the last scan.
-        # Resolved tags per file for the tree (see region_tag_tree), and
-        # the shortest time between two tree refreshes, which grows with
-        # the time a refresh takes (large libraries).
+        # Resolved tags per file for the tree and the rows (see
+        # resolved_region_tags), and the shortest time between two tree
+        # refreshes, which grows with the time a refresh takes (large
+        # libraries).
         self._tree_cache = {}
+        self.model.set_resolve_cache(self._tree_cache)
         self._tree_min_interval_ms = 0
         self._library_generation = 0
         # Library images found by the walk (in the order found), the same
