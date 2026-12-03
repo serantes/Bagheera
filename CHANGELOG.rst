@@ -55,7 +55,11 @@ Unreleased
   for SQLite locks; interrupted cache writes are rolled back.
   Abandoned filesystem calls and library walks are bounded; when the
   limit is reached, background tasks wait for a free slot and can still be
-  cancelled, instead of failing.
+  cancelled, instead of failing. These stoppable calls reuse their threads,
+  and scans open the images ahead of their workers, so scans of cached
+  thumbnails are as fast as before and the viewer does not use more memory.
+  Stepping through images with the filmstrip no longer starts a thread for
+  every step, nor looks again for thumbnails not generated yet.
 - Closing windows and dialogs, cancelling duplicate detection and quitting
   no longer wait indefinitely for background threads. A thread that does not
   stop within two seconds finishes on its own. If threads are still running
