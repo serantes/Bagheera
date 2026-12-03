@@ -5,6 +5,14 @@ Changelog
 Unreleased
 ==========
 
+- Library scopes: besides the full library, the Duplicates settings can
+  keep named scopes, each one with its own whitelist and blacklist. The
+  active scope replaces the full library in duplicate detection, region
+  scans, the region browser and similar image searches, so the work can be
+  limited to a part of the images. The new "Library Scope" submenu of the
+  main menu switches scopes at once, without restarting; work already
+  running keeps the library it started with. The caches are shared by all
+  the scopes.
 - New ``--config-dir`` and ``--data-dir`` options, and the matching
   ``BAGHEERA_CONFIG_DIR`` and ``BAGHEERA_DATA_DIR`` environment variables,
   choose the folders of the configuration and of the caches and data, so

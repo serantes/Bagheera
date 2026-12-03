@@ -121,7 +121,9 @@ from .metadatamanager import (
 from .filesystemwatcher import FileSystemWatcher
 from .section_scrubber import SectionScrubber, build_sections
 from ..paths import extract_dir_options
-from .imagelibrary import library_settings
+from .imagelibrary import (
+    FULL_LIBRARY, active_scope, library_settings, scope_names,
+    set_active_scope)
 from .utils import (
     SHUTDOWN_WAIT_MS, application_exit, cancel_deferred_starts,
     lingering_threads, request_forced_exit, run_when_few_lingering,
@@ -3208,6 +3210,8 @@ class MainWindow(QMainWindow):
 
         menu.addSeparator()
 
+        self._add_library_scope_menu(menu)
+
         duplicates_menu = menu.addMenu(
             QIcon.fromTheme("edit-find-replace"), i18nc("@title:menu", "Duplicates"))
         duplicates_menu.setEnabled(HAVE_IMAGEHASH)
@@ -3310,6 +3314,51 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self.show_about_dialog)
 
         menu.exec(self.menu_btn.mapToGlobal(QPoint(0, self.menu_btn.height())))
+
+    def _add_library_scope_menu(self, menu):
+        """Add the submenu that chooses the active library scope."""
+        scope_menu = menu.addMenu(QIcon.fromTheme("folder-pictures"),
+                                  i18nc("@title:menu", "Library Scope"))
+        group = QActionGroup(scope_menu)
+        group.setExclusive(True)
+        current = active_scope()
+        entries = [(FULL_LIBRARY,
+                    i18nc("@item:inmenu library scope", "Full library"))]
+        entries += [(name, name.replace("&", "&&")) for name in scope_names()]
+        for name, text in entries:
+            action = scope_menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.triggered.connect(
+                lambda _checked=False, name=name: self.set_library_scope(name))
+            group.addAction(action)
+        scope_menu.addSeparator()
+        edit_action = scope_menu.addAction(
+            QIcon.fromTheme("configure"),
+            i18nc("@action:inmenu", "Edit Library Scopes..."))
+        edit_action.triggered.connect(self.show_settings_dialog)
+
+    def set_library_scope(self, name):
+        """Make a library scope the active one and follow it.
+
+        The work already running keeps the library it started with.
+        """
+        if name == active_scope():
+            return
+        set_active_scope(name)
+        save_app_config()
+        _notify_region_browser(self, "on_settings_changed")
+        self._library_changed()
+        label = name or i18nc("@item:inmenu library scope", "Full library")
+        status_lbl = getattr(self, "status_lbl", None)
+        if status_lbl is not None:
+            status_lbl.setText(i18nc("@info:status", "Library scope: %1", label))
+
+    def _library_changed(self):
+        """List the library again where it is shown."""
+        dialog = getattr(self, "batch_regions_dialog", None)
+        if dialog is not None and dialog.isVisible():
+            dialog.update_paths()
 
     def show_batch_regions(self):
         if self.batch_regions_dialog is None:
@@ -3599,6 +3648,7 @@ class MainWindow(QMainWindow):
             if region_thumbnail_margin() != old_region_margin:
                 _notify_region_browser(self, "on_margin_changed")
             _notify_region_browser(self, "on_settings_changed")
+            self._library_changed()
 
     def open_sidebar_tab(self, widget):
         """Show the dock and select a tab, including nested Metadata/Browse tabs."""

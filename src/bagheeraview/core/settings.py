@@ -49,7 +49,10 @@ from .constants import (
 )
 from .i18n import i18nc
 from .utils import stop_thread
-from .imagelibrary import iter_library_images_background
+from .imagelibrary import (
+    FULL_LIBRARY, active_scope, iter_library_images_background,
+    parse_folder_list, scope_lists, scope_names, set_active_scope,
+    set_scopes)
 from .modeldownload import (
     ModelOperationCancelled, download_model, model_is_valid_cancellable)
 
@@ -702,6 +705,52 @@ class SettingsDialog(QDialog):
             h_layout.addLayout(btn_vbox)
             v_layout.addLayout(h_layout)
             return container, lst, add_btn, rem_btn
+
+        # Library scope: the lists below belong to the selected scope, which
+        # becomes the active one when the dialog is accepted.
+        scope_layout = QHBoxLayout()
+        scope_label = QLabel(i18nc("@label:listbox", "Library scope:"))
+        self.library_scope_combo = QComboBox()
+        self.library_scope_combo.setSizeAdjustPolicy(
+            QComboBox.AdjustToContents)
+        scope_tooltip = i18nc(
+            "@info:tooltip",
+            "Folders that form the library used by duplicate detection, region "
+            "scans, the region browser and similar image searches. A scope "
+            "limits them to a part of your images; the selected scope becomes "
+            "the active one.")
+        scope_label.setToolTip(scope_tooltip)
+        self.library_scope_combo.setToolTip(scope_tooltip)
+        scope_add = QPushButton()
+        scope_add.setIcon(QIcon.fromTheme("list-add"))
+        scope_add.setToolTip(i18nc("@info:tooltip", "New library scope"))
+        self.library_scope_rename_btn = QPushButton()
+        self.library_scope_rename_btn.setIcon(QIcon.fromTheme("edit-rename"))
+        self.library_scope_rename_btn.setToolTip(
+            i18nc("@info:tooltip", "Rename library scope"))
+        self.library_scope_remove_btn = QPushButton()
+        self.library_scope_remove_btn.setIcon(QIcon.fromTheme("list-remove"))
+        self.library_scope_remove_btn.setToolTip(
+            i18nc("@info:tooltip", "Delete library scope"))
+        for button in (scope_add, self.library_scope_rename_btn,
+                       self.library_scope_remove_btn):
+            button.setFixedWidth(30)
+        scope_layout.addWidget(scope_label)
+        scope_layout.addWidget(self.library_scope_combo)
+        scope_layout.addWidget(scope_add)
+        scope_layout.addWidget(self.library_scope_rename_btn)
+        scope_layout.addWidget(self.library_scope_remove_btn)
+        scope_layout.addStretch()
+        duplicates_layout.addLayout(scope_layout)
+        self._scope_lists = {}
+        self._editing_scope = FULL_LIBRARY
+        self.library_scope_combo.currentIndexChanged.connect(
+            self._on_library_scope_changed)
+        scope_add.clicked.connect(self.add_library_scope)
+        self.library_scope_rename_btn.clicked.connect(
+            self.rename_library_scope)
+        self.library_scope_remove_btn.clicked.connect(
+            self.remove_library_scope)
 
         # Whitelist
         wl_cont, self.duplicate_whitelist_list, wl_add, wl_rem = create_path_list_ui(
@@ -1445,14 +1494,13 @@ class SettingsDialog(QDialog):
         self.duplicate_transitive_ignore_checkbox.setChecked(
             APP_CONFIG.get("duplicate_transitive_ignore", True))
 
-        duplicate_whitelist = APP_CONFIG.get(
-            "duplicate_whitelist", SCANNER_SETTINGS_DEFAULTS["duplicate_whitelist"])
-        for p in [x.strip() for x in duplicate_whitelist.split(",") if x.strip()]:
-            self._add_path_to_list(self.duplicate_whitelist_list, p)
-        duplicate_blacklist = APP_CONFIG.get(
-            "duplicate_blacklist", SCANNER_SETTINGS_DEFAULTS["duplicate_blacklist"])
-        for p in [x.strip() for x in duplicate_blacklist.split(",") if x.strip()]:
-            self._add_path_to_list(self.duplicate_blacklist_list, p)
+        self._scope_lists = {
+            name: tuple(list(parse_folder_list(value))
+                        for value in scope_lists(name))
+            for name in (FULL_LIBRARY, *scope_names())}
+        self._editing_scope = active_scope()
+        self._fill_library_scope_combo(self._editing_scope)
+        self._show_scope_lists(self._editing_scope)
 
         self.scan_max_level_spin.setValue(scan_max_level)
         self.scan_batch_size_spin.setValue(scan_batch_size)
@@ -1954,12 +2002,9 @@ class SettingsDialog(QDialog):
             self.duplicate_confirm_delete_checkbox.isChecked()
         APP_CONFIG["duplicate_transitive_ignore"] = \
             self.duplicate_transitive_ignore_checkbox.isChecked()
-        wl_paths = [self.duplicate_whitelist_list.item(i).text()
-                    for i in range(self.duplicate_whitelist_list.count())]
-        APP_CONFIG["duplicate_whitelist"] = ",".join(wl_paths)
-        bl_paths = [self.duplicate_blacklist_list.item(i).text()
-                    for i in range(self.duplicate_blacklist_list.count())]
-        APP_CONFIG["duplicate_blacklist"] = ",".join(bl_paths)
+        self._store_scope_lists()
+        set_scopes(self._scope_lists)
+        set_active_scope(self._editing_scope)
 
         qt_tags = [
             self.quick_tags_list.item(i).text()
@@ -2182,6 +2227,107 @@ class SettingsDialog(QDialog):
             item.setToolTip(
                 i18nc("@info:tooltip", "Warning: Path not found or is not a directory: %1", path))
         list_widget.addItem(item)
+
+    @staticmethod
+    def _list_paths(list_widget):
+        return [list_widget.item(i).text() for i in range(list_widget.count())]
+
+    def _store_scope_lists(self):
+        """Keep the lists shown for the scope being edited."""
+        self._scope_lists[self._editing_scope] = (
+            self._list_paths(self.duplicate_whitelist_list),
+            self._list_paths(self.duplicate_blacklist_list))
+
+    def _show_scope_lists(self, name):
+        """Show the lists of a scope and edit them from now on."""
+        self._editing_scope = name
+        whitelist, blacklist = self._scope_lists.get(name, ([], []))
+        for list_widget, paths in ((self.duplicate_whitelist_list, whitelist),
+                                   (self.duplicate_blacklist_list, blacklist)):
+            list_widget.clear()
+            for path in paths:
+                self._add_path_to_list(list_widget, path)
+        is_scope = name != FULL_LIBRARY
+        self.library_scope_rename_btn.setEnabled(is_scope)
+        self.library_scope_remove_btn.setEnabled(is_scope)
+        self.count_update_timer.start()
+
+    def _fill_library_scope_combo(self, selected):
+        combo = self.library_scope_combo
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(i18nc("@item:inlistbox library scope", "Full library"),
+                      FULL_LIBRARY)
+        names = sorted((name for name in self._scope_lists
+                        if name != FULL_LIBRARY),
+                       key=lambda name: (name.casefold(), name))
+        for name in names:
+            combo.addItem(name, name)
+        combo.setCurrentIndex(max(0, combo.findData(selected)))
+        combo.blockSignals(False)
+
+    def _on_library_scope_changed(self, index):
+        name = self.library_scope_combo.itemData(index)
+        if name is None or name == self._editing_scope:
+            return
+        self._store_scope_lists()
+        self._show_scope_lists(name)
+
+    def _ask_library_scope_name(self, title, current=""):
+        """Ask for a new scope name; return it, or None when cancelled."""
+        while True:
+            name, ok = QInputDialog.getText(
+                self, title, i18nc("@label:textbox", "Name:"),
+                QLineEdit.Normal, current)
+            name = name.strip() if ok else ""
+            if not name or name == current:
+                return None
+            if name not in self._scope_lists:
+                return name
+            QMessageBox.warning(
+                self, title,
+                i18nc("@info", "A library scope named \"%1\" already exists.",
+                      name))
+            current = name
+
+    def add_library_scope(self):
+        """Create a scope starting with the lists shown."""
+        name = self._ask_library_scope_name(
+            i18nc("@title:window", "New Library Scope"))
+        if name is None:
+            return
+        self._store_scope_lists()
+        self._scope_lists[name] = tuple(
+            list(paths) for paths in self._scope_lists[self._editing_scope])
+        self._fill_library_scope_combo(name)
+        self._show_scope_lists(name)
+
+    def rename_library_scope(self):
+        old = self._editing_scope
+        if old == FULL_LIBRARY:
+            return
+        name = self._ask_library_scope_name(
+            i18nc("@title:window", "Rename Library Scope"), old)
+        if name is None:
+            return
+        self._store_scope_lists()
+        self._scope_lists[name] = self._scope_lists.pop(old)
+        self._editing_scope = name
+        self._fill_library_scope_combo(name)
+
+    def remove_library_scope(self):
+        name = self._editing_scope
+        if name == FULL_LIBRARY:
+            return
+        answer = QMessageBox.question(
+            self, i18nc("@title:window", "Delete Library Scope"),
+            i18nc("@info", "Delete the library scope \"%1\"? Its folders "
+                  "are not changed.", name))
+        if answer != QMessageBox.Yes:
+            return
+        del self._scope_lists[name]
+        self._fill_library_scope_combo(FULL_LIBRARY)
+        self._show_scope_lists(FULL_LIBRARY)
 
     def add_whitelist_path(self):
         """Opens a directory dialog to add a folder to the whitelist."""

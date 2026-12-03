@@ -19,8 +19,21 @@ scanner settings include them. Whitelisted folders are walked even if they
 are hidden (they were chosen explicitly); whitelisted image files follow the
 hidden file setting.
 
+Library scopes: besides the full library (the "duplicate_whitelist" and
+"duplicate_blacklist" settings), the configuration can hold named scopes,
+each one with its own whitelist and blacklist ("library_scopes"). The
+active one ("library_scope") replaces the full library in every feature,
+so the work can be limited to a part of the images without walking or
+indexing the rest. The caches are kept by path, so they are shared by all
+the scopes. The hidden folder and file settings are common to all of them.
+
 Functions:
     parse_folder_list: Entries of a comma separated folder list.
+    scope_names: Names of the library scopes.
+    active_scope: Name of the active scope.
+    scope_lists: Whitelist and blacklist of a scope.
+    set_active_scope: Choose the active scope.
+    set_scopes: Replace the scopes and their lists.
     library_settings: Lists and hidden settings of the configuration.
     is_path_allowed: Whether the lists include a path.
     iter_library_images: Image paths of the library.
@@ -65,8 +78,114 @@ def parse_folder_list(value):
                                if part and part.strip()))
 
 
+#: Name of the full library: the lists of the duplicate detection settings.
+FULL_LIBRARY = ""
+
+_SCOPES_KEY = "library_scopes"
+_ACTIVE_SCOPE_KEY = "library_scope"
+
+
+def _scopes(config):
+    scopes = config.get(_SCOPES_KEY)
+    return scopes if isinstance(scopes, dict) else {}
+
+
+def scope_names(config=None):
+    """Return the names of the library scopes, sorted without case.
+
+    Args:
+        config (dict | None): Configuration (APP_CONFIG by default).
+
+    Returns:
+        list[str]: The names; the full library is not included.
+    """
+    config = APP_CONFIG if config is None else config
+    return sorted((name for name in _scopes(config) if name),
+                  key=lambda name: (name.casefold(), name))
+
+
+def active_scope(config=None):
+    """Return the name of the active scope.
+
+    Args:
+        config (dict | None): Configuration (APP_CONFIG by default).
+
+    Returns:
+        str: The name, or FULL_LIBRARY when no existing scope is active.
+    """
+    config = APP_CONFIG if config is None else config
+    name = config.get(_ACTIVE_SCOPE_KEY) or FULL_LIBRARY
+    return name if name in _scopes(config) else FULL_LIBRARY
+
+
+def scope_lists(name, config=None):
+    """Return the whitelist and blacklist of a scope, as stored.
+
+    Args:
+        name (str): Scope name, or FULL_LIBRARY.
+        config (dict | None): Configuration (APP_CONFIG by default).
+
+    Returns:
+        tuple[str, str]: The comma separated whitelist and blacklist. An
+        unknown scope has empty lists.
+    """
+    config = APP_CONFIG if config is None else config
+    if name == FULL_LIBRARY:
+        source = {"whitelist": config.get(
+                      "duplicate_whitelist",
+                      SCANNER_SETTINGS_DEFAULTS["duplicate_whitelist"]),
+                  "blacklist": config.get(
+                      "duplicate_blacklist",
+                      SCANNER_SETTINGS_DEFAULTS["duplicate_blacklist"])}
+    else:
+        source = _scopes(config).get(name)
+        source = source if isinstance(source, dict) else {}
+    return (source.get("whitelist") or "", source.get("blacklist") or "")
+
+
+def set_active_scope(name, config=None):
+    """Make a scope the active one; an unknown name selects the full library.
+
+    Args:
+        name (str): Scope name, or FULL_LIBRARY.
+        config (dict | None): Configuration (APP_CONFIG by default).
+    """
+    config = APP_CONFIG if config is None else config
+    config[_ACTIVE_SCOPE_KEY] = name if name in _scopes(config) \
+        else FULL_LIBRARY
+
+
+def set_scopes(lists, config=None):
+    """Replace the library scopes and the lists of the full library.
+
+    Args:
+        lists (dict[str, tuple]): Whitelist and blacklist of each scope by
+            name, as iterables of folders or comma separated strings. The
+            FULL_LIBRARY entry, if present, sets the lists of the full
+            library; scopes that are not given are removed.
+        config (dict | None): Configuration (APP_CONFIG by default).
+    """
+    config = APP_CONFIG if config is None else config
+
+    def joined(value):
+        return ",".join(parse_folder_list(value))
+
+    scopes = {}
+    for name, (whitelist, blacklist) in lists.items():
+        if name == FULL_LIBRARY:
+            config["duplicate_whitelist"] = joined(whitelist)
+            config["duplicate_blacklist"] = joined(blacklist)
+        else:
+            scopes[name] = {"whitelist": joined(whitelist),
+                            "blacklist": joined(blacklist)}
+    config[_SCOPES_KEY] = scopes
+    set_active_scope(config.get(_ACTIVE_SCOPE_KEY) or FULL_LIBRARY, config)
+
+
 def library_settings(config=None):
     """Return the settings that decide which images form the library.
+
+    The lists are those of the active scope (see active_scope).
 
     Args:
         config (dict | None): Configuration (APP_CONFIG by default).
@@ -77,8 +196,9 @@ def library_settings(config=None):
         Two results can be compared to know whether the library changed.
     """
     config = APP_CONFIG if config is None else config
-    return (parse_folder_list(config.get("duplicate_whitelist", "")),
-            parse_folder_list(config.get("duplicate_blacklist", "")),
+    whitelist, blacklist = scope_lists(active_scope(config), config)
+    return (parse_folder_list(whitelist),
+            parse_folder_list(blacklist),
             bool(config.get("scan_hidden_dirs",
                             SCANNER_SETTINGS_DEFAULTS["scan_hidden_dirs"])),
             bool(config.get("scan_hidden_files",
