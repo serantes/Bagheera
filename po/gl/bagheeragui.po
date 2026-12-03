@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeragui\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-01 18:15+0100\n"
+"POT-Creation-Date: 2026-12-03 08:19+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -171,9 +171,9 @@ msgstr "Directorio:"
 #: src/bagheeragui/gui/app.py:475 src/bagheeragui/gui/app.py:548
 #: src/bagheeragui/gui/app.py:555 src/bagheeragui/gui/app.py:560
 #: src/bagheeragui/gui/app.py:1019 src/bagheeragui/gui/app.py:1024
-#: src/bagheeragui/gui/app.py:1026 src/bagheeragui/gui/app.py:1080
-#: src/bagheeragui/gui/app.py:1088 src/bagheeragui/gui/app.py:1110
-#: src/bagheeragui/gui/app.py:1264
+#: src/bagheeragui/gui/app.py:1026 src/bagheeragui/gui/app.py:1090
+#: src/bagheeragui/gui/app.py:1098 src/bagheeragui/gui/app.py:1120
+#: src/bagheeragui/gui/app.py:1274
 msgctxt "@item:inlistbox"
 msgid "Any"
 msgstr "Calquera"
@@ -337,7 +337,7 @@ msgctxt "@title:column"
 msgid "Type"
 msgstr "Tipo"
 
-#: src/bagheeragui/gui/app.py:681 src/bagheeragui/gui/app.py:1474
+#: src/bagheeragui/gui/app.py:681 src/bagheeragui/gui/app.py:1484
 msgctxt "@info:status"
 msgid "Ready"
 msgstr "Listo"
@@ -494,42 +494,42 @@ msgctxt "@info:status"
 msgid "Searching..."
 msgstr "Buscando ..."
 
-#: src/bagheeragui/gui/app.py:1309
+#: src/bagheeragui/gui/app.py:1319
 msgctxt "@title:window"
 msgid "Clear History"
 msgstr "Limpar historial"
 
-#: src/bagheeragui/gui/app.py:1310
+#: src/bagheeragui/gui/app.py:1320
 msgctxt "@info"
 msgid "Are you sure you want to clear the history for this field?"
 msgstr "¿Estás seguro de que desexas borrar o historial deste campo?"
 
-#: src/bagheeragui/gui/app.py:1374
+#: src/bagheeragui/gui/app.py:1384
 msgctxt "@info:status"
 msgid "Showing %1-%2 results"
 msgstr "Amosando %1-%2 resultados"
 
-#: src/bagheeragui/gui/app.py:1377
+#: src/bagheeragui/gui/app.py:1387
 msgctxt "@info:status"
 msgid "No results found."
 msgstr "Non se atoparon resultados."
 
-#: src/bagheeragui/gui/app.py:1395
+#: src/bagheeragui/gui/app.py:1405
 msgctxt "@info:status"
 msgid "Search Canceled"
 msgstr "Busca cancelada"
 
-#: src/bagheeragui/gui/app.py:1407
+#: src/bagheeragui/gui/app.py:1417
 msgctxt "@item:inlistbox"
 msgid "CSV Files (*.csv)"
 msgstr "Ficheiros CSV (*.csv)"
 
-#: src/bagheeragui/gui/app.py:1407
+#: src/bagheeragui/gui/app.py:1417
 msgctxt "@title:window"
 msgid "Save CSV"
 msgstr "Gardar CSV"
 
-#: src/bagheeragui/gui/app.py:1443
+#: src/bagheeragui/gui/app.py:1453
 msgctxt "@info:status"
 msgid "Search error: %1"
 msgstr "Erro de busca: %1"

@@ -192,7 +192,7 @@ Properties are grouped by file type for easier reference.
 - rating
 - tags
 - type
-- userComment (Note: Search for individual words: `userComment:ready AND userComment:script` because **Baloo engine** does not support quoted strings within the `userComment` search)
+- userComment (Note: Use underscores (_) instead of spaces, or search for individual words, as exact searches with quotes and spaces are not supported by the **Baloo engine**)
 
 ### Audio
 
