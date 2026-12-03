@@ -35,7 +35,6 @@ Functions:
 import functools
 import logging
 import os
-import heapq
 import time
 from bisect import bisect_left
 
@@ -388,7 +387,9 @@ class RegionListModel(QAbstractListModel):
         Only the given files are matched again; their new rows are merged
         with the others, which keep their order. A full rebuild would match
         every file of the scope again: while the library is listed in
-        batches, that made each batch cost more than the previous one.
+        batches, that made each batch cost more than the previous one. The
+        rows that stay are copied in blocks, so a batch costs little more
+        than the rows it brings.
 
         Args:
             pending (list[tuple[str, list]]): Each file with its matches.
@@ -401,24 +402,39 @@ class RegionListModel(QAbstractListModel):
             self.rebuild()
             return
         self.beginResetModel()
-        counts = dict(self._group_counts)
-        kept = []
-        for row in self._rows:
-            if row.kind == "region" and row.path in changed:
-                counts[row.group] -= 1
-            elif row.kind == "region":
-                kept.append(row)
+        old_counts = self._group_counts
+        counts = dict(old_counts)
+        removed = [row for path in changed
+                   for row in self._by_path.get(path, ())]
+        for row in removed:
+            counts[row.group] -= 1
         for row in new_rows:
             counts[row.group] = counts.get(row.group, 0) + 1
+        gone = {group for group, count in counts.items() if not count}
         counts = {group: count for group, count in counts.items() if count}
+        rows, keys = self._rows, self._sort_keys
+        if removed or gone:
+            dropped = {id(row) for row in removed}
+            rows = [row for row in rows if id(row) not in dropped and
+                    not (row.kind == "header" and row.group in gone)]
+            keys = [row.sort_key for row in rows]
         additions = new_rows
         if self._grouped:
-            # Headers are rebuilt from the groups left (they are few).
-            additions = new_rows + [self._header_row(group) for group in counts]
+            additions = new_rows + [self._header_row(group) for group in counts
+                                    if group not in old_counts]
         additions.sort(key=lambda row: row.sort_key)
-        rows = list(heapq.merge(kept, additions, key=lambda row: row.sort_key))
-        self._rows = rows
-        self._sort_keys = [row.sort_key for row in rows]
+        merged_rows, merged_keys, start = [], [], 0
+        for row in additions:
+            position = bisect_left(keys, row.sort_key, start)
+            merged_rows += rows[start:position]
+            merged_keys += keys[start:position]
+            merged_rows.append(row)
+            merged_keys.append(row.sort_key)
+            start = position
+        merged_rows += rows[start:]
+        merged_keys += keys[start:]
+        self._rows = merged_rows
+        self._sort_keys = merged_keys
         self._group_counts = counts
         for path in changed:
             for row in self._by_path.pop(path, []):

@@ -385,3 +385,31 @@ def test_resolved_tags_cache_follows_the_root_settings(qapp, monkeypatch):
     assert regionutils.resolved_region_tags(
         "/p/a.jpg", file_regions, tags, cache, config) == (
             ("Face", "Friends/Joe"),)
+
+
+@pytest.mark.parametrize("sort_mode", ["name_asc", "date_desc"])
+def test_many_changed_files_move_between_groups_like_a_rebuild(qapp,
+                                                               sort_mode):
+    """Files of a bulk update can change group, leave one or open one."""
+    lib = _big_library(1000)
+    paths = list(lib.items)
+    model = RegionListModel(lib.regions.get, lib.key)
+    model.set_item_provider(lib.items.get)
+    model.set_sort_mode(sort_mode)
+    model.set_scope(paths)
+    model.set_selection(RegionSelection("Face"))
+    assert model.is_grouped()
+    changed = paths[::2]
+    for path in changed:
+        mtime, tags, rating = lib.items[path]
+        # Each region now resolves to a tag of a new group.
+        lib.items[path] = (mtime, [f"Person/New/{tag.rsplit('/', 1)[-1]}"
+                                   for tag in tags], rating)
+    model.reconcile(changed)
+
+    expected = RegionListModel(lib.regions.get, lib.key)
+    expected.set_item_provider(lib.items.get)
+    expected.set_sort_mode(sort_mode)
+    expected.set_scope(paths)
+    expected.set_selection(RegionSelection("Face"))
+    assert _model_state(model) == _model_state(expected)
