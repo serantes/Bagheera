@@ -708,6 +708,9 @@ class FilmStripWidget(QListView):
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setDragEnabled(True)
+        # The strip is navigated with the mouse; the keys stay with the
+        # viewer, whose own navigation keeps the strip in step.
+        self.setFocusPolicy(Qt.NoFocus)
         # A step of the viewer scrolls the strip several times (selection,
         # centering, layout): notify once those changes are done.
         self._viewport_timer = QTimer(self)

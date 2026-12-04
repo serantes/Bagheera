@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QTextEdit, QPushButton, QFileDialog, QComboBox, QSlider,
     QMessageBox, QSizePolicy, QMenu, QInputDialog, QTableWidget,
     QTableWidgetItem, QHeaderView, QTabWidget, QProgressDialog, QDockWidget,
-    QAbstractItemView, QRadioButton, QButtonGroup, QListView,
+    QAbstractItemView, QRadioButton, QButtonGroup, QListView, QTreeView,
     QStyledItemDelegate, QStyle, QDialog, QKeySequenceEdit, QDialogButtonBox,
     QPlainTextEdit, QCheckBox, QGroupBox, QScrollArea, QGridLayout,
     QStyleOptionButton, QToolTip, QStackedWidget
@@ -298,6 +298,29 @@ def _layout_path_from_term(term):
     if os.path.splitext(filename)[1] != ".layout":
         filename += ".layout"
     return filename
+
+
+_TREE_KEEPS_MODIFIERS = (
+    Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+
+
+def _is_bare_key(key, modifiers):
+    """Return whether a shortcut is a bare key that a tree view uses itself.
+
+    Tree views search their rows as the user types and move with Home, End,
+    the page keys and Delete, so those keys (with or without Shift) belong to
+    them. Function keys and combinations with Ctrl, Alt or Meta do not.
+    """
+    modifier_value = int(getattr(modifiers, "value", modifiers))
+    if modifier_value & int(_TREE_KEEPS_MODIFIERS.value):
+        return False
+    key = int(getattr(key, "value", key))
+    return not int(Qt.Key_F1.value) <= key <= int(Qt.Key_F35.value)
+
+
+def _tree_view_owns_key(focus_widget, key, modifiers):
+    """Return whether a focused tree view should get a key, not a shortcut."""
+    return isinstance(focus_widget, QTreeView) and _is_bare_key(key, modifiers)
 
 
 def _is_visible_viewer(viewer):
@@ -778,6 +801,8 @@ class AppShortcutController(QObject):
         self._shortcuts = {}
         self._bookmark_shortcuts = {}
         self._native_shortcuts = []
+        # Native shortcuts on bare keys, paused while a tree view has focus.
+        self._bare_native_shortcuts = []
         self.action_to_shortcut = {}
         self._register_shortcuts()
 
@@ -918,6 +943,7 @@ class AppShortcutController(QObject):
             shortcut.setEnabled(False)
             shortcut.deleteLater()
         self._native_shortcuts.clear()
+        self._bare_native_shortcuts.clear()
 
         key_combinations = set(self._shortcuts) | set(self._bookmark_shortcuts)
         for key, modifiers in key_combinations:
@@ -929,6 +955,8 @@ class AppShortcutController(QObject):
                 lambda key=key, modifiers=modifiers:
                 self._activate_shortcut(key, modifiers))
             self._native_shortcuts.append(shortcut)
+            if _is_bare_key(key, modifiers):
+                self._bare_native_shortcuts.append(shortcut)
 
         self._update_shortcut_enabled_state()
 
@@ -942,14 +970,19 @@ class AppShortcutController(QObject):
             active_window is not None and
             getattr(active_window, "handles_own_shortcuts", False))
         enabled = not is_typing and not handles_own_shortcuts
+        in_tree = isinstance(focus_widget, QTreeView)
+        bare = getattr(self, "_bare_native_shortcuts", ())
         for shortcut in self._native_shortcuts:
-            shortcut.setEnabled(enabled)
+            shortcut.setEnabled(
+                enabled and not (in_tree and shortcut in bare))
 
     def _activate_shortcut(self, key, mods):
         """Dispatches a native shortcut using the existing mapping priority."""
         focus_widget = QApplication.focusWidget()
         if isinstance(focus_widget, (QComboBox, QLineEdit, QTextEdit,
                                      QInputDialog, QPlainTextEdit)):
+            return
+        if _tree_view_owns_key(focus_widget, key, mods):
             return
 
         active_window = QApplication.activeWindow()
