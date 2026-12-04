@@ -2,9 +2,14 @@
 Changelog
 =========
 
-Unreleased
-==========
+Version 1.4.0
+=============
 
+- First release with an RPM package, built on build.opensuse.org for
+  openSUSE Tumbleweed (x86_64). The libraries that openSUSE lacks or ships
+  broken (faiss, mediapipe, face-recognition, imagehash) come inside the
+  package, in a private folder that only Bagheera uses, so they never
+  clash with the system packages of the same name.
 - Aliases are not only for people: any tag can have them, such as the
   official and common names of a place (Kinkaku-ji and Rokuon-ji). The
   aliases of a level also apply to its subtags in HAVING clauses, as they
