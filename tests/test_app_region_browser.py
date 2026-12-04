@@ -698,3 +698,58 @@ def test_filter_changes_do_not_copy_the_library_scope(window, monkeypatch):
     browser.notify_rename("/l/a.jpg", "/l/b.jpg")
     browser.refresh_scope()
     assert scopes == [[], ["/l/b.jpg"]]
+
+
+def test_hidden_regions_keep_the_tag_index(window, monkeypatch):
+    """With the region page hidden its rows are not updated, but the tag
+    index must follow the changes (or be built again)."""
+    from bagheeraview.core import regionbrowser
+
+    browser = window.region_browser
+    browser._active = False
+    calls = []
+    monkeypatch.setattr(browser.model, "reconcile",
+                        lambda paths: calls.append(("reconcile", paths)))
+    monkeypatch.setattr(browser.model, "update_index",
+                        lambda paths: calls.append(("update", paths)))
+    monkeypatch.setattr(browser.model, "invalidate_index",
+                        lambda: calls.append(("invalidate",)))
+    browser._on_files_changed(["/a.jpg"])
+    many = [f"/{i}.jpg" for i in range(regionbrowser._RECONCILE_LIMIT + 1)]
+    browser._on_files_changed(many)
+    assert calls == [("update", ["/a.jpg"]), ("invalidate",)]
+    calls.clear()
+    browser._active = True
+    browser._on_files_changed(["/a.jpg"])
+    assert calls == [("reconcile", ["/a.jpg"])]
+
+
+def test_region_rows_reuse_the_size_of_the_layout(window, monkeypatch):
+    """Each row of a grouped layout used to work out the thumbnail size."""
+    browser = window.region_browser
+    model = browser.model
+    model._rows = [model._header_row("Person/Ann"),
+                   model._header_row(None)]
+    model._rows[1].kind = "region"  # Only its kind is read.
+    model._sort_keys = [row.sort_key for row in model._rows]
+    delegate = browser.view.itemDelegate()
+    browser.view.doItemsLayout()  # Computes the size for the layout.
+    size = delegate.sizeHint(None, None)
+    computed = []
+    monkeypatch.setattr(app.ThumbnailDelegate, "sizeHint",
+                        lambda *args: computed.append(1) or size)
+    assert delegate.sizeHint(None, model.index(1, 0)) == size
+    assert computed == []
+    browser.view.doItemsLayout()  # A new layout computes it again.
+    assert computed == [1]
+
+
+def test_library_flushes_wait_for_the_layout_too(window, monkeypatch):
+    """Grouped layouts take longer than the model changes they follow."""
+    browser = window.region_browser
+    browser._displayed_only = False
+    monkeypatch.setattr(browser.model, "extend_scope", lambda paths: None)
+    monkeypatch.setattr(browser.view, "take_layout_ms", lambda: 900.0)
+    browser._pending_library_paths = ["/l/a.jpg"]
+    browser._flush_library_paths()
+    assert browser._library_flush_timer.interval() == 3600

@@ -323,8 +323,8 @@ def test_many_files_are_merged_like_a_rebuild(qapp, selection, sort_mode):
     model.set_scope(paths[:100])
     model.set_selection(selection)
     matched = []
-    original = model._matches_for
-    model._matches_for = lambda path: matched.append(path) or original(path)
+    original = model._resolved_for
+    model._resolved_for = lambda path: matched.append(path) or original(path)
     for start in range(100, 1000, 450):  # Two batches of 450 files.
         model.extend_scope(paths[start:start + 450])
     # Only the files of each batch were matched (not the whole scope).
@@ -413,3 +413,78 @@ def test_many_changed_files_move_between_groups_like_a_rebuild(qapp,
     expected.set_scope(paths)
     expected.set_selection(RegionSelection("Face"))
     assert _model_state(model) == _model_state(expected)
+
+
+def _counting_resolves(model):
+    resolved = []
+    original = model._resolved_for
+    model._resolved_for = lambda path: resolved.append(path) or original(path)
+    return resolved
+
+
+def test_tag_clicks_only_match_the_files_of_their_node(qapp):
+    """A click in the tag tree used to match every file of the scope."""
+    lib = _big_library(400)
+    model = make_model(lib)
+    model.set_selection(RegionSelection("Face", "Person/Ann"))
+    resolved = _counting_resolves(model)
+    model.set_selection(RegionSelection("Face", "Person/Eve"))
+    assert len(resolved) == 100  # Only the files with an Eve region.
+    assert {row.path for row in model.region_rows()} == set(resolved)
+    resolved.clear()
+    model.set_selection(RegionSelection("Face", unnamed=True))
+    # The Joe regions of the files not tagged Joe have no tag either.
+    assert len(resolved) == 300
+    assert {row.path for row in model.region_rows()} == set(resolved)
+
+
+@pytest.mark.parametrize("selection", [
+    RegionSelection("Face"), RegionSelection("Face", "Person"),
+    RegionSelection("Face", "Person/Joe"),
+    RegionSelection("Face", unnamed=True), RegionSelection("Pet")])
+def test_the_tag_index_follows_changes_like_a_rebuild(qapp, library,
+                                                      selection):
+    """Tags, scope and selection changes keep the index right."""
+    model = make_model(library)
+    model.set_selection(RegionSelection("Face", "Person/Ann"))
+
+    def check():
+        model.set_selection(selection)
+        expected = make_model(library)
+        expected.set_scope(model.scope())
+        expected.set_selection(selection)
+        assert rows(model) == rows(expected)
+
+    check()
+    # New tags, with the regions shown or not.
+    library.items["/p/a.jpg"] = (1.0, ["Person/Joe", "Pets/Rex"], 0)
+    model.reconcile(["/p/a.jpg"])
+    check()
+    library.items["/p/b.jpg"] = (1.0, ["Person/Ann"], 0)
+    model.update_index(["/p/b.jpg"])
+    check()
+    # Files leaving and entering the scope without updating the rows.
+    model.set_scope(["/p/b.jpg"], update=False)
+    check()
+    library.add("/p/c.jpg", ["Person/Joe"], [region("", 0.5, "Pet"),
+                                             region("Joe", 0.1)])
+    model.extend_scope(["/p/a.jpg", "/p/c.jpg"])
+    check()
+    # Changes that were not followed are seen after invalidate_index.
+    library.items["/p/c.jpg"] = (1.0, [], 0)
+    model.invalidate_index()
+    check()
+
+
+def test_the_tag_index_is_built_again_when_the_roots_change(
+        qapp, library, monkeypatch):
+    from bagheeraview.core.constants import APP_CONFIG
+
+    model = make_model(library)
+    model.set_selection(RegionSelection("Face", "Person/Ann"))
+    assert model._node_index is not None
+    monkeypatch.setitem(APP_CONFIG, "person_tags", "Friends")
+    model.update_index(["/p/a.jpg"])  # Not followed: the roots changed.
+    assert model._node_index is None
+    model.rebuild()
+    assert model._node_index is not None

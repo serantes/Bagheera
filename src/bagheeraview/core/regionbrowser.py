@@ -177,6 +177,13 @@ class RegionListModel(QAbstractListModel):
         self._grouped = False
         self._scope = []
         self._scope_set = set()
+        # Tree node id (see RegionSelection.node_id) -> paths of the scope
+        # with regions under it, and the node ids of each path: a click in
+        # the tag tree only matches the files of its node. None while it is
+        # not built or no longer valid; built again on the next rebuild.
+        self._node_index = None
+        self._path_nodes = {}
+        self._index_roots = None
 
     # --- Configuration ---
 
@@ -228,7 +235,10 @@ class RegionListModel(QAbstractListModel):
         changed = self._scope_set.symmetric_difference(new_set)
         self._scope = paths
         self._scope_set = new_set
-        if not update or self._selection is None or not changed:
+        if not changed:
+            return
+        if not update or self._selection is None:
+            self.update_index(changed)
             return
         # reconcile() only looks at the files with rows before or after the
         # change, and rebuilds when they are many.
@@ -277,24 +287,131 @@ class RegionListModel(QAbstractListModel):
             return (1, "", "")
         return (0, group.casefold(), group)
 
-    def _matches_for(self, path):
-        """Return the regions of a path that belong to the selection."""
-        if self._selection is None or path not in self._scope_set:
-            return []
+    def _resolved_for(self, path):
+        """Return ``(file_regions, item, resolved tags)`` of a path.
+
+        Returns None when the path is out of scope or has no regions.
+        """
+        if path not in self._scope_set:
+            return None
         item = self._item_provider(path)
         if item is None:
-            return []
+            return None
         file_regions = self._regions_provider(path)
         if not file_regions or not file_regions.regions:
+            return None
+        return file_regions, item, resolved_region_tags(
+            path, file_regions, item[1], self._resolve_cache)
+
+    def _matches_in(self, path, entry):
+        """Return the regions of a resolved path in the selection."""
+        if entry is None or self._selection is None:
             return []
-        mtime, tags, rating = item
-        resolved = resolved_region_tags(path, file_regions, tags,
-                                        self._resolve_cache)
+        file_regions, (mtime, _tags, rating), resolved = entry
         matches = self._selection.matches
         return [(path, file_regions, region, tag, mtime, rating or 0)
                 for region, (region_type, tag) in zip(file_regions.regions,
                                                       resolved)
                 if matches(region_type, tag)]
+
+    def _matches_for(self, path):
+        """Return the regions of a path that belong to the selection."""
+        if self._selection is None:
+            return []
+        return self._matches_in(path, self._resolved_for(path))
+
+    # --- Tag index ---
+
+    @staticmethod
+    def _node_ids(resolved):
+        """Return the tree node ids whose selection matches some region.
+
+        A region of a tag is under the node of the tag, of each of its
+        parents and of its type; a region without a tag is under the
+        "Unnamed" node and the node of its type.
+        """
+        nodes = set()
+        for region_type, tag in resolved:
+            nodes.add((region_type, None, False))
+            if tag is None:
+                nodes.add((region_type, None, True))
+                continue
+            end = tag.find("/")
+            while end != -1:
+                nodes.add((region_type, tag[:end], False))
+                end = tag.find("/", end + 1)
+            nodes.add((region_type, tag, False))
+        return frozenset(nodes)
+
+    def _index_valid(self):
+        """Return whether the tag index can be used (and keep it if so).
+
+        The region root tags decide how regions resolve: when they change,
+        the index is dropped.
+        """
+        if self._node_index is None:
+            return False
+        if tuple(map(APP_CONFIG.get, REGION_ROOT_TAG_KEYS)) != \
+                self._index_roots:
+            self.invalidate_index()
+            return False
+        return True
+
+    def invalidate_index(self):
+        """Drop the tag index (changes were not followed); it is built
+        again on the next rebuild."""
+        self._node_index = None
+        self._path_nodes = {}
+
+    def _build_index(self):
+        self._node_index = {}
+        self._path_nodes = {}
+        self._index_roots = tuple(map(APP_CONFIG.get, REGION_ROOT_TAG_KEYS))
+        index, path_nodes = self._node_index, self._path_nodes
+        # Many files resolve to the same tags: work their nodes out once.
+        known = {}
+        for path in self._scope:
+            entry = self._resolved_for(path)
+            if entry is None:
+                continue
+            resolved = entry[2]
+            nodes = known.get(resolved)
+            if nodes is None:
+                nodes = known[resolved] = self._node_ids(resolved)
+            path_nodes[path] = nodes
+            for node in nodes:
+                paths = index.get(node)
+                if paths is None:
+                    index[node] = {path}
+                else:
+                    paths.add(path)
+
+    def _index_path(self, path, entry):
+        """Set the node ids of a path from its resolved regions."""
+        nodes = self._node_ids(entry[2]) if entry is not None else frozenset()
+        old = self._path_nodes.get(path, frozenset())
+        if nodes == old:
+            return
+        index = self._node_index
+        for node in old - nodes:
+            paths = index.get(node)
+            if paths is not None:
+                paths.discard(path)
+                if not paths:
+                    del index[node]
+        for node in nodes - old:
+            index.setdefault(node, set()).add(path)
+        if nodes:
+            self._path_nodes[path] = nodes
+        else:
+            self._path_nodes.pop(path, None)
+
+    def update_index(self, paths):
+        """Follow changes of some files in the tag index, without touching
+        the rows (the regions are not shown)."""
+        if self._index_valid():
+            for path in paths:
+                self._index_path(path, self._resolved_for(path))
 
     def _row_from_match(self, match):
         path, file_regions, region, tag, mtime, rating = match
@@ -322,7 +439,10 @@ class RegionListModel(QAbstractListModel):
         self.beginResetModel()
         matches = []
         if self._selection is not None:
-            for path in self._scope:
+            if not self._index_valid():
+                self._build_index()
+            # Rows are sorted below: the order of the paths does not matter.
+            for path in self._node_index.get(self._selection.node_id, ()):
                 matches.extend(self._matches_for(path))
         self._grouped = self._needs_grouping(match[3] for match in matches)
         rows = [self._row_from_match(match) for match in matches]
@@ -350,13 +470,17 @@ class RegionListModel(QAbstractListModel):
             paths (Iterable[str]): Files whose regions, tags or scope
                 membership may have changed.
         """
-        if self._selection is None:
+        indexed = self._index_valid()
+        if self._selection is None and not indexed:
             return
         # Only the files with rows now or after the change matter: while
         # the index loads, most files have no region of the selection.
         pending = []
         for path in dict.fromkeys(paths):
-            matches = self._matches_for(path)
+            entry = self._resolved_for(path)
+            if indexed:
+                self._index_path(path, entry)
+            matches = self._matches_in(path, entry)
             if matches or path in self._by_path:
                 pending.append((path, matches))
         if len(pending) > _RECONCILE_LIMIT:
@@ -654,6 +778,11 @@ class RegionListView(QListView):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        # Time spent laying out the rows since take_layout_ms, and whether
+        # a layout step is being timed (they can nest). Set first: the
+        # settings below lay the view out.
+        self._layout_ms = 0.0
+        self._timing = False
         self.setViewMode(QListView.IconMode)
         self.setResizeMode(QListView.Adjust)
         self.setMovement(QListView.Static)
@@ -667,6 +796,38 @@ class RegionListView(QListView):
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.apply_background()
+
+    def take_layout_ms(self):
+        """Return the time spent laying out the rows since the last call."""
+        elapsed, self._layout_ms = self._layout_ms, 0.0
+        return elapsed
+
+    def _timed(self, method, *args):
+        if self._timing:
+            return method(*args)
+        self._timing = True
+        started = time.monotonic()
+        try:
+            return method(*args)
+        finally:
+            self._timing = False
+            self._layout_ms += (time.monotonic() - started) * 1000
+
+    def doItemsLayout(self):
+        """Lay the rows out again, with the current thumbnail size.
+
+        The first batch of rows is laid out here; the others follow from
+        timerEvent.
+        """
+        delegate = self.itemDelegate()
+        refresh_size = getattr(delegate, "refresh_size", None)
+        if refresh_size is not None:
+            refresh_size()
+        self._timed(super().doItemsLayout)
+
+    def timerEvent(self, event):
+        """Time the batches of the layout (see take_layout_ms)."""
+        self._timed(super().timerEvent, event)
 
     def apply_background(self):
         """Use the thumbnail background color of the settings."""
@@ -1340,6 +1501,8 @@ class RegionBrowser(QObject):
             return
         self._displayed_only = displayed_only
         APP_CONFIG["region_browser_displayed_only"] = displayed_only
+        # The tags of a file come from elsewhere (see _item_data).
+        self.model.invalidate_index()
         if self.tree is not None:
             self.tree.set_displayed_only(displayed_only)
         if displayed_only:
@@ -1598,15 +1761,19 @@ class RegionBrowser(QObject):
         """Add the library images found since the last flush to the model.
 
         The next flush waits several times what this one took (at least
-        _LIBRARY_FLUSH_MIN_MS), so the interface stays responsive.
+        _LIBRARY_FLUSH_MIN_MS), so the interface stays responsive. The view
+        lays the rows out afterwards, in batches: what the previous layout
+        took stands for this one (grouped views lay out several times slower
+        than the model changes).
         """
         self._library_flush_timer.stop()
         new, self._pending_library_paths = self._pending_library_paths, []
         if not new:
             return
+        layout_ms = self.view.take_layout_ms()
         started = time.monotonic()
         self.model.extend_scope(new)
-        elapsed_ms = (time.monotonic() - started) * 1000
+        elapsed_ms = (time.monotonic() - started) * 1000 + layout_ms
         self._library_flush_timer.setInterval(int(min(
             _LIBRARY_FLUSH_MAX_MS,
             max(_LIBRARY_FLUSH_MIN_MS, elapsed_ms * _LIBRARY_FLUSH_FACTOR))))
@@ -1640,6 +1807,12 @@ class RegionBrowser(QObject):
     def _on_files_changed(self, paths):
         if self._active:
             self.model.reconcile(paths)
+        elif len(paths) > _RECONCILE_LIMIT:
+            # Hidden rows are not updated: following many files in the tag
+            # index costs more than building it again on the next click.
+            self.model.invalidate_index()
+        else:
+            self.model.update_index(paths)
         if self._tree_active:
             self._schedule_tree_refresh()
 
