@@ -3423,6 +3423,9 @@ class ImageViewer(QWidget):
                 i18nc("@action:inmenu", "Show All Regions of '%1'",
                       face_tag.rsplit('/', 1)[-1]))
         res = menu.exec(event.globalPos())
+        if res is None:
+            # Closed without a choice; the optional actions are None too.
+            return True
 
         if res == action_del:
             face_name = clicked_face.get('name', '')

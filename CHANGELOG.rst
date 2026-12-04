@@ -86,6 +86,9 @@ Version 1.4.0
   it. Function keys and combinations with Ctrl, Alt or Meta still work.
 - Clicking the filmstrip of the viewer no longer takes the keyboard focus,
   so the viewer keeps answering its shortcuts while the filmstrip is shown.
+- Closing the context menu of a region that is not a face, without
+  choosing an option, no longer reports that the region has no person
+  recognition data.
 
 Version 1.3.2
 =============

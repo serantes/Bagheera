@@ -128,3 +128,40 @@ def test_face_context_menu_offers_person_recognition_removal(
     assert menu_actions[-1].text == i18nc("@label", "Delete person recognition data")
     viewer.remove_person_recognition_data.assert_called_once_with(region)
     app.processEvents()
+
+
+def test_closing_region_menu_does_nothing(monkeypatch):
+    """Closing the menu of a non-face region must not act on the region."""
+    app = QApplication.instance() or QApplication([])
+    region = {"type": "Pet"}
+    viewer = SimpleNamespace(
+        controller=SimpleNamespace(show_regions=True),
+        canvas=SimpleNamespace(mapFromGlobal=lambda pos: pos),
+        active_pane=SimpleNamespace(_get_clicked_face=lambda _pos: region),
+        remove_person_recognition_data=Mock(),
+        rename_face=Mock(),
+        remove_region=Mock(),
+    )
+
+    class FakeMenu:
+        def __init__(self, *_args):
+            pass
+
+        def addAction(self, *args):
+            return SimpleNamespace(text=args[-1])
+
+        def addSeparator(self):
+            pass
+
+        def exec(self, *_args):
+            return None
+
+    monkeypatch.setattr(imageviewer_module, "QMenu", FakeMenu)
+    event = Mock()
+    event.globalPos.return_value = object()
+
+    assert ImageViewer._show_face_context_menu(viewer, event) is True
+    viewer.remove_person_recognition_data.assert_not_called()
+    viewer.rename_face.assert_not_called()
+    viewer.remove_region.assert_not_called()
+    app.processEvents()

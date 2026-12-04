@@ -549,6 +549,9 @@ class SimilarImagesDialog(QDialog):
             action_remove_recognition = menu.addAction(
                 i18nc("@action:inmenu", "Delete person recognition data"))
         res = menu.exec(global_pos)
+        if res is None:
+            # Closed without a choice; the optional actions are None too.
+            return True
 
         if res == action_delete:
             face_name = clicked_face.get('name', '')
