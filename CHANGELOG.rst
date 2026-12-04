@@ -2,6 +2,21 @@
 Changelog
 =========
 
+Version 1.4.1
+=============
+
+- Region browser: a click on a tag of the tree only looks at the images
+  with regions of that tag, instead of every image shown: with 40,000
+  images, a click takes a few milliseconds instead of a quarter of a
+  second (the first click builds the tag index and takes as long as
+  before). The tag index follows the changes even while the region
+  thumbnails are hidden.
+- Region browser: grouped region views lay out their thumbnails in about
+  60% of the time they took (about 0.7 s instead of 1.2 s for 80,000
+  regions), and while the library is listed the regions found are added
+  less often when laying them out takes long, so the interface stays
+  responsive.
+
 Version 1.4.0
 =============
 

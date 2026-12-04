@@ -1680,6 +1680,18 @@ class RegionThumbnailDelegate(ThumbnailDelegate):
         """
         super().__init__(main_win)
         self.view = view
+        # Size of the region thumbnails for the current layout (see
+        # refresh_size).
+        self._region_size = None
+
+    def refresh_size(self):
+        """Compute the size of the region thumbnails again.
+
+        The region view calls it when it starts laying out its rows, so the
+        size of each row is not worked out again (see sizeHint).
+        """
+        self._region_size = super().sizeHint(None, None)
+        return self._region_size
 
     def _thumbnail_pixmap(self, index, thumb_size):
         """Return the region thumbnail scaled to the current size."""
@@ -1736,18 +1748,19 @@ class RegionThumbnailDelegate(ThumbnailDelegate):
     def sizeHint(self, option, index):
         """Headers span the whole width of the region view.
 
-        Grouped views ask for the size of every row on each layout: read
-        the row kind straight from the region model, and do not let the
-        base class read it again.
+        Grouped views ask for the size of every row on each layout (tens of
+        thousands of calls): read the row kind straight from the region
+        model, and return the region size computed when the layout started
+        (see refresh_size). Without an index, the size is computed again.
         """
-        if index is not None and index.isValid():
-            row_at = getattr(index.model(), "row_at", None)
-            row = row_at(index.row()) if row_at is not None else None
-            kind = row.kind if row is not None else index.data(ITEM_TYPE_ROLE)
-            if kind == 'header':
-                return QSize(self.view.viewport().width() - 5,
-                             self.HEADER_HEIGHT)
-        return super().sizeHint(option, None)
+        if index is None or not index.isValid():
+            return self.refresh_size()
+        row_at = getattr(index.model(), "row_at", None)
+        row = row_at(index.row()) if row_at is not None else None
+        kind = row.kind if row is not None else index.data(ITEM_TYPE_ROLE)
+        if kind == 'header':
+            return QSize(self.view.viewport().width() - 5, self.HEADER_HEIGHT)
+        return self._region_size or self.refresh_size()
 
     def helpEvent(self, event, view, option, index):
         """Show the default tooltips (no header controls)."""
