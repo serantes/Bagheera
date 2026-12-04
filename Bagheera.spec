@@ -13,6 +13,18 @@
 # -debuginfo subpackage the extracted .debug file would be left unpackaged
 %global __debug_install_post %{nil}
 
+# --- BUNDLED PYTHON LIBRARIES ---
+# Wheels of libraries that openSUSE lacks or ships broken, installed in a
+# private folder outside site-packages: only Bagheera puts it on sys.path
+# (see src/bagheeraview/vendor.py), so they never clash with system packages.
+%global vendordir %{_libdir}/bagheera/vendor
+%global vendor_version 1
+# Never announce what the private folder holds (python3.13dist(faiss-cpu),
+# libfoo.so()...): a future system package must not see it as already
+# provided. Its system needs are listed by hand under Requires.
+%global __provides_exclude_from ^%{vendordir}/.*$
+%global __requires_exclude_from ^%{vendordir}/.*$
+
 Name:           bagheera
 Version:        1.3.2
 Release:        1
@@ -20,6 +32,10 @@ Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
 URL:            https://github.com/serantes/Bagheera
 Source0:        %{name}-%{version}.tar.gz
+# wheels/*.whl for cp313 x86_64, built with _packages.sh
+Source1:        %{name}-vendor-%{vendor_version}.tar.gz
+# The bundled wheels are built for x86_64 only
+ExclusiveArch:  x86_64
 
 # --- C++ / KF6 / Qt6 BUILD DEPENDENCIES (from setup.py) ---
 BuildRequires:  gcc-c++
@@ -42,21 +58,46 @@ BuildRequires:  python313-setuptools
 
 # --- BASE RUNTIME DEPENDENCIES (from pyproject.toml) ---
 Requires:       python313-exiv2
-Requires:       python313-faiss
 Requires:       python313-geopy
 Requires:       python313-lmdb
 Requires:       python313-numpy
-Requires:       python313-pillow
+Requires:       python313-Pillow
 Requires:       python313-psutil
 Requires:       python313-pyparsing
 Requires:       python313-pyside6
+Requires:       python313-requests
 Requires:       python313-watchdog
 
-# -- NOT AVAILABLE PACKAGES ---
-#Requires:       python313-face-recognition
-#Requires:       python313-faiss-gpu
-#Requires:       python313-imagehash
-#Requires:       python313-mediapipe
+# -- BUNDLED PACKAGES (not in openSUSE, or broken there) ---
+# python313-faiss 1.15.1 is broken (SWIG 4.5.1: size_t TypeError, segfault)
+Provides:       bundled(python3dist(absl-py)) = 2.4.0
+Provides:       bundled(python3dist(face-recognition)) = 1.3.0
+Provides:       bundled(python3dist(face-recognition-models)) = 0.3.0
+Provides:       bundled(python3dist(faiss-cpu)) = 1.14.3
+Provides:       bundled(python3dist(imagehash)) = 4.3.2
+Provides:       bundled(python3dist(mediapipe)) = 0.10.35
+# What the bundled wheels need from the system: their automatic requires are
+# filtered out above, so keep this list in step with the wheels.
+# faiss-cpu (its OpenBLAS and OpenMP come inside the wheel)
+Requires:       python313-packaging
+# imagehash
+Requires:       python313-PyWavelets
+Requires:       python313-scipy
+# face-recognition
+Requires:       python313-click
+Requires:       python313-dlib
+# mediapipe (cv2 and matplotlib are imported as soon as it loads)
+Requires:       python313-certifi
+Requires:       python313-flatbuffers
+Requires:       python313-matplotlib
+Requires:       python313-opencv
+Requires:       python313-sounddevice
+# Shared libraries the bundled .so files link to, besides glibc
+Requires:       libEGL.so.1()(64bit)
+Requires:       libGLESv2.so.2()(64bit)
+Requires:       libgcc_s.so.1()(64bit)
+Requires:       libstdc++.so.6()(64bit)
+Requires:       libz.so.1()(64bit)
 
 # Compiles the translation catalogs (po/*/*.po -> .mo)
 BuildRequires:  gettext-tools
@@ -71,6 +112,8 @@ and an image viewer optimized for KDE and Baloo.
 
 %prep
 %autosetup -p1
+# Unpacks wheels/ next to the sources
+%setup -q -T -D -a 1
 # Stale local build artifact (duplicate libbaloo_wrapper.so); enable if the app does not load it
 # rm -rf src/bagheerasearch/tools/baloo_wrapper/build
 
@@ -81,8 +124,16 @@ and an image viewer optimized for KDE and Baloo.
 %install
 %pyproject_install
 
+# Bundled libraries: no network in OBS, so only the shipped wheels
+python3.13 -m pip install --no-index --no-deps --no-compile \
+    --target %{buildroot}%{vendordir} wheels/*.whl
+# Console scripts of the wheels point at the build root and are not needed
+rm -rf %{buildroot}%{vendordir}/bin
+python3.13 -m compileall -q -j0 -s %{buildroot} -p / %{buildroot}%{vendordir}
+
 # Remove duplicated files using hardlinks
 %fdupes %{buildroot}%{python3_sitearch}
+%fdupes %{buildroot}%{vendordir}
 
 # Register and integrate .desktop launchers in KDE/GNOME
 %suse_update_desktop_file -r bagheeraview Qt KDE Graphics Photography Viewer
@@ -98,6 +149,8 @@ and an image viewer optimized for KDE and Baloo.
 %{python3_sitearch}/bagheeraview*
 %{python3_sitearch}/bagheeragui*
 %{python3_sitearch}/bagheera_suite-%{version}*-info/
+%dir %{_libdir}/bagheera
+%{vendordir}
 %{_datadir}/applications/bagheeraview.desktop
 %{_datadir}/applications/bagheeraview_x11.desktop
 %{_datadir}/applications/bagheeragui.desktop
