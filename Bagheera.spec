@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        1.3.2
+Version:        1.4.0
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -129,7 +129,14 @@ python3.13 -m pip install --no-index --no-deps --no-compile \
     --target %{buildroot}%{vendordir} wheels/*.whl
 # Console scripts of the wheels point at the build root and are not needed
 rm -rf %{buildroot}%{vendordir}/bin
-python3.13 -m compileall -q -j0 -s %{buildroot} -p / %{buildroot}%{vendordir}
+# face_recognition_models finds its models with pkg_resources, which
+# setuptools no longer ships: look for them next to the module instead
+frm=%{buildroot}%{vendordir}/face_recognition_models/__init__.py
+grep -q '^from pkg_resources import resource_filename$' $frm
+sed -i 's/^from pkg_resources import resource_filename$/import os\nresource_filename = lambda package, path: os.path.join(os.path.dirname(__file__), path)/' $frm
+# The test suites of the wheels are never imported (one of mediapipe's is
+# not valid Python)
+python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%{vendordir}
 
 # Remove duplicated files using hardlinks
 %fdupes %{buildroot}%{python3_sitearch}
@@ -159,6 +166,14 @@ python3.13 -m compileall -q -j0 -s %{buildroot} -p / %{buildroot}%{vendordir}
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
 
 %changelog
+* Fri Dec 4 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.0
+- Add library scopes, the Library settings tab and the --library option.
+- Add aliases for any tag, also applied to its subtags.
+- Send reverse image searches straight to each engine.
+- Add --config-dir and --data-dir; the data folder follows XDG_DATA_HOME.
+- Faster region browser with large libraries.
+- Bundle faiss, mediapipe and the other libraries openSUSE lacks.
+
 * Thu Dec 3 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.2
 - Report errors in searches, scans and metadata edits instead of hiding them.
 - Never wait for blocked files or threads when closing or cancelling.
