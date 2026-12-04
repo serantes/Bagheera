@@ -174,6 +174,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Faster region browser with large libraries.
 - Bundle faiss, mediapipe and the other libraries openSUSE lacks.
 - Keep shortcut keys in tree views and in the viewer with the filmstrip.
+- Closing a region context menu without a choice no longer reports an error.
 
 * Thu Dec 3 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.2
 - Report errors in searches, scans and metadata edits instead of hiding them.
