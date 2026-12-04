@@ -11,3 +11,8 @@ __status__ = "Development"
 # "Prototype, Development, Alpha, Beta, Production, Stable, Deprecated"
 
 __all__ = ["__version__"]
+
+# Before any module imports a bundled library (faiss, mediapipe...).
+from .vendor import add_vendor_path  # noqa: E402
+
+add_vendor_path()
