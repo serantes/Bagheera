@@ -80,6 +80,12 @@ Version 1.4.0
 - Installed launchers must be reinstalled to use the new entry point
   (``bagheeraview.cli``); older ones still accept the options by starting
   the application again through it.
+- Global shortcuts on a bare key, such as S to save the layout, no longer
+  run while a tree view (such as the tag tree) has the focus: typing
+  searches its rows and Home, End, the page keys and Delete move through
+  it. Function keys and combinations with Ctrl, Alt or Meta still work.
+- Clicking the filmstrip of the viewer no longer takes the keyboard focus,
+  so the viewer keeps answering its shortcuts while the filmstrip is shown.
 
 Version 1.3.2
 =============

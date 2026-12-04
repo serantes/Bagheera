@@ -173,6 +173,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Add --config-dir and --data-dir; the data folder follows XDG_DATA_HOME.
 - Faster region browser with large libraries.
 - Bundle faiss, mediapipe and the other libraries openSUSE lacks.
+- Keep shortcut keys in tree views and in the viewer with the filmstrip.
 
 * Thu Dec 3 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.2
 - Report errors in searches, scans and metadata edits instead of hiding them.
