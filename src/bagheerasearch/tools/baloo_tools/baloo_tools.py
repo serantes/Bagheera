@@ -5,6 +5,7 @@ Baloo Tools Library
 Helper functions to interact directly with the Baloo LMDB index.
 """
 
+import functools
 import json
 import lmdb
 import os
@@ -332,9 +333,12 @@ def get_mime_type_baloo_name(bstr: str) -> dict:
     return result
 
 
+@functools.lru_cache(maxsize=65536)
 def normalize_text(text):
     """
     Remove accents/diacritics for string comparison.
+
+    The words of the tags repeat from file to file: results are cached.
     """
     if not text:
         return ""
@@ -342,6 +346,83 @@ def normalize_text(text):
     text = "".join(c for c in text if unicodedata.category(c) != 'Mn')
     # return text.lower().strip()
     return text.strip()
+
+
+_TAG_WORD_SEPARATORS = re.compile(r'[ /\n\t]+')
+
+
+@functools.lru_cache(maxsize=65536)
+def _tag_terms(tag: str) -> frozenset:
+    """Return the terms a tag is compared by in HAVING clauses.
+
+    The full tag, the full tag with underscores instead of spaces (as
+    written in Baloo queries: 'tags:Science_Fiction'), and each of its
+    words with and without accents.
+    """
+    terms = {tag}
+    if " " in tag:
+        terms.add(tag.replace(" ", "_"))
+    for part in _TAG_WORD_SEPARATORS.split(tag):
+        if part:
+            terms.add(part)
+            normalize_part = normalize_text(part)
+            if normalize_part:
+                terms.add(normalize_part)
+    return frozenset(terms)
+
+
+_XATTR_NUL_PATTERN = re.compile(r'\x00(?![T])')
+_XATTR_SPLIT_PATTERN = re.compile(r'[\x00\x01]')
+
+
+@functools.lru_cache(maxsize=16384)
+def _parse_xattr_terms(value: bytes) -> tuple:
+    """Return the original tags, the rating and the user comment words of
+    a docxatrrterms value.
+
+    Files with the same tags and rating share the same value: results are
+    cached by value.
+
+    Returns:
+        tuple: (tags, rating or None, comments), tags and comments as
+        tuples.
+    """
+    text = value.decode('utf-8', errors='replace')
+    text = _XATTR_NUL_PATTERN.sub('', text)
+    tags = []
+    rating = None  # None: the file has no rating term
+    user_comment = []
+    tag_prefix = INTERNAL_PROPERTY_MAP['tag']
+    comment_prefix = INTERNAL_PROPERTY_MAP['usercomment']
+    rating_prefix = INTERNAL_PROPERTY_MAP['rating']
+    # 'TA' elements are tags normalized to lowercase and stripped of
+    # accents/diacritics, while 'TAG' elements are the original tags as
+    # they were added by the user. We only add original tags (TAG- prefix).
+    for p in _XATTR_SPLIT_PATTERN.split(text):
+        p = p.strip()
+        if not p:
+            continue
+        if p.startswith(tag_prefix):
+            tags.append(p[len(tag_prefix):])
+        elif p.startswith(comment_prefix):
+            user_comment.append(p[len(comment_prefix):])
+        elif p.startswith(rating_prefix):
+            try:
+                rating = int(p[len(rating_prefix):])
+            except ValueError:
+                rating = 0
+    return tuple(tags), rating, tuple(user_comment)
+
+
+@functools.lru_cache(maxsize=16384)
+def _expanded_tags_cached(tags: tuple) -> tuple:
+    return tuple(sorted(set().union(*map(_tag_terms, tags))))
+
+
+def _expanded_tags(tags: tuple) -> list:
+    """Return BalooTools._expand_tags of some tags, computed once per set
+    of tags (the list returned can be changed)."""
+    return list(_expanded_tags_cached(tags))
 
 
 class BalooTools:
@@ -359,6 +440,9 @@ class BalooTools:
     @property
     def env(self) -> lmdb.Environment:
         """Lazy-load and cache the LMDB environment (opened once)."""
+        env = BalooTools._shared_env
+        if env is not None:
+            return env
         with BalooTools._shared_lock:
             if BalooTools._shared_env is None:
                 try:
@@ -377,6 +461,9 @@ class BalooTools:
 
     def _open_db(self, name: bytes):
         """Cache opened database handles to avoid repeated open_db calls."""
+        db = BalooTools._shared_dbs.get(name)
+        if db is not None:
+            return db
         with BalooTools._shared_lock:
             if name not in BalooTools._shared_dbs:
                 BalooTools._shared_dbs[name] = self.env.open_db(name)
@@ -402,16 +489,10 @@ class BalooTools:
         """
         try:
             db = self._open_db(db_name)
-            file_id_bytes = int.to_bytes(
-                file_id, length=8, byteorder='little', signed=False
-            )
-            with self.env.begin() as txn:
-                cursor = txn.cursor(db)
-                if cursor.set_range(file_id_bytes):
-                    for key, value in cursor:
-                        if key != file_id_bytes:
-                            break
-                        return value
+            file_id_bytes = file_id.to_bytes(8, 'little')
+            # One key per document: a lookup, not a cursor walk.
+            with self.env.begin(db=db) as txn:
+                return txn.get(file_id_bytes)
         except lmdb.Error as e:
             print(f"Warning: Failed to access Baloo LMDB index: "
                   f"{e}", file=sys.stderr)
@@ -434,8 +515,10 @@ class BalooTools:
             if len(value) == 8:
                 mtime = int.from_bytes(value[:4], 'little')
                 ctime = int.from_bytes(value[4:], 'little')
-                mtime_str = datetime.fromtimestamp(mtime).strftime('%Y-%m-%d')
-                ctime_str = datetime.fromtimestamp(ctime).strftime('%Y-%m-%d')
+                # isoformat() writes the same yyyy-MM-dd text as
+                # strftime('%Y-%m-%d'), several times faster.
+                mtime_str = datetime.fromtimestamp(mtime).date().isoformat()
+                ctime_str = datetime.fromtimestamp(ctime).date().isoformat()
                 return {'created': ctime_str, 'modified': mtime_str}
         except (ValueError, OverflowError, OSError):
             pass
@@ -494,15 +577,7 @@ class BalooTools:
         Expands a list of tag strings by adding individual word parts and
         their normalized (accent-stripped) forms. Returns a sorted list.
         """
-        result_set = set(tags)
-        for item in tags:
-            for part in re.split(r'[ /\n\t]+', item):
-                if part:
-                    result_set.add(part)
-                    normalize_part = normalize_text(part)
-                    if normalize_part:
-                        result_set.add(normalize_part)
-        return sorted(result_set)
+        return sorted(set().union(*map(_tag_terms, tags)))
 
     def get_rating(self, file_id: int) -> int:
         """
@@ -551,25 +626,8 @@ class BalooTools:
         value = self._read_xattr_value(file_id)
         if value is None:
             return {}
-
-        text = value.decode('utf-8', errors='replace')
-        text = re.sub(r'\x00(?![T])', '', text)
-        parts = re.split(r'[\x00\x01]', text)
-
-        tags = []
-        # 'TA' elements are tags normalized to lowercase and stripped of
-        # accents/diacritics, while 'TAG' elements are the original tags as
-        # they were added by the user. We only add original tags (TAG- prefix).
-        for p in parts:
-            p = p.strip()
-            if p and p.startswith('TAG-'):
-                tags.append(p.removeprefix('TAG-'))
-
-        if not tags:
-            return {}
-
-        tags = self._expand_tags(tags)
-        return {'tags': tags} if tags else {}
+        tags = _parse_xattr_terms(value)[0]
+        return {'tags': _expanded_tags(tags)} if tags else {}
 
     def get_user_comment(self, file_id: int) -> str:
         """
@@ -599,39 +657,14 @@ class BalooTools:
         if value is None:
             return {}
 
-        tags = []
-        rating = None  # None: the file has no rating term
-        user_comment = []
-
-        text = value.decode('utf-8', errors='replace')
-        text = re.sub(r'\x00(?![T])', '', text)
-        parts = re.split(r'[\x00\x01]', text)
-
-        tags = []
-        # 'TA' elements are tags normalized to lowercase and stripped of
-        # accents/diacritics, while 'TAG' elements are the original tags as
-        # they were added by the user. We only add original tags (TAG- prefix).
-        for p in parts:
-            p = p.strip()
-            if p and p.startswith(INTERNAL_PROPERTY_MAP['tag']):
-                tags.append(p.removeprefix(INTERNAL_PROPERTY_MAP['tag']))
-            elif p and p.startswith(INTERNAL_PROPERTY_MAP['usercomment']):
-                comment = p.removeprefix(INTERNAL_PROPERTY_MAP['usercomment'])
-                user_comment.append(comment)
-            elif p and p.startswith(INTERNAL_PROPERTY_MAP['rating']):
-                rating_str = p.removeprefix(INTERNAL_PROPERTY_MAP['rating'])
-                try:
-                    rating = int(rating_str)
-                except ValueError:
-                    rating = 0
-
+        tags, rating, user_comment = _parse_xattr_terms(value)
         result = {}
         if tags:
-            result['tags'] = self._expand_tags(tags)
+            result['tags'] = _expanded_tags(tags)
         if rating is not None:
             result['rating'] = rating
         if user_comment:
-            result['userComment'] = user_comment
+            result['userComment'] = list(user_comment)
 
         return result
 

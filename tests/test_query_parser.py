@@ -277,15 +277,19 @@ def test_subtract_units_all_types(parser):
     assert result_day == today - timedelta(days=5)
 
 
-def test_this_day_not_processed(parser):
-    """MODIFIED THIS DAY is NOT handled by the parser (only WEEK/MONTH/YEAR)."""
-    query = parser.parse_date("MODIFIED THIS DAY")
-    assert query == "MODIFIED THIS DAY"
-
-
 def test_modified_last_one_day(parser):
     """MODIFIED LAST 1 DAY should be equivalent to MODIFIED TODAY."""
     query = parser.parse_date("MODIFIED LAST 1 DAY")
     today_str = datetime.now().strftime('%Y-%m-%d')
     assert f"modified>={today_str}" in query
     assert "AND modified<" in query
+
+
+def test_this_day_and_last_day(parser):
+    """'MODIFIED THIS DAY', in the help, was sent to Baloo as plain words."""
+    today = datetime.now().date()
+    one_day = timedelta(days=1)
+    assert parser.parse_date("MODIFIED THIS DAY") == (
+        f"(modified>={today.isoformat()} AND modified<{(today + one_day).isoformat()})")
+    assert parser.parse_date("MODIFIED LAST DAY") == (
+        f"(modified>={(today - one_day).isoformat()} AND modified<{today.isoformat()})")

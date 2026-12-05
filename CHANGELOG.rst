@@ -16,6 +16,33 @@ Version 1.4.1
   regions), and while the library is listed the regions found are added
   less often when laying them out takes long, so the interface stays
   responsive.
+- Bagheera Search is faster: a search over 490,000 images takes about half
+  the time, with or without HAVING (for example 7 s instead of 15 s for
+  "type:Image HAVING tags:AI"). The Baloo wrapper returns its results
+  without JSON and is built with optimizations, HAVING expressions are
+  compiled once and compare faster, the index is read with direct lookups
+  and the tags of the files are expanded once per set of tags. Combined
+  subqueries no longer search a folder inside another selected folder
+  again (0.4 s instead of 3.8 s in one search) and no longer parse
+  HAVING once per folder. Searches without HAVING no longer build the
+  HAVING grammar, which took most of a second.
+- HAVING: "!=" and "!:" on tags match when no tag matches: "tags!=Urgent"
+  used to keep the files tagged Urgent that had any other tag. Quoted
+  values are always texts: 'tags="Location"' looks for that tag instead of
+  comparing the tags with the Location property of the file (unquoted
+  names still compare two properties, as in "width > height"). A full tag
+  can be written with underscores instead of spaces, as the help says
+  ("tags=Person/María_Callas"). A HAVING clause with a syntax error stops
+  the search with an error instead of printing it among the results and
+  finding nothing.
+- "MODIFIED THIS DAY" and "MODIFIED LAST DAY", listed in the help, are
+  understood instead of being searched as plain words.
+- Search: the offset of a legacy library subquery applies to the whole
+  search instead of to each folder, a search no longer changes the limit
+  in the options it was given, and options without a limit return every
+  result instead of none.
+- Tag rename dialog: the search for the files of a tag works with tags
+  that have an apostrophe, and it no longer slows down with many files.
 
 Version 1.4.0
 =============

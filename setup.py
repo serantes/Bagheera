@@ -59,7 +59,7 @@ def compile_wrapper():
 
     compile_cmd = [
         'g++', '-shared', '-o', output_lib,
-        '-fPIC', '-std=c++17',
+        '-fPIC', '-std=c++17', '-O2',
         source_file
     ] + cflags + libs
 
