@@ -3279,6 +3279,11 @@ class ImageScanner(QThread):
         parser.add_argument("--year", type=int)
 
         args, unknown_args = parse_search_arguments(parser, split_search_query(query))
+        if args.sort is None and args.limit is None and args.offset is None:
+            # The view sorts the images itself: Baloo sorting them by date
+            # first took a sixth of the search. With a limit or an offset
+            # its order still chooses which images are shown.
+            args.sort = "none"
         return build_search_request(parser, args, unknown_args)
 
     def _search(self, query):
@@ -3297,12 +3302,15 @@ class ImageScanner(QThread):
                 for item in searcher.search(query_text, main_options, other_options):
                     if not self._is_running:
                         break
+                    # No check that the file exists: a stat per result
+                    # took long on slow mounts, and could block the search
+                    # on a disconnected one. The scanner opens each file
+                    # anyway, and skips the ones that are gone.
                     p = item["path"].strip()
-                    if p and os.path.exists(os.path.expanduser(p)):
-                        if p not in self._seen_files:
-                            self.all_files.append(p)
-                            self._seen_files.add(p)
-                            self._update_viewers()
+                    if p and p not in self._seen_files:
+                        self.all_files.append(p)
+                        self._seen_files.add(p)
+                        self._update_viewers()
             except Exception as e:
                 print(f"Error during bagheerasearch library call: {e}")
 
@@ -3316,11 +3324,11 @@ class ImageScanner(QThread):
                     p = p.strip()
                     if p.startswith("file://"):
                         p = p[7:]
-                    if p and os.path.exists(os.path.expanduser(p)):
-                        if p not in self._seen_files:
-                            self.all_files.append(p)
-                            self._seen_files.add(p)
-                            self._update_viewers()
+                    # Not checked to exist either (see above).
+                    if p and p not in self._seen_files:
+                        self.all_files.append(p)
+                        self._seen_files.add(p)
+                        self._update_viewers()
             except Exception as e:
                 print(f"Error during {SEARCH_CMD} subprocess call: {e}")
 

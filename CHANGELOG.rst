@@ -35,6 +35,13 @@ Version 1.4.1
   OR and NOT are still filtered only by Bagheera Search. An unquoted number
   or date in a HAVING clause is always a value, never the name of a
   property.
+- Searches in the viewer no longer check that every result exists before
+  listing it. On slow mounts each check took about 4 ms: over 30 minutes
+  for the 490,000 results of "type:Image". The scanner already skips the
+  files that are gone when it opens them. Baloo no longer sorts the
+  results by date either, unless the search asks for it with --sort or
+  has a limit or an offset: the view sorts the images itself (a sixth of
+  the time of the search).
 - HAVING: "!=" and "!:" on tags match when no tag matches: "tags!=Urgent"
   used to keep the files tagged Urgent that had any other tag. Quoted
   values are always texts: 'tags="Location"' looks for that tag instead of

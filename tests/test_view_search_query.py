@@ -6,26 +6,29 @@ import pytest
 from bagheeraview.core import imagescanner
 from bagheeraview.core.imagescanner import ImageScanner
 
+# The view sorts the images itself: Baloo does not sort them by date.
+NO_SORT = {"sort": "none"}
+
 
 @pytest.mark.parametrize(
     ("text", "query", "main", "having", "subqueries"),
     [
-        ("main HAVING rating=5", "main", {}, "rating=5", []),
-        ("main HAVING SUBQUERY HAVING", "main", {}, None, [("AND", "", None)]),
-        ("main SUBQUERY --type image", "main", {"type": "image"}, None,
+        ("main HAVING rating=5", "main", NO_SORT, "rating=5", []),
+        ("main HAVING SUBQUERY HAVING", "main", NO_SORT, None, [("AND", "", None)]),
+        ("main SUBQUERY --type image", "main", {"type": "image", **NO_SORT}, None,
          [("AND", "", None)]),
         ('main HAVING tags="HAVING SUBQUERY" OR SUBQUERY first '
          "HAVING rating=5 AND NOT SUBQUERY second OR EXCLUSIVE SUBQUERY third "
          "OR NOT SUBQUERY fourth AND SUBQUERY fifth",
-         "main", {}, 'tags="HAVING SUBQUERY"',
+         "main", NO_SORT, 'tags="HAVING SUBQUERY"',
          [("OR", "first", "rating=5"), ("AND NOT", "second", None),
           ("OR EXCLUSIVE", "third", None), ("OR NOT", "fourth", None),
           ("AND", "fifth", None)]),
         ("main --type image SUBQUERY first --limit 0 HAVING rating=5 --offset 2",
          "main", {"type": "image"}, None, [("AND", "first", "rating=5")]),
         ("--directory '/photos with spaces' main", "main",
-         {"directory": "/photos with spaces"}, None, []),
-        ("""main HAVING 'tags="foo bar"'""", "main", {}, 'tags="foo bar"', []),
+         {"directory": "/photos with spaces", **NO_SORT}, None, []),
+        ("""main HAVING 'tags="foo bar"'""", "main", NO_SORT, 'tags="foo bar"', []),
     ],
 )
 def test_view_parses_search_clauses(text, query, main, having, subqueries):
@@ -35,6 +38,50 @@ def test_view_parses_search_clauses(text, query, main, having, subqueries):
     if "--limit 0" in text:
         assert other["limit"] == 0
         assert other["offset"] == 2
+
+
+@pytest.mark.parametrize(("text", "sort"), [
+    ("main", "none"),
+    ("main --sort auto", "auto"),
+    # With a limit or an offset the order chooses which images are shown.
+    ("main --limit 10", None),
+    ("main --offset 5", None),
+    ("main HAVING rating=5 --limit 10", None),
+])
+def test_view_lets_baloo_sort_only_when_it_matters(text, sort):
+    _query, main, _other = ImageScanner._parse_query(None, text)
+    assert main.get("sort") == sort
+
+
+def test_view_search_does_not_check_each_result_on_disk(monkeypatch, tmp_path):
+    # A stat per result took long on slow mounts: the scanner skips the
+    # files that are gone when it opens them.
+    missing = str(tmp_path / "gone.jpg")
+
+    class Searcher:
+        def __init__(self, alias_index=None):
+            pass
+
+        def search(self, query_text, main_options, other_options):
+            yield {"path": missing}
+            yield {"path": missing}
+
+    monkeypatch.setitem(imagescanner.APP_CONFIG, "search_engine", "Bagheera")
+    monkeypatch.setattr(imagescanner, "HAVE_BAGHEERASEARCH_LIB", True)
+    monkeypatch.setattr(imagescanner, "BagheeraSearcher", Searcher)
+    monkeypatch.setattr(imagescanner, "stored_alias_index", lambda: None)
+    checked = []
+    exists = imagescanner.os.path.exists
+    monkeypatch.setattr(imagescanner.os.path, "exists",
+                        lambda path: checked.append(path) or exists(path))
+    scanner = SimpleNamespace(
+        _parse_query=lambda query: ImageScanner._parse_query(None, query),
+        _is_running=True, _seen_files=set(), all_files=[],
+        _update_viewers=lambda: None,
+    )
+    ImageScanner._search(scanner, "main")
+    assert missing not in checked
+    assert scanner.all_files == [missing]
 
 
 @pytest.mark.parametrize("text", [
