@@ -80,7 +80,7 @@ Combine multiple criteria using uppercase logical operators:
 - `NOT`: Inverts the following condition (only available within `having` options).
 - `(...)`: Use parentheses to group expressions and define the order of evaluation.
 
-**Example:** `bagheerasearch 'type=images AND modified>=2025-01-01 AND (tags:vacaciones OR tags:summer) HAVING NOT (tags:work OR tags:trabajo)'`
+**Example:** `bagheerasearch 'type:Image AND modified>=2025-01-01 AND (tags:vacaciones OR tags:summer) HAVING NOT (tags:work OR tags:trabajo)'`
 
 ### Property Filters
 
@@ -123,11 +123,15 @@ One of **Bagheera's** standout features is its **English Natural Language Date P
 
 ### Supported Expressions
 
-- `MODIFIED TODAY`: Files changed since midnight.
-- `MODIFIED YESTERDAY`: Files changed during the previous day.
-- `MODIFIED LAST [N] DAYS`: Files changed within the last N days (e.g., `MODIFIED LAST 7 DAYS`).
-- `MODIFIED [N] YEAR AGO`: Files modified during that specific calendar year.
-- **Number Conversion**: You can use words from ONE to TWENTY instead of digits (e.g., `MODIFIED LAST TWO DAYS`).
+The expressions must be written in uppercase.
+
+- `MODIFIED TODAY` or `MODIFIED THIS DAY`: Files changed today.
+- `MODIFIED YESTERDAY` or `MODIFIED LAST DAY`: Files changed during the previous day.
+- `MODIFIED THIS WEEK`, `MODIFIED THIS MONTH`, `MODIFIED THIS YEAR`: Files changed since the start of the current week (Monday), month or year.
+- `MODIFIED LAST WEEK`, `MODIFIED LAST MONTH`, `MODIFIED LAST YEAR`: Files changed during the previous calendar week, month or year.
+- `MODIFIED LAST [N] DAYS`: Files changed within the last N days, today included (e.g., `MODIFIED LAST 7 DAYS`). `WEEKS`, `MONTHS` and `YEARS` count back the same way from today.
+- `MODIFIED [N] DAYS AGO`: Files changed on that day. With `WEEKS`, `MONTHS` or `YEARS`, files changed during that calendar week, month or year (e.g., `MODIFIED 1 YEAR AGO` is the whole previous year).
+- **Number Conversion**: You can use words from ONE to TWENTY instead of digits (e.g., `MODIFIED LAST TWO DAYS`).
 
 ---
 
@@ -308,7 +312,7 @@ The following properties are undocumented but available in the source code. They
 
 ## 8. Having
 
-The `HAVING` clause allows you to filter the results returned by **Baloo**. It supports the standard **Baloo** syntax plus the `NOT` operator. Quote or escape shell operators like `>`, `>=`, `<` or `<=`.
+The `HAVING` clause allows you to filter the results returned by **Baloo**. It supports the standard **Baloo** syntax plus the `NOT` operator. A word without a property is looked for in the file path: `HAVING "NOT pdf"` drops the files whose path contains `pdf`. Quote or escape shell operators like `>`, `>=`, `<` or `<=`.
 
 Additionally, you can use:
 
@@ -324,8 +328,12 @@ Additionally, you can use:
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
 - **Tag Levels**: Comparisons are performed against the full tag path and each individual level. A file tagged `Person/María Callas` matches `Maria`, `María`, `Callas`, `Person`, and the full string changing spaces for underscores.
+- **Lists of Values**: With the tags of a file, `=`, `:` and the other positive comparisons hold when one tag matches; `!=` and `!:` hold when no tag matches. `tags!=Urgent` is the same as `NOT tags=Urgent`: it drops every file tagged `Urgent`, whatever its other tags.
+- **Values and Properties**: A quoted value is always a text: `tags="Location"` looks for that tag. An unquoted name of a property compares the two properties (`width > height`). Unquoted numbers and dates are always values.
 - **Character Limit**: Unlike **Baloo**, the 3-character minimum limit for string values is not enforced within `having` options.
-- **Unicode characters**: If the query contains Unicode characters, double quotes are required. For example, if your tag is `María` or `マリア`, you must write `HAVING 'tags="マリア" tags="María"'` or the query will not return any results.
+- **Quotes**: Values with spaces or with symbols other than `.`, `/` and `-` must be quoted: `HAVING 'tags="Science Fiction"'`. Letters of any script need no quotes: `HAVING 'tags=マリア tags=María'`.
+- **Syntax Errors**: A `HAVING` clause with a syntax error stops the search with an error message.
+- **Speed**: Conditions that **Baloo** can look for itself (a single tag word with `=`, and `rating`, `width`, `height` or `modified` compared with a number or a date, joined with `AND`) are also sent to **Baloo**, so the expression is evaluated on far fewer files. The results are the same.
 
 ---
 

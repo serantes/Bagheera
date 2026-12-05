@@ -66,6 +66,9 @@ An empty `SUBQUERY` searches the contents of the selected folders; an empty
 filter only the items found inside those folders. See the [Bagheera Search manual](Bagheera%20Search%20User%20Manual.md)
 for the complete syntax and operator precedence. These clauses require the
 Bagheera engine; the external Baloo engine uses its own query syntax.
+The view sorts the results itself, so Baloo only sorts them when the search
+has `--sort`, `--limit` or `--offset`: with a limit or an offset, its order
+chooses which images are shown.
 
 ### 2.2. Thumbnail Grid
 
