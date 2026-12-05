@@ -2,55 +2,123 @@
 
 """
 Bagheera Query Parser
-Converts natural language English date expressions into Baloo-compatible
-queries.
+Converts natural language date expressions (English, Galician and Spanish)
+into Baloo-compatible queries.
 """
 
 import calendar
 import re
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
 
+def _without_accents(text: str) -> str:
+    """Uppercase text without accents or tildes ("AÑO" is "ANO")."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.upper())
+                   if not unicodedata.combining(c))
+
+
 class BagheeraQueryParser:
-    # Compile regex for number conversion once
+    """Converts the date expressions of a query into Baloo date ranges.
+
+    The expressions are understood in English, Galician and Spanish at the
+    same time, whatever the language of the system, so a saved search works
+    everywhere. Their first word (MODIFIED or MODIFICADO) is written in
+    uppercase; accents and the articles of the Galician and Spanish forms
+    are optional.
+    """
+
+    # Number words of the three languages; no word means different numbers
+    # in two of them.
     NUMBER_MAP: Dict[str, int] = {
         'ONE': 1, 'TWO': 2, 'THREE': 3, 'FOUR': 4, 'FIVE': 5,
         'SIX': 6, 'SEVEN': 7, 'EIGHT': 8, 'NINE': 9, 'TEN': 10,
         'ELEVEN': 11, 'TWELVE': 12, 'THIRTEEN': 13, 'FOURTEEN': 14,
         'FIFTEEN': 15, 'SIXTEEN': 16, 'SEVENTEEN': 17, 'EIGHTEEN': 18,
-        'NINETEEN': 19, 'TWENTY': 20
+        'NINETEEN': 19, 'TWENTY': 20,
+        # Spanish.
+        'UNO': 1, 'UN': 1, 'UNA': 1, 'DOS': 2, 'TRES': 3, 'CUATRO': 4,
+        'CINCO': 5, 'SEIS': 6, 'SIETE': 7, 'OCHO': 8, 'NUEVE': 9, 'DIEZ': 10,
+        'ONCE': 11, 'DOCE': 12, 'TRECE': 13, 'CATORCE': 14, 'QUINCE': 15,
+        'DIECISÉIS': 16, 'DIECISIETE': 17, 'DIECIOCHO': 18, 'DIECINUEVE': 19,
+        'VEINTE': 20,
+        # Galician.
+        'UNHA': 1, 'DOUS': 2, 'DÚAS': 2, 'CATRO': 4, 'SETE': 7, 'OITO': 8,
+        'NOVE': 9, 'DEZ': 10, 'DEZASEIS': 16, 'DEZASETE': 17, 'DEZAOITO': 18,
+        'DEZANOVE': 19, 'VINTE': 20,
     }
+    _NUMBERS = {_without_accents(word): value
+                for word, value in NUMBER_MAP.items()}
 
-    # Pre-compile regex patterns for performance
-    _NUM_PATTERN = re.compile(
-        r'\b(' + '|'.join(NUMBER_MAP.keys()) + r')\b', re.IGNORECASE)
+    # The number of a LAST <N> or <N> AGO expression: digits or a number
+    # word. Only there: "One Direction MODIFIED TODAY" keeps its "One".
+    _NUMBER = r"(\d+|" + "|".join(sorted(
+        set(NUMBER_MAP) | set(_NUMBERS), key=len, reverse=True)) + r")"
+    # A unit, singular or plural, in any of the languages.
+    _UNIT = (r"(DAYS?|WEEKS?|MONTHS?|YEARS?"
+             r"|D[IÍ]AS?|SEMANAS?|MES(?:ES)?|A[ÑN]OS?)")
+    _UNITS = (("DAY", ("DAY", "DIA")), ("WEEK", ("WEEK", "SEMANA")),
+              ("MONTH", ("MONTH", "MES")), ("YEAR", ("YEAR", "ANO")))
+
+    # Pre-compile regex patterns for performance. Each pattern has the
+    # English form first, then the Galician and Spanish one.
     _TODAY_PATTERN = re.compile(
-        r'\bMODIFIED\s+TODAY\b', re.IGNORECASE)
+        r"\b(?:MODIFIED\s+TODAY|MODIFICADO\s+(?:HOY|HOXE))\b",
+        re.IGNORECASE)
     _YESTERDAY_PATTERN = re.compile(
-        r'\bMODIFIED\s+YESTERDAY\b', re.IGNORECASE)
-    _SIMPLE_PATTERN = re.compile(
-        r"\bMODIFIED\s+(LAST|THIS)\s+(YEAR|MONTH|WEEK|DAY)\b", re.IGNORECASE)
+        r"\b(?:MODIFIED\s+YESTERDAY|MODIFICADO\s+(?:AYER|ONTE))\b",
+        re.IGNORECASE)
+    # THIS <unit>: ESTE MES, ESTA SEMANA.
+    _THIS_PATTERN = re.compile(
+        r"\b(?:MODIFIED\s+THIS|MODIFICADO\s+EST[EA])\s+" + _UNIT + r"\b",
+        re.IGNORECASE)
+    # LAST <unit>, the previous calendar unit: [EL|LA|O|A] MES PASADO.
+    _LAST_PATTERN = re.compile(
+        r"\b(?:MODIFIED\s+LAST\s+" + _UNIT
+        + r"|MODIFICADO\s+(?:(?:EL|LA|O|A)\s+)?" + _UNIT
+        + r"\s+PASAD[OA])\b",
+        re.IGNORECASE)
+    # LAST <N> <units>: [LOS|LAS|OS|AS] ÚLTIMOS 7 DÍAS.
     _LAST_N_PATTERN = re.compile(
-        r"\bMODIFIED\s+LAST\s+(\d+)\s+(YEAR|MONTH|WEEK|DAY)S?\b", re.IGNORECASE)
+        r"\b(?:MODIFIED\s+LAST"
+        r"|MODIFICADO\s+(?:(?:LOS|LAS|OS|AS)\s+)?[UÚ]LTIM[OA]S)"
+        r"\s+" + _NUMBER + r"\s+" + _UNIT + r"\b",
+        re.IGNORECASE)
+    # <N> <units> AGO: HACE 3 DÍAS, HAI 3 DÍAS.
     _AGO_PATTERN = re.compile(
-        r"\bMODIFIED\s+(\d+)\s+(YEAR|MONTH|WEEK|DAY)S?\s+AGO\b", re.IGNORECASE)
+        r"\b(?:MODIFIED\s+" + _NUMBER + r"\s+" + _UNIT + r"\s+AGO"
+        r"|MODIFICADO\s+(?:HACE|HAI)\s+" + _NUMBER + r"\s+" + _UNIT + r")\b",
+        re.IGNORECASE)
+    # The first word of every expression, in uppercase (see parse_date).
+    _KEYWORDS = ("MODIFIED ", "MODIFICADO ")
 
     def __init__(self):
         # Initialize today, but it will be refreshed on each parse_date call
         self.today = datetime.now().replace(
             hour=0, minute=0, second=0, microsecond=0)
 
-    def _convert_numbers(self, query: str) -> str:
-        """
-        Replaces written numbers (ONE to TWENTY) with their numeric string
-        equivalent. Replacing is case insensitive.
-        """
-        def replace(match):
-            key = match.group(0).upper()
-            return str(self.NUMBER_MAP.get(key, key))
+    def _number(self, text: str) -> int:
+        """Return the value of the number of an expression: digits or a
+        number word from one to twenty, in any case and language."""
+        if text.isdigit():
+            return int(text)
+        return self._NUMBERS[_without_accents(text)]
 
-        return self._NUM_PATTERN.sub(replace, query)
+    def _unit(self, text: str) -> str:
+        """Return the unit (DAY, WEEK, MONTH or YEAR) of a unit word in
+        any language, singular or plural."""
+        word = _without_accents(text)
+        for unit, stems in self._UNITS:
+            if word.startswith(stems):
+                return unit
+        raise ValueError(f"Unknown unit: {text}")
+
+    @staticmethod
+    def _groups(match) -> list:
+        """The groups of an alternation that matched (the others are
+        None)."""
+        return [group for group in match.groups() if group is not None]
 
     def _safe_replace_date(self, dt: datetime, year: Optional[int] = None,
                            month: Optional[int] = None,
@@ -107,12 +175,12 @@ class BagheeraQueryParser:
     def parse_date(self, query):
         # Quick exit: If the query doesn't contain 'MODIFIED ' (case sensitive),
         # we can skip the heavy regex processing entirely.
-        if not query or "MODIFIED " not in query:
+        if not query or not any(word in query for word in self._KEYWORDS):
             return query
 
         self.today = datetime.now().replace(
             hour=0, minute=0, second=0, microsecond=0)
-        q = self._convert_numbers(query)
+        q = query
 
         # 1. Replacement of TODAY / YESTERDAY
         q = self._TODAY_PATTERN.sub(
@@ -127,12 +195,8 @@ class BagheeraQueryParser:
         # 2. Replacement of (LAST/THIS) (YEAR/MONTH/WEEK/DAY) tokens.
         # We use re.sub to locate these patterns anywhere within the query
         # string and replace them with their corresponding date range or value.
-        def replace_simple(m):
-            # Groups are uppercase due to regex, need normalization if
-            # strictly matching
-            mod, unit = m.groups()
-            mod = mod.upper()
-            unit = unit.upper()
+        def replace_simple(m, mod):
+            unit = self._unit(self._groups(m)[0])
 
             if mod == "THIS":
                 start = self._get_start_of_unit(
@@ -146,13 +210,14 @@ class BagheeraQueryParser:
                     '%Y-%m-%d')
             return f"(modified>={start} AND modified<{end})"
 
-        q = self._SIMPLE_PATTERN.sub(replace_simple, q)
+        q = self._THIS_PATTERN.sub(lambda m: replace_simple(m, "THIS"), q)
+        q = self._LAST_PATTERN.sub(lambda m: replace_simple(m, "LAST"), q)
 
         # 3. Replacement of LAST <N> (YEAR/MONTH/WEEK/DAY)
         def replace_last_n(m):
-            n, unit = m.groups()
-            unit = unit.upper()
-            n_val = int(n)
+            n, unit = self._groups(m)
+            unit = self._unit(unit)
+            n_val = self._number(n)
 
             # Rolling window: Now minus N units TO Now (exclusive of tomorrow)
             if unit == 'DAY':
@@ -175,9 +240,9 @@ class BagheeraQueryParser:
 
         # 4. Replacement of <N> AGO
         def replace_ago(m):
-            n, unit = m.groups()
-            unit = unit.upper()
-            n_val = int(n)
+            n, unit = self._groups(m)
+            unit = self._unit(unit)
+            n_val = self._number(n)
 
             # "2 MONTHS AGO": Whole calendar period of that month
             # Base is Start-Of-Current-Unit

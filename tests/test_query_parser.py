@@ -139,6 +139,24 @@ def test_number_conversion_all_numbers(parser):
         assert query == expected, f"Failed for {word} -> {num}"
 
 
+@pytest.mark.parametrize(("query", "kept"), [
+    # Number words are numbers only inside a date expression.
+    ("One Direction MODIFIED TODAY", "One Direction "),
+    ("tags=Ten MODIFIED LAST TWO DAYS", "tags=Ten "),
+    ("MODIFIED TODAY HAVING filename:seven", " HAVING filename:seven"),
+    ("twenty MODIFIED 3 DAYS AGO one", "twenty "),
+])
+def test_number_words_outside_date_expressions_are_kept(parser, query, kept):
+    result = parser.parse_date(query)
+    assert kept in result
+    assert "modified" in result
+
+
+def test_number_words_in_ago_expressions(parser):
+    assert parser.parse_date("MODIFIED THREE WEEKS AGO") == \
+        parser.parse_date("MODIFIED 3 WEEKS AGO")
+
+
 # === MIXED QUERIES ===
 
 def test_mixed_query(parser):
@@ -293,3 +311,59 @@ def test_this_day_and_last_day(parser):
         f"(modified>={today.isoformat()} AND modified<{(today + one_day).isoformat()})")
     assert parser.parse_date("MODIFIED LAST DAY") == (
         f"(modified>={(today - one_day).isoformat()} AND modified<{today.isoformat()})")
+
+
+# === GALICIAN AND SPANISH ===
+
+@pytest.mark.parametrize(("english", "translated"), [
+    ("MODIFIED TODAY", "MODIFICADO HOY"),
+    ("MODIFIED TODAY", "MODIFICADO HOXE"),
+    ("MODIFIED YESTERDAY", "MODIFICADO AYER"),
+    ("MODIFIED YESTERDAY", "MODIFICADO ONTE"),
+    ("MODIFIED THIS DAY", "MODIFICADO ESTE DÍA"),
+    ("MODIFIED THIS WEEK", "MODIFICADO ESTA SEMANA"),
+    ("MODIFIED THIS MONTH", "MODIFICADO ESTE MES"),
+    ("MODIFIED THIS YEAR", "MODIFICADO ESTE AÑO"),
+    ("MODIFIED THIS YEAR", "MODIFICADO ESTE ANO"),
+    ("MODIFIED LAST DAY", "MODIFICADO EL DÍA PASADO"),
+    ("MODIFIED LAST WEEK", "MODIFICADO LA SEMANA PASADA"),
+    ("MODIFIED LAST WEEK", "MODIFICADO A SEMANA PASADA"),
+    ("MODIFIED LAST MONTH", "MODIFICADO O MES PASADO"),
+    ("MODIFIED LAST YEAR", "MODIFICADO EL AÑO PASADO"),
+    ("MODIFIED LAST 7 DAYS", "MODIFICADO LOS ÚLTIMOS 7 DÍAS"),
+    ("MODIFIED LAST 7 DAYS", "MODIFICADO OS ÚLTIMOS SETE DÍAS"),
+    ("MODIFIED LAST 2 WEEKS", "MODIFICADO LAS ÚLTIMAS DOS SEMANAS"),
+    ("MODIFIED LAST 2 WEEKS", "MODIFICADO AS ÚLTIMAS DÚAS SEMANAS"),
+    ("MODIFIED LAST 3 MONTHS", "MODIFICADO LOS ÚLTIMOS TRES MESES"),
+    ("MODIFIED LAST 16 YEARS", "MODIFICADO OS ÚLTIMOS DEZASEIS ANOS"),
+    ("MODIFIED 3 DAYS AGO", "MODIFICADO HACE 3 DÍAS"),
+    ("MODIFIED 3 DAYS AGO", "MODIFICADO HAI TRES DÍAS"),
+    ("MODIFIED 1 MONTH AGO", "MODIFICADO HACE UN MES"),
+    ("MODIFIED 20 WEEKS AGO", "MODIFICADO HAI VINTE SEMANAS"),
+])
+def test_galician_and_spanish_expressions(parser, english, translated):
+    assert parser.parse_date(translated) == parser.parse_date(english)
+
+
+@pytest.mark.parametrize(("written", "plain"), [
+    # Accents and articles are optional, and only MODIFICADO is uppercase.
+    ("MODIFICADO LOS ULTIMOS DIECISEIS ANOS", "MODIFICADO LOS ÚLTIMOS 16 AÑOS"),
+    ("MODIFICADO SEMANA PASADA", "MODIFICADO LA SEMANA PASADA"),
+    ("MODIFICADO ÚLTIMAS DUAS SEMANAS", "MODIFICADO AS ÚLTIMAS 2 SEMANAS"),
+    ("MODIFICADO este dia", "MODIFICADO ESTE DÍA"),
+])
+def test_accents_and_articles_are_optional(parser, written, plain):
+    assert parser.parse_date(written) == parser.parse_date(plain)
+
+
+@pytest.mark.parametrize("query", [
+    "modificado hoy", "MODIFICADOHOY", "hoy ayer", "Uno dos once",
+])
+def test_text_without_expressions_is_kept(parser, query):
+    assert parser.parse_date(query) == query
+
+
+def test_number_words_outside_expressions_are_kept_in_every_language(parser):
+    result = parser.parse_date("Uno MODIFICADO HACE DOS DÍAS once tags=Sete")
+    assert result.startswith("Uno (modified>=")
+    assert result.endswith(") once tags=Sete")

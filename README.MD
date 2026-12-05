@@ -212,7 +212,8 @@ extraction.
 
 - **Natural Language Queries**: Search for modified files using intuitive
   expressions like `MODIFIED TODAY`, `MODIFIED LAST 2 WEEKS`, or *`MODIFIED 3
-  MONTHS AGO`\*.
+  MONTHS AGO`\*, also in Galician and Spanish (`MODIFICADO HOXE`,
+  `MODIFICADO HACE 3 MESES`).
 - **Subquery Search**: Combine searches within selected folders using set operations.
 - **Advanced Filtering**: Use `HAVING` before or after `SUBQUERY` with the
   additional logical operator `NOT`, comparison operators like \*not equal* `!=`
@@ -346,8 +347,9 @@ The full query syntax help is available by running:
 
 BagheeraSearch messages and its query syntax help are available in
 **English**, **Galician** and **Spanish**, following the system locale. The
-query syntax itself (`HAVING`, `SUBQUERY`, `MODIFIED TODAY`...) is always
-written in English.
+clauses and operators of the query syntax (`HAVING`, `SUBQUERY`, `AND`...)
+are always written in English; the date expressions can also be written in
+Galician and Spanish (`MODIFICADO HOY`, `MODIFICADO HAI 3 DÍAS`).
 
 ## BagheeraView
 

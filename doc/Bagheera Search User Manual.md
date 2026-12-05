@@ -123,7 +123,7 @@ One of **Bagheera's** standout features is its **English Natural Language Date P
 
 ### Supported Expressions
 
-The expressions must be written in uppercase.
+The first word of an expression (`MODIFIED`) must be written in uppercase.
 
 - `MODIFIED TODAY` or `MODIFIED THIS DAY`: Files changed today.
 - `MODIFIED YESTERDAY` or `MODIFIED LAST DAY`: Files changed during the previous day.
@@ -132,6 +132,22 @@ The expressions must be written in uppercase.
 - `MODIFIED LAST [N] DAYS`: Files changed within the last N days, today included (e.g., `MODIFIED LAST 7 DAYS`). `WEEKS`, `MONTHS` and `YEARS` count back the same way from today.
 - `MODIFIED [N] DAYS AGO`: Files changed on that day. With `WEEKS`, `MONTHS` or `YEARS`, files changed during that calendar week, month or year (e.g., `MODIFIED 1 YEAR AGO` is the whole previous year).
 - **Number Conversion**: You can use words from ONE to TWENTY instead of digits (e.g., `MODIFIED LAST TWO DAYS`).
+
+### Galician and Spanish
+
+The same expressions can be written in Galician and Spanish, whatever the language of the system, so a saved search works everywhere. The first word, `MODIFICADO`, must be in uppercase; accents and articles are optional (`MODIFICADO ULTIMOS 7 DIAS`, `MODIFICADO SEMANA PASADA`).
+
+| English | Spanish | Galician |
+| --- | --- | --- |
+| `MODIFIED TODAY` | `MODIFICADO HOY` | `MODIFICADO HOXE` |
+| `MODIFIED YESTERDAY` | `MODIFICADO AYER` | `MODIFICADO ONTE` |
+| `MODIFIED THIS WEEK` | `MODIFICADO ESTA SEMANA` (`ESTE DÍA`, `ESTE MES`, `ESTE AÑO`) | `MODIFICADO ESTA SEMANA` (`ESTE DÍA`, `ESTE MES`, `ESTE ANO`) |
+| `MODIFIED LAST WEEK` | `MODIFICADO LA SEMANA PASADA` (`EL DÍA/MES/AÑO PASADO`) | `MODIFICADO A SEMANA PASADA` (`O DÍA/MES/ANO PASADO`) |
+| `MODIFIED LAST 7 DAYS` | `MODIFICADO LOS ÚLTIMOS 7 DÍAS` (`LAS ÚLTIMAS 2 SEMANAS`) | `MODIFICADO OS ÚLTIMOS 7 DÍAS` (`AS ÚLTIMAS 2 SEMANAS`) |
+| `MODIFIED 3 DAYS AGO` | `MODIFICADO HACE 3 DÍAS` | `MODIFICADO HAI 3 DÍAS` |
+| `ONE` … `TWENTY` | `UNO`/`UN`/`UNA` … `VEINTE` | `UN`/`UNHA` … `VINTE` |
+
+Number words are numbers only inside an expression: `One Direction MODIFIED TODAY` still searches for `One Direction`.
 
 ---
 
