@@ -4,6 +4,7 @@ A Python interface for the Baloo search wrapper.
 """
 
 import ctypes
+import datetime
 import itertools
 import json
 import logging
@@ -20,6 +21,7 @@ from typing import Dict, Any, Iterator, Optional, Union
 from ...tools.alias_tools import expand_tag_aliases
 from ...tools.baloo_tools import (
     BalooTools, get_dates, get_info, get_mime_type, get_xattr_terms)
+from ...tools.baloo_tools.baloo_tools import PROPERTIES_ID_MAP, normalize_text
 from ..query_parser_lib import parse_date
 
 from pyparsing import (
@@ -196,6 +198,78 @@ def _value_comparator(op, r_val):
     return compare
 
 
+# HAVING conditions that Baloo can look for itself (see _baloo_term). Baloo
+# reads the same values from its index, and its terms are only used to
+# narrow the files the HAVING expression is evaluated on.
+_BALOO_NUMBER_KEYS = frozenset(("width", "height", "rating"))
+_BALOO_DATE_KEYS = frozenset(("modified",))
+_BALOO_ORDER_OPERATORS = frozenset(("=", "==", ">", "<", ">=", "<="))
+_INTEGER_VALUE = re.compile(r"\d+")
+_DATE_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# A tag word as Baloo stores it (letters and digits): a HAVING tag of that
+# form is one of the words Baloo indexes for the tags of the file.
+_TAG_WORD_VALUE = re.compile(r"[^\W_]+")
+# The names a HAVING value can refer to (see _get_item_info).
+_PROPERTY_NAMES = frozenset(
+    [name.lower() for name in PROPERTIES_ID_MAP.values()]
+    + ["path", "filename", "type", "mimetype", "tags", "rating",
+       "usercomment", "created", "modified"])
+
+
+def _baloo_term(key, op, value):
+    """Return a Baloo term that finds every file where the HAVING condition
+    ``key op value`` holds (and maybe others), or None.
+
+    Returns:
+        tuple | None: (key, value, Baloo term).
+    """
+    value = str(value)
+    if op in _BALOO_ORDER_OPERATORS:
+        baloo_op = "=" if op == "==" else op
+        if key in _BALOO_NUMBER_KEYS and _INTEGER_VALUE.fullmatch(value):
+            return key, value, f"{key}{baloo_op}{value}"
+        if key in _BALOO_DATE_KEYS and _DATE_VALUE.fullmatch(value):
+            return _baloo_date_term(key, op, value)
+    # tags=X holds when a tag, a level or a word of a tag is X: Baloo
+    # indexes every word of the tags, so tags:X finds the files with a word
+    # X. Only for a single word, which is how Baloo splits the tags.
+    if key == "tags" and op in ("=", "==") and _TAG_WORD_VALUE.fullmatch(value):
+        return key, value, f"tags:{value}"
+    return None
+
+
+def _baloo_date_term(key, op, value):
+    """Return a Baloo term for a date comparison, or None.
+
+    Baloo compares with the start of the day ("modified<=2023-12-31" leaves
+    out that day) and may not use the same time zone: the term looks for a
+    day more on each side, and the HAVING expression keeps the exact days.
+    """
+    try:
+        day = datetime.date.fromisoformat(value)
+        before = (day - datetime.timedelta(days=1)).isoformat()
+        after = (day + datetime.timedelta(days=2)).isoformat()
+    except (ValueError, OverflowError):
+        return None
+    if op in (">", ">="):
+        return key, value, f"{key}>={before}"
+    if op in ("<", "<="):
+        return key, value, f"{key}<{after}"
+    return key, value, f"{key}>={before} {key}<{after}"
+
+
+def _with_baloo_terms(func, terms):
+    """Attach to a compiled HAVING function the Baloo terms that hold for
+    every file it accepts (see BagheeraSearcher._narrowed_query)."""
+    func.baloo_terms = tuple(terms)
+    return func
+
+
+def _baloo_terms(func):
+    """Return the Baloo terms of a compiled HAVING function."""
+    return getattr(func, "baloo_terms", ())
+
+
 class EvaluateExpression:
     """
     A class to parse and evaluate complex search expressions.
@@ -246,8 +320,16 @@ class EvaluateExpression:
         op = t[1]
         r_val = t[2] if len(t) > 2 else ""
         literal = _value_comparator(op, r_val)
-        if isinstance(r_val, _Quoted) or not str(r_val):
+        if not str(r_val):
             return lambda data: literal(data.get(l_key))
+        term = _baloo_term(l_key, op, r_val)
+        terms = (term,) if term else ()
+        if isinstance(r_val, _Quoted) or _INTEGER_VALUE.fullmatch(r_val) \
+                or _DATE_VALUE.fullmatch(r_val):
+            # Numbers and dates are literal too: get_info keeps the number
+            # of a property it does not know as its name.
+            return _with_baloo_terms(
+                lambda data: literal(data.get(l_key)), terms)
         # An unquoted value may name another property of the file.
         r_key = str(r_val).lower()
 
@@ -255,7 +337,11 @@ class EvaluateExpression:
             if r_key in data:
                 return _value_comparator(op, data[r_key])(data.get(l_key))
             return literal(data.get(l_key))
-        return condition
+        if r_key in _PROPERTY_NAMES:
+            # tags=word compares with the property called word if the file
+            # has one: Baloo cannot look for that.
+            terms = ()
+        return _with_baloo_terms(condition, terms)
 
     def _build_grammar(self):
         """
@@ -285,7 +371,9 @@ class EvaluateExpression:
             items = [f for f in t.as_list() if callable(f)]
             if len(items) == 1:
                 return items[0]
-            return lambda data: all(f(data) for f in items)
+            return _with_baloo_terms(
+                lambda data: all(f(data) for f in items),
+                [term for f in items for term in _baloo_terms(f)])
 
         # Manually define parentheses to wrap the full sequence
         lpar = Suppress("(")
@@ -301,7 +389,12 @@ class EvaluateExpression:
         def logical(combine):
             def action(tokens):
                 items = [f for f in tokens[0] if callable(f)]
-                return lambda d: combine(f(d) for f in items)
+                func = lambda d: combine(f(d) for f in items)  # noqa: E731
+                # Every term of every item holds for an AND; an OR or a NOT
+                # gives Baloo nothing to look for.
+                return _with_baloo_terms(func, [
+                    term for f in items for term in _baloo_terms(f)
+                ] if combine is all else ())
             return action
 
         logical_expr = infix_notation(
@@ -471,6 +564,8 @@ class BagheeraSearcher:
         self.alias_index = alias_index
         # Tags of a file with the alias terms (see with_alias_tags), by tags.
         self._alias_tags = {}
+        # Words of the aliases, normalized (see _narrowed_query).
+        self._alias_words = None
         self.baloo_lib = self._load_baloo_wrapper(lib_path)
 
     def _load_baloo_wrapper(self, custom_path: Optional[Union[str, Path]]) \
@@ -600,6 +695,34 @@ class BagheeraSearcher:
         return [{"path": path, "id": file_id}
                 for file_id, path in zip(ids, paths)]
 
+    def _is_alias_word(self, word: str) -> bool:
+        """Whether a word is one of the words of an alias: HAVING sees the
+        aliases of the tags of a file as tags (see with_alias_tags)."""
+        if not self.alias_index:
+            return False
+        if self._alias_words is None:
+            index = self.alias_index
+            aliases = [alias for tag in index.tags()
+                       for alias in index.aliases(tag)]
+            self._alias_words = {normalize_text(word).lower() for word in
+                                 BalooTools._expand_tags(aliases)}
+        return normalize_text(word).lower() in self._alias_words
+
+    def _narrowed_query(self, query: str, predicate) -> str:
+        """Add to a Baloo query the conditions of a HAVING expression that
+        Baloo can look for itself (see _baloo_term).
+
+        Baloo finds every file the expression accepts, and maybe others:
+        the expression is still evaluated, on far fewer files.
+        """
+        terms = [term for key, value, term in _baloo_terms(predicate)
+                 if key != "tags" or not self._is_alias_word(value)]
+        if not terms:
+            return query
+        if query and query.strip():
+            terms.insert(0, f"({query})")
+        return " ".join(terms)
+
     def _with_alias_tags(self, tags: list) -> list:
         """Return with_alias_tags of some tags, computed once per tag set."""
         key = tuple(tags)
@@ -644,7 +767,7 @@ class BagheeraSearcher:
         having_sources: Dict[str, bool]
     ) -> Iterator[Dict[str, Any]]:
         """Executes a subquery search yielded item by item."""
-        options["query"] = query_text
+        options["query"] = self._narrowed_query(query_text, having_evaluator)
         files = self._execute_query(options)
 
         # Pre-calculate source requirements
@@ -708,9 +831,11 @@ class BagheeraSearcher:
         for date_filter in ("year", "month", "day"):
             folder_options.pop(date_filter, None)
         folder_options["type"] = "folder"
-        folder_options["query"] = self.parse_properties(parse_date(query_text))
+        folder_filter = _having_filter(search_opts["having"])
+        folder_options["query"] = self._narrowed_query(
+            self.parse_properties(parse_date(query_text)), folder_filter[0])
         folders = list(filter_results(self._execute_query(folder_options),
-                                      _having_filter(search_opts["having"])))
+                                      folder_filter))
         if not folders:
             return
         # Baloo searches the subfolders of a folder too: the folders inside
@@ -721,7 +846,8 @@ class BagheeraSearcher:
 
         def result_set(query: str, having_filter) -> set:
             query_options = dict(options)
-            query_options["query"] = self.parse_properties(parse_date(query))
+            query_options["query"] = self._narrowed_query(
+                self.parse_properties(parse_date(query)), having_filter[0])
             result = set()
             for folder in search_folders:
                 query_options["directory"] = folder
@@ -816,9 +942,10 @@ class BagheeraSearcher:
         options = dict(main_options)
         options["query"] = self.parse_properties(parse_date(query_text))
         is_subquery = search_opts.get("subquery") is not None
-        main_query_options = options
+        main_query_options = dict(options)
+        main_query_options["query"] = self._narrowed_query(
+            options["query"], having_evaluator)
         if is_subquery:
-            main_query_options = dict(options)
             for date_filter in ("year", "month", "day"):
                 main_query_options.pop(date_filter, None)
         files = self._execute_query(main_query_options)

@@ -26,6 +26,15 @@ Version 1.4.1
   again (0.4 s instead of 3.8 s in one search) and no longer parse
   HAVING once per folder. Searches without HAVING no longer build the
   HAVING grammar, which took most of a second.
+- HAVING conditions that Baloo can look for itself are also sent to Baloo,
+  so the expression is evaluated on far fewer files: a single tag word
+  ("tags=AI"), and comparisons of rating, width and height with a number
+  or of modified with a date, joined by AND. Over 490,000 images,
+  "type:Image HAVING rating>=3" takes 0.1 s instead of 5.4 s and
+  "HAVING tags=AI" 1 s instead of 7 s. Tags that are words of an alias,
+  OR and NOT are still filtered only by Bagheera Search. An unquoted number
+  or date in a HAVING clause is always a value, never the name of a
+  property.
 - HAVING: "!=" and "!:" on tags match when no tag matches: "tags!=Urgent"
   used to keep the files tagged Urgent that had any other tag. Quoted
   values are always texts: 'tags="Location"' looks for that tag instead of
