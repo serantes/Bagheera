@@ -81,18 +81,46 @@ def test_operator_colon(eval_expr):
 def test_operator_not_contains(eval_expr):
     """Test the '!:' operator (does not contain).
 
-    For list values, the operator uses any() semantics: it returns True
-    if ANY item in the list does NOT contain the searched value.
+    For list values, no item may contain the searched value: 'tags!:X' is
+    'NOT tags:X'.
     """
     func = eval_expr.compile("tags!:Trabajo")
-    # All items lack "Trabajo" -> True
     assert func({"tags": ["Personal", "Vacaciones"]}) is True
-    # At least one item lacks "Trabajo" -> True (Vacaciones doesn't contain it)
-    assert func({"tags": ["Trabajo", "Vacaciones"]}) is True
-    # All items contain "Trabajo" -> False
+    # One tag contains "Trabajo" -> False
+    assert func({"tags": ["Trabajo", "Vacaciones"]}) is False
     assert func({"tags": ["Trabajo", "MiTrabajo"]}) is False
     # Single string value: "Trabajo" contains "Trabajo" -> False
     assert func({"tags": "Trabajo"}) is False
+    assert func({"tags": []}) is True
+
+
+def test_not_equal_on_lists_is_not_equal(eval_expr):
+    """'tags!=X' used to keep the files with X and any other tag."""
+    func = eval_expr.compile("tags!=Urgente")
+    assert func({"tags": ["Urgente", "Trabajo"]}) is False
+    assert func({"tags": ["Trabajo"]}) is True
+    assert func({}) is True
+    data = {"tags": ["Urgente", "Trabajo"]}
+    assert func(data) == eval_expr.compile("NOT tags=Urgente")(data)
+
+
+def test_quoted_values_are_literal(eval_expr):
+    """Only unquoted values name another property of the file."""
+    data = {"tags": ["Location"], "location": "Vigo", "width": 3, "height": 2}
+    assert eval_expr.compile('tags="Location"')(data) is True
+    assert eval_expr.compile("tags='Location'")(data) is True
+    assert eval_expr.compile("tags=Location")(data) is False  # tags=Vigo
+    assert eval_expr.compile("width > height")(data) is True
+    assert eval_expr.compile('width > "height"')(data) is False
+
+
+def test_strict_compile_reports_syntax_errors(eval_expr):
+    with pytest.raises(ValueError, match="HAVING"):
+        eval_expr.compile("rating>=3 (", strict=True)
+
+
+def test_compiled_expressions_are_reused(eval_expr):
+    assert eval_expr.compile("rating>3") is eval_expr.compile("rating>3")
 
 
 def test_operator_greater_than(eval_expr):

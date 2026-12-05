@@ -30,7 +30,7 @@ class BagheeraQueryParser:
     _YESTERDAY_PATTERN = re.compile(
         r'\bMODIFIED\s+YESTERDAY\b', re.IGNORECASE)
     _SIMPLE_PATTERN = re.compile(
-        r"\bMODIFIED\s+(LAST|THIS)\s+(YEAR|MONTH|WEEK)\b", re.IGNORECASE)
+        r"\bMODIFIED\s+(LAST|THIS)\s+(YEAR|MONTH|WEEK|DAY)\b", re.IGNORECASE)
     _LAST_N_PATTERN = re.compile(
         r"\bMODIFIED\s+LAST\s+(\d+)\s+(YEAR|MONTH|WEEK|DAY)S?\b", re.IGNORECASE)
     _AGO_PATTERN = re.compile(
@@ -124,7 +124,7 @@ class BagheeraQueryParser:
                    f"modified={yest.strftime('%Y-%m-%d')}",
                    q)
 
-        # 2. Replacement of (LAST/THIS) (YEAR/MONTH/WEEK) tokens.
+        # 2. Replacement of (LAST/THIS) (YEAR/MONTH/WEEK/DAY) tokens.
         # We use re.sub to locate these patterns anywhere within the query
         # string and replace them with their corresponding date range or value.
         def replace_simple(m):

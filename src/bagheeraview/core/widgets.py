@@ -549,10 +549,13 @@ class TagRenameDialog(QDialog):
     def load_matching_files(self):
         """Searches for all files containing the target tag."""
         words = self.tag_path.replace('/', ' ').split()
-        search_terms = [f"tags='{word}'" for word in words if word not in ('-')]
+        # Double quotes unless the word has one: "O'Brien" broke 'O'Brien'.
+        search_terms = [f"tags='{word}'" if '"' in word else f'tags="{word}"'
+                        for word in words if word != '-']
         search_string = " ".join(search_terms)
 
         files = []
+        seen = set()
         if self.all_files:
             if BagheeraSearcher and search_string:
                 try:
@@ -568,7 +571,8 @@ class TagRenameDialog(QDialog):
                         p = item.get("path")
                         if p:
                             p = p.strip()
-                            if p and os.path.exists(os.path.expanduser(p)) and p not in files:
+                            if p and p not in seen and os.path.exists(os.path.expanduser(p)):
+                                seen.add(p)
                                 files.append(p)
                 except Exception as e:
                     logger.error(f"Error searching files with BagheeraSearcher: {e}")
@@ -590,9 +594,11 @@ class TagRenameDialog(QDialog):
                     files.append(path)
 
         if self.tag_edit_widget and hasattr(self.tag_edit_widget, 'original_tags_per_file'):
+            seen = set(files)
             for path, tags in self.tag_edit_widget.original_tags_per_file.items():
                 if any(t == self.tag_path or t.startswith(self.tag_path + "/") for t in tags):
-                    if path not in files and os.path.exists(path):
+                    if path not in seen and os.path.exists(path):
+                        seen.add(path)
                         files.append(path)
 
         self.found_files = files

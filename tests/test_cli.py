@@ -1,3 +1,4 @@
+import ctypes
 import pytest
 import sys
 from types import ModuleType
@@ -229,8 +230,10 @@ def test_empty_subquery_having_deduplicates_overlapping_folders(monkeypatch, cap
         calls.append(dict(options))
         if options["type"] == "folder":
             return [{"id": "10", "path": "/parent"}, {"id": "11", "path": "/parent/child"}]
+        # Baloo searches the subfolders of a folder too.
         if options["directory"] == "/parent":
-            return [{"id": "1", "path": "/parent/a"}, {"id": "2", "path": "/parent/child/b"}]
+            return [{"id": "1", "path": "/parent/a"}, {"id": "2", "path": "/parent/child/b"},
+                    {"id": "3", "path": "/parent/child/c"}]
         return [{"id": "2", "path": "/parent/child/b"}, {"id": "3", "path": "/parent/child/c"}]
 
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
@@ -243,7 +246,8 @@ def test_empty_subquery_having_deduplicates_overlapping_folders(monkeypatch, cap
     main()
 
     assert capsys.readouterr().out.splitlines() == ["/parent/child/b", "/parent/child/c"]
-    assert [call["query"] for call in calls] == ["main", "", ""]
+    # /parent/child is inside /parent: searching it again finds nothing new.
+    assert [call["query"] for call in calls] == ["main", ""]
 
 
 def test_empty_subquery_without_type_searches_all_folder_contents(monkeypatch, capsys):
@@ -519,3 +523,108 @@ def test_combined_search_skips_each_missing_file_and_directory(tmp_path, monkeyp
                "limit": 10, "offset": 0}
     assert list(BagheeraSearcher().search_combined(
         "main", {"type": "image"}, options)) == [records[2]]
+
+
+def _fake_searcher(monkeypatch, execute_query):
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
+    monkeypatch.setattr(BagheeraSearcher, "_execute_query", execute_query)
+    return BagheeraSearcher()
+
+
+def test_legacy_subquery_offset_counts_the_whole_search(monkeypatch):
+    """The offset used to skip the first files of each folder."""
+    def execute_query(self, options):
+        if options["type"] == "folder":
+            return [{"id": "a", "path": "/one"}, {"id": "b", "path": "/two"}]
+        name = options["directory"]
+        prefix = {"/one": "1", "/two": "2"}[name]
+        return [{"id": f"{prefix}{index}", "path": f"{name}/{index}"}
+                for index in (1, 2)]
+
+    searcher = _fake_searcher(monkeypatch, execute_query)
+    options = {"having": None, "subquery": "x", "subquery_having": None,
+               "limit": 2, "offset": 1, "type": "image"}
+    found = [item["path"] for item in searcher.search("main", {"type": "folder"}, options)]
+    assert found == ["/one/2", "/two/1"]
+    # The caller's options are left as they were.
+    assert options["limit"] == 2 and options["offset"] == 1
+
+
+def test_search_without_limit_returns_every_file(monkeypatch):
+    """A search without "limit" in its options used to return nothing."""
+    searcher = _fake_searcher(monkeypatch, lambda self, options: [
+        {"id": "1", "path": "/a"}, {"id": "2", "path": "/b"}])
+    assert [item["path"] for item in searcher.search("x", {}, {"having": None})] == ["/a", "/b"]
+
+
+def test_having_syntax_errors_fail_the_search(monkeypatch):
+    """They used to print to standard output and return nothing."""
+    searcher = _fake_searcher(monkeypatch, lambda self, options: [{"id": "1", "path": "/a"}])
+    with pytest.raises(ValueError, match="HAVING"):
+        list(searcher.search("x", {}, {"having": "rating>=3 (", "limit": 5}))
+
+
+def test_cli_reports_having_syntax_errors(monkeypatch, capsys):
+    _fake_searcher(monkeypatch, lambda self, options: [{"id": "1", "path": "/a"}])
+    monkeypatch.setattr(sys, "argv", ["bagheerasearch", "x HAVING rating>=3 ("])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 1
+    out = capsys.readouterr().out
+    assert "HAVING" in out and "/a" not in out
+
+
+def test_combined_having_is_compiled_once(monkeypatch, indexed_files_are_regular):
+    """Each folder used to parse the HAVING expressions again."""
+    import importlib
+
+    search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
+
+    def execute_query(self, options):
+        if options["type"] == "folder":
+            return [{"id": str(index), "path": f"/f{index}"} for index in range(1, 6)]
+        return [{"id": "a" + options["directory"][2:], "path": options["directory"] + "/x"}]
+
+    searcher = _fake_searcher(monkeypatch, execute_query)
+    monkeypatch.setattr(type(searcher), "_get_item_info",
+                        lambda self, item, file_id, needs: {"rating": "5"})
+    parsed = []
+    evaluator = search_module._get_evaluator()
+    original = evaluator.grammar.parse_string
+    monkeypatch.setattr(evaluator, "_compiled", {})
+    monkeypatch.setattr(evaluator.grammar, "parse_string",
+                        lambda *args, **kwargs: parsed.append(args) or original(*args, **kwargs))
+    options = {"having": None, "subqueries": [("AND", "y", "rating=5")],
+               "limit": 10, "offset": 0}
+    assert len(list(searcher.search_combined("x", {"type": "image"}, options))) == 5
+    assert len(parsed) == 1
+
+
+@pytest.mark.parametrize("raw, expected", [
+    (b"", []),
+    (b"1a\0/a\0ff\0/b c\0", [{"path": "/a", "id": "1a"}, {"path": "/b c", "id": "ff"}]),
+])
+def test_raw_wrapper_results(raw, expected):
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    buffer = ctypes.create_string_buffer(raw, len(raw) or 1)
+
+    def raw_query(_query, size):
+        size._obj.value = len(raw)
+        return ctypes.addressof(buffer)
+    assert BagheeraSearcher._execute_raw_query(raw_query, b"{}") == expected
+
+
+@pytest.mark.parametrize("raw", [b"1a\0/a", b"1a\0", b"\xff\0/a\0"])
+def test_invalid_raw_wrapper_results(raw):
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    buffer = ctypes.create_string_buffer(raw, len(raw))
+
+    def raw_query(_query, size):
+        size._obj.value = len(raw)
+        return ctypes.addressof(buffer)
+    with pytest.raises(RuntimeError, match="Baloo wrapper"):
+        BagheeraSearcher._execute_raw_query(raw_query, b"{}")

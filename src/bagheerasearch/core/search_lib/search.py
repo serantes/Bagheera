@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import threading
+from operator import ge, gt, le, lt
 from os import stat as stat_path
 from pathlib import Path
 from stat import S_ISDIR
@@ -22,9 +23,8 @@ from ...tools.baloo_tools import (
 from ..query_parser_lib import parse_date
 
 from pyparsing import (
-    pyparsing_unicode, one_of, infix_notation, Group, OneOrMore, opAssoc,
-    ParserElement, QuotedString, Word, Optional as pyOptional, Forward,
-    Suppress
+    one_of, infix_notation, Group, OneOrMore, opAssoc, ParserElement,
+    QuotedString, Regex, Optional as pyOptional, Forward, Suppress
 )
 
 ParserElement.enable_packrat()
@@ -108,6 +108,94 @@ def analyze_query_properties(text: str) -> dict:
     return results
 
 
+# Operators that hold when the value is not there: on a list of values
+# (tags) they must hold for every item, so ``tags!=X`` is ``NOT tags=X``.
+_NEGATIVE_OPERATORS = frozenset(("!=", "!:"))
+_ORDER_OPERATORS = {">": gt, "<": lt, ">=": ge, "<=": le}
+
+
+class _Quoted(str):
+    """A quoted value of a HAVING expression: always a literal text, never
+    the name of a property to compare with (see EvaluateExpression)."""
+    __slots__ = ()
+
+
+def _is_empty(value):
+    """Checks if a value is None, an empty string, or an empty list."""
+    return value is None or (isinstance(value, (str, list)) and not value)
+
+
+def _single_comparator(op, r_val):
+    """Return a function comparing one value with a fixed right value.
+
+    Everything that depends only on the right value (its lowercase and
+    numeric forms) is worked out once, not once per file.
+    """
+    if not r_val or (isinstance(r_val, str) and not r_val.strip()):
+        # An empty value checks whether the property has a value.
+        if op in ("=", ":", "=="):
+            return _is_empty
+        if op in _NEGATIVE_OPERATORS:
+            return lambda l_val: not _is_empty(l_val)
+        return lambda l_val: False
+
+    if op == "==":
+        r_text = str(r_val)
+        return lambda l_val: l_val is not None and str(l_val) == r_text
+
+    r_lower = str(r_val).lower()
+    if op in _ORDER_OPERATORS:
+        compare = _ORDER_OPERATORS[op]
+        try:
+            r_number = r_val if isinstance(r_val, (int, float)) \
+                else float(r_val)
+        except (ValueError, TypeError):
+            r_number = None
+
+        def ordered(l_val):
+            if l_val is None:
+                return False
+            if r_number is not None:
+                try:
+                    return compare(
+                        l_val if isinstance(l_val, (int, float))
+                        else float(l_val), r_number)
+                except (ValueError, TypeError):
+                    pass  # Not a number: compare the texts.
+            return compare(str(l_val).lower(), r_lower)
+        return ordered
+
+    if op == "=":
+        return lambda l_val: l_val is not None and \
+            str(l_val).lower() == r_lower
+    if op == ":":
+        return lambda l_val: l_val is not None and \
+            r_lower in str(l_val).lower()
+    if op == "!=":
+        return lambda l_val: l_val is None or str(l_val).lower() != r_lower
+    if op == "!:":
+        return lambda l_val: l_val is None or \
+            r_lower not in str(l_val).lower()
+    return lambda l_val: False
+
+
+def _value_comparator(op, r_val):
+    """Return a function comparing a property value (one value or a list)
+    with a fixed right value."""
+    single = _single_comparator(op, r_val)
+    every = op in _NEGATIVE_OPERATORS
+
+    def compare(l_val):
+        if isinstance(l_val, list):
+            if not l_val:
+                return single(None)
+            if every:
+                return all(map(single, l_val))
+            return any(map(single, l_val))
+        return single(l_val)
+    return compare
+
+
 class EvaluateExpression:
     """
     A class to parse and evaluate complex search expressions.
@@ -117,118 +205,57 @@ class EvaluateExpression:
     - Comparison operators (==, =, !=, !:, :, >, <, >=, <=).
     - True recursive implicit AND logic (handles 'a (b c)' and '(a b)').
     - Empty value handling (property: matches non-existence).
+    - Property-to-property comparison ('width > height'): an unquoted value
+      that names a property of the file is compared with that property.
+      Quoted values are always literal texts.
+    - On a list of values (tags), positive operators need one item to
+      match and negative ones (!=, !:) need every item to match, so
+      'tags!=X' finds the files without the tag X.
     """
 
     def __init__(self):
         """Initializes the evaluator and builds the grammar."""
         self.grammar = self._build_grammar()
+        # Compiled expressions by text: they do not depend on the files.
+        self._compiled = {}
 
     def _is_empty(self, value):
         """Checks if a value is None, an empty string, or an empty list."""
-        if value is None:
-            return True
-        if isinstance(value, (str, list)) and len(value) == 0:
-            return True
-        return False
+        return _is_empty(value)
 
     def _compare_single(self, l_val, op, r_val):
         """Performs comparison between two values based on the operator."""
-        r_is_empty_query = not r_val or (
-            isinstance(r_val, str) and not r_val.strip()
-        )
-
-        if r_is_empty_query:
-            l_is_empty = self._is_empty(l_val)
-            if op in ("=", ":", "=="):
-                return l_is_empty
-            if op in ("!=", "!:"):
-                return not l_is_empty
-            return False
-
-        # A missing property only satisfies negative operators; otherwise
-        # str(None) == "none" would match e.g. `author:one` or `width>0`.
-        if l_val is None:
-            return op in ("!=", "!:")
-
-        if op == "==":
-            return str(l_val) == str(r_val)
-
-        # Try numeric comparison for >, <, >=, <=
-        if op in (">", "<", ">=", "<="):
-            try:
-                curr_l = l_val if isinstance(l_val, (int, float)) else float(l_val)
-                curr_r = r_val if isinstance(r_val, (int, float)) else float(r_val)
-                if op == ">":
-                    return curr_l > curr_r
-                if op == "<":
-                    return curr_l < curr_r
-                if op == ">=":
-                    return curr_l >= curr_r
-                if op == "<=":
-                    return curr_l <= curr_r
-            except (ValueError, TypeError):
-                # Fallback to string comparison if not numeric
-                pass
-
-        # Normalize to lowercase strings for text comparison
-        curr_l = str(l_val).lower()
-        curr_r = str(r_val).lower()
-
-        if op == "=":
-            return curr_l == curr_r
-        if op == ":":
-            return curr_r in curr_l
-        if op == "!=":
-            return curr_l != curr_r
-        if op == "!:":
-            return curr_r not in curr_l
-        if op == ">":
-            return curr_l > curr_r
-        if op == "<":
-            return curr_l < curr_r
-        if op == ">=":
-            return curr_l >= curr_r
-        if op == "<=":
-            return curr_l <= curr_r
-
-        return False
+        return _single_comparator(op, r_val)(l_val)
 
     def _compare(self, data, left_key, op, right_val):
         """Resolves data keys and handles list-type values."""
-        l_val = data.get(left_key)
-
-        r_key_lookup = str(right_val).lower()
-        if r_key_lookup in data:
-            r_val = data[r_key_lookup]
-        else:
-            r_val = right_val
-
-        if isinstance(l_val, list):
-            if not l_val:
-                return self._compare_single(None, op, r_val)
-            # Pre-compute r_val_lower once outside the any() loop
-            # r_val_lower = str(r_val).lower() if isinstance(r_val, str) else r_val
-            return any(
-                # self._compare_single(item, op, r_val_lower)
-                self._compare_single(item, op, r_val)
-                for item in l_val
-            )
-
-        return self._compare_single(l_val, op, r_val)
+        r_val = right_val
+        if not isinstance(right_val, _Quoted):
+            r_val = data.get(str(right_val).lower(), right_val)
+        return _value_comparator(op, r_val)(data.get(left_key))
 
     def _create_evaluator_func(self, tokens):
-        """Creates a lambda function for a parsed condition block."""
+        """Creates a function for a parsed condition block."""
         t = tokens[0]
         if len(t) == 1:
-            # Pre-lowercase the search term once during compilation
-            search_term_lower = str(t[0]).lower()
-            return lambda data: self._compare_single(data.get('path'), ':', search_term_lower)
+            # Free text: looked for in the path.
+            in_path = _value_comparator(":", str(t[0]).lower())
+            return lambda data: in_path(data.get('path'))
 
-        # Pre-lower the key during compilation to save time in the loop
         l_key = t[0].lower()
         op = t[1]
         r_val = t[2] if len(t) > 2 else ""
-        return lambda data: self._compare(data, l_key, op, r_val)
+        literal = _value_comparator(op, r_val)
+        if isinstance(r_val, _Quoted) or not str(r_val):
+            return lambda data: literal(data.get(l_key))
+        # An unquoted value may name another property of the file.
+        r_key = str(r_val).lower()
+
+        def condition(data):
+            if r_key in data:
+                return _value_comparator(op, data[r_key])(data.get(l_key))
+            return literal(data.get(l_key))
+        return condition
 
     def _build_grammar(self):
         """
@@ -236,9 +263,12 @@ class EvaluateExpression:
         an Implicit AND sequence of expressions.
         """
         operators = one_of(["==", ">=", "<=", "!=", "!:", "=", ">", "<", ":"])
-        # Unicode letters too, so `tags=ñandú` or `album:Música` parse.
-        identifier = Word(pyparsing_unicode.alphanums + "_./\\-")
-        quoted_string = QuotedString("'") | QuotedString('"')
+        # Unicode letters too, so `tags=ñandú` or `album:Música` parse (\w
+        # covers the letters and digits of every script; building the same
+        # set of characters with pyparsing_unicode took most of a second).
+        identifier = Regex(r"[\w./\\-]+")
+        quoted_string = (QuotedString("'") | QuotedString('"')) \
+            .set_parse_action(lambda t: _Quoted(t[0]))
         operand = quoted_string | identifier
 
         condition = Group(
@@ -252,10 +282,10 @@ class EvaluateExpression:
 
         # Handle implicit AND (sequence of expressions)
         def handle_implicit_and(t):
-            items = t.as_list()
+            items = [f for f in t.as_list() if callable(f)]
             if len(items) == 1:
                 return items[0]
-            return lambda data: all(f(data) for f in items if callable(f))
+            return lambda data: all(f(data) for f in items)
 
         # Manually define parentheses to wrap the full sequence
         lpar = Suppress("(")
@@ -268,15 +298,19 @@ class EvaluateExpression:
         # We include 'parens' as a primary atom alongside 'condition'
         atom = parens | condition
 
+        def logical(combine):
+            def action(tokens):
+                items = [f for f in tokens[0] if callable(f)]
+                return lambda d: combine(f(d) for f in items)
+            return action
+
         logical_expr = infix_notation(
             atom,
             [
                 ("NOT", 1, opAssoc.RIGHT, lambda t: (
-                    lambda d: not t[0][1](d))),
-                ("AND", 2, opAssoc.LEFT, lambda d_l: (
-                    lambda d: all(f(d) for f in d_l[0] if callable(f)))),
-                ("OR", 2, opAssoc.LEFT, lambda d_l: (
-                    lambda d: any(f(d) for f in d_l[0] if callable(f)))),
+                    lambda d, f=t[0][1]: not f(d))),
+                ("AND", 2, opAssoc.LEFT, logical(all)),
+                ("OR", 2, opAssoc.LEFT, logical(any)),
             ]
         )
 
@@ -286,17 +320,31 @@ class EvaluateExpression:
 
         return full_expr_seq
 
-    def compile(self, expression):
-        """Compiles a query string into a callable function."""
+    def compile(self, expression, strict=False):
+        """Compiles a query string into a callable function.
+
+        Args:
+            expression: The HAVING expression.
+            strict: Raise ValueError on a syntax error; otherwise the
+                returned function rejects every file.
+        """
         if not expression or not expression.strip():
             return lambda data: True
 
+        compiled = self._compiled.get(expression)
+        if compiled is not None:
+            return compiled
         try:
-            parsed = self.grammar.parse_string(expression, parse_all=True)
-            return parsed[0]
+            compiled = self.grammar.parse_string(expression, parse_all=True)[0]
         except Exception as e:
-            print(f"Syntax error on expression: {e}")
+            if strict:
+                raise ValueError(
+                    f"Syntax error in HAVING expression {expression!r}: {e}"
+                ) from e
+            logger.warning("Syntax error on expression: %s", e)
             return lambda data: False
+        self._compiled[expression] = compiled
+        return compiled
 
 
 # Module-level cached evaluator to avoid reconstructing pyparsing grammar
@@ -310,6 +358,90 @@ def _get_evaluator() -> EvaluateExpression:
     if _evaluator is None:
         _evaluator = EvaluateExpression()
     return _evaluator
+
+
+# Lowercase form of the property names (a few hundred at most).
+_LOWERCASE_NAMES: Dict[str, str] = {}
+
+
+def _update_lowercase(info: dict, values: dict) -> None:
+    """Add values to the data of a file with lowercase property names."""
+    names = _LOWERCASE_NAMES
+    for key, value in values.items():
+        name = names.get(key)
+        if name is None:
+            name = names[key] = key.lower()
+        info[name] = value
+
+
+def _outermost_folders(paths) -> list:
+    """Return the folders that are not inside another one of the list.
+
+    Args:
+        paths: Folder paths.
+
+    Returns:
+        The outermost folders, in their order, without repeating one.
+    """
+    paths = list(dict.fromkeys(paths))
+    selected = set(paths)
+    result = []
+    for path in paths:
+        parent = os.path.dirname(path.rstrip("/"))
+        while parent:
+            if parent in selected or parent + "/" in selected:
+                break
+            next_parent = os.path.dirname(parent)
+            if next_parent == parent:
+                parent = ""
+                break
+            parent = next_parent
+        if not parent:
+            result.append(path)
+    return result
+
+
+class _Pagination:
+    """Offset and limit applied to the files that pass the filters.
+
+    Shared by every folder of a search, so the offset skips the first
+    files of the whole search and not of each folder. The caller's options
+    are not changed.
+    """
+    __slots__ = ("offset", "remaining", "seen")
+
+    def __init__(self, search_opts):
+        self.offset = search_opts.get("offset") or 0
+        limit = search_opts.get("limit")
+        self.remaining = float("inf") if limit is None else limit
+        self.seen = 0
+
+    def done(self):
+        """Return whether the limit was reached."""
+        return self.remaining <= 0
+
+    def accept(self):
+        """Count a file that passed the filters; return whether to yield it."""
+        self.seen += 1
+        if self.seen <= self.offset:
+            return False
+        self.remaining -= 1
+        return True
+
+
+def _having_filter(having):
+    """Return the predicate and the data sources of a HAVING expression.
+
+    Raises:
+        ValueError: The expression has a syntax error.
+    """
+    if not having:
+        return None, {}
+    expression = parse_date(having)
+    predicate = _get_evaluator().compile(expression, strict=True)
+    needs = {key: count > 0 for key, count in
+             analyze_query_properties(expression).items()}
+    return predicate, needs
 
 
 class BagheeraSearcher:
@@ -330,8 +462,12 @@ class BagheeraSearcher:
             alias_index: The aliases (see alias_tools.AliasIndex and
                 load_alias_index), or None to search the tags as written.
         """
-        self.ids_processed: set[int] = set()
+        # Baloo document ids (hexadecimal texts, as Baloo writes them) of
+        # the files already seen.
+        self.ids_processed: set[str] = set()
         self.alias_index = alias_index
+        # Tags of a file with the alias terms (see with_alias_tags), by tags.
+        self._alias_tags = {}
         self.baloo_lib = self._load_baloo_wrapper(lib_path)
 
     def _load_baloo_wrapper(self, custom_path: Optional[Union[str, Path]]) \
@@ -380,6 +516,14 @@ class BagheeraSearcher:
         lib.execute_baloo_query.restype = ctypes.c_char_p
         lib.get_file_properties.argtypes = [ctypes.c_char_p]
         lib.get_file_properties.restype = ctypes.c_char_p
+        try:
+            raw_query = lib.execute_baloo_query_raw
+        except AttributeError:
+            pass  # A wrapper built before 1.4.1: JSON results only.
+        else:
+            raw_query.argtypes = [ctypes.c_char_p,
+                                  ctypes.POINTER(ctypes.c_size_t)]
+            raw_query.restype = ctypes.c_void_p
 
         return lib
 
@@ -400,8 +544,17 @@ class BagheeraSearcher:
         return properties
 
     def _execute_query(self, options: Dict[str, Any]) -> list:
-        """Helper method to execute the query against the C wrapper."""
+        """Helper method to execute the query against the C wrapper.
+
+        Returns:
+            The results, as ``{"path": ..., "id": ...}`` dicts (the id is
+            the hexadecimal Baloo document id).
+        """
         query_json = json.dumps(options).encode("utf-8")
+        raw_query = getattr(self.baloo_lib, "execute_baloo_query_raw", None)
+        if raw_query is not None and \
+                isinstance(self.baloo_lib, ctypes.CDLL):
+            return self._execute_raw_query(raw_query, query_json)
         with _baloo_wrapper_lock:
             result_ptr = self.baloo_lib.execute_baloo_query(query_json)
 
@@ -417,6 +570,44 @@ class BagheeraSearcher:
             raise RuntimeError("Baloo wrapper returned a non-list query response")
         return results
 
+    @staticmethod
+    def _execute_raw_query(raw_query, query_json: bytes) -> list:
+        """Run a query with the wrapper's "id\\0path\\0" results.
+
+        Building and parsing JSON took more than half of the time of a
+        query with hundreds of thousands of results.
+        """
+        size = ctypes.c_size_t()
+        with _baloo_wrapper_lock:
+            pointer = raw_query(query_json, ctypes.byref(size))
+            if pointer is None:
+                raise RuntimeError("Baloo wrapper returned no query response")
+            # The buffer is reused by the next call: copy it under the lock.
+            raw = ctypes.string_at(pointer, size.value)
+        try:
+            fields = raw.decode("utf-8").split("\0")
+        except UnicodeDecodeError as e:
+            raise RuntimeError(
+                "Baloo wrapper returned an invalid query response") from e
+        if len(fields) % 2 != 1 or fields[-1]:
+            raise RuntimeError(
+                "Baloo wrapper returned an invalid query response")
+        ids = fields[0:-1:2]
+        paths = fields[1::2]
+        return [{"path": path, "id": file_id}
+                for file_id, path in zip(ids, paths)]
+
+    def _with_alias_tags(self, tags: list) -> list:
+        """Return with_alias_tags of some tags, computed once per tag set."""
+        key = tuple(tags)
+        result = self._alias_tags.get(key)
+        if result is None:
+            if len(self._alias_tags) > 65536:
+                self._alias_tags.clear()
+            result = self._alias_tags[key] = with_alias_tags(
+                tags, self.alias_index)
+        return list(result)
+
     def _get_item_info(self, item, file_id, needs: dict) -> dict:
         """
         Optimized helper to build the file metadata dictionary.
@@ -425,29 +616,27 @@ class BagheeraSearcher:
         file_path = item["path"]  # Access item["path"] once
         info = {
             'path': file_path,
-            'filename': os.path.basename(file_path),
+            'filename': file_path.rpartition("/")[2],
             'type': "unknown"
         }
-        # Using dict updates with comprehensions is faster than manual loops
-        if needs['property']:
-            info.update({k.lower(): v for k, v in get_info(file_id).items()})
-        if needs['xattr']:
+        if needs.get('property'):
+            _update_lowercase(info, get_info(file_id))
+        if needs.get('xattr'):
             terms = get_xattr_terms(file_id)
             if self.alias_index and terms.get('tags'):
-                terms['tags'] = with_alias_tags(terms['tags'], self.alias_index)
-            info.update({k.lower(): v for k, v in terms.items()})
-        if needs['mimetype']:
-            info.update({k.lower(): v for k, v in get_mime_type(file_id).items()})
-        if needs['dates']:
-            info.update({k.lower(): v for k, v in get_dates(file_id).items()})
+                terms['tags'] = self._with_alias_tags(terms['tags'])
+            _update_lowercase(info, terms)
+        if needs.get('mimetype'):
+            _update_lowercase(info, get_mime_type(file_id))
+        if needs.get('dates'):
+            _update_lowercase(info, get_dates(file_id))
         return info
 
     def search_subquery(
         self,
         query_text: str,
         options: Dict[str, Any],
-        search_opts: Dict[str, Any],
-        files_count: int,
+        page: _Pagination,
         having_evaluator: Any,
         having_sources: Dict[str, bool]
     ) -> Iterator[Dict[str, Any]]:
@@ -457,27 +646,22 @@ class BagheeraSearcher:
 
         # Pre-calculate source requirements
         needs = {k: v > 0 for k, v in having_sources.items()}
+        processed = self.ids_processed
 
         for item in files:
-            if search_opts.get("limit", 0) <= 0:
+            if page.done():
                 break
 
-            file_id = int(item["id"], 16)
-            if file_id in self.ids_processed:
+            doc_id = item["id"]
+            if doc_id in processed:
                 continue
+            processed.add(doc_id)
 
-            self.ids_processed.add(file_id)
-
-            if having_evaluator:
-                file_info = self._get_item_info(item, file_id, needs)
-            else:
-                file_info = None
-
-            if not file_info or having_evaluator(file_info):
-                if files_count >= search_opts.get("offset", 0):
-                    search_opts["limit"] -= 1
-                    yield item
-                files_count += 1
+            if having_evaluator is not None and not having_evaluator(
+                    self._get_item_info(item, int(doc_id, 16), needs)):
+                continue
+            if page.accept():
+                yield item
 
     def parse_properties(self, query_text: str) -> str:
         """
@@ -508,16 +692,10 @@ class BagheeraSearcher:
         options = dict(main_options)
         options.pop("limit", None)
         options.pop("offset", None)
-        items: Dict[int, Dict[str, Any]] = {}
-        evaluator = _get_evaluator()
+        items: Dict[str, Dict[str, Any]] = {}
 
-        def filter_results(files: list, having: Optional[str]) -> Iterator[Dict[str, Any]]:
-            predicate = None
-            needs = {}
-            if having:
-                expression = parse_date(having)
-                predicate = evaluator.compile(expression)
-                needs = {k: v > 0 for k, v in analyze_query_properties(expression).items()}
+        def filter_results(files: list, having_filter) -> Iterator[Dict[str, Any]]:
+            predicate, needs = having_filter
             for item in files:
                 file_id = int(item["id"], 16)
                 if not predicate or predicate(self._get_item_info(item, file_id, needs)):
@@ -528,16 +706,22 @@ class BagheeraSearcher:
             folder_options.pop(date_filter, None)
         folder_options["type"] = "folder"
         folder_options["query"] = self.parse_properties(parse_date(query_text))
-        folders = list(filter_results(self._execute_query(folder_options), search_opts["having"]))
+        folders = list(filter_results(self._execute_query(folder_options),
+                                      _having_filter(search_opts["having"])))
         if not folders:
             return
+        # Baloo searches the subfolders of a folder too: the folders inside
+        # another selected folder would only find its files again.
+        search_folders = _outermost_folders(item["path"] for item in folders)
+        filters = [_having_filter(having)
+                   for _operator, _query, having in search_opts["subqueries"]]
 
-        def result_set(query: str, having: Optional[str]) -> set:
+        def result_set(query: str, having_filter) -> set:
             query_options = dict(options)
             query_options["query"] = self.parse_properties(parse_date(query))
             result = set()
-            for folder in folders:
-                query_options["directory"] = folder["path"]
+            for folder in search_folders:
+                query_options["directory"] = folder
                 files = self._execute_query(query_options)
                 if options.get("type") and options["type"].lower() != "folder":
                     filtered = []
@@ -548,17 +732,17 @@ class BagheeraSearcher:
                         except FileNotFoundError:
                             logger.debug("Indexed file no longer exists: %s", item["path"])
                     files = filtered
-                for item in filter_results(files, having):
-                    file_id = int(item["id"], 16)
-                    items.setdefault(file_id, item)
-                    result.add(file_id)
+                for item in filter_results(files, having_filter):
+                    doc_id = item["id"]
+                    items.setdefault(doc_id, item)
+                    result.add(doc_id)
             return result
 
         results = []
         operators = []
         needs_universe = False
         first_operator = None
-        for index, (operator, query, having) in enumerate(search_opts["subqueries"]):
+        for index, (operator, query, _having) in enumerate(search_opts["subqueries"]):
             if operator not in ("AND", "AND NOT", "OR", "OR NOT", "OR EXCLUSIVE", "NOT"):
                 raise ValueError(f"Unknown subquery operator: {operator}")
             if index == 0:
@@ -567,11 +751,11 @@ class BagheeraSearcher:
                 if operator == "NOT":
                     operator = "AND NOT"
                 operators.append(operator)
-            results.append(result_set(query, having))
+            results.append(result_set(query, filters[index]))
             needs_universe = needs_universe or operator == "OR NOT" or (
                 index == 0 and operator in ("NOT", "AND NOT"))
 
-        universe = result_set("", None) if needs_universe else set()
+        universe = result_set("", (None, {})) if needs_universe else set()
         if first_operator in ("NOT", "AND NOT", "OR NOT"):
             results[0] = universe - results[0]
         for i, operator in enumerate(operators):
@@ -598,13 +782,14 @@ class BagheeraSearcher:
                 operators.pop(i)
 
         selected = (
-            (file_id, item) for file_id, item in items.items()
-            if file_id in results[0] and file_id not in self.ids_processed
+            (doc_id, item) for doc_id, item in items.items()
+            if doc_id in results[0] and doc_id not in self.ids_processed
         )
-        offset = search_opts.get("offset", 0)
-        limit = search_opts.get("limit", 99999999999)
-        for file_id, item in itertools.islice(selected, offset, offset + limit):
-            self.ids_processed.add(file_id)
+        offset = search_opts.get("offset") or 0
+        limit = search_opts.get("limit")
+        stop = None if limit is None else offset + max(0, limit)
+        for doc_id, item in itertools.islice(selected, offset, stop):
+            self.ids_processed.add(doc_id)
             yield item
 
     def search(
@@ -620,26 +805,9 @@ class BagheeraSearcher:
             yield from self.search_combined(query_text, main_options, search_opts)
             return
 
-        ee = _get_evaluator()
-
-        if search_opts['having']:
-            having = parse_date(search_opts['having'])
-            having_evaluator = ee.compile(having)
-            having_sources = analyze_query_properties(having)
-        else:
-            having_sources = {}
-            having_evaluator = None
-
-        if search_opts['subquery_having']:
-            having = parse_date(search_opts['subquery_having'])
-            subquery_having_evaluator = ee.compile(having)
-            subquery_having_sources = analyze_query_properties(having)
-        else:
-            subquery_having_sources = {}
-            subquery_having_evaluator = None
-
-        # Pre-calculate source requirements for the main 'having'
-        needs = {k: v > 0 for k, v in having_sources.items()}
+        having_evaluator, needs = _having_filter(search_opts.get('having'))
+        subquery_having_evaluator, subquery_having_sources = _having_filter(
+            search_opts.get('subquery_having'))
 
         # Make a copy to avoid mutating the caller's dict
         options = dict(main_options)
@@ -664,36 +832,29 @@ class BagheeraSearcher:
             rec_query = self.parse_properties(search_opts.get("subquery"))
             query_text = parse_date(rec_query) if rec_query else ""
 
-        files_count = 0
+        # limit/offset are applied here (after HAVING) when the caller kept
+        # them out of the Baloo query options.
+        page = _Pagination(search_opts)
+        processed = self.ids_processed
         for item in files:
-            if search_opts.get("limit", 0) <= 0:
+            if page.done():
                 break
 
-            file_id = int(item["id"], 16)
-            if file_id in self.ids_processed:
+            doc_id = item["id"]
+            if doc_id in processed:
                 continue
+            processed.add(doc_id)
 
-            self.ids_processed.add(file_id)
-
-            if having_evaluator:
-                file_info = self._get_item_info(item, file_id, needs)
-            else:
-                file_info = None
-
-            if not file_info or having_evaluator(file_info):
-                if is_subquery:
-                    options["directory"] = item["path"]
-                    yield from self.search_subquery(
-                        query_text, options, search_opts, files_count,
-                        subquery_having_evaluator, subquery_having_sources
-                    )
-                else:
-                    # limit/offset are applied here (after HAVING) when the
-                    # caller kept them out of the Baloo query options.
-                    if files_count >= search_opts.get("offset", 0):
-                        search_opts["limit"] = search_opts.get("limit", 0) - 1
-                        yield item
-                    files_count += 1
+            if having_evaluator is not None and not having_evaluator(
+                    self._get_item_info(item, int(doc_id, 16), needs)):
+                continue
+            if is_subquery:
+                options["directory"] = item["path"]
+                yield from self.search_subquery(
+                    query_text, options, page,
+                    subquery_having_evaluator, subquery_having_sources)
+            elif page.accept():
+                yield item
 
     def reset_state(self) -> None:
         """Clears the processed IDs to allow for fresh consecutive searches."""
