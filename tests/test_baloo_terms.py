@@ -1,0 +1,58 @@
+"""Decoding of the Baloo term lists (DocTermsCodec)."""
+from bagheerasearch.tools.baloo_tools import baloo_tools as bt
+
+# A real docxatrrterms value, shortened: comment words, the rating and the
+# tags. A term that starts with the previous one is stored as the suffix only,
+# ended by \x01: b"Cdetail\x00ed\x01" holds b"Cdetail" and b"Cdetailed".
+XATTR_VALUE = (
+    b"C2\x00.5\x01Caward\x00Cdetail\x00ed\x01Cwoman\x00R7\x00"
+    b"TAG-AI\x00/AIg\x01TAG-AI/Result/Mayor issues\x00TAG-Classified\x00"
+    b"TAG-Juan\x00ito\x01TAai\x00g\x01TAclassified\x00")
+
+
+def test_split_baloo_terms_rebuilds_suffixes():
+    assert bt.split_baloo_terms(b"TAG-AI\x00/AIg\x01TAx\x00") == [
+        b"TAG-AI", b"TAG-AI/AIg", b"TAx"]
+
+
+def test_split_baloo_terms_chains_suffixes():
+    assert bt.split_baloo_terms(b"a\x00b\x01c\x01d\x00") == [
+        b"a", b"ab", b"abc", b"d"]
+
+
+def test_split_baloo_terms_handles_text_and_empty_values():
+    assert bt.split_baloo_terms("x\x00y\x01") == ["x", "xy"]
+    assert bt.split_baloo_terms(b"") == []
+
+
+def test_parse_xattr_terms_keeps_the_rating_after_comments():
+    tags, rating, comments = bt._parse_xattr_terms.__wrapped__(XATTR_VALUE)
+    assert rating == 7
+    assert comments == ("2", "2.5", "award", "detail", "detailed", "woman")
+
+
+def test_parse_xattr_terms_keeps_tags_that_prefix_others():
+    tags, _rating, _comments = bt._parse_xattr_terms.__wrapped__(XATTR_VALUE)
+    assert tags == ("AI", "AI/AIg", "AI/Result/Mayor issues", "Classified",
+                    "Juan", "Juanito")
+
+
+def test_parse_xattr_terms_without_comments_gives_the_same_tags_and_rating():
+    full = bt._parse_xattr_terms.__wrapped__(XATTR_VALUE, True)
+    fast = bt._parse_xattr_terms.__wrapped__(XATTR_VALUE, False)
+    assert fast == (full[0], full[1], ())
+
+
+def test_parse_xattr_terms_ignores_suffix_pieces_that_look_like_terms():
+    # b"TAG-x" here is a suffix of b"Cfoo" (it ends with \x01): the comment
+    # word "fooTAG-x", not a tag. b"R9" is likewise the comment "fooR9".
+    value = b"Cfoo\x00TAG-x\x01R9\x01TAG-Real\x00"
+    for comments in (True, False):
+        tags, rating, _ = bt._parse_xattr_terms.__wrapped__(value, comments)
+        assert tags == ("Real",)
+        assert rating is None
+
+
+def test_parse_xattr_terms_without_tags_or_rating():
+    assert bt._parse_xattr_terms.__wrapped__(b"Cword\x00", False) == (
+        (), None, ())

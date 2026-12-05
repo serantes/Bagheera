@@ -43,11 +43,12 @@ def get_tags(file_id: int) -> dict:
     """Simplified interface for the library."""
     return _get_tools().get_tags(file_id)
 
+
 def list_tags() -> list:
     """List all indexed Baloo tags."""
     return _get_tools().list_tags()
 
 
-def get_xattr_terms(file_id: int) -> dict:
+def get_xattr_terms(file_id: int, comments: bool = True) -> dict:
     """Simplified interface for the library."""
-    return _get_tools().get_xattr_terms(file_id)
+    return _get_tools().get_xattr_terms(file_id, comments)

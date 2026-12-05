@@ -35,6 +35,15 @@ Version 1.4.1
   ("tags=Person/María_Callas"). A HAVING clause with a syntax error stops
   the search with an error instead of printing it among the results and
   finding nothing.
+- Bagheera Search reads the tags, the rating and the comments of the files
+  correctly from the Baloo index. When a tag or comment word was the
+  beginning of the next one ("Juan" and "Juanito"), the index stores only
+  the rest of the second, and the first was lost: the rating of every file
+  with a comment was ignored ("HAVING rating>=3" found 183 of 2,679
+  images in one index), some tags were missing (985 of 157,000 files) and
+  the comment words came merged. The type of some files was also misread.
+  HAVING clauses that do not use usercomment no longer split the comment
+  words, so reading the tags and rating also takes less time.
 - "MODIFIED THIS DAY" and "MODIFIED LAST DAY", listed in the help, are
   understood instead of being searched as plain words.
 - Search: the offset of a legacy library subquery applies to the whole

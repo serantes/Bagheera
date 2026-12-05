@@ -441,6 +441,9 @@ def _having_filter(having):
     predicate = _get_evaluator().compile(expression, strict=True)
     needs = {key: count > 0 for key, count in
              analyze_query_properties(expression).items()}
+    # Splitting the user comment words is most of the cost of reading the
+    # xattr terms: done only when the expression may use them.
+    needs['usercomment'] = 'usercomment' in expression.lower()
     return predicate, needs
 
 
@@ -622,7 +625,7 @@ class BagheeraSearcher:
         if needs.get('property'):
             _update_lowercase(info, get_info(file_id))
         if needs.get('xattr'):
-            terms = get_xattr_terms(file_id)
+            terms = get_xattr_terms(file_id, needs.get('usercomment', True))
             if self.alias_index and terms.get('tags'):
                 terms['tags'] = self._with_alias_tags(terms['tags'])
             _update_lowercase(info, terms)
