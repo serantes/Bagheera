@@ -43,7 +43,10 @@ Una `SUBQUERY` vacía busca el contenido de las carpetas seleccionadas; un
 Consulta el [manual de Bagheera Search](Bagheera%20Search%20User%20Manual.md)
 para conocer la sintaxis completa y la precedencia de los operadores. Estas
 cláusulas requieren el motor Bagheera; el motor Baloo externo utiliza su propia
-sintaxis de búsqueda.
+sintaxis de búsqueda. La vista ordena los resultados por su cuenta, así que
+Baloo solo los ordena cuando la búsqueda lleva `--sort`, `--limit` u
+`--offset`: con un límite o un desplazamiento, su orden decide qué imágenes se
+muestran.
 
 ### 2.2. Cuadrícula de miniaturas
 

@@ -243,8 +243,12 @@ Exclude specific types or tags using complex logic:
 
 ```bash
 # Fetch files containing 'report' while abandoning results where the file path includes 'pdf' or the file is marked with the 'Draft' tag.
-bagheerasearch report HAVING "pdf OR tags:Draft"
+bagheerasearch report HAVING "NOT (pdf OR tags:Draft)"
 ```
+
+In `HAVING`, a word without a property is looked for in the file path, `!=`
+and `!:` on tags hold when no tag matches (`tags!=Draft` is `NOT tags=Draft`),
+and a quoted value is always a text, never the name of another property.
 #### Subquery Search
 
 Combine searches inside the folders selected by the main query.
@@ -307,7 +311,8 @@ for the full list):
 
 ```text
 usage: bagheerasearch [-h] [-d DIRECTORY] [-i] [-k] [-l LIMIT] [-o OFFSET] [-n SUBQUERY_INDENT]
-                      [-s SORT] [-t TYPE] [-v] [--day DAY] [--month MONTH] [--year YEAR] [--help-query] [--version]
+                      [-s SORT] [-t TYPE] [-v] [--no-aliases] [--day DAY] [--month MONTH] [--year YEAR]
+                      [--help-query] [--version]
                       [query]
 An improved search tool for Baloo
 positional arguments:
@@ -325,6 +330,7 @@ options:
   -s, --sort SORT       sorting criteria <auto|none>
   -t, --type TYPE       type of Baloo data to be searched
   -v, --verbose         Verbose mode
+  --no-aliases          search the tags as written, without their aliases
   --day DAY             day fixed filter, --month is required
   --month MONTH         month fixed filter, --year is required
   --year YEAR           year fixed filter
@@ -338,7 +344,10 @@ The full query syntax help is available by running:
 ```
 ### 🌐 Internationalization (i18n)
 
-BagheeraSearch is currently available only in **English**.
+BagheeraSearch messages and its query syntax help are available in
+**English**, **Galician** and **Spanish**, following the system locale. The
+query syntax itself (`HAVING`, `SUBQUERY`, `MODIFIED TODAY`...) is always
+written in English.
 
 ## BagheeraView
 
