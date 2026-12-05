@@ -13,11 +13,13 @@
 #include <QTemporaryDir>
 
 #include <atomic>
+#include <cstddef>
 #include <string>
 #include <thread>
 #include <vector>
 
 extern "C" const char* execute_baloo_query(const char*);
+extern "C" const char* execute_baloo_query_raw(const char*, size_t*);
 extern "C" const char* get_file_properties(const char*);
 
 int main(int argc, char** argv) {
@@ -40,6 +42,17 @@ int main(int argc, char** argv) {
             for (int j = 0; j < 20; ++j) {
                 const char* raw = execute_baloo_query("{\"limit\":1}");
                 if (!raw || !QJsonDocument::fromJson(raw).isArray()) ++errors;
+                // "id\0path\0" pairs: an even number of fields, each ended
+                // by a NUL byte.
+                size_t size = 0;
+                const char* pairs = execute_baloo_query_raw("{\"limit\":1}", &size);
+                if (!pairs) {
+                    ++errors;
+                } else {
+                    size_t fields = 0;
+                    for (size_t k = 0; k < size; ++k) fields += pairs[k] == '\0';
+                    if (fields % 2 || (size && pairs[size - 1] != '\0')) ++errors;
+                }
                 const char* properties = get_file_properties(image_path.c_str());
                 if (!properties || !*properties) {
                     ++errors;
