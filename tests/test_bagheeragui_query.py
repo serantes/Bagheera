@@ -491,7 +491,8 @@ def test_gui_runs_combined_query_with_having_and_typed_empty_subquery(window, tm
 
     window.perform_search()
 
-    assert [call["query"] for call in calls] == ["album", ""]
+    # Baloo looks for the rating of each HAVING too.
+    assert [call["query"] for call in calls] == ["(album) rating=5", "rating=5"]
     assert calls[1]["directory"] == str(folder) and calls[1]["type"] == "image"
     assert not any(key in calls[0] for key in ("year", "month", "day"))
     assert (calls[1]["year"], calls[1]["month"], calls[1]["day"]) == (2025, 7, 14)

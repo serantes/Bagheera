@@ -112,7 +112,7 @@ def test_parse_properties_expands_the_aliases(searcher):
 def test_having_sees_the_aliases_of_the_tags(searcher, monkeypatch, having, matches):
     # The package has a "search" function that hides the module.
     search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
-    monkeypatch.setattr(search_module, "get_xattr_terms", lambda _file_id: {
+    monkeypatch.setattr(search_module, "get_xattr_terms", lambda _file_id, _comments=True: {
         "tags": BalooTools._expand_tags(["Person/Ana García", "Travel/Xapón/Kyoto"])})
     needs = {"xattr": True, "property": False, "mimetype": False, "dates": False}
 

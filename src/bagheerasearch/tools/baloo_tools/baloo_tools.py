@@ -128,41 +128,46 @@ PROPERTIES_ID_MAP = {
 }
 
 
-def decode_baloo_terms(raw_bytes: bytes) -> list[str]:
+def iter_baloo_terms(raw):
     """
-    Decodes the Baloo buffer by blindly concatenating the left side of \x01
-    to the literal full block that preceded the last \x00.
+    Yields the terms of a Baloo term list (docterms, docxatrrterms...).
+
+    Baloo's DocTermsCodec ends each term with \x00. A term that starts with
+    the previous one is stored as the suffix only, ended with \x01:
+    b'TAG-AI\x00/AIg\x01' holds b'TAG-AI' and b'TAG-AI/AIg'.
+
+    Works on bytes or on the decoded text (UTF-8 never uses those two bytes
+    inside a character) and yields terms of the same type. Terms come in
+    sorted order: a caller may stop early.
     """
-    if not raw_bytes:
-        return []
-
-    chunks = raw_bytes.split(b"\x00")
-    byte_results = []
-    last_base = b""
-
+    nul, soh = ("\x00", "\x01") if isinstance(raw, str) else (b"\x00", b"\x01")
+    previous = raw[:0]
+    chunks = raw.split(nul)
+    # After the last \x00 there can only be suffixes ended by \x01.
+    tail = chunks.pop()
     for chunk in chunks:
-        if not chunk:
-            continue
+        if soh in chunk:
+            # Suffixes ended by \x01, then the term ended by this \x00.
+            *suffixes, chunk = chunk.split(soh)
+            for suffix in suffixes:
+                previous += suffix
+                yield previous
+        previous = chunk
+        yield chunk
+    if tail:
+        for suffix in tail.split(soh)[:-1]:
+            previous += suffix
+            yield previous
 
-        # Use partition for faster parsing (avoids double search in vs split)
-        prefix_part, sep, new_base = chunk.partition(b"\x01")
 
-        if sep:
-            # Compressed entry: produces two terms usually
-            if prefix_part or last_base:
-                byte_results.append(last_base + prefix_part)
-            if new_base:
-                byte_results.append(new_base)
-                last_base = new_base
-            else:
-                last_base = b""
-        else:
-            # Literal entry
-            byte_results.append(chunk)
-            last_base = chunk
+def split_baloo_terms(raw) -> list:
+    """Returns the terms of a Baloo term list; see iter_baloo_terms."""
+    return list(iter_baloo_terms(raw))
 
-    # Batch decoding is more efficient than repeated calls inside the loop
-    return [t.decode("utf-8", errors="ignore") for t in byte_results]
+
+def decode_baloo_terms(raw_bytes: bytes) -> list[str]:
+    """Decodes a Baloo term list as text; see split_baloo_terms."""
+    return split_baloo_terms(raw_bytes.decode("utf-8", errors="ignore"))
 
 
 def get_kfile_metadata_types(mime_type: str) -> List[str]:
@@ -300,37 +305,45 @@ def get_kfile_metadata_types(mime_type: str) -> List[str]:
     return types
 
 
-def get_mime_type_baloo_name(bstr: str) -> dict:
+def get_mime_type_baloo_name(bstr: bytes) -> dict:
     """
     Parses a raw string to extract and translate its type tag.
 
     The function looks for a pattern starting with 'T' followed by
-    a digit (e.g., T4) delimited by \x00 and returns the corresponding
-    value from MIME_TYPE_MAP.
+    a digit (e.g., T4) and returns the corresponding value from
+    MIME_TYPE_MAP, with the words of the mime type ('M' terms).
 
     Args:
-        bstr (str): The binary string containing the raw metadata from Baloo.
+        bstr (bytes): The document terms of the file in the Baloo index.
 
     Returns:
-        str: The translated type name or 'Unknown' if not found.
+        dict: 'type', the translated type name or 'Unknown' if not found,
+        and 'mimetype', the mime type words or 'Unknown'.
     """
-    fields = bstr.split(b'\x00')
+    # Terms are sorted: the mime type words (M) come before the first full
+    # T term. Only that part of the (long) document terms matters, and it
+    # repeats from file to file: the result is cached by it.
+    position = _first_full_term(bstr, b'T') if bstr else -1
+    if position >= 0:
+        bstr = bstr[:_full_term_end(bstr, position) + 1]
+    result = _mime_type_terms(bytes(bstr))
+    return {'type': result[0],
+            'mimetype': list(result[1]) if result[1] else "Unknown"}
 
-    # Look for the field that starts with 'T' (e.g., b'T4')
-    result = {'type': "Unknown", 'mimetype': []}
-    for field in fields:
+
+@functools.lru_cache(maxsize=4096)
+def _mime_type_terms(bstr: bytes) -> tuple:
+    """Return the type name and the mime type words of document terms."""
+    type_name = "Unknown"
+    mime_words = []
+    for field in iter_baloo_terms(bstr):
         if field.startswith(b'M'):
-            mime_type = field.removeprefix(b'M').decode('utf-8', errors='ignore')
-            result["mimetype"] += [mime_type]
-
+            mime_words.append(
+                field.removeprefix(b'M').decode('utf-8', errors='ignore'))
         elif field.startswith(b'T'):
-            result["type"] = MIME_TYPE_MAP.get(field, "Unknown")
+            type_name = MIME_TYPE_MAP.get(field, "Unknown")
             break
-
-    if result["mimetype"] == []:
-        result["mimetype"] = "Unknown"
-
-    return result
+    return type_name, tuple(mime_words)
 
 
 @functools.lru_cache(maxsize=65536)
@@ -371,46 +384,83 @@ def _tag_terms(tag: str) -> frozenset:
     return frozenset(terms)
 
 
-_XATTR_NUL_PATTERN = re.compile(r'\x00(?![T])')
-_XATTR_SPLIT_PATTERN = re.compile(r'[\x00\x01]')
+def _full_term_end(value: bytes, start: int) -> int:
+    """Return where the term at start ends if it is a full term, else -1.
+
+    A full term ends with \x00; a suffix of the previous term ends with
+    \x01 (see split_baloo_terms).
+    """
+    end = value.find(b"\x00", start)
+    if end < 0 or value.find(b"\x01", start, end) >= 0:
+        return -1
+    return end
+
+
+def _first_full_term(value: bytes, prefix: bytes) -> int:
+    """Return where the first full term that starts with prefix begins, or
+    -1. Literal searches, much faster than a regular expression here."""
+    if value.startswith(prefix) and _full_term_end(value, 0) >= 0:
+        return 0
+    first = -1
+    for separator in (b"\x00", b"\x01"):
+        needle = separator + prefix
+        # Only a term before the one already found is of interest.
+        end = len(value) if first < 0 else first
+        index = value.find(needle, 0, end)
+        while index >= 0:
+            if _full_term_end(value, index + 1) >= 0:
+                first = index + 1
+                break
+            index = value.find(needle, index + 1, end)
+    return first
 
 
 @functools.lru_cache(maxsize=16384)
-def _parse_xattr_terms(value: bytes) -> tuple:
+def _parse_xattr_terms(value: bytes, comments: bool = True) -> tuple:
     """Return the original tags, the rating and the user comment words of
     a docxatrrterms value.
 
     Files with the same tags and rating share the same value: results are
     cached by value.
 
+    Args:
+        value: The raw docxatrrterms value.
+        comments: Also return the user comment words, which takes longer.
+
     Returns:
         tuple: (tags, rating or None, comments), tags and comments as
-        tuples.
+        tuples; comments is empty when not asked for.
     """
-    text = value.decode('utf-8', errors='replace')
-    text = _XATTR_NUL_PATTERN.sub('', text)
-    tags = []
-    rating = None  # None: the file has no rating term
-    user_comment = []
     tag_prefix = INTERNAL_PROPERTY_MAP['tag']
     comment_prefix = INTERNAL_PROPERTY_MAP['usercomment']
-    rating_prefix = INTERNAL_PROPERTY_MAP['rating']
+    rating = None  # None: the file has no rating term
+    # The rating and the first original tag are full terms, found without
+    # splitting the user comment words, which sort before them and are most
+    # of the value.
+    position = _first_full_term(value, b'R')
+    if position >= 0:
+        try:
+            rating = int(value[position + 1:_full_term_end(value, position)])
+        except ValueError:
+            rating = 0
     # 'TA' elements are tags normalized to lowercase and stripped of
     # accents/diacritics, while 'TAG' elements are the original tags as
     # they were added by the user. We only add original tags (TAG- prefix).
-    for p in _XATTR_SPLIT_PATTERN.split(text):
-        p = p.strip()
-        if not p:
-            continue
-        if p.startswith(tag_prefix):
-            tags.append(p[len(tag_prefix):])
-        elif p.startswith(comment_prefix):
-            user_comment.append(p[len(comment_prefix):])
-        elif p.startswith(rating_prefix):
-            try:
-                rating = int(p[len(rating_prefix):])
-            except ValueError:
-                rating = 0
+    if comments:
+        terms = decode_baloo_terms(value)
+    else:
+        position = _first_full_term(value, tag_prefix.encode())
+        terms = (decode_baloo_terms(value[position:]) if position >= 0
+                 else ())
+    tag_start = len(tag_prefix)
+    tags = [tag for tag in (t[tag_start:].strip() for t in terms
+                            if t.startswith(tag_prefix)) if tag]
+    user_comment = []
+    if comments:
+        comment_start = len(comment_prefix)
+        user_comment = [t[comment_start:] for t in terms
+                        if t.startswith(comment_prefix)
+                        and len(t) > comment_start]
     return tuple(tags), rating, tuple(user_comment)
 
 
@@ -626,7 +676,7 @@ class BalooTools:
         value = self._read_xattr_value(file_id)
         if value is None:
             return {}
-        tags = _parse_xattr_terms(value)[0]
+        tags = _parse_xattr_terms(value, False)[0]
         return {'tags': _expanded_tags(tags)} if tags else {}
 
     def get_user_comment(self, file_id: int) -> str:
@@ -642,13 +692,14 @@ class BalooTools:
         # TODO: This method is currently implemented in a naive way,
         return ''
 
-    def get_xattr_terms(self, file_id: int) -> dict:
+    def get_xattr_terms(self, file_id: int, comments: bool = True) -> dict:
         """
         Retrieves a dict with all available file xattr terms from the Baloo
         index.
 
         Args:
             file_id: The integer ID of the file.
+            comments: Also read the user comment words, which takes longer.
 
         Returns:
             A dict with all available file xattr terms from the Baloo index.
@@ -657,7 +708,7 @@ class BalooTools:
         if value is None:
             return {}
 
-        tags, rating, user_comment = _parse_xattr_terms(value)
+        tags, rating, user_comment = _parse_xattr_terms(value, comments)
         result = {}
         if tags:
             result['tags'] = _expanded_tags(tags)

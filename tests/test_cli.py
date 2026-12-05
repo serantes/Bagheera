@@ -1,8 +1,16 @@
 import ctypes
 import pytest
+import re
 import sys
 from types import ModuleType
 from bagheerasearch.core.app import main, parse_query_clauses
+
+
+def without_rating_terms(query):
+    """The query of a fake Baloo without the rating terms that HAVING adds
+    for Baloo to narrow the files ("(first) rating=5" is "first")."""
+    match = re.fullmatch(r"(?:\((.*)\) )?rating=\d+", query)
+    return (match.group(1) or "") if match else query
 
 
 @pytest.fixture
@@ -197,7 +205,7 @@ def test_combined_having_and_final_pagination(monkeypatch, capsys, indexed_files
         if options["type"] == "folder":
             return [{"id": "10", "path": "/photos/matching"},
                     {"id": "11", "path": "/photos/other"}]
-        ids = {"first": ["1", "2"], "second": ["2", "3"]}[options["query"]]
+        ids = {"first": ["1", "2"], "second": ["2", "3"]}[without_rating_terms(options["query"])]
         return [{"id": item, "path": "/" + item} for item in ids]
 
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
@@ -214,7 +222,9 @@ def test_combined_having_and_final_pagination(monkeypatch, capsys, indexed_files
     main()
 
     assert capsys.readouterr().out == "/2\n"
-    assert [query["query"] for query in queries] == ["main", "first", "second"]
+    # Baloo looks for the rating of each HAVING too.
+    assert [query["query"] for query in queries] == [
+        "(main) rating=5", "(first) rating=5", "(second) rating=7"]
     assert queries[0]["directory"] == "/photos" and queries[0]["type"] == "folder"
     assert all(query["directory"] == "/photos/matching" and query["type"] == "image"
                for query in queries[1:])
@@ -247,7 +257,7 @@ def test_empty_subquery_having_deduplicates_overlapping_folders(monkeypatch, cap
 
     assert capsys.readouterr().out.splitlines() == ["/parent/child/b", "/parent/child/c"]
     # /parent/child is inside /parent: searching it again finds nothing new.
-    assert [call["query"] for call in calls] == ["main", ""]
+    assert [call["query"] for call in calls] == ["main", "rating=5"]
 
 
 def test_empty_subquery_without_type_searches_all_folder_contents(monkeypatch, capsys):
@@ -349,7 +359,8 @@ def test_or_not_uses_unfiltered_universe_with_global_options(monkeypatch, capsys
         queries.append(dict(options))
         if options["type"] == "folder":
             return [{"id": "10", "path": "/photos/matching"}]
-        return [{"id": item, "path": "/" + item} for item in records[options["query"]]]
+        return [{"id": item, "path": "/" + item}
+                for item in records[without_rating_terms(options["query"])]]
 
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
     monkeypatch.setattr(BagheeraSearcher, "_execute_query", execute_query)
@@ -366,7 +377,8 @@ def test_or_not_uses_unfiltered_universe_with_global_options(monkeypatch, capsys
     main()
 
     assert capsys.readouterr().out.splitlines() == ["/1", "/3", "/4"]
-    assert [query["query"] for query in queries] == ["main", "first", "second", ""]
+    assert [query["query"] for query in queries] == [
+        "main", "(first) rating=5", "(second) rating=7", ""]
     assert queries[0]["directory"] == "/photos" and queries[0]["type"] == "folder"
     assert all(query["directory"] == "/photos/matching" and query["type"] == "image"
                for query in queries[1:])

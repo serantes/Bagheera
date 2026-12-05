@@ -26,6 +26,15 @@ Version 1.4.1
   again (0.4 s instead of 3.8 s in one search) and no longer parse
   HAVING once per folder. Searches without HAVING no longer build the
   HAVING grammar, which took most of a second.
+- HAVING conditions that Baloo can look for itself are also sent to Baloo,
+  so the expression is evaluated on far fewer files: a single tag word
+  ("tags=AI"), and comparisons of rating, width and height with a number
+  or of modified with a date, joined by AND. Over 490,000 images,
+  "type:Image HAVING rating>=3" takes 0.1 s instead of 5.4 s and
+  "HAVING tags=AI" 1 s instead of 7 s. Tags that are words of an alias,
+  OR and NOT are still filtered only by Bagheera Search. An unquoted number
+  or date in a HAVING clause is always a value, never the name of a
+  property.
 - HAVING: "!=" and "!:" on tags match when no tag matches: "tags!=Urgent"
   used to keep the files tagged Urgent that had any other tag. Quoted
   values are always texts: 'tags="Location"' looks for that tag instead of
@@ -35,6 +44,15 @@ Version 1.4.1
   ("tags=Person/María_Callas"). A HAVING clause with a syntax error stops
   the search with an error instead of printing it among the results and
   finding nothing.
+- Bagheera Search reads the tags, the rating and the comments of the files
+  correctly from the Baloo index. When a tag or comment word was the
+  beginning of the next one ("Juan" and "Juanito"), the index stores only
+  the rest of the second, and the first was lost: the rating of every file
+  with a comment was ignored ("HAVING rating>=3" found 183 of 2,679
+  images in one index), some tags were missing (985 of 157,000 files) and
+  the comment words came merged. The type of some files was also misread.
+  HAVING clauses that do not use usercomment no longer split the comment
+  words, so reading the tags and rating also takes less time.
 - "MODIFIED THIS DAY" and "MODIFIED LAST DAY", listed in the help, are
   understood instead of being searched as plain words.
 - Search: the offset of a legacy library subquery applies to the whole

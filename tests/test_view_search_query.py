@@ -89,7 +89,9 @@ def test_view_executes_combined_search_with_having_and_pagination(tmp_path, monk
     )
 
     assert scanner.all_files == [str(paths[2])]
-    assert [call["query"] for call in calls] == ["main", "first", "second"]
+    # Baloo looks for the rating of the main HAVING; "orange cat" has two
+    # words, which Baloo cannot look for as one tag.
+    assert [call["query"] for call in calls] == ["(main) rating=5", "first", "second"]
     assert calls[0]["type"] == "folder"
     assert all(call["directory"] == str(folder) and call["type"] == "image"
                for call in calls[1:])
