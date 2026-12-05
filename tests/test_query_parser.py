@@ -139,6 +139,24 @@ def test_number_conversion_all_numbers(parser):
         assert query == expected, f"Failed for {word} -> {num}"
 
 
+@pytest.mark.parametrize(("query", "kept"), [
+    # Number words are numbers only inside a date expression.
+    ("One Direction MODIFIED TODAY", "One Direction "),
+    ("tags=Ten MODIFIED LAST TWO DAYS", "tags=Ten "),
+    ("MODIFIED TODAY HAVING filename:seven", " HAVING filename:seven"),
+    ("twenty MODIFIED 3 DAYS AGO one", "twenty "),
+])
+def test_number_words_outside_date_expressions_are_kept(parser, query, kept):
+    result = parser.parse_date(query)
+    assert kept in result
+    assert "modified" in result
+
+
+def test_number_words_in_ago_expressions(parser):
+    assert parser.parse_date("MODIFIED THREE WEEKS AGO") == \
+        parser.parse_date("MODIFIED 3 WEEKS AGO")
+
+
 # === MIXED QUERIES ===
 
 def test_mixed_query(parser):

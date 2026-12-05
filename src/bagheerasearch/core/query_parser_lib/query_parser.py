@@ -22,9 +22,11 @@ class BagheeraQueryParser:
         'NINETEEN': 19, 'TWENTY': 20
     }
 
+    # The number of a LAST <N> or <N> AGO expression: digits or a number
+    # word. Only there: "One Direction MODIFIED TODAY" keeps its "One".
+    _NUMBER = r"(\d+|" + "|".join(NUMBER_MAP) + r")"
+
     # Pre-compile regex patterns for performance
-    _NUM_PATTERN = re.compile(
-        r'\b(' + '|'.join(NUMBER_MAP.keys()) + r')\b', re.IGNORECASE)
     _TODAY_PATTERN = re.compile(
         r'\bMODIFIED\s+TODAY\b', re.IGNORECASE)
     _YESTERDAY_PATTERN = re.compile(
@@ -32,25 +34,23 @@ class BagheeraQueryParser:
     _SIMPLE_PATTERN = re.compile(
         r"\bMODIFIED\s+(LAST|THIS)\s+(YEAR|MONTH|WEEK|DAY)\b", re.IGNORECASE)
     _LAST_N_PATTERN = re.compile(
-        r"\bMODIFIED\s+LAST\s+(\d+)\s+(YEAR|MONTH|WEEK|DAY)S?\b", re.IGNORECASE)
+        r"\bMODIFIED\s+LAST\s+" + _NUMBER + r"\s+(YEAR|MONTH|WEEK|DAY)S?\b",
+        re.IGNORECASE)
     _AGO_PATTERN = re.compile(
-        r"\bMODIFIED\s+(\d+)\s+(YEAR|MONTH|WEEK|DAY)S?\s+AGO\b", re.IGNORECASE)
+        r"\bMODIFIED\s+" + _NUMBER + r"\s+(YEAR|MONTH|WEEK|DAY)S?\s+AGO\b",
+        re.IGNORECASE)
 
     def __init__(self):
         # Initialize today, but it will be refreshed on each parse_date call
         self.today = datetime.now().replace(
             hour=0, minute=0, second=0, microsecond=0)
 
-    def _convert_numbers(self, query: str) -> str:
-        """
-        Replaces written numbers (ONE to TWENTY) with their numeric string
-        equivalent. Replacing is case insensitive.
-        """
-        def replace(match):
-            key = match.group(0).upper()
-            return str(self.NUMBER_MAP.get(key, key))
-
-        return self._NUM_PATTERN.sub(replace, query)
+    def _number(self, text: str) -> int:
+        """Return the value of the number of an expression: digits or a
+        number word from ONE to TWENTY, in any case."""
+        if text.isdigit():
+            return int(text)
+        return self.NUMBER_MAP[text.upper()]
 
     def _safe_replace_date(self, dt: datetime, year: Optional[int] = None,
                            month: Optional[int] = None,
@@ -112,7 +112,7 @@ class BagheeraQueryParser:
 
         self.today = datetime.now().replace(
             hour=0, minute=0, second=0, microsecond=0)
-        q = self._convert_numbers(query)
+        q = query
 
         # 1. Replacement of TODAY / YESTERDAY
         q = self._TODAY_PATTERN.sub(
@@ -152,7 +152,7 @@ class BagheeraQueryParser:
         def replace_last_n(m):
             n, unit = m.groups()
             unit = unit.upper()
-            n_val = int(n)
+            n_val = self._number(n)
 
             # Rolling window: Now minus N units TO Now (exclusive of tomorrow)
             if unit == 'DAY':
@@ -177,7 +177,7 @@ class BagheeraQueryParser:
         def replace_ago(m):
             n, unit = m.groups()
             unit = unit.upper()
-            n_val = int(n)
+            n_val = self._number(n)
 
             # "2 MONTHS AGO": Whole calendar period of that month
             # Base is Start-Of-Current-Unit

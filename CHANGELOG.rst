@@ -60,6 +60,9 @@ Version 1.4.1
   the comment words came merged. The type of some files was also misread.
   HAVING clauses that do not use usercomment no longer split the comment
   words, so reading the tags and rating also takes less time.
+- Number words (ONE to TWENTY) become numbers only inside a date
+  expression: "One Direction MODIFIED TODAY" used to search for
+  "1 Direction", and "tags=Ten MODIFIED LAST TWO DAYS" for the tag "10".
 - "MODIFIED THIS DAY" and "MODIFIED LAST DAY", listed in the help, are
   understood instead of being searched as plain words.
 - Search: the offset of a legacy library subquery applies to the whole
