@@ -60,6 +60,11 @@ Version 1.4.1
   the comment words came merged. The type of some files was also misread.
   HAVING clauses that do not use usercomment no longer split the comment
   words, so reading the tags and rating also takes less time.
+- The date expressions can also be written in Galician and Spanish, in
+  any language of the system: "MODIFICADO HOY", "MODIFICADO HAI 3 DÍAS",
+  "MODIFICADO LA SEMANA PASADA", "MODIFICADO OS ÚLTIMOS SETE DÍAS"...
+  Accents and articles are optional. The help in Galician and Spanish
+  lists the expressions of each language.
 - Number words (ONE to TWENTY) become numbers only inside a date
   expression: "One Direction MODIFIED TODAY" used to search for
   "1 Direction", and "tags=Ten MODIFIED LAST TWO DAYS" for the tag "10".
