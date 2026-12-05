@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        1.4.0
+Version:        1.4.1
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -166,6 +166,16 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
 
 %changelog
+* Sat Dec 5 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.1
+- Faster region browser: tag clicks and grouped views.
+- Faster Bagheera Search; HAVING conditions are also sent to Baloo.
+- Read tags, ratings and comments right from Baloo's compressed terms.
+- Viewer searches no longer check every result on disk or sort them.
+- Date expressions also in Galician and Spanish.
+- Fix "!=" and "!:" on tags, number words and MODIFIED THIS/LAST DAY.
+- Batch regions stores the faces of an image in one database write.
+- Fix legacy library subquery offsets and tags with an apostrophe on rename.
+
 * Fri Dec 4 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.0
 - Add library scopes, the Library settings tab and the --library option.
 - Add aliases for any tag, also applied to its subtags.
