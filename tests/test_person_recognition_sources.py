@@ -231,3 +231,42 @@ def test_path_index_follows_the_records(db, tmp_path):
     assert db._faces_by_path == {moved: {"a2"}}
     assert db.remove_face_by_source(moved, REGION) == 1
     assert db._faces_by_path == {}
+
+
+def test_add_faces_stores_every_face_in_one_transaction(db, tmp_path, monkeypatch):
+    path = str(tmp_path / "a.jpg")
+    db.count()
+    transactions = []
+    begin = db._lmdb_env.begin
+
+    class Env:
+        def begin(self, *args, **kwargs):
+            if kwargs.get("write"):
+                transactions.append(kwargs)
+            return begin(*args, **kwargs)
+
+    monkeypatch.setattr(db, "_lmdb_env", Env())
+    assert db.add_faces([
+        ("face_1", _encoding(1), "Person/Ana", {"path": path, **REGION}),
+        ("face_2", _encoding(2), "Person/Bea", {"path": path, **OTHER_REGION}),
+        ("face_3", None, "Person/Bad", None),
+        ("face_4", _encoding(4), "", None),
+    ]) == [True, True, False, False]
+    assert len(transactions) == 1
+    monkeypatch.undo()
+    assert _reopened(db) == {"face_1": path, "face_2": path}
+
+
+def test_add_faces_replaces_an_earlier_face_of_the_same_call(db, tmp_path):
+    # As with one add_face after another: the second face, on the same
+    # region, replaces the first one, also before the commit.
+    path = str(tmp_path / "a.jpg")
+    _add(db, "face_old", path, tag="Person/Old", seed=5)
+    assert db.add_faces([
+        ("face_1", _encoding(1), "Person/Ana", {"path": path, **REGION}),
+        ("face_2", _encoding(2), "Person/Bea", {"path": path, **REGION}),
+    ]) == [True, True]
+    assert db.source_paths() == {"face_2": path}
+    assert db.identify_person(_encoding(2))[0] == "Person/Bea"
+    assert db.identify_person(_encoding(5))[0] != "Person/Old"
+    assert _reopened(db) == {"face_2": path}

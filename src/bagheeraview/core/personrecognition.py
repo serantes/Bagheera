@@ -752,69 +752,122 @@ class PersonRecognitionDB:
         Returns:
             bool: ``True`` when the record was persisted, ``False`` otherwise.
         """
-        arr = _normalize_vector(encoding)
-        if not tag or arr is None:
-            return False
+        return self.add_faces([(face_id, encoding, tag, source)])[0]
 
-        if not face_id:
-            face_id = f"face_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
+    def add_faces(self, faces):
+        """Store several faces in a single LMDB write transaction.
 
-        source = self._normalize_source(source)
+        Each face is stored as :meth:`add_face` would store it, in order: a
+        face replaces the records of the same face, those of earlier faces
+        of the same call included. One commit means one disk sync for all
+        of them instead of one per face.
 
-        record = {
-            "face_id": face_id,
-            "tag": tag,
-            "encoding": arr.tolist(),
-            "created_at": time.time(),
-        }
-        if source is not None:
-            record["source"] = source
+        Args:
+            faces (iterable): ``(face_id, encoding, tag, source)`` tuples,
+                with the meaning of the arguments of :meth:`add_face`.
+
+        Returns:
+            list[bool]: For each face, whether it was persisted. A face
+            without tag or valid encoding is skipped; when the transaction
+            fails, none is persisted.
+        """
+        faces = list(faces)
+        results = [False] * len(faces)
+        prepared = []
+        for position, (face_id, encoding, tag, source) in enumerate(faces):
+            arr = _normalize_vector(encoding)
+            if not tag or arr is None:
+                continue
+            if not face_id:
+                face_id = (f"face_{int(time.time() * 1000)}_"
+                           f"{uuid.uuid4().hex[:8]}")
+            source = self._normalize_source(source)
+            record = {
+                "face_id": face_id,
+                "tag": tag,
+                "encoding": arr.tolist(),
+                "created_at": time.time(),
+            }
+            if source is not None:
+                record["source"] = source
+            prepared.append((position, face_id, record, arr, source))
+        if not prepared:
+            return results
 
         with self._lock:
             if not self._lmdb_env or not self._db:
                 self._open_db_locked()
             if not self._lmdb_env or not self._db:
-                return False
+                return results
             self._ensure_cache_locked()
 
-            deleted_ids = []
+            writes = []
             try:
                 with self._lmdb_env.begin(db=self._db, write=True) as txn:
-                    same_face = self._faces_with_source_locked(source) \
-                        if source is not None else []
-                    for fid in same_face:
-                        if fid == face_id:
-                            continue
-                        txn.delete(fid.encode("utf-8"))
-                        deleted_ids.append(fid)
-                    txn.put(
-                        face_id.encode("utf-8"),
-                        json.dumps(record).encode("utf-8"))
+                    # Records stored or deleted by earlier faces of this
+                    # call, which the cache does not show until the commit.
+                    added = {}
+                    deleted = set()
+                    for position, face_id, record, arr, source in prepared:
+                        deleted_ids = []
+                        if source is not None:
+                            same_face = [
+                                fid for fid in
+                                self._faces_with_source_locked(source)
+                                if fid not in deleted and fid not in added]
+                            same_face += [
+                                fid for fid, other in added.items()
+                                if self._same_face_source(
+                                    other.get("source"), source)]
+                            for fid in same_face:
+                                if fid == face_id:
+                                    continue
+                                txn.delete(fid.encode("utf-8"))
+                                deleted_ids.append(fid)
+                                deleted.add(fid)
+                                added.pop(fid, None)
+                        txn.put(
+                            face_id.encode("utf-8"),
+                            json.dumps(record).encode("utf-8"))
+                        added[face_id] = record
+                        deleted.discard(face_id)
+                        writes.append(
+                            (position, face_id, record, arr, deleted_ids))
             except lmdb.Error as exc:
                 logger.error("Error writing face record to DB: %s", exc)
-                return False
+                return results
 
             # Only touch the in-memory cache after a successful commit so it
             # can never diverge from LMDB (even if the transaction rolled
-            # back), and keep it consistent when the same face_id is re-added
-            # with a different encoding dimensionality.
-            for fid in deleted_ids:
-                self._unindex_record_locked(fid)
-                for dim_map in self._encodings.values():
-                    dim_map.pop(fid, None)
-            replaced = bool(deleted_ids) or face_id in self._records
+            # back). The faces are applied in the order they were written.
+            for position, face_id, record, arr, deleted_ids in writes:
+                self._apply_added_face_locked(
+                    face_id, record, arr, deleted_ids)
+                results[position] = True
+            return results
+
+    def _apply_added_face_locked(self, face_id, record, arr, deleted_ids):
+        """Update the cache for a committed face record; lock held.
+
+        Keeps the cache consistent when the same face_id is re-added with a
+        different encoding dimensionality.
+        """
+        for fid in deleted_ids:
+            self._unindex_record_locked(fid)
             for dim_map in self._encodings.values():
-                dim_map.pop(face_id, None)
-            self._index_record_locked(face_id, record)
-            self._encodings.setdefault(arr.size, {})[face_id] = arr
-            if replaced:
-                self._invalidate_stack_locked()
-            else:
-                # Common case (batch region processing): a brand new face.
-                # Append instead of re-stacking every encoding on next query.
-                self._append_to_stack_locked(face_id, arr)
-            logger.info("Stored person face record %s -> %r", face_id, tag)
-            return True
+                dim_map.pop(fid, None)
+        replaced = bool(deleted_ids) or face_id in self._records
+        for dim_map in self._encodings.values():
+            dim_map.pop(face_id, None)
+        self._index_record_locked(face_id, record)
+        self._encodings.setdefault(arr.size, {})[face_id] = arr
+        if replaced:
+            self._invalidate_stack_locked()
+        else:
+            # Common case (batch region processing): a brand new face.
+            # Append instead of re-stacking every encoding on next query.
+            self._append_to_stack_locked(face_id, arr)
+        logger.info("Stored person face record %s -> %r", face_id, record["tag"])
 
     def _normalize_source(self, source):
         """Coerce a face origin dict into a validated JSON-serializable form.

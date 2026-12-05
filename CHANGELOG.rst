@@ -35,6 +35,9 @@ Version 1.4.1
   OR and NOT are still filtered only by Bagheera Search. An unquoted number
   or date in a HAVING clause is always a value, never the name of a
   property.
+- Batch regions stores the recognized faces of an image in a single write
+  of the recognition database, so it waits for the disk once per image
+  instead of once per face.
 - Searches in the viewer no longer check that every result exists before
   listing it. On slow mounts each check took about 4 ms: over 30 minutes
   for the 490,000 results of "type:Image". The scanner already skips the

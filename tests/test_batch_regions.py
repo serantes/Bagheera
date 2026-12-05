@@ -159,7 +159,7 @@ def test_forced_face_is_saved_for_recognition_and_preserves_existing(
     db = SimpleNamespace(
         identify_person=lambda encoding: identified.append(encoding) or (
             "People/Existing", "face-1"),
-        add_face=lambda *args, **kwargs: stored.append((args, kwargs)))
+        add_faces=lambda faces: stored.extend(faces))
     monkeypatch.setattr(batchregions.PersonRecognitionDB, "get_instance",
                         lambda: db)
     dialog.save_detections("/a.jpg", [face()], [[2]])
@@ -167,9 +167,9 @@ def test_forced_face_is_saved_for_recognition_and_preserves_existing(
     assert tags == [("People/Forced", True)]
     assert identified == [[2]]
     assert len(stored) == 1
-    assert stored[0][0][1] == [2]
-    assert stored[0][0][2] == "People/Forced"
-    assert stored[0][1]["source"] == {
+    assert stored[0][1] == [2]
+    assert stored[0][2] == "People/Forced"
+    assert stored[0][3] == {
         "path": "/a.jpg", "x": 0.3, "y": 0.3, "w": 0.2, "h": 0.2}
 
 
@@ -253,7 +253,7 @@ def test_forced_face_with_matching_region_name_is_not_relearned(
     stored = []
     db = SimpleNamespace(
         identify_person=lambda _encoding: ("Family/Alice", "face-1"),
-        add_face=lambda *args, **kwargs: stored.append((args, kwargs)))
+        add_faces=lambda faces: stored.extend(faces))
     monkeypatch.setattr(batchregions.PersonRecognitionDB, "get_instance",
                         lambda: db)
 
@@ -397,15 +397,15 @@ def test_manual_face_name_is_recorded_for_recognition(window, monkeypatch):
                         {"unrecognized_person_action": "ask"})
     stored = []
     db = SimpleNamespace(identify_person=lambda _encoding: (None, None),
-                         add_face=lambda *args, **kwargs: stored.append((args, kwargs)))
+                         add_faces=lambda faces: stored.extend(faces))
     monkeypatch.setattr(batchregions.PersonRecognitionDB, "get_instance", lambda: db)
     monkeypatch.setattr(dialog, "ask_face_name",
                         lambda *_args: ("People/Bob", ["People/Bob"], True))
     dialog.save_detections("/a.jpg", [face()], [[1]])
     assert writes[0][1][0]["name"] == "Bob"
     assert tags == [("People/Bob", True)]
-    assert stored[0][0][2] == "People/Bob"
-    assert stored[0][1]["source"]["path"] == "/a.jpg"
+    assert stored[0][2] == "People/Bob"
+    assert stored[0][3]["path"] == "/a.jpg"
 
 
 def test_cancel_waits_for_current_detection_without_saving(window, monkeypatch):

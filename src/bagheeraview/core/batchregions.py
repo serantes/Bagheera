@@ -473,12 +473,16 @@ class BatchRegionsDialog(QDialog):
             raise IOError(i18nc("@info", "Could not save regions for %1.", path))
         for tag in {region["name"] for region in additions}:
             self.controller.toggle_tag(tag, True)
-        for region, encoding, tag in manual_faces:
-            if tag != APP_CONFIG.get("unrecognized_person_tag", "Unrecognized"):
-                if rec_db is None:
-                    rec_db = PersonRecognitionDB.get_instance()
-                source = {"path": path, **{key: region[key] for key in ("x", "y", "w", "h")}}
-                rec_db.add_face(None, encoding, tag, source=source)
+        unrecognized = APP_CONFIG.get("unrecognized_person_tag", "Unrecognized")
+        new_faces = [
+            (None, encoding, tag,
+             {"path": path, **{key: region[key] for key in ("x", "y", "w", "h")}})
+            for region, encoding, tag in manual_faces if tag != unrecognized]
+        if new_faces:
+            if rec_db is None:
+                rec_db = PersonRecognitionDB.get_instance()
+            # One transaction, and so one disk sync, for the faces of the image.
+            rec_db.add_faces(new_faces)
         for viewer in self.main_win.viewers:
             for pane in viewer.panes:
                 if pane.controller.get_current_path() == path:
