@@ -97,7 +97,7 @@ def searcher(monkeypatch):
 
 def test_parse_properties_expands_the_aliases(searcher):
     assert searcher.parse_properties("tags:Anita") == \
-        '(tags:Anita OR tags="Person/Ana García")'
+        '(tags:Anita OR tags="Person/Ana_García")'
 
 
 @pytest.mark.parametrize("having, matches", [

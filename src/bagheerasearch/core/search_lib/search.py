@@ -595,12 +595,60 @@ def _without_quotes(text: str) -> str:
             if char == quote:
                 quote = None
             continue
-        if char == '"' or (char == "'" and (
-                index == 0 or text[index - 1].isspace()
-                or text[index - 1] in "=!:<>(")):
+        if _starts_quote(text, index):
             quote = char
             continue
         result.append(char)
+    return "".join(result)
+
+
+def _starts_quote(text: str, index: int) -> bool:
+    """Whether the character at index opens a quoted value: a double quote,
+    or an apostrophe where a value starts."""
+    char = text[index]
+    return char == '"' or (char == "'" and (
+        index == 0 or text[index - 1].isspace()
+        or text[index - 1] in "=!:<>("))
+
+
+def baloo_phrases(query_text: Optional[str]) -> Optional[str]:
+    """Write the quoted texts of a Baloo query as Baloo finds them.
+
+    Baloo looks for a text in double quotes as a phrase, its words together
+    and in order, and so for words joined by "_": tags:"Science Fiction"
+    and tags:Science_Fiction find the same files, in every property and in
+    the text of the files. Baloo does not know single quotes: in
+    tags:'Science Fiction' it looks for the words anywhere. A quoted text
+    with spaces is written in double quotes with its words joined by "_",
+    so it is a phrase whatever the quotes, and if a later step drops them.
+    Other texts are left as written.
+    """
+    if not query_text or ("'" not in query_text and '"' not in query_text):
+        return query_text
+    result = []
+    quote = None
+    start = 0
+    for index, char in enumerate(query_text):
+        if quote:
+            if char == quote:
+                value = query_text[start:index]
+                if any(c.isspace() for c in value):
+                    # Baloo has no escapes: a double quote inside single
+                    # quotes is one more separator.
+                    words = value.replace('"', " ").split()
+                    result.append('"' + "_".join(words) + '"')
+                else:
+                    result.append(quote + value + quote)
+                quote = None
+            continue
+        if _starts_quote(query_text, index):
+            quote = char
+            start = index + 1
+            continue
+        result.append(char)
+    if quote:
+        # A quote that is not closed: left as written.
+        result.append(query_text[start - 1:])
     return "".join(result)
 
 
@@ -883,10 +931,11 @@ class BagheeraSearcher:
 
         Every query sent to Baloo goes through here (main query, folders and
         subqueries). Tags terms that name an alias also look for the tags
-        with that alias (see expand_tag_aliases).
+        with that alias (see expand_tag_aliases), and quoted texts are
+        phrases whatever the quotes (see baloo_phrases).
         """
         check_baloo_query(query_text)
-        return expand_tag_aliases(query_text, self.alias_index)
+        return baloo_phrases(expand_tag_aliases(query_text, self.alias_index))
 
     def search_combined(
         self,

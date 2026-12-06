@@ -90,6 +90,14 @@ Bagheera clauses. Type them in the search bar as shown, without extra quotes:
   match `holidays`.
 * **Compare two properties or use the creation date**:
   `type:Image HAVING width>height`, `type:Image HAVING created>=2024-01-01`.
+* **Texts with spaces**: Baloo finds a text in double quotes, or with its
+  words joined by `_`, as a phrase (`usercomment:"perfect face"` or
+  `usercomment:perfect_face`), but takes single quotes as words anywhere.
+  Bagheera sends single quoted texts as phrases too, with both search engines.
+  The search bar is not a shell: type `tags="Iori Io"` as is, without the
+  outer quotes a terminal needs (`bagheerasearch tags='"Iori Io"'`). It
+  removes the quotes of a whole quoted word, as the shell does: for a phrase
+  without a property write `perfect_face`.
 * **AND and OR**: Baloo goes from left to right (`a OR b AND c` is
   `(a OR b) AND c`), while `HAVING` gives `AND` precedence. Write parentheses
   when you mix them.

@@ -176,7 +176,9 @@ def test_view_empty_typed_subquery_excludes_folders(tmp_path, monkeypatch):
     assert scanner.all_files == [str(image)]
 
 
-def test_external_baloo_keeps_original_command_parsing(tmp_path, monkeypatch):
+def test_external_baloo_gets_quoted_texts_as_phrases(tmp_path, monkeypatch):
+    # baloosearch joins its arguments with spaces: the phrase is passed with
+    # its words joined by "_", which Baloo finds as the quoted text.
     image = tmp_path / "image.jpg"
     image.touch()
     calls = []
@@ -189,5 +191,5 @@ def test_external_baloo_keeps_original_command_parsing(tmp_path, monkeypatch):
 
     ImageScanner._search(scanner, 'tags="foo bar"')
 
-    assert calls == [["baloosearch", "--type", "image", "tags=foo bar"]]
+    assert calls == [["baloosearch", "--type", "image", 'tags="foo_bar"']]
     assert scanner.all_files == [str(image)]

@@ -172,7 +172,7 @@ Tags are stored with a path-like structure (e.g., `Person/Julia`).
 
 ### Known Behaviors & Tips
 
-- **Space Handling**: To search for tags containing spaces (e.g., "María Callas"), quote the value, `tags:"María Callas"`, or use underscores: `tags=María_Callas`. You can also search for the individual parts: `tags:Maria AND tags:Callas`.
+- **Space Handling**: To search for tags containing spaces (e.g., "María Callas"), quote the value, `tags:"María Callas"`, or use underscores: `tags=María_Callas`. Both find the words together and in that order (see [Phrases](#phrases-quotes-and-underscores)). You can also search for the individual parts: `tags:Maria AND tags:Callas`.
 - **Normalization**: Both **Baloo** and **Bagheera** automatically handle accents and diacritics. Searching for `tags:vacacion` will match "Vacación".
 
 ### Tag Aliases
@@ -229,7 +229,7 @@ Properties are grouped by file type for easier reference.
 - rating
 - tags
 - type
-- userComment (Note: Use underscores (_) instead of spaces, or search for individual words, as exact searches with quotes and spaces are not supported by the **Baloo engine**)
+- userComment (Note: Quote the texts with spaces, like `userComment:"perfect face"`, or use underscores instead: `userComment:perfect_face`)
 
 ### Audio
 
@@ -353,7 +353,7 @@ Additionally, you can use:
 - **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. Other values are compared as texts.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
-- **Tag Levels**: Comparisons are performed against the full tag path and each individual level. A file tagged `Person/María Callas` matches `Maria`, `María`, `Callas`, `Person`, and the full string changing spaces for underscores.
+- **Tag Levels**: Comparisons are performed against the full tag path and each of its words. A file tagged `Person/María Callas` matches `Maria`, `María`, `Callas`, `Person`, the full path, and the full path changing spaces for underscores (`Person/María_Callas`), but not a part of the path with more than one word, like `María Callas`.
 - **Lists of Values**: With the tags of a file, `=`, `:` and the other positive comparisons hold when one tag matches; `!=` and `!:` hold when no tag matches. `tags!=Urgent` is the same as `NOT tags=Urgent`: it drops every file tagged `Urgent`, whatever its other tags.
 - **Values and Properties**: A quoted value is always a text: `tags="Location"` looks for that tag. An unquoted name of a property compares the two properties (`width > height`). Unquoted numbers and dates are always values.
 - **Character Limit**: Unlike **Baloo**, the 3-character minimum limit for string values is not enforced within `having` options.
@@ -640,6 +640,52 @@ bagheerasearch --directory ~/Pictures SUBQUERY MODIFIED THIS MONTH AND NOT SUBQU
 The main query selects the folders where the subqueries search. Here it is
 empty, so they search all of `--directory`, its subfolders included.
 
+### Phrases: quotes and underscores
+
+**Baloo** looks for a text in double quotes as a phrase: its words together and
+in that order. Words joined by `_` are the same phrase, in every property
+(`tags`, `usercomment`, `title`, `generator`...) and in the text of the files.
+These two find the same files:
+
+```bash
+bagheerasearch 'usercomment:"perfect face"'
+bagheerasearch usercomment:perfect_face
+```
+
+**Baloo** does not know single quotes: in `usercomment:'perfect face'` it looks
+for the two words anywhere, so it finds other files, or none
+(`generator:'Adobe Photoshop'` finds nothing). **Bagheera** sends every quoted
+text with spaces, in single or double quotes, as a phrase joined with `_`, so
+both quotes work. Bagheera Image Viewer does the same with its two search
+engines.
+
+The shell removes the quotes before **Bagheera** sees them. In
+`bagheerasearch usercomment:"perfect face"` it gets `usercomment:perfect face`:
+the word `perfect` in the comment, and `face` anywhere. Put single quotes
+around the term or the whole query, so that the shell drops them and keeps the
+double quotes, or join the words with `_`:
+
+```bash
+bagheerasearch usercomment:"perfect face"     # the shell drops the quotes: two words
+bagheerasearch usercomment:'"perfect face"'   # a phrase
+bagheerasearch 'usercomment:"perfect face"'   # a phrase
+bagheerasearch usercomment:perfect_face       # a phrase
+bagheerasearch tags='"Iori Io"' type:Image    # a phrase in one term of the query
+```
+
+The search bar of Bagheera Image Viewer is not a shell: type the query without
+the outer quotes the shell needs, `tags="Iori Io"` or `tags=Iori_Io` (single
+quotes, `tags='Iori Io'`, work too). It keeps the quotes after a property, but
+removes them from a whole quoted word, as the shell does: for a phrase without
+a property write `perfect_face`.
+
+In `HAVING`, `_` is a character like the others, except in the tags, which are
+also compared with their spaces changed to `_`. A user comment is compared word
+by word: **Baloo** keeps its words, not the text, so
+`HAVING 'usercomment=perfect usercomment=face'` works, but neither
+`usercomment:perfect_face` nor `'usercomment:"perfect face"'` finds anything
+there. Look for a phrase of a comment in the query, before `HAVING`.
+
 ### Quoting
 
 Write the query so that the shell passes the `HAVING` expression without its
@@ -664,6 +710,7 @@ keeps them, so write the expression there without outer quotes:
 | You want | Baloo | Bagheera |
 | --- | --- | --- |
 | Leave out a tag | Not possible (`NOT` is looked for as a word) | `HAVING tags!=Work`, `HAVING NOT tags=Work` or `AND NOT SUBQUERY tags:Work` |
+| A phrase | `"a b"` or `a_b` (`'a b'` looks for the words anywhere) | `"a b"`, `'a b'` or `a_b` |
 | Not equal, does not contain | Not possible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` before `OR` | Left to right: write parentheses | `HAVING` gives `AND` precedence |
 | An exact tag | Also finds longer tags | `HAVING 'tags="Person/Julia"'` |
