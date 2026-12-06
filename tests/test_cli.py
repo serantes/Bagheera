@@ -58,7 +58,7 @@ def test_help_query(capsys, monkeypatch):
         ("main HAVING SUBQUERY HAVING", ("main", None, [("AND", "", None)])),
         ("main SUBQUERY HAVING c", ("main", None, [("AND", "", "c")])),
         ("main HAVING a HAVING b SUBQUERY c SUBQUERY d HAVING e HAVING f",
-         ("main", "a AND b", [("AND", "c", None), ("AND", "d", "e AND f")])),
+         ("main", "(a) AND (b)", [("AND", "c", None), ("AND", "d", "(e) AND (f)")])),
         ('filename="HAVING SUBQUERY" HAVING tags="SUBQUERY"',
          ('filename="HAVING SUBQUERY"', 'tags="SUBQUERY"', [])),
         ("artist=O'Brien HAVING tags='HAVING SUBQUERY'",

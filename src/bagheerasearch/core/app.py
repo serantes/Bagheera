@@ -118,10 +118,17 @@ def parse_query_clauses(query: str) -> Tuple[str, Optional[str], List[Subquery]]
     if text:
         current[section].append(text)
 
+    def join_having(parts: List[str]) -> Optional[str]:
+        # Each clause in parentheses: "HAVING a OR b HAVING c" is
+        # "(a OR b) AND (c)", not "a OR (b AND c)".
+        if len(parts) > 1:
+            return " AND ".join(f"({part})" for part in parts)
+        return parts[0] if parts else None
+
     return (
         " ".join(main_section["query"]),
-        " AND ".join(main_section["having"]) or None,
-        [Subquery(operator, " ".join(parts["query"]), " AND ".join(parts["having"]) or None)
+        join_having(main_section["having"]),
+        [Subquery(operator, " ".join(parts["query"]), join_having(parts["having"]))
          for operator, parts in subquery_sections],
     )
 

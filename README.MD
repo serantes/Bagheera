@@ -269,7 +269,10 @@ selected folders, and `OR EXCLUSIVE SUBQUERY` computes XOR. `AND`/`AND NOT` take
 over XOR, then `OR`/`OR NOT`; equal-precedence operators are left-associative.
 An empty `SUBQUERY` searches all items within the selected folders; an empty `HAVING` is ignored.
 Clause names are uppercase, and repeated `HAVING` clauses in a search are joined
-with `AND`. Options may appear between query terms. Quote shell operators and
+with `AND`, each one as a whole. Baloo has no `NOT`: a query or subquery with
+`NOT` stops with an error; use `HAVING` or `AND NOT SUBQUERY` instead. In `HAVING`,
+`NOT` binds tightest, then `AND`, then `OR` (Baloo goes from left to right), and
+`=` compares numbers as numbers. Options may appear between query terms. Quote shell operators and
 retain inner quotes for literal values. Pagination applies to the combined
 results in first-appearance order; `--sort` applies separately to each search.
 

@@ -61,7 +61,8 @@ query [HAVING expression] [[operator] SUBQUERY [query] [HAVING expression]]...
 ```
 
 Each `HAVING` filters the immediately preceding search; an empty `HAVING` is
-ignored and repeated `HAVING` clauses in a search are joined with `AND`.
+ignored and repeated `HAVING` clauses in a search are joined with `AND`, each
+one as a whole: `HAVING "a OR b" HAVING c` is `(a OR b) AND c`.
 An empty `SUBQUERY` searches all items in the folders selected by the main query. Clause names and
 operators are uppercase. Options can be interspersed with the query:
 after an option and its value, text continues in the current section. The whole
@@ -78,7 +79,14 @@ Combine multiple criteria using uppercase logical operators:
 - `AND`: Both conditions must be true.
 - `OR`: At least one condition must be true.
 - `NOT`: Inverts the following condition (only available within `having` options).
+  **Baloo** has no `NOT`: a query or subquery with `NOT` stops with an error
+  instead of finding nothing. Use `HAVING "NOT tags=Work"` (or
+  `HAVING tags!=Work`) or `AND NOT SUBQUERY` to leave files out.
 - `(...)`: Use parentheses to group expressions and define the order of evaluation.
+
+**Baloo** evaluates `AND` and `OR` from left to right, without precedence:
+`a OR b AND c` is `(a OR b) AND c`. `HAVING` follows the usual precedence
+instead (see [Having](#8-having)); use parentheses when in doubt.
 
 **Example:** `bagheerasearch 'type:Image AND modified>=2025-01-01 AND (tags:vacaciones OR tags:summer) HAVING NOT (tags:work OR tags:trabajo)'`
 
@@ -340,7 +348,9 @@ Additionally, you can use:
 
 ### Important Remarks
 
+- **Precedence**: `NOT` binds tightest, then `AND`, then `OR`, and conditions written one after another are joined with `AND`: `a OR b c` is `a OR (b AND c)`. This is not the order of **Baloo**, which goes from left to right. `AND`, `OR` and `NOT` must be uppercase, and are only values when quoted: `tags="NOT"`.
 - **Case Sensitivity**: All text comparisons are case-insensitive unless `==` is used.
+- **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. Other values are compared as texts.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
 - **Tag Levels**: Comparisons are performed against the full tag path and each individual level. A file tagged `Person/María Callas` matches `Maria`, `María`, `Callas`, `Person`, and the full string changing spaces for underscores.

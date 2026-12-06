@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerasearch\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-05 15:41+0100\n"
+"POT-Creation-Date: 2026-12-06 12:51+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -31,32 +31,32 @@ msgctxt "@info:shell"
 msgid "Copyright (C) %1 by %2 and, mostly, the good people at KDE"
 msgstr "Copyright (C) %1 por %2 e, maiormente, a boa xente de KDE"
 
-#: src/bagheerasearch/core/app.py:134
+#: src/bagheerasearch/core/app.py:141
 msgctxt "@info:shell"
 msgid "option %1 has been removed; use HAVING or SUBQUERY in the query"
 msgstr "a opción %1 eliminouse; use HAVING ou SUBQUERY na consulta"
 
-#: src/bagheerasearch/core/app.py:139
+#: src/bagheerasearch/core/app.py:146
 msgctxt "@info:shell"
 msgid "unrecognized arguments: %1"
 msgstr "argumentos non recoñecidos: %1"
 
-#: src/bagheerasearch/core/app.py:150
+#: src/bagheerasearch/core/app.py:157
 msgctxt "@info:shell"
 msgid "Missing --month (required when --day is used)"
 msgstr "Falta --month (requirido cando se usa --day)"
 
-#: src/bagheerasearch/core/app.py:152
+#: src/bagheerasearch/core/app.py:159
 msgctxt "@info:shell"
 msgid "Missing --year (required when --month is used)"
 msgstr "Falta --year (requirido cando se usa --month)"
 
-#: src/bagheerasearch/core/app.py:199
+#: src/bagheerasearch/core/app.py:206
 msgctxt "@info:shell"
 msgid "An improved search tool for Baloo"
 msgstr "Unha ferramenta de busca mellorada para Baloo"
 
-#: src/bagheerasearch/core/app.py:203
+#: src/bagheerasearch/core/app.py:210
 msgctxt "@info:shell"
 msgid ""
 "query [HAVING expression] [[operator] SUBQUERY query [HAVING expression]]..."
@@ -64,117 +64,117 @@ msgstr ""
 "consulta [HAVING expresión] [[operador] SUBQUERY consulta [HAVING "
 "expresión]]..."
 
-#: src/bagheerasearch/core/app.py:204
+#: src/bagheerasearch/core/app.py:211
 msgctxt "@info:shell"
 msgid "limit search to specified directory tree"
 msgstr "limitar a busca á árbore de directorios especificada"
 
-#: src/bagheerasearch/core/app.py:205
+#: src/bagheerasearch/core/app.py:212
 msgctxt "@info:shell"
 msgid "show document IDs"
 msgstr "amosar os IDs dos documentos"
 
-#: src/bagheerasearch/core/app.py:206
+#: src/bagheerasearch/core/app.py:213
 msgctxt "@info:shell"
 msgid "show files using file:/ and quotes"
 msgstr "amosar ficheiros usando file:/ e comiñas"
 
-#: src/bagheerasearch/core/app.py:207
+#: src/bagheerasearch/core/app.py:214
 msgctxt "@info:shell"
 msgid "the maximum number of results"
 msgstr "o número máximo de resultados"
 
-#: src/bagheerasearch/core/app.py:208
+#: src/bagheerasearch/core/app.py:215
 msgctxt "@info:shell"
 msgid "offset from which to start the search"
 msgstr "desprazamento desde o que iniciar a busca"
 
-#: src/bagheerasearch/core/app.py:209
+#: src/bagheerasearch/core/app.py:216
 msgctxt "@info:shell"
 msgid "subquery results indent character"
 msgstr "carácter de indentación para os resultados da subconsulta"
 
-#: src/bagheerasearch/core/app.py:210
+#: src/bagheerasearch/core/app.py:217
 msgctxt "@info:shell"
 msgid "sorting criteria <auto|none>"
 msgstr "criterio de ordenación <auto|none>"
 
-#: src/bagheerasearch/core/app.py:211
+#: src/bagheerasearch/core/app.py:218
 msgctxt "@info:shell"
 msgid "type of Baloo data to be searched"
 msgstr "tipo de datos Baloo para buscar"
 
-#: src/bagheerasearch/core/app.py:212
+#: src/bagheerasearch/core/app.py:219
 msgctxt "@info:shell"
 msgid "Verbose mode"
 msgstr "Modo detallado"
 
-#: src/bagheerasearch/core/app.py:214
+#: src/bagheerasearch/core/app.py:221
 msgctxt "@info:shell"
 msgid "search the tags as written, without their aliases"
 msgstr "buscar as etiquetas tal como están escritas, sen os seus alias"
 
-#: src/bagheerasearch/core/app.py:216
+#: src/bagheerasearch/core/app.py:223
 msgctxt "@info:shell"
 msgid "day fixed filter, --month is required"
 msgstr "filtro fixo de día, requírese --month"
 
-#: src/bagheerasearch/core/app.py:217
+#: src/bagheerasearch/core/app.py:224
 msgctxt "@info:shell"
 msgid "month fixed filter, --year is required"
 msgstr "filtro fixo de mes, requírese --year"
 
-#: src/bagheerasearch/core/app.py:218
+#: src/bagheerasearch/core/app.py:225
 msgctxt "@info:shell"
 msgid "year fixed filter"
 msgstr "filtro fixo de ano"
 
-#: src/bagheerasearch/core/app.py:220
+#: src/bagheerasearch/core/app.py:227
 msgctxt "@info:shell"
 msgid "show query syntax help"
 msgstr "amosar axuda de sintaxe de consulta"
 
-#: src/bagheerasearch/core/app.py:221
+#: src/bagheerasearch/core/app.py:228
 msgctxt "@info:shell"
 msgid "show version information"
 msgstr "amosar información da versión"
 
-#: src/bagheerasearch/core/app.py:253
+#: src/bagheerasearch/core/app.py:260
 msgctxt "@info:shell"
 msgid "Query: '%1'"
 msgstr "Consulta: '%1'"
 
-#: src/bagheerasearch/core/app.py:256
+#: src/bagheerasearch/core/app.py:263
 msgctxt "@info:shell"
 msgid "Query with aliases: '%1'"
 msgstr "Consulta con alias: '%1'"
 
-#: src/bagheerasearch/core/app.py:257
+#: src/bagheerasearch/core/app.py:264
 msgctxt "@info:shell"
 msgid "Main Options: %1"
 msgstr "Opcións principais: %1"
 
-#: src/bagheerasearch/core/app.py:258
+#: src/bagheerasearch/core/app.py:265
 msgctxt "@info:shell"
 msgid "Other Options: %1"
 msgstr "Outras opcións: %1"
 
-#: src/bagheerasearch/core/app.py:269
+#: src/bagheerasearch/core/app.py:276
 msgctxt "@info:shell %1 is the Baloo document ID"
 msgid " [ID: %1]"
 msgstr " [ID: %1]"
 
-#: src/bagheerasearch/core/app.py:285
+#: src/bagheerasearch/core/app.py:292
 msgctxt "@info:shell"
 msgid "No results found."
 msgstr "Non se atoparon resultados."
 
-#: src/bagheerasearch/core/app.py:287
+#: src/bagheerasearch/core/app.py:294
 msgctxt "@info:shell"
 msgid "Total: %1 files found in %2 seconds."
 msgstr "Total: %1 ficheiros atopados en %2 segundos."
 
-#: src/bagheerasearch/core/app.py:294 src/bagheerasearch/core/app.py:311
+#: src/bagheerasearch/core/app.py:301 src/bagheerasearch/core/app.py:318
 msgctxt "@info:shell"
 msgid ""
 "\n"
@@ -183,12 +183,12 @@ msgstr ""
 "\n"
 "Busca cancelada a petición do usuario."
 
-#: src/bagheerasearch/core/app.py:302
+#: src/bagheerasearch/core/app.py:309
 msgctxt "@info:shell"
 msgid "Error executing search: %1"
 msgstr "Erro executando a busca: %1"
 
-#: src/bagheerasearch/core/app.py:317
+#: src/bagheerasearch/core/app.py:324
 msgctxt "@info:shell"
 msgid "Critical error: %1"
 msgstr "Erro crítico: %1"
@@ -232,8 +232,10 @@ msgid ""
 "  · Text\n"
 "\n"
 "These expressions can be combined using logical operators 'AND' or 'OR' and "
-"additional parenthesis, but note that 'NOT' logical operator is not "
-"available.\n"
+"additional parenthesis. Baloo evaluates them from left to right, without "
+"precedence: 'a OR b AND c' is '(a OR b) AND c'. Note that the 'NOT' logical "
+"operator is not available: a query with NOT stops with an error. Use HAVING "
+"or AND NOT SUBQUERY to leave files out.\n"
 "\n"
 "\n"
 "- SEARCHABLE PROPERTIES -\n"
@@ -393,9 +395,9 @@ msgid ""
 "precedence are evaluated left to right.\n"
 "An empty SUBQUERY matches all items in the selected folders. HAVING filters "
 "the immediately preceding search; empty HAVING clauses are ignored and "
-"repeated HAVING clauses on that search are joined with AND. Clause names and "
-"operators must be uppercase. Limit and offset apply after combining "
-"results.\n"
+"repeated HAVING clauses on that search are joined with AND, each one as a "
+"whole. Clause names and operators must be uppercase. Limit and offset apply "
+"after combining results.\n"
 "\n"
 "Example:\n"
 "Find presentations in folders matching KDE, containing Baloo or Bagheera and "
@@ -424,8 +426,16 @@ msgid ""
 "as 'yyyy-MM-dd').\n"
 "\n"
 "Important Remarks:\n"
+"· Precedence: NOT binds tightest, then AND, then OR, and conditions written "
+"one after another are joined with AND: 'a OR b c' is 'a OR (b AND c)'. This "
+"is not the order of Baloo, which goes from left to right; use parentheses "
+"when in doubt. AND, OR and NOT must be uppercase, and are only values when "
+"quoted ('tags=\"NOT\"').\n"
 "· Case Sensitivity: All text comparisons are case-insensitive unless '==' is "
 "used.\n"
+"· Numbers: '=', '!=', '>', '<', '>=' and '<=' compare numbers when both "
+"values are numbers ('rating=05' finds the files rated 5); other values are "
+"compared as texts.\n"
 "· Empty Values: You can check for the presence or absence of values using "
 "empty quotes. For example, 'tags!=\"\"' matches any file with at least one "
 "tag, while 'tags=\"\"' matches files with no tags.\n"
@@ -494,8 +504,10 @@ msgstr ""
 "  · Text\n"
 "\n"
 "Estas expresións poden combinarse mediante os operadores lóxicos 'AND' ou "
-"'OR' e parénteses adicionais, pero teña en conta que o operador lóxico 'NOT' "
-"non está dispoñible.\n"
+"'OR' e parénteses adicionais. Baloo avalíaas de esquerda a dereita, sen "
+"prioridade: 'a OR b AND c' é '(a OR b) AND c'. Teña en conta que o operador "
+"lóxico 'NOT' non está dispoñible: unha consulta con NOT detense cun erro. "
+"Use HAVING ou AND NOT SUBQUERY para excluír ficheiros.\n"
 "\n"
 "\n"
 "- PROPIEDADES BUSCABLES -\n"
@@ -663,9 +675,10 @@ msgstr ""
 "operadores da mesma prioridade avalíanse de esquerda a dereita.\n"
 "Unha SUBQUERY baleira coincide con todos os elementos dos cartafoles "
 "seleccionados. HAVING filtra a busca inmediatamente anterior; as cláusulas "
-"HAVING baleiras ignóranse e as repetidas nunha busca únense con AND. Os "
-"nomes das cláusulas e dos operadores deben estar en maiúsculas. O límite e o "
-"desprazamento aplícanse despois de combinar os resultados.\n"
+"HAVING baleiras ignóranse e as repetidas nunha busca únense con AND, cada "
+"unha completa. Os nomes das cláusulas e dos operadores deben estar en "
+"maiúsculas. O límite e o desprazamento aplícanse despois de combinar os "
+"resultados.\n"
 "\n"
 "Exemplo:\n"
 "Buscar presentacións en cartafoles que coincidan con KDE, que conteñan Baloo "
@@ -694,8 +707,16 @@ msgstr ""
 "de ficheiros (Formatado como 'aaaa-MM-dd').\n"
 "\n"
 "Observacións importantes:\n"
+"· Prioridade: NOT é o que máis une, despois AND e despois OR, e as "
+"condicións escritas unha tras outra únense con AND: 'a OR b c' é 'a OR (b "
+"AND c)'. Non é a orde de Baloo, que vai de esquerda a dereita; use "
+"parénteses en caso de dúbida. AND, OR e NOT deben ir en maiúsculas e só son "
+"valores entre comiñas ('tags=\"NOT\"').\n"
 "· Sensibilidade a maiúsculas: Todas as comparacións de texto son insensibles "
 "a maiúsculas a menos que se use '=='.\n"
+"· Números: '=', '!=', '>', '<', '>=' e '<=' comparan números cando os dous "
+"valores son números ('rating=05' atopa os ficheiros con valoración 5); os "
+"demais valores compáranse como textos.\n"
 "· Valores baleiros: Pode verificar a presenza ou ausencia de valores usando "
 "comiñas baleiras. Por exemplo, 'tags!=\"\"' coincide con calquera ficheiro "
 "con polo menos unha etiqueta, mentres que 'tags=\"\"' coincide con ficheiros "
