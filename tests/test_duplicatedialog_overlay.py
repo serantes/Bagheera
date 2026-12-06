@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 from PySide6.QtTest import QTest
 
 from bagheeraview.core.duplicatedialog import DuplicateManagerDialog
@@ -446,7 +446,7 @@ def test_keep_both_shift_click_undoes_ctrl_ignore_all(dialog, tmp_path):
         QTest.mouseClick(dialog.btn_keep_both, Qt.LeftButton, Qt.ShiftModifier)
 
     assert dialog.duplicates == [first, second]
-    assert not dialog._ignore_history
+    assert not dialog._undo_history
 
 
 def test_keep_both_shift_click_without_history_informs(dialog):
@@ -544,10 +544,10 @@ def test_undo_restores_deduced_pairs_with_their_trigger(make_dialog):
     _select(dlg, bc)
     with patch.object(dlg, "close"):
         dlg._keep_both()
-        dlg._undo_last_ignore()
+        dlg._undo_last_action()
 
     assert set(map(id, dlg.duplicates)) == {id(bc), id(ac)}
-    assert len(dlg._ignore_history) == 1
+    assert len(dlg._undo_history) == 1
     # The evidence forgot B-C, so ignoring A-C alone deduces nothing.
     _select(dlg, ac)
     dlg._keep_both()
@@ -619,7 +619,7 @@ def test_keep_group_ignores_every_pair_of_the_group(make_dialog):
 
     assert dlg.duplicates == [xy]
     assert dlg.cache.mark_as_exception.call_count == 3
-    dlg._undo_last_ignore()
+    dlg._undo_last_action()
     assert len(dlg.duplicates) == 4
 
 
@@ -650,3 +650,241 @@ def test_keep_group_skips_pairs_hidden_by_the_filter(make_dialog):
     with patch.dict(constants.APP_CONFIG, {"duplicate_transitive_ignore": False}):
         dlg._keep_group()
     assert dlg.duplicates == [ac]
+
+
+# --- Undo from the Skip drop-down ----------------------------------------
+
+class TrashingMainWindow(FakeMainWindow):
+    """Fake main window whose trash keeps the files to restore them."""
+
+    def __init__(self, trash_dir):
+        super().__init__()
+        self.trash_dir = trash_dir
+        self.restored = []
+
+    def delete_file_by_path(self, path, permanent=False):
+        if permanent:
+            os.remove(path)
+        else:
+            os.rename(path, os.path.join(self.trash_dir,
+                                         os.path.basename(path)))
+
+    def restore_trashed_file(self, path):
+        os.rename(os.path.join(self.trash_dir, os.path.basename(path)), path)
+        self.restored.append(path)
+
+    def resolve_overwrite_target(self, source, target):
+        return target
+
+    def overwrite_image_file(self, source, target):
+        self.delete_file_by_path(target)
+        os.rename(source, target)
+        return "renamed"
+
+    def undo_overwrite(self, source, target, final, mode):
+        self.undone = (source, target, final, mode)
+        os.rename(final, source)
+        self.restore_trashed_file(target)
+
+
+@pytest.fixture()
+def undo_dialog(make_dialog, tmp_path):
+    """Dialog over A-B, B-C and X-Y whose main window has a trash."""
+    dlg, dups, paths = make_dialog(
+        [("a", "b", 95.0), ("b", "c", 93.0), ("x", "y", 99.0)])
+    trash_dir = tmp_path / "trash"
+    trash_dir.mkdir()
+    dlg.main_win = TrashingMainWindow(str(trash_dir))
+    return dlg, dups, paths
+
+
+def test_skip_has_an_undo_drop_down(undo_dialog):
+    dlg, _dups, _paths = undo_dialog
+    assert dlg.btn_skip.menu() is not None
+    assert dlg.action_undo in dlg.btn_skip.menu().actions()
+    assert not dlg.action_undo.isEnabled()
+
+
+def test_undo_skip_restores_the_pair_in_place(undo_dialog):
+    dlg, (_ab, bc, _xy), _paths = undo_dialog
+    before = list(dlg.duplicates)
+    _select(dlg, bc)
+    dlg._skip()
+    assert bc not in dlg.duplicates
+    assert dlg.action_undo.isEnabled()
+    assert dlg.action_undo.text().startswith(
+        i18nc("@action:inmenu", "Undo Skip"))
+
+    dlg.cache.reset_mock()
+    dlg.action_undo.trigger()
+
+    assert dlg.duplicates == before
+    assert dlg.duplicates[dlg._current_index()] is bc
+    # A skipped pair never left the pending database.
+    dlg.cache.mark_as_pending.assert_not_called()
+    assert not dlg.action_undo.isEnabled()
+
+
+def test_undo_reverts_the_last_action_only(undo_dialog):
+    """Ignore then Skip: Undo brings back the skipped pair, then the other."""
+    dlg, (ab, bc, xy), _paths = undo_dialog
+    _select(dlg, ab)
+    dlg._keep_both()
+    _select(dlg, xy)
+    dlg._skip()
+    assert dlg.duplicates == [bc]
+
+    dlg._undo_last_action()
+    assert xy in dlg.duplicates and ab not in dlg.duplicates
+    dlg.cache.mark_as_exception.assert_called_once()
+
+    dlg._undo_last_action()
+    assert set(map(id, dlg.duplicates)) == {id(ab), id(bc), id(xy)}
+    dlg.cache.mark_as_exception.assert_called_with(ab.path1, ab.path2, False)
+    dlg.cache.mark_as_pending.assert_any_call(
+        ab.path1, ab.path2, True, similarity=95.0, timestamp=None,
+        method="hash", ai_similarity=None)
+
+
+def test_undo_trash_restores_the_file_and_its_pairs(undo_dialog):
+    dlg, (ab, bc, xy), paths = undo_dialog
+    before = list(dlg.duplicates)
+    _select(dlg, ab)
+    with patch.dict(constants.APP_CONFIG, {"duplicate_confirm_delete": False}):
+        dlg._handle_action(delete_path=paths["b"], permanent=False)
+    assert not os.path.exists(paths["b"])
+    assert dlg.duplicates == [xy]
+    assert dlg.action_undo.text().startswith(
+        i18nc("@action:inmenu", "Undo Trash"))
+
+    dlg._undo_last_action()
+
+    assert dlg.main_win.restored == [paths["b"]]
+    assert os.path.exists(paths["b"])
+    assert dlg.duplicates == before
+    for dup in (ab, bc):
+        dlg.cache.mark_as_pending.assert_any_call(
+            dup.path1, dup.path2, True, similarity=dup.similarity,
+            timestamp=None, method="hash", ai_similarity=None)
+
+
+def test_undo_permanent_delete_explains_it_cannot(undo_dialog):
+    dlg, (ab, _bc, xy), paths = undo_dialog
+    _select(dlg, ab)
+    dlg._handle_action(delete_path=paths["a"], permanent=True)
+    with patch("bagheeraview.core.duplicatedialog.QMessageBox.warning") as warn:
+        dlg._undo_last_action()
+    warn.assert_called_once()
+    assert ab not in dlg.duplicates
+    assert not dlg._undo_history
+
+
+def test_failed_trash_restore_keeps_the_list(undo_dialog):
+    dlg, (ab, _bc, xy), paths = undo_dialog
+    _select(dlg, ab)
+    with patch.dict(constants.APP_CONFIG, {"duplicate_confirm_delete": False}):
+        dlg._handle_action(delete_path=paths["b"], permanent=False)
+    dlg.main_win.restore_trashed_file = MagicMock(
+        side_effect=FileNotFoundError(paths["b"]))
+    with patch("bagheeraview.core.duplicatedialog.QMessageBox.warning") as warn:
+        dlg._undo_last_action()
+    warn.assert_called_once()
+    assert dlg.duplicates == [xy]
+
+
+def test_late_deletion_event_of_restored_file_is_ignored(undo_dialog):
+    dlg, (ab, bc, xy), paths = undo_dialog
+    _select(dlg, ab)
+    with patch.dict(constants.APP_CONFIG, {"duplicate_confirm_delete": False}):
+        dlg._handle_action(delete_path=paths["b"], permanent=False)
+    dlg._undo_last_action()
+    dlg._on_file_deleted_externally(paths["b"])
+    assert len(dlg.duplicates) == 3
+
+
+def test_undo_shortcut_runs_undo(undo_dialog):
+    dlg, (ab, _bc, _xy), _paths = undo_dialog
+    _select(dlg, ab)
+    dlg._skip()
+    dlg.show()
+    QApplication.processEvents()
+    QTest.keyClick(dlg, Qt.Key_Backspace)
+    assert ab in dlg.duplicates
+
+
+def test_undo_remove_from_ignored_in_review_mode(tmp_path):
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    _write_png(a, "#ff0000")
+    _write_png(b, "#0000ff")
+    dup = _FakeDuplicate(str(a), str(b), 92.0)
+    other = _FakeDuplicate(str(b), str(a), 91.0)
+    dlg = DuplicateManagerDialog([dup, other], MagicMock(), FakeMainWindow(),
+                                 review_mode=True)
+    try:
+        _select(dlg, dup)
+        dlg._skip()
+        dlg.cache.mark_as_exception.assert_called_with(str(a), str(b), False)
+        assert dlg.action_undo.text().startswith(
+            i18nc("@action:inmenu", "Undo Remove from Ignored"))
+        dlg._undo_last_action()
+        dlg.cache.mark_as_exception.assert_called_with(
+            str(a), str(b), True, similarity=92.0, timestamp=None)
+        assert dlg.duplicates[0] is dup
+    finally:
+        dlg.close()
+        dlg.left_pane.cleanup()
+        dlg.right_pane.cleanup()
+        dlg.deleteLater()
+        QApplication.processEvents()
+
+
+def test_dialog_stays_open_without_pairs(undo_dialog):
+    """Resolving the last pair keeps the window, so it can be undone."""
+    dlg, (ab, bc, xy), _paths = undo_dialog
+    with patch.object(dlg, "close") as close:
+        for dup in (ab, bc, xy):
+            _select(dlg, dup)
+            dlg._skip()
+        close.assert_not_called()
+    assert not dlg.duplicates
+    assert dlg.table_widget.rowCount() == 0
+    assert dlg.current_dup_pair is None
+    assert dlg.left_pane.controller.get_current_path() is None
+    assert not dlg.btn_del_left.isEnabled()
+    assert not dlg.btn_overwrite.isEnabled()
+    assert dlg.btn_skip.isEnabled()
+    dlg._keep_both()
+    dlg._delete_left()
+    dlg._overwrite_selected()
+
+    dlg._undo_last_action()
+
+    assert dlg.duplicates == [xy]
+    assert dlg.btn_del_left.isEnabled()
+    assert dlg.left_pane.controller.get_current_path() in (xy.path1, xy.path2)
+
+
+def test_undo_overwrite_restores_both_files_and_pairs(undo_dialog):
+    dlg, (ab, bc, xy), paths = undo_dialog
+    before = list(dlg.duplicates)
+    _select(dlg, ab)
+    dlg.active_pane = dlg.left_pane
+    source = dlg.left_pane.controller.get_current_path()
+    target = dlg.right_pane.controller.get_current_path()
+    with patch("bagheeraview.core.duplicatedialog.QMessageBox.question",
+               return_value=QMessageBox.Yes):
+        dlg._overwrite_selected()
+    assert not os.path.exists(source)
+    assert dlg.duplicates == [xy]
+    assert dlg.action_undo.text().startswith(
+        i18nc("@action:inmenu", "Undo Overwrite"))
+
+    dlg._undo_last_action()
+
+    assert dlg.main_win.undone == (source, target, target, "renamed")
+    assert os.path.exists(source) and os.path.exists(target)
+    assert dlg.duplicates == before
+    for dup in (ab, bc):
+        dlg.cache.mark_as_pending.assert_any_call(
+            dup.path1, dup.path2, True, similarity=dup.similarity,
+            timestamp=None, method="hash", ai_similarity=None)

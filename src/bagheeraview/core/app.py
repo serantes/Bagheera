@@ -120,6 +120,8 @@ from .metadatamanager import (
     MetadataManager, XattrManager, load_common_metadata
 )
 from .filesystemwatcher import FileSystemWatcher
+from . import trash
+from .trash import restore_from_trash
 from .section_scrubber import SectionScrubber, build_sections
 from ..paths import extract_dir_options
 from .imagelibrary import (
@@ -4693,6 +4695,27 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(
                 self, i18nc("@title:window", "System Error"), i18nc("@info", "Error trying to delete file:\n%1", e))
 
+    def restore_trashed_file(self, path):
+        """
+        Moves a file the application trashed back to its original path.
+
+        The file is added to the thumbnails like a newly created one. The
+        file system watcher may ignore its arrival because the path was just
+        marked as modified by the application, so it is queued directly.
+
+        Args:
+            path (str): The original path of the trashed file.
+
+        Raises:
+            OSError: When the file cannot be restored (see
+                trash.restore_from_trash).
+        """
+        path = os.path.abspath(path)
+        self._mark_path_as_app_modified(path)
+        restore_from_trash(path)
+        self._fs_created_queue.add(path)
+        self._fs_created_timer.start()
+
     def _forget_path(self, path):
         """
         Removes every internal reference to a path without touching the disk.
@@ -4867,6 +4890,47 @@ class MainWindow(QMainWindow):
             self.propagate_rename(source, final)
 
         return mode
+
+    def undo_overwrite(self, source, target, final, mode):
+        """
+        Reverts overwrite_image_file.
+
+        A renamed image gets its old name back (a copy is removed instead,
+        since the source was kept), and the replaced image comes back from
+        the trash.
+
+        Args:
+            source (str): Path of the image that replaced the other.
+            target (str): Path of the replaced image, now in the trash.
+            final (str): Path the source was renamed or copied to.
+            mode (str): "renamed" or "copied", as returned by
+                overwrite_image_file.
+
+        Raises:
+            OSError: When a file cannot be moved back; nothing changes if the
+                renamed image cannot get its name back.
+        """
+        source = os.path.abspath(source)
+        target = os.path.abspath(target)
+        final = os.path.abspath(final)
+        if mode == "renamed":
+            if os.path.lexists(source):
+                raise FileExistsError(source)
+            if trash.find_trashed(target) is None:
+                raise FileNotFoundError(target)
+            self._mark_path_as_app_modified(final)
+            self._mark_path_as_app_modified(source)
+            os.rename(final, source)
+            self.propagate_rename(final, source)
+        else:
+            if not os.path.exists(source):
+                raise FileNotFoundError(source)
+            if trash.find_trashed(target) is None:
+                raise FileNotFoundError(target)
+            self._mark_path_as_app_modified(final)
+            os.remove(final)
+            self._forget_path(final)
+        self.restore_trashed_file(target)
 
     def move_current_image(self):
         """Moves the selected image(s) to another directory."""
