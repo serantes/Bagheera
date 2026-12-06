@@ -14,9 +14,9 @@ def _get_tools() -> BalooTools:
     return _tools
 
 
-def get_dates(file_id: int) -> dict:
+def get_dates(file_id: int, created: bool = True, modified: bool = True) -> dict:
     """Simplified interface for the library."""
-    return _get_tools().get_dates(file_id)
+    return _get_tools().get_dates(file_id, created, modified)
 
 
 def get_docterms(file_id: int) -> str:
@@ -27,6 +27,11 @@ def get_docterms(file_id: int) -> str:
 def get_info(file_id: int) -> dict:
     """Simplified interface for the library."""
     return _get_tools().get_info(file_id)
+
+
+def get_properties(file_id: int, keys=None) -> dict:
+    """Simplified interface for the library."""
+    return _get_tools().get_properties(file_id, keys)
 
 
 def get_mime_type(file_id: int) -> dict:
