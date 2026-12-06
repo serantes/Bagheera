@@ -73,9 +73,9 @@ chooses which images are shown.
 Some searches cannot be written in the Baloo syntax, but can with the
 Bagheera clauses. Type them in the search bar as shown, without extra quotes:
 
-* **Leave out a tag**: Baloo has no `NOT` (`type:Image NOT tags:Work` would
-  find nothing, so Bagheera stops the search and writes the error to the
-  terminal). Use
+* **Leave out a tag**: Baloo has no `NOT` (it would look for the word "not" in
+  `type:Image NOT tags:Work` instead of leaving files out, so Bagheera stops
+  the search and shows the error in a window and in the status bar). Use
   `type:Image HAVING tags!=Work`, `type:Image HAVING NOT tags=Work` or
   `SUBQUERY type:Image AND NOT SUBQUERY tags:Work`.
 * **An exact tag**: a tag search also finds the longer tags that contain it.

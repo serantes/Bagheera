@@ -52,9 +52,10 @@ Algunas búsquedas no se pueden escribir con la sintaxis de Baloo, pero sí con
 las cláusulas de Bagheera. Escríbelas en la barra de búsqueda tal como se
 muestran, sin comillas adicionales:
 
-* **Excluir una etiqueta**: Baloo no tiene `NOT` (`type:Image NOT tags:Work`
-  no encontraría nada, así que Bagheera detiene la búsqueda y escribe el error
-  en la terminal). Usa
+* **Excluir una etiqueta**: Baloo no tiene `NOT` (en `type:Image NOT tags:Work`
+  buscaría la palabra "not" en vez de excluir archivos, así que Bagheera
+  detiene la búsqueda y muestra el error en una ventana y en la barra de
+  estado). Usa
   `type:Image HAVING tags!=Work`, `type:Image HAVING NOT tags=Work` o
   `SUBQUERY type:Image AND NOT SUBQUERY tags:Work`.
 * **Una etiqueta exacta**: buscar una etiqueta también encuentra las etiquetas

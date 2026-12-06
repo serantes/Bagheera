@@ -2963,6 +2963,13 @@ class ThumbnailGenerator(QThread):
             self.generation_complete.emit()
 
 
+def _report_search_error(scanner, message):
+    """Emit search_failed of a scanner (stand-ins of tests may lack it)."""
+    signal = getattr(scanner, "search_failed", None)
+    if signal is not None:
+        signal.emit(message)
+
+
 class ImageScanner(QThread):
     """
     Background thread for scanning directories and loading images.
@@ -2975,6 +2982,9 @@ class ImageScanner(QThread):
     progress_percent = Signal(int)
     finished_scan = Signal(int)  # Total images found
     more_files_available = Signal(int, int)  # Last loaded index, remainder
+    # A search could not be run: the reason (a syntax error, NOT in the
+    # part sent to Baloo...), to show to the user.
+    search_failed = Signal(str)
 
     def __init__(self, cache, paths, is_file_list=False, viewers=None,
                  thread_pool_manager=None, target_sizes=None,
@@ -3293,6 +3303,7 @@ class ImageScanner(QThread):
                 query_text, main_options, other_options = self._parse_query(query)
             except ValueError as e:
                 logger.error("Arguments error: %s", e)
+                _report_search_error(self, str(e))
                 return
             try:
                 # People are found by any of their names. The store keeps its
@@ -3312,7 +3323,8 @@ class ImageScanner(QThread):
                         self._seen_files.add(p)
                         self._update_viewers()
             except Exception as e:
-                print(f"Error during bagheerasearch library call: {e}")
+                logger.error("Error during bagheerasearch library call: %s", e)
+                _report_search_error(self, str(e))
 
         elif SEARCH_CMD:
             try:
@@ -3330,7 +3342,8 @@ class ImageScanner(QThread):
                         self._seen_files.add(p)
                         self._update_viewers()
             except Exception as e:
-                print(f"Error during {SEARCH_CMD} subprocess call: {e}")
+                logger.error("Error during %s subprocess call: %s", SEARCH_CMD, e)
+                _report_search_error(self, str(e))
 
     def load_images(self, i, to_load):
         if i < 0:

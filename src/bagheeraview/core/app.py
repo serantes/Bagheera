@@ -5531,6 +5531,12 @@ class MainWindow(QMainWindow):
         if self._is_loading_all:
             self.scanner.set_auto_load(True)
         self._is_loading = True
+        self._search_error = None
+        search_failed = getattr(self.scanner, "search_failed", None)
+        if search_failed is not None:
+            search_failed.connect(
+                lambda message: self._on_search_failed(message)
+                if self._scan_generation == scan_generation else None)
         self.scanner.images_found.connect(
             lambda batch: self.collect_found_images(batch)
             if self._scan_generation == scan_generation else None)
@@ -5613,6 +5619,20 @@ class MainWindow(QMainWindow):
             self.thumbnail_model.appendRow(item)
             self._navigation_row_count += 1
 
+    def _on_search_failed(self, message):
+        """Show why a search could not be run (a syntax error, NOT in the
+        part of the query sent to Baloo...). The scan still finishes, with
+        no images; _on_scan_finished keeps the error in the status bar."""
+        self._search_error = message
+        box = QMessageBox(
+            QMessageBox.Icon.Warning,
+            i18nc("@title:window", "Search Error"),
+            i18nc("@info", "The search could not be run:\n\n%1", message),
+            QMessageBox.StandardButton.Ok, self)
+        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        # Not blocking: the scan goes on to finish while it is shown.
+        box.open()
+
     def _on_scan_finished(self, n, select_paths=None):
         """Slot for when the image scanner has finished."""
         self._suppress_updates = False
@@ -5623,12 +5643,19 @@ class MainWindow(QMainWindow):
         self.btn_load_more.hide()
         self.btn_load_all.hide()
 
-        # Turn green to indicate success and hide after 2 seconds
+        search_error = getattr(self, "_search_error", None)
+        # Turn green to indicate success (red after a search error) and hide
+        # after 2 seconds
         self.progress_bar.setValue(100)
-        self.progress_bar.setCustomColor(QColor("#2ecc71"))
+        self.progress_bar.setCustomColor(
+            QColor("#e74c3c" if search_error else "#2ecc71"))
         self.hide_progress_timer.start(2000)
 
-        self.status_lbl.setText(i18nc("@info:status", "Done: %1 images", n))
+        if search_error:
+            self.status_lbl.setText(
+                i18nc("@info:status", "Search error: %1", search_error))
+        else:
+            self.status_lbl.setText(i18nc("@info:status", "Done: %1 images", n))
         self.setFocus()
         self._scan_all = False
 

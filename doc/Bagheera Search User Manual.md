@@ -423,10 +423,11 @@ How the two parts work together:
 ### There is no NOT
 
 **Baloo** has no `NOT` operator. It takes `NOT` as one more word to look for,
-so a query like this finds nothing, without an error:
+so a query like this does not leave anything out: it finds only the images
+that also contain the word "not" (often none), without an error:
 
 ```bash
-bagheerasearch 'type:Image NOT tags:Work'    # Baloo syntax: finds nothing
+bagheerasearch 'type:Image NOT tags:Work'    # Baloo syntax: looks for the word "not"
 ```
 
 **Bagheera** stops such a query with an error instead of returning an empty
@@ -541,7 +542,7 @@ from the folders it is in. A photo `IMG_1234.jpg` in the folder `Holidays 2024`
 is not found by the word `holidays`:
 
 ```bash
-bagheerasearch holidays    # Baloo syntax: the folder, not the photos in it
+bagheerasearch holidays    # Baloo syntax: the folder and files named "holidays", not the photos in it
 ```
 
 **Bagheera** has three ways to search by folder:
@@ -652,14 +653,17 @@ bagheerasearch 'type:Image HAVING tags!="Science Fiction"'
 But quotes around the whole `HAVING` expression inside an already quoted query
 make it a text to look for in the path: in
 `bagheerasearch 'type:Image HAVING "NOT tags=Work"'`, `HAVING` keeps the files
-whose path contains `NOT tags=Work`. In the graphical interfaces, write the
-expression without outer quotes too.
+whose path contains `NOT tags=Work`. The search bar of Bagheera Image Viewer
+removes the outer quotes of each word, as the shell does, so there
+`type:Image HAVING "NOT tags=Work"` works. The `HAVING` field of Bagheera GUI
+keeps them, so write the expression there without outer quotes:
+`NOT tags=Work`.
 
 ### Summary
 
 | You want | Baloo | Bagheera |
 | --- | --- | --- |
-| Leave out a tag | Not possible (`NOT` finds nothing) | `HAVING tags!=Work`, `HAVING NOT tags=Work` or `AND NOT SUBQUERY tags:Work` |
+| Leave out a tag | Not possible (`NOT` is looked for as a word) | `HAVING tags!=Work`, `HAVING NOT tags=Work` or `AND NOT SUBQUERY tags:Work` |
 | Not equal, does not contain | Not possible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` before `OR` | Left to right: write parentheses | `HAVING` gives `AND` precedence |
 | An exact tag | Also finds longer tags | `HAVING 'tags="Person/Julia"'` |

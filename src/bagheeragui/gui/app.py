@@ -988,7 +988,8 @@ class BagheeraSearchWindow(QMainWindow):
 
         query_text, having, subqueries = parse_query_clauses(query_input)
         if having_input:
-            having = " AND ".join(part for part in (having, having_input) if part)
+            # Each one as a whole: "a OR b" and "c" is "(a OR b) AND (c)".
+            having = f"({having}) AND ({having_input})" if having else having_input
         for row, row_query, row_having in row_inputs:
             subqueries.append(Subquery(
                 row.operator_combo.currentData(), row_query, row_having or None))
