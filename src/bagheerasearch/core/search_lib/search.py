@@ -12,7 +12,7 @@ import os
 import re
 import sys
 import threading
-from operator import ge, gt, le, lt
+from operator import eq, ge, gt, le, lt, ne
 from os import stat as stat_path
 from pathlib import Path
 from stat import S_ISDIR
@@ -26,7 +26,7 @@ from ...tools.baloo_tools.baloo_tools import (
 from ..query_parser_lib import parse_date
 
 from pyparsing import (
-    one_of, infix_notation, Group, OneOrMore, opAssoc, ParserElement,
+    one_of, infix_notation, Group, opAssoc, ParserElement,
     QuotedString, Regex, Optional as pyOptional, Forward, Suppress
 )
 
@@ -128,13 +128,43 @@ def _is_empty(value):
     return value is None or (isinstance(value, (str, list)) and not value)
 
 
+def _is_empty_value(r_val):
+    """Whether a right value is empty ("" in the expression, or a property
+    without a value): it checks for a value instead (see _single_comparator).
+    A zero is a value."""
+    if isinstance(r_val, str):
+        return not r_val.strip()
+    return r_val is None or (isinstance(r_val, list) and not r_val)
+
+
+# A number written as text: digits with an optional sign, decimals and
+# exponent. Not "nan", "inf" or "1_000", which float() also takes.
+_NUMBER_TEXT = re.compile(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*")
+
+
+def _as_number(value):
+    """Return a value as a number when it is one (or a text of one), else
+    None. Values of both kinds compare as numbers (see _single_comparator)."""
+    kind = type(value)
+    if kind is int or kind is float:
+        return value
+    if kind is str or isinstance(value, str):
+        if _NUMBER_TEXT.fullmatch(value):
+            return float(value)
+    return None
+
+
 def _single_comparator(op, r_val):
     """Return a function comparing one value with a fixed right value.
+
+    Two numbers (or texts of numbers) compare as numbers with '=', '!=',
+    '>', '<', '>=' and '<='; other values compare as lowercase texts. '=='
+    compares the exact texts and ':' and '!:' look for a text.
 
     Everything that depends only on the right value (its lowercase and
     numeric forms) is worked out once, not once per file.
     """
-    if not r_val or (isinstance(r_val, str) and not r_val.strip()):
+    if _is_empty_value(r_val):
         # An empty value checks whether the property has a value.
         if op in ("=", ":", "=="):
             return _is_empty
@@ -147,24 +177,17 @@ def _single_comparator(op, r_val):
         return lambda l_val: l_val is not None and str(l_val) == r_text
 
     r_lower = str(r_val).lower()
-    if op in _ORDER_OPERATORS:
-        compare = _ORDER_OPERATORS[op]
-        try:
-            r_number = r_val if isinstance(r_val, (int, float)) \
-                else float(r_val)
-        except (ValueError, TypeError):
-            r_number = None
+    r_number = _as_number(r_val)
+    if op in _ORDER_OPERATORS or (op in ("=", "!=") and r_number is not None):
+        compare = _ORDER_OPERATORS.get(op) or (eq if op == "=" else ne)
 
         def ordered(l_val):
             if l_val is None:
-                return False
+                return op == "!="
             if r_number is not None:
-                try:
-                    return compare(
-                        l_val if isinstance(l_val, (int, float))
-                        else float(l_val), r_number)
-                except (ValueError, TypeError):
-                    pass  # Not a number: compare the texts.
+                l_number = _as_number(l_val)
+                if l_number is not None:
+                    return compare(l_number, r_number)
             return compare(str(l_val).lower(), r_lower)
         return ordered
 
@@ -360,14 +383,27 @@ class EvaluateExpression:
 
     def _build_grammar(self):
         """
-        Constructs a grammar where parentheses always contain
-        an Implicit AND sequence of expressions.
+        Constructs the grammar: conditions combined with NOT, AND and OR, in
+        that order of precedence, and parentheses. Conditions written one
+        after the other are joined with AND, with the same precedence as an
+        AND written out ("a OR b c" is "a OR (b AND c)"). Operators of the
+        same level are taken left to right.
+
+        AND, OR and NOT are only operators in uppercase, and an uppercase
+        AND, OR or NOT is never a value or a word: "tags=AI OR" is a syntax
+        error, not a search for the word "OR" in the path.
         """
         operators = one_of(["==", ">=", "<=", "!=", "!:", "=", ">", "<", ":"])
+
+        # A logical operator ends where a word would end, so "ORANGE" and
+        # "NOTES" are words.
+        def keyword(word):
+            return Regex(word + r"(?![\w./\\-])")
+        not_, and_, or_ = keyword("NOT"), keyword("AND"), keyword("OR")
         # Unicode letters too, so `tags=ñandú` or `album:Música` parse (\w
         # covers the letters and digits of every script; building the same
         # set of characters with pyparsing_unicode took most of a second).
-        identifier = Regex(r"[\w./\\-]+")
+        identifier = Regex(r"(?!(?:AND|OR|NOT)(?![\w./\\-]))[\w./\\-]+")
         quoted_string = (QuotedString("'") | QuotedString('"')) \
             .set_parse_action(lambda t: _Quoted(t[0]))
         operand = quoted_string | identifier
@@ -378,27 +414,8 @@ class EvaluateExpression:
         )
         condition.set_parse_action(self._create_evaluator_func)
 
-        # Forward declaration for the full recursive sequence
-        full_expr_seq = Forward()
-
-        # Handle implicit AND (sequence of expressions)
-        def handle_implicit_and(t):
-            items = [f for f in t.as_list() if callable(f)]
-            if len(items) == 1:
-                return items[0]
-            return _with_baloo_terms(
-                lambda data: all(f(data) for f in items),
-                [term for f in items for term in _baloo_terms(f)])
-
-        # Manually define parentheses to wrap the full sequence
-        lpar = Suppress("(")
-        rpar = Suppress(")")
-
-        # Parenthesized expression contains a sequence
-        parens = lpar + full_expr_seq + rpar
-
-        # Infix notation handles NOT, AND, OR
-        # We include 'parens' as a primary atom alongside 'condition'
+        expression = Forward()
+        parens = Suppress("(") + expression + Suppress(")")
         atom = parens | condition
 
         def logical(combine):
@@ -412,21 +429,17 @@ class EvaluateExpression:
                 ] if combine is all else ())
             return action
 
-        logical_expr = infix_notation(
+        expression <<= infix_notation(
             atom,
             [
-                ("NOT", 1, opAssoc.RIGHT, lambda t: (
-                    lambda d, f=t[0][1]: not f(d))),
-                ("AND", 2, opAssoc.LEFT, logical(all)),
-                ("OR", 2, opAssoc.LEFT, logical(any)),
+                (not_, 1, opAssoc.RIGHT, lambda t: (
+                    lambda d, f=t[0][-1]: not f(d))),
+                # AND written out or implied by a sequence of conditions.
+                (pyOptional(and_), 2, opAssoc.LEFT, logical(all)),
+                (or_, 2, opAssoc.LEFT, logical(any)),
             ]
         )
-
-        # Define the sequence: a sequence is one or more logical expressions
-        full_expr_seq <<= OneOrMore(logical_expr).set_parse_action(
-            handle_implicit_and)
-
-        return full_expr_seq
+        return expression
 
     def compile(self, expression, strict=False):
         """Compiles a query string into a callable function.
@@ -563,6 +576,49 @@ def _having_filter(having):
     needs['created'] = 'created' in words
     needs['modified'] = 'modified' in words
     return predicate, needs
+
+
+# NOT as a word of its own, outside quotes (see check_baloo_query).
+_BALOO_NOT = re.compile(r"(?<![\w./\\-])NOT(?![\w./\\-])")
+
+
+def _without_quotes(text: str) -> str:
+    """Return a Baloo query without its quoted values. An apostrophe starts
+    a quote only where a value starts ("artist=O'Brien" has none), as in
+    app.parse_query_clauses."""
+    result = []
+    quote = None
+    for index, char in enumerate(text):
+        if quote:
+            if char == quote:
+                quote = None
+            continue
+        if char == '"' or (char == "'" and (
+                index == 0 or text[index - 1].isspace()
+                or text[index - 1] in "=!:<>(")):
+            quote = char
+            continue
+        result.append(char)
+    return "".join(result)
+
+
+def check_baloo_query(query_text: Optional[str]) -> None:
+    """Reject a Baloo query with the NOT operator.
+
+    Baloo has no NOT: it looks for the word "NOT" and, joined with AND to
+    the rest of the query, finds nothing, without an error. A lowercase
+    "not" and a quoted "NOT" are words.
+
+    Raises:
+        ValueError: The query has NOT.
+    """
+    if query_text and "NOT" in query_text \
+            and _BALOO_NOT.search(_without_quotes(query_text)):
+        raise ValueError(
+            f"Baloo has no NOT operator, so the query {query_text!r} would "
+            "find nothing. Use HAVING to leave files out (HAVING "
+            "\"NOT tags=Work\" or HAVING tags!=Work), or AND NOT SUBQUERY "
+            "to subtract the results of a subquery.")
 
 
 class BagheeraSearcher:
@@ -825,14 +881,7 @@ class BagheeraSearcher:
         subqueries). Tags terms that name an alias also look for the tags
         with that alias (see expand_tag_aliases).
         """
-        # # Define operators, ordered with multi-character operators first to prevent partial matches
-        # operators = r">=|<=|!=|!:|=|>|<|:"
-
-        # # Build the pattern using lookahead to verify the operator follows 'comment'
-        # pattern = rf'\bcomment\b(?=\s*(?:{operators}))'
-
-        # query_text = re.sub(pattern, 'UserComment', query_text)
-
+        check_baloo_query(query_text)
         return expand_tag_aliases(query_text, self.alias_index)
 
     def search_combined(
@@ -957,6 +1006,13 @@ class BagheeraSearcher:
         """
         Main search generator. Yields file dictionaries.
         """
+        # Every query Baloo will be sent, before searching: a NOT is an
+        # error whatever the index holds.
+        check_baloo_query(query_text)
+        for subquery in search_opts.get("subqueries") or ():
+            check_baloo_query(subquery[1])
+        check_baloo_query(search_opts.get("subquery"))
+
         if search_opts.get("subqueries"):
             yield from self.search_combined(query_text, main_options, search_opts)
             return
