@@ -399,7 +399,288 @@ bagheerasearch --type Document Project AND SUBQUERY "MODIFIED LAST WEEK"
 
 ---
 
-## 10. Examples
+## 10. Baloo limitations and how to overcome them
+
+**Bagheera Search** sends the query to **Baloo** and then works on what
+**Baloo** returns. Some searches cannot be written in the **Baloo** syntax at
+all, and some give different results from what you would expect. The extended
+syntax of **Bagheera** (`HAVING`, `SUBQUERY` and the date expressions) covers
+them. This section lists each limitation with an example and the way to get
+the search you want.
+
+How the two parts work together:
+
+- The **query** (everything before `HAVING` or `SUBQUERY`) goes to **Baloo**,
+  with its syntax and its limits. It should narrow the search as much as it
+  can: a type, a folder (`--directory`), a tag or a date.
+- `HAVING` reads the index of every file **Baloo** returned and keeps the ones
+  that match the expression. It has its own, richer syntax (see
+  [Having](#8-having)).
+- `SUBQUERY` runs independent **Baloo** searches inside the folders that the
+  main query selects, and combines their results as sets (see
+  [Subqueries](#9-subqueries)).
+
+### There is no NOT
+
+**Baloo** has no `NOT` operator. It takes `NOT` as one more word to look for,
+so a query like this finds nothing, without an error:
+
+```bash
+bagheerasearch 'type:Image NOT tags:Work'    # Baloo syntax: finds nothing
+```
+
+**Bagheera** stops such a query with an error instead of returning an empty
+result. To leave files out, use one of these forms:
+
+```bash
+# HAVING with NOT: the images without the tag Work.
+bagheerasearch type:Image HAVING NOT tags=Work
+
+# The same with "not equal".
+bagheerasearch type:Image HAVING tags!=Work
+
+# Subtract the results of a second search with AND NOT SUBQUERY.
+bagheerasearch --directory ~/Pictures SUBQUERY type:Image AND NOT SUBQUERY tags:Work
+```
+
+`HAVING` compares the tags of each file exactly: `tags!=Work` leaves out the
+files with the tag `Work`, a level `Work` (`Projects/Work`) or a word `Work`
+(`Work Trips`), but keeps `Workshop`. `AND NOT SUBQUERY tags:Work` subtracts
+what **Baloo** finds for `tags:Work`, and **Baloo** also finds words that begin
+with `Work`, so it leaves `Workshop` out too. Use `HAVING` when you need the
+exact rule and `SUBQUERY` when you want the **Baloo** meaning of the subtracted
+search, or to subtract a whole search with its own conditions.
+
+### There is no "not equal" or "does not contain"
+
+**Baloo** has no `!=` or `!:` either. `HAVING` has both:
+
+```bash
+# Images whose title does not contain "draft".
+bagheerasearch type:Image HAVING title!:draft
+
+# Images whose camera model is not "Pixel 7" (quoted: it has a space).
+bagheerasearch type:Image HAVING 'model!="Pixel 7"'
+```
+
+### AND and OR have no precedence in Baloo
+
+**Baloo** evaluates `AND` and `OR` from left to right, without giving `AND`
+precedence over `OR`:
+
+```bash
+# Baloo reads this as (tags:Family OR tags:Travel) AND rating>=4:
+bagheerasearch 'tags:Family OR tags:Travel AND rating>=4'
+
+# Write the parentheses to get Family, or Travel rated 4 or more:
+bagheerasearch 'tags:Family OR (tags:Travel AND rating>=4)'
+```
+
+`HAVING` follows the usual precedence (`NOT`, then `AND`, then `OR`), so the
+same text means a different thing there:
+
+```bash
+# HAVING reads this as tags=Family OR (tags=Travel AND rating>=4):
+bagheerasearch type:Image HAVING 'tags=Family OR tags=Travel AND rating>=4'
+```
+
+Use parentheses in both places whenever you mix `AND` and `OR`.
+
+### A tag search also finds the longer tags that contain it
+
+**Baloo** does not keep the tags as you wrote them for searching, but the words
+they are made of: for a file tagged `Person/Julia Roberts` it keeps the words
+`person`, `julia` and `roberts` (lowercase and without accents). A search for
+`tags="Person/Julia"` finds the files with a tag that has the words `person`
+and `julia`, in that order, so it also finds the longer tags that contain them:
+
+| Tag of the file | Found by `tags="Person/Julia"`? |
+| --- | --- |
+| `Person/Julia` | Yes |
+| `Person/Julia Roberts` | Yes: it has the words `person` and `julia` |
+| `Person/Julia Child` | Yes, for the same reason |
+| `Person/Juliana` | No: `juliana` is another word (between quotes, words must be whole) |
+
+`HAVING` compares the tags as you wrote them, so it keeps only the exact tag:
+
+```bash
+# Finds Person/Julia, but also Person/Julia Roberts and Person/Julia Child.
+bagheerasearch 'tags="Person/Julia"'
+
+# Only the files tagged exactly Person/Julia:
+bagheerasearch 'tags="Person/Julia"' HAVING 'tags="Person/Julia"'
+
+# Science, but not Science Fiction:
+bagheerasearch tags=Science HAVING 'tags!="Science Fiction"'
+```
+
+Keep the **Baloo** term before `HAVING`: it makes **Baloo** return few files,
+and `HAVING` only has to check those.
+
+### Partial words need three characters
+
+**Baloo** finds words that begin with a text only when the text has three
+characters or more. Shorter texts must be whole words:
+
+```bash
+bagheerasearch tags:Jo     # Baloo syntax: only a tag word that is exactly "Jo"
+bagheerasearch tags:Joh    # Baloo syntax: John, Johnson...
+```
+
+`HAVING` looks for any text inside the value, whatever its length:
+
+```bash
+# Images with a tag that contains "jo": Jo, John, Major...
+bagheerasearch type:Image HAVING tags:jo
+```
+
+### Folder names are not searched
+
+The words **Baloo** finds for a file come from its name and its contents, not
+from the folders it is in. A photo `IMG_1234.jpg` in the folder `Holidays 2024`
+is not found by the word `holidays`:
+
+```bash
+bagheerasearch holidays    # Baloo syntax: the folder, not the photos in it
+```
+
+**Bagheera** has three ways to search by folder:
+
+```bash
+# A word without a property in HAVING is looked for in the whole path.
+bagheerasearch type:Image HAVING holidays
+
+# The folders that match "holidays", then the images inside them.
+bagheerasearch holidays SUBQUERY type:Image
+
+# A known folder: restrict the search to it.
+bagheerasearch --directory '~/Pictures/Holidays 2024' type:Image
+```
+
+### Files without a value cannot be found
+
+**Baloo** has no term for a value a file does not have: an unrated file has no
+rating, so `rating=0` finds nothing, and there is no way to ask for the files
+without tags. `HAVING` checks for a value with empty quotes:
+
+```bash
+# Images without a rating.
+bagheerasearch type:Image HAVING 'rating=""'
+
+# Images without tags, and images with at least one tag.
+bagheerasearch type:Image HAVING 'tags=""'
+bagheerasearch type:Image HAVING 'tags!=""'
+
+# Rated below 3, including the unrated ones.
+bagheerasearch type:Image HAVING 'rating<3 OR rating=""'
+```
+
+### Two properties cannot be compared
+
+**Baloo** compares a property only with a value: `width>height` finds nothing.
+In `HAVING`, an unquoted property name on the right is the value of that
+property:
+
+```bash
+# Landscape images.
+bagheerasearch type:Image HAVING 'width>height'
+
+# Images modified after they were created.
+bagheerasearch type:Image HAVING 'created<modified'
+```
+
+### There is no creation date
+
+**Baloo** does not search by creation date. `HAVING` has `created`:
+
+```bash
+# Images created in 2024.
+bagheerasearch type:Image HAVING 'created>=2024-01-01 created<2025-01-01'
+```
+
+### Text comparisons ignore case
+
+**Baloo** has no case-sensitive comparison. In `HAVING`, `==` compares the
+exact text:
+
+```bash
+# The tag written "NASA", not "Nasa" or "nasa".
+bagheerasearch tags:nasa HAVING tags==NASA
+```
+
+### Relative dates
+
+**Baloo** only understands fixed dates. **Bagheera** turns date expressions
+into the date ranges **Baloo** understands, in the query, in `HAVING` and in
+subqueries (see [Advanced Date Parsing](#4-advanced-date-parsing)):
+
+```bash
+bagheerasearch type:Image MODIFIED LAST WEEK
+bagheerasearch type:Image HAVING MODIFIED THIS YEAR
+```
+
+### Combining separate searches
+
+A single **Baloo** query cannot combine two searches as sets: it has no
+difference and no "one or the other but not both". With subqueries, each
+search runs on its own (with its own `HAVING`) and their results are combined:
+
+```bash
+# Tagged Family or Travel, but not both (symmetric difference).
+bagheerasearch --directory ~/Pictures SUBQUERY tags:Family OR EXCLUSIVE SUBQUERY tags:Travel
+
+# Each search with its own HAVING: Family rated 5, or Travel rated 4 or more.
+bagheerasearch --directory ~/Pictures --type Image SUBQUERY tags:Family HAVING rating=5 OR SUBQUERY tags:Travel HAVING 'rating>=4'
+
+# Modified this month and not tagged Work or Draft.
+bagheerasearch --directory ~/Pictures SUBQUERY MODIFIED THIS MONTH AND NOT SUBQUERY tags:Work AND NOT SUBQUERY tags:Draft
+```
+
+The main query selects the folders where the subqueries search. Here it is
+empty, so they search all of `--directory`, its subfolders included.
+
+### Quoting
+
+Write the query so that the shell passes the `HAVING` expression without its
+outer quotes. These two forms are the same:
+
+```bash
+bagheerasearch type:Image HAVING 'tags!="Science Fiction"'
+bagheerasearch 'type:Image HAVING tags!="Science Fiction"'
+```
+
+But quotes around the whole `HAVING` expression inside an already quoted query
+make it a text to look for in the path: in
+`bagheerasearch 'type:Image HAVING "NOT tags=Work"'`, `HAVING` keeps the files
+whose path contains `NOT tags=Work`. In the graphical interfaces, write the
+expression without outer quotes too.
+
+### Summary
+
+| You want | Baloo | Bagheera |
+| --- | --- | --- |
+| Leave out a tag | Not possible (`NOT` finds nothing) | `HAVING tags!=Work`, `HAVING NOT tags=Work` or `AND NOT SUBQUERY tags:Work` |
+| Not equal, does not contain | Not possible | `HAVING title!=x`, `HAVING title!:x` |
+| `AND` before `OR` | Left to right: write parentheses | `HAVING` gives `AND` precedence |
+| An exact tag | Also finds longer tags | `HAVING 'tags="Person/Julia"'` |
+| Part of a word of 1 or 2 characters | Not possible | `HAVING tags:jo` |
+| Files inside folders by folder name | Not possible | `HAVING holidays`, `holidays SUBQUERY type:Image` |
+| Files without a value | Not possible | `HAVING 'rating=""'`, `HAVING 'tags=""'` |
+| Compare two properties | Not possible | `HAVING width>height` |
+| Creation date | Not possible | `HAVING created>=2024-01-01` |
+| Case-sensitive text | Not possible | `HAVING tags==NASA` |
+| Relative dates | Not possible | `MODIFIED LAST WEEK` |
+| Difference, XOR of searches | Not possible | `AND NOT SUBQUERY`, `OR EXCLUSIVE SUBQUERY` |
+
+`HAVING` reads the index of every file **Baloo** returns, so it is slower than
+a **Baloo** term: give **Baloo** a query that narrows the search. **Bagheera**
+already sends **Baloo** the `HAVING` conditions it can look for itself (a tag
+word, and `rating`, `width`, `height` or `modified` against a number or a date,
+joined by `AND`), so `HAVING rating>=4` is as fast as the **Baloo** term.
+
+---
+
+## 11. Examples
 
 Here are some practical examples of how to use **Bagheera Search** effectively:
 
@@ -428,7 +709,7 @@ bagheerasearch tags=Science HAVING "NOT tags=Fiction"
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 ### Incorrect or missing results
 

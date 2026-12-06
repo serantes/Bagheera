@@ -48,6 +48,34 @@ Baloo solo los ordena cuando la búsqueda lleva `--sort`, `--limit` u
 `--offset`: con un límite o un desplazamiento, su orden decide qué imágenes se
 muestran.
 
+Algunas búsquedas no se pueden escribir con la sintaxis de Baloo, pero sí con
+las cláusulas de Bagheera. Escríbelas en la barra de búsqueda tal como se
+muestran, sin comillas adicionales:
+
+* **Excluir una etiqueta**: Baloo no tiene `NOT` (`type:Image NOT tags:Work`
+  no encontraría nada, así que Bagheera detiene la búsqueda y escribe el error
+  en la terminal). Usa
+  `type:Image HAVING tags!=Work`, `type:Image HAVING NOT tags=Work` o
+  `SUBQUERY type:Image AND NOT SUBQUERY tags:Work`.
+* **Una etiqueta exacta**: buscar una etiqueta también encuentra las etiquetas
+  más largas que la contienen. Baloo guarda las palabras de las etiquetas
+  (`person`, `julia`, `roberts`), no las etiquetas enteras, así que
+  `tags="Person/Julia"` encuentra también `Person/Julia Roberts`. Añade `HAVING tags="Person/Julia"` para quedarte solo con esa etiqueta.
+* **Imágenes sin valoración o sin etiquetas**: `type:Image HAVING rating=""`,
+  `type:Image HAVING tags=""`.
+* **Por nombre de carpeta**: Baloo no mira los nombres de las carpetas.
+  `type:Image HAVING vacaciones` conserva las imágenes cuya ruta contiene
+  `vacaciones`; `vacaciones SUBQUERY type:Image` busca dentro de las carpetas
+  que coinciden con `vacaciones`.
+* **Comparar dos propiedades o usar la fecha de creación**:
+  `type:Image HAVING width>height`, `type:Image HAVING created>=2024-01-01`.
+* **AND y OR**: Baloo va de izquierda a derecha (`a OR b AND c` es
+  `(a OR b) AND c`), mientras que `HAVING` da prioridad a `AND`. Escribe
+  paréntesis cuando los mezcles.
+
+El [manual de Bagheera Search](Bagheera%20Search%20User%20Manual.md#10-baloo-limitations-and-how-to-overcome-them)
+explica cada limitación de Baloo con más ejemplos.
+
 ### 2.2. Cuadrícula de miniaturas
 
 El espacio central muestra tus imágenes como miniaturas. Esta vista está virtualizada, lo que permite manejar miles de archivos sin resentir la fluidez de la aplicación.
