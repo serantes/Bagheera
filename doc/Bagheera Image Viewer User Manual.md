@@ -70,6 +70,33 @@ The view sorts the results itself, so Baloo only sorts them when the search
 has `--sort`, `--limit` or `--offset`: with a limit or an offset, its order
 chooses which images are shown.
 
+Some searches cannot be written in the Baloo syntax, but can with the
+Bagheera clauses. Type them in the search bar as shown, without extra quotes:
+
+* **Leave out a tag**: Baloo has no `NOT` (`type:Image NOT tags:Work` would
+  find nothing, so Bagheera stops the search and writes the error to the
+  terminal). Use
+  `type:Image HAVING tags!=Work`, `type:Image HAVING NOT tags=Work` or
+  `SUBQUERY type:Image AND NOT SUBQUERY tags:Work`.
+* **An exact tag**: a tag search also finds the longer tags that contain it.
+  Baloo keeps the words of the tags (`person`, `julia`, `roberts`), not the
+  whole tags, so `tags="Person/Julia"` also finds `Person/Julia Roberts`. Add
+  `HAVING tags="Person/Julia"` to keep only that tag.
+* **Images without a rating or without tags**: `type:Image HAVING rating=""`,
+  `type:Image HAVING tags=""`.
+* **By folder name**: Baloo does not look at the names of the folders.
+  `type:Image HAVING holidays` keeps the images whose path contains
+  `holidays`; `holidays SUBQUERY type:Image` searches inside the folders that
+  match `holidays`.
+* **Compare two properties or use the creation date**:
+  `type:Image HAVING width>height`, `type:Image HAVING created>=2024-01-01`.
+* **AND and OR**: Baloo goes from left to right (`a OR b AND c` is
+  `(a OR b) AND c`), while `HAVING` gives `AND` precedence. Write parentheses
+  when you mix them.
+
+The [Bagheera Search manual](Bagheera%20Search%20User%20Manual.md#10-baloo-limitations-and-how-to-overcome-them)
+explains every limitation of Baloo with more examples.
+
 ### 2.2. Thumbnail Grid
 
 The central area displays your images as thumbnails. This view is virtualized,
