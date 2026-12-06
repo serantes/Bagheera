@@ -22,6 +22,7 @@ Key Features:
 """
 import os
 import logging
+import re
 import shlex
 import shutil
 import struct
@@ -92,6 +93,12 @@ class SearchArgumentParser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
+_SEARCH_OPTIONS_WITH_VALUES = {
+    "-d", "--directory", "-l", "--limit", "-o", "--offset",
+    "-s", "--sort", "-t", "--type", "--day", "--month", "--year",
+}
+
+
 def split_search_query(query):
     """Split shell-style options while retaining quotes within expressions."""
     lexer = shlex.shlex(str(query), posix=True)
@@ -100,10 +107,6 @@ def split_search_query(query):
     arguments = []
     start = 0
     expects_value = False
-    options_with_values = {
-        "-d", "--directory", "-l", "--limit", "-o", "--offset",
-        "-s", "--sort", "-t", "--type", "--day", "--month", "--year",
-    }
     while True:
         token = lexer.get_token()
         if token is None:
@@ -142,7 +145,42 @@ def split_search_query(query):
                 for char, part in zip(quote_chars, parts[1:]):
                     token += char + part
         arguments.append(token)
-        expects_value = not expects_value and token in options_with_values
+        expects_value = not expects_value and token in _SEARCH_OPTIONS_WITH_VALUES
+    return arguments
+
+
+# A quoted text: in double quotes, or in single quotes where a value starts
+# ("artist=O'Brien" has none), as bagheerasearch reads them.
+_QUOTED_TEXT = re.compile(r"""("[^"]*"|(?<![^=!:<>(])'[^']*')""")
+
+
+def _phrase(match):
+    words = match.group(0)[1:-1].replace('"', " ").split()
+    if len(words) < 2:
+        return match.group(0)
+    return '"' + "_".join(words) + '"'
+
+
+def baloo_search_arguments(query):
+    """Split a query for the baloosearch command, keeping its phrases.
+
+    Baloo finds a text in double quotes as a phrase, and words joined by
+    "_" too, but knows no single quotes, and baloosearch joins its
+    arguments with spaces: 'tags:"Science Fiction"' split as a shell does
+    would reach it as tags:Science Fiction, two words anywhere. A quoted
+    text with spaces is passed in double quotes with its words joined by
+    "_", as bagheerasearch's baloo_phrases does.
+    """
+    arguments = []
+    expects_value = False
+    for token in split_search_query(query):
+        if not expects_value and not token.startswith("-"):
+            token = _QUOTED_TEXT.sub(_phrase, token)
+            # A whole quoted word: split_search_query dropped its quotes.
+            if len(token.split()) > 1:
+                token = '"' + "_".join(token.split()) + '"'
+        arguments.append(token)
+        expects_value = not expects_value and token in _SEARCH_OPTIONS_WITH_VALUES
     return arguments
 
 
@@ -3328,7 +3366,7 @@ class ImageScanner(QThread):
 
         elif SEARCH_CMD:
             try:
-                cmd = SEARCH_CMD + shlex.split(str(query))
+                cmd = SEARCH_CMD + baloo_search_arguments(query)
                 out = subprocess.check_output(cmd, text=True).splitlines()
                 for p in out:
                     if not self._is_running:

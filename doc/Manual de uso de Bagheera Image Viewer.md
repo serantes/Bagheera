@@ -70,6 +70,16 @@ muestran, sin comillas adicionales:
   que coinciden con `vacaciones`.
 * **Comparar dos propiedades o usar la fecha de creación**:
   `type:Image HAVING width>height`, `type:Image HAVING created>=2024-01-01`.
+* **Textos con espacios**: Baloo busca un texto entre comillas dobles, o con
+  sus palabras unidas por `_`, como una frase (`usercomment:"perfect face"` o
+  `usercomment:perfect_face`), pero toma las comillas simples como palabras
+  sueltas en cualquier sitio. Bagheera envía también como frases los textos
+  entre comillas simples, con los dos motores de búsqueda. La barra de
+  búsqueda no es una shell: escribe `tags="Iori Io"` tal cual, sin las
+  comillas exteriores que necesita una terminal
+  (`bagheerasearch tags='"Iori Io"'`). Quita las comillas de una palabra
+  entera entre comillas, como hace la shell: para una frase sin propiedad
+  escribe `perfect_face`.
 * **AND y OR**: Baloo va de izquierda a derecha (`a OR b AND c` es
   `(a OR b) AND c`), mientras que `HAVING` da prioridad a `AND`. Escribe
   paréntesis cuando los mezcles.
