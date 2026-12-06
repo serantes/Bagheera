@@ -1293,7 +1293,7 @@ def test_failed_ignore_keeps_pair_visible():
     dup = DuplicateResult("a", "b", None, False, 95, 1)
     dialog = MagicMock()
     dialog.duplicates = [dup]
-    dialog._ignore_history = []
+    dialog._undo_history = []
     dialog._ignored_scores = {}
     dialog.table_widget.currentRow.return_value = 0
     dialog._store_ignored.side_effect = \
@@ -1303,7 +1303,7 @@ def test_failed_ignore_keeps_pair_visible():
         assert not DuplicateManagerDialog._ignore_pairs(dialog, [0])
     warning.assert_called_once()
     assert dialog.duplicates == [dup]
-    assert not dialog._ignore_history
+    dialog._push_undo.assert_not_called()
     dialog.cache.mark_as_pending.assert_not_called()
     dialog._reselect_after_change.assert_not_called()
 

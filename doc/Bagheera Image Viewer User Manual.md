@@ -614,20 +614,34 @@ Bottom action bar (always visible):
 * **Keep Both** (O) and **Skip** (P) resolve the current pair. Keep Both marks
   the pair as ignored so it does not show up again in later scans.
   * **Ctrl + click** on Keep Both ignores every pair in the list at once.
-  * **Shift + click** on Keep Both undoes the last ignore action (a single pair
-    or a whole Ctrl + click batch): the pairs are removed from the ignored list,
-    marked as pending again and put back in the list. It can be repeated to
-    undo earlier ignore actions made while the window is open.
   * **Deduced ignores**: when two pairs sharing an image are kept (A-B and
     B-C), the third pair (A-C) is ignored too, as long as it is not more
     similar than the other two and is not an exact duplicate. Pairs ignored in
     earlier sessions count as well, and deductions chain. A notice below the
-    list shows how many pairs were deduced; Shift + click on Keep Both undoes
-    them together with the pair that triggered them. This can be disabled in
-    Settings (see Section 7.6).
+    list shows how many pairs were deduced; Undo reverts them together with
+    the pair that triggered them. This can be disabled in Settings (see
+    Section 7.6).
 * **Keep Group** (G): ignores at once every pair of the current pair's group
   that is visible with the current type filter. It is only enabled when the
-  group has more than one pair, and Shift + click on Keep Both undoes it.
+  group has more than one pair.
+* **Undo** (Backspace), in the drop-down menu of the Skip button, reverts the
+  last action made while the window is open, and can be repeated to revert
+  the earlier ones. The menu entry names the action it will revert. The pairs
+  come back to the list at their places:
+  * **Skip**: the pair is listed again.
+  * **Keep Both / Keep Group** (including the deduced pairs and a whole
+    Ctrl + click batch): the pairs are removed from the ignored list and
+    marked as pending again.
+  * **Trash Left / Trash Right / Move to Trash**: the image is restored from
+    the trash to its original folder, and every pair it was part of comes
+    back. An image deleted permanently cannot be restored.
+  * **Overwrite**: the renamed image gets its old name back (when a copy was
+    used, the copy is removed) and the replaced image is restored from the
+    trash.
+  * **Remove from ignored** (Review ignored mode): the pair is ignored again.
+
+  Shift + click on Keep Both also undoes the last action. The window stays
+  open when the last pair is resolved, so that action can be undone too.
 * In **Review ignored** mode, the Skip button becomes **Remove from ignored**.
 
 The size and resolution labels below each image are colored independently to

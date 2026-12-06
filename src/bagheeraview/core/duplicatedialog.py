@@ -18,7 +18,8 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QWidget, QMessageBox, QApplication, QMenu,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QTabWidget, QSlider, QSizePolicy, QComboBox, QProgressDialog
+    QTabWidget, QSlider, QSizePolicy, QComboBox, QProgressDialog,
+    QToolButton
 )
 from PySide6.QtGui import (
     QBrush, QColor, QDesktopServices, QIcon, QImage, QImageReader,
@@ -109,9 +110,13 @@ class DuplicateManagerDialog(QDialog):
         self.cache = duplicate_cache
         self.main_win = main_win
         self.review_mode = review_mode
-        # Undo history for "Keep Both": each entry is the list of
-        # (original_index, pair) tuples ignored by a single action.
-        self._ignore_history = []
+        # Undo history of the pair actions, oldest first. Each entry is a dict
+        # with the action "kind" ("skip", "ignore", "unignore", "trash" or
+        # "overwrite"), the "pairs" it removed from the list as
+        # (original_index, pair) tuples and, for "trash", the trashed "path"
+        # and whether it was deleted "permanently"; for "overwrite", the
+        # "source", "target" and "final" paths and the "mode" used.
+        self._undo_history = []
         # Ignored pairs known to the dialog (``pair_key -> score``): those
         # stored before it opened plus those ignored while it is open. They
         # are the evidence used to deduce further ignores.
@@ -279,7 +284,7 @@ class DuplicateManagerDialog(QDialog):
                                           i18nc(
                                               "@info:tooltip",
                                               "Keep Both (Ignore). Ctrl+click: ignore every listed pair. Shift+click: undo "
-                                              "the last ignore"),
+                                              "the last action"),
                                           "dup_keep_both")
 
         self.btn_keep_group = QPushButton(
@@ -288,15 +293,26 @@ class DuplicateManagerDialog(QDialog):
         self._set_button_shortcut_tooltip(self.btn_keep_group,
                                           i18nc(
                                               "@info:tooltip",
-                                              "Keep every image of the current group (ignore all its pairs). Shift+click on "
-                                              "Keep Both undoes it"),
+                                              "Keep every image of the current group (ignore all its pairs)"),
                                           "dup_keep_group")
 
-        self.btn_skip = QPushButton(i18nc("@action:button", "Skip"))
+        # Skip with a drop-down menu holding Undo.
+        self.btn_skip = QToolButton()
+        self.btn_skip.setText(i18nc("@action:button", "Skip"))
+        self.btn_skip.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.btn_skip.setPopupMode(QToolButton.MenuButtonPopup)
+        self.btn_skip.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.btn_skip.clicked.connect(self._skip)
         self._set_button_shortcut_tooltip(self.btn_skip,
                                           i18nc("@label", "Skip"),
                                           "dup_skip")
+        skip_menu = QMenu(self.btn_skip)
+        self.action_undo = skip_menu.addAction(
+            QIcon.fromTheme("edit-undo"), i18nc("@action:inmenu", "Undo"))
+        self.action_undo.triggered.connect(self._undo_last_action)
+        skip_menu.aboutToShow.connect(self._update_undo_action)
+        self.btn_skip.setMenu(skip_menu)
+        self._update_undo_action()
 
         bottom_bar = QWidget()
         bottom_bar.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
@@ -534,7 +550,8 @@ class DuplicateManagerDialog(QDialog):
 
         Provides quick access to deletion (``dup_delete_left`` /
         ``dup_delete_right``), keep-both (``dup_keep_both``), keep-group
-        (``dup_keep_group``) and skip (``dup_skip``), as well as standard zoom controls
+        (``dup_keep_group``), skip (``dup_skip``) and undo (``dup_undo``), as
+        well as standard zoom controls
         (``dup_zoom_in``/``dup_zoom_out``/``dup_reset_zoom``). All of these
         keys are configurable through the "Configure keyboard shortcuts"
         dialog. ``Delete``/``Shift+Delete`` move the active pane's image to
@@ -565,6 +582,10 @@ class DuplicateManagerDialog(QDialog):
             return
         elif self._dialog_key_matches(event, "dup_skip"):
             self._skip()
+            event.accept()
+            return
+        elif self._dialog_key_matches(event, "dup_undo"):
+            self._undo_last_action()
             event.accept()
             return
         elif self._dialog_key_matches(event, "dup_toggle_fit"):
@@ -936,7 +957,8 @@ class DuplicateManagerDialog(QDialog):
                 1 = Overlay).
         """
         is_side = index == 0
-        self.btn_link_panes.setEnabled(is_side and self._can_link)
+        self.btn_link_panes.setEnabled(
+            is_side and self._can_link and self._current_index() is not None)
         if is_side:
             self.panes_linked = self._user_link_preference and self._can_link
         else:
@@ -1329,6 +1351,7 @@ class DuplicateManagerDialog(QDialog):
         """Slot triggered when the selected row in the pairs table changes."""
         if row >= 0:
             self._load_pair(row)
+        self._update_action_buttons()
         self._update_keep_group_button()
 
     @staticmethod
@@ -1644,6 +1667,7 @@ class DuplicateManagerDialog(QDialog):
             "dup_keep_both": self._keep_both,
             "dup_keep_group": self._keep_group,
             "dup_skip": self._skip,
+            "dup_undo": self._undo_last_action,
             "dup_zoom_in": self._shortcut_zoom_in,
             "dup_zoom_out": self._shortcut_zoom_out,
             "dup_reset_zoom": self._shortcut_reset_zoom,
@@ -1945,6 +1969,8 @@ class DuplicateManagerDialog(QDialog):
         file is copied overwriting the target. On success the resolved pair is
         removed from the list because its content (or the very file) changed.
         """
+        if self._current_index() is None:
+            return
         source = self._active_pane_path()
         if self.active_pane is self.right_pane:
             target = self.left_pane.controller.get_current_path()
@@ -1985,24 +2011,27 @@ class DuplicateManagerDialog(QDialog):
             return
 
         current_row = self.table_widget.currentRow()
-        affected = [d for d in self.duplicates
+        affected = [(index, d) for index, d in enumerate(self.duplicates)
                     if d.path1 in (source, target) or d.path2 in (source, target)]
-        for p in affected:
+        for _index, p in affected:
             self.cache.mark_as_pending(p.path1, p.path2, False)
 
         try:
-            self.main_win.overwrite_image_file(source, target)
+            mode = self.main_win.overwrite_image_file(source, target)
         except Exception as e:
             # Restore the pending marks (with their scores) so the pair can
             # be resolved later.
-            for p in affected:
+            for _index, p in affected:
                 self._restore_pending(p)
             QMessageBox.critical(
                 self, i18nc("@title:window", "Error"),
                 i18nc("@info", "Could not overwrite the image: %1", e))
             return
 
-        self.duplicates = [d for d in self.duplicates if d not in affected]
+        removed = {id(d) for _index, d in affected}
+        self.duplicates = [d for d in self.duplicates if id(d) not in removed]
+        self._push_undo("overwrite", affected, source=source, target=target,
+                        final=final, mode=mode)
         self._reselect_after_change(current_row)
 
     def _restore_pending(self, dup):
@@ -2022,6 +2051,9 @@ class DuplicateManagerDialog(QDialog):
             path (str): The deleted path.
         """
         path = os.path.abspath(path)
+        # A late event of a file already restored by Undo.
+        if os.path.exists(path):
+            return
 
         # 1. Identify pairs to remove and clean up the pending DB
         pairs_to_remove = [d for d in self.duplicates
@@ -2036,14 +2068,8 @@ class DuplicateManagerDialog(QDialog):
         self.duplicates = [d for d in self.duplicates if d not in pairs_to_remove]
 
         # 3. Refresh UI
-        self._populate_list()
-        if not self.duplicates:
-            self.close()
-        else:
-            current_row = self.table_widget.currentRow()
-            new_row = min(max(0, current_row), self.table_widget.rowCount() - 1)
-            self.table_widget.selectRow(new_row)
-            self.table_widget.setCurrentCell(new_row, 0)
+        current_row = self.table_widget.currentRow()
+        self._reselect_after_change(max(0, current_row))
 
     def _on_file_moved_externally(self, old_path, new_path):
         """
@@ -2084,39 +2110,123 @@ class DuplicateManagerDialog(QDialog):
         Keeps the current pair.
 
         With Ctrl held every listed pair is ignored; with Shift held the last
-        ignore action is undone instead.
+        action is undone instead.
         """
         modifiers = QApplication.keyboardModifiers()
         if modifiers & Qt.ShiftModifier:
-            self._undo_last_ignore()
+            self._undo_last_action()
         elif modifiers & Qt.ControlModifier:
             self._keep_all_both()
         else:
             self._keep_both()
 
-    def _undo_last_ignore(self):
-        """
-        Reverts the last "Keep Both" action (single pair or Ctrl+all).
+    def _update_undo_action(self):
+        """Names the action Undo would revert, and enables it if there is one."""
+        texts = {
+            "skip": i18nc("@action:inmenu", "Undo Skip"),
+            "ignore": i18nc("@action:inmenu", "Undo Keep Both (Ignore)"),
+            "unignore": i18nc("@action:inmenu", "Undo Remove from Ignored"),
+            "trash": i18nc("@action:inmenu", "Undo Trash"),
+            "overwrite": i18nc("@action:inmenu", "Undo Overwrite"),
+        }
+        base = i18nc("@action:inmenu", "Undo")
+        if self._undo_history:
+            base = texts.get(self._undo_history[-1]["kind"], base)
+        key, mods = self._dialog_shortcut("dup_undo")
+        try:
+            mod_val = int(mods)
+        except TypeError:
+            mod_val = mods.value
+        shortcut_str = QKeySequence(mod_val | key).toString(
+            QKeySequence.NativeText) if key != Qt.Key_unknown else ""
+        self.action_undo.setText(
+            f"{base}\t{shortcut_str}" if shortcut_str else base)
+        self.action_undo.setEnabled(bool(self._undo_history))
 
-        The pairs are removed from the exceptions, stored again as pending and
-        reinserted in the list at their original positions.
+    def _push_undo(self, kind, pairs, **extra):
         """
-        if not self._ignore_history:
+        Records an action in the undo history.
+
+        Args:
+            kind (str): "skip", "ignore", "unignore" or "trash".
+            pairs (list): (original_index, pair) tuples the action removed
+                from the list.
+            **extra: Additional entry values ("path", "permanent").
+        """
+        entry = {"kind": kind, "pairs": list(pairs)}
+        entry.update(extra)
+        self._undo_history.append(entry)
+        self._update_undo_action()
+
+    def _undo_last_action(self):
+        """
+        Reverts the last pair action: Skip, Keep Both / Keep Group (Ignore),
+        Remove from ignored (review mode), Trash or Overwrite.
+
+        The pairs come back to the list at their original positions and to
+        the database: ignored pairs stop being exceptions and are pending
+        again, a trashed image is restored from the trash to its place, and
+        an overwrite gets the renamed image back to its name and the replaced
+        one back from the trash. An image deleted permanently cannot be
+        restored.
+        """
+        if not self._undo_history:
             QMessageBox.information(self, i18nc("@title:window", "Info"),
-                                    i18nc("@info", "There is no ignore action to undo."))
+                                    i18nc("@info", "There is no action to undo."))
             return
 
-        entry = self._ignore_history.pop()
+        entry = self._undo_history.pop()
+        self._update_undo_action()
+        kind = entry["kind"]
+        if kind == "trash":
+            if entry.get("permanent"):
+                QMessageBox.warning(
+                    self, i18nc("@title:window", "Warning"),
+                    i18nc("@info", "The image was deleted permanently and cannot be restored:\n%1",
+                          entry["path"]))
+                return
+            try:
+                self.main_win.restore_trashed_file(entry["path"])
+            except Exception as exc:  # noqa: BLE001 - reported to the user
+                logger.warning("Cannot restore %s from the trash: %s",
+                               entry["path"], exc)
+                QMessageBox.warning(
+                    self, i18nc("@title:window", "Warning"),
+                    i18nc("@info", "Could not restore the image from the trash:\n%1",
+                          entry["path"]))
+                return
+        elif kind == "overwrite":
+            try:
+                self.main_win.undo_overwrite(
+                    entry["source"], entry["target"], entry["final"],
+                    entry["mode"])
+            except Exception as exc:  # noqa: BLE001 - reported to the user
+                logger.warning("Cannot undo the overwrite of %s: %s",
+                               entry["target"], exc)
+                QMessageBox.warning(
+                    self, i18nc("@title:window", "Warning"),
+                    i18nc("@info", "Could not undo the overwrite:\n%1", exc))
+                return
+
         restored = []
         failed = False
         with self.cache.batched_writes():
-            for index, dup in sorted(entry, key=lambda item: item[0]):
+            for index, dup in sorted(entry["pairs"], key=lambda item: item[0]):
                 if not (os.path.exists(dup.path1) and os.path.exists(dup.path2)):
                     failed = True
                     continue
-                self.cache.mark_as_exception(dup.path1, dup.path2, False)
-                self._ignored_scores.pop(pair_key(dup.path1, dup.path2), None)
-                self._restore_pending(dup)
+                if kind == "ignore":
+                    self.cache.mark_as_exception(dup.path1, dup.path2, False)
+                    self._ignored_scores.pop(pair_key(dup.path1, dup.path2), None)
+                    self._restore_pending(dup)
+                elif kind == "unignore":
+                    self.cache.mark_as_exception(
+                        dup.path1, dup.path2, True,
+                        similarity=primary_score(dup),
+                        timestamp=getattr(dup, "timestamp", None) or None)
+                elif kind in ("trash", "overwrite"):
+                    self._restore_pending(dup)
+                # A skipped pair never left the pending database.
                 index = min(index, len(self.duplicates))
                 self.duplicates.insert(index, dup)
                 restored.append(dup)
@@ -2229,7 +2339,8 @@ class DuplicateManagerDialog(QDialog):
             return False
 
         removed = set(ignored) | set(inferred)
-        self._ignore_history.append(
+        self._push_undo(
+            "ignore",
             [(index, self.duplicates[index]) for index in sorted(removed)])
         self.duplicates = [dup for index, dup in enumerate(self.duplicates)
                            if index not in removed]
@@ -2438,10 +2549,14 @@ class DuplicateManagerDialog(QDialog):
                 return
 
             # Only unmark once the file is really gone.
-            pairs_to_unmark = [d for d in self.duplicates
-                               if d.path1 == delete_path or d.path2 == delete_path]
-            for p in pairs_to_unmark:
+            removed = [(index, d) for index, d in enumerate(self.duplicates)
+                       if d.path1 == delete_path or d.path2 == delete_path]
+            for _index, p in removed:
                 self.cache.mark_as_pending(p.path1, p.path2, False)
+            effective_permanent = permanent if permanent is not None \
+                else not APP_CONFIG.get("default_delete_to_trash", True)
+            self._push_undo("trash", removed, path=delete_path,
+                            permanent=bool(effective_permanent))
 
             # Remove all pairs containing this path because it no longer exists
             self.duplicates = [d for d in self.duplicates
@@ -2456,6 +2571,8 @@ class DuplicateManagerDialog(QDialog):
             # there for next time.
             if 0 <= original_index < len(self.duplicates):
                 self.duplicates.pop(original_index)
+                self._push_undo("skip" if skip else "unignore",
+                                [(original_index, current_pair)])
 
         # Repopulate list widget to ensure all indices are correct and counter is
         # updated
@@ -2474,4 +2591,34 @@ class DuplicateManagerDialog(QDialog):
             self.table_widget.selectRow(new_row)
             self.table_widget.setCurrentCell(new_row, 0)
         else:
-            self.close()
+            # The window stays open, so the last action can still be undone.
+            self._show_empty_state()
+
+    def _show_empty_state(self):
+        """Clears the comparison when no pair is left in the list."""
+        self.current_dup_pair = None
+        for pane_widget in (self.left_pane_widget, self.right_pane_widget):
+            pane_widget.pane.controller.update_list([], 0)
+            pane_widget.pane.controller.load_image()
+            for label in (pane_widget.size_lbl, pane_widget.res_lbl,
+                          pane_widget.filename_lbl, pane_widget.dir_lbl):
+                label.setText("")
+                label.setToolTip("")
+        self._dirty["side"] = True
+        self._dirty["overlay"] = True
+        self._refresh_active_view()
+        self._update_action_buttons()
+        self._update_keep_group_button()
+
+    def _update_action_buttons(self):
+        """Enables the pair actions only while a pair is selected.
+
+        Skip and Keep Both stay enabled because they also undo (the Skip
+        menu, Shift+click on Keep Both); without a pair they do nothing else.
+        """
+        has_pair = self._current_index() is not None
+        for button in (self.btn_del_left, self.btn_del_right,
+                       self.btn_overwrite):
+            button.setEnabled(has_pair)
+        self.btn_link_panes.setEnabled(
+            has_pair and self._can_link and self.main_tabs.currentIndex() == 0)
