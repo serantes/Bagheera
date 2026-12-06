@@ -20,8 +20,9 @@ from typing import Dict, Any, Iterator, Optional, Union
 
 from ...tools.alias_tools import expand_tag_aliases
 from ...tools.baloo_tools import (
-    BalooTools, get_dates, get_info, get_mime_type, get_xattr_terms)
-from ...tools.baloo_tools.baloo_tools import PROPERTIES_ID_MAP, normalize_text
+    BalooTools, get_dates, get_mime_type, get_properties, get_xattr_terms)
+from ...tools.baloo_tools.baloo_tools import (
+    PROPERTIES_ID_MAP, normalize_text, property_keys)
 from ..query_parser_lib import parse_date
 
 from pyparsing import (
@@ -332,11 +333,25 @@ class EvaluateExpression:
                 lambda data: literal(data.get(l_key)), terms)
         # An unquoted value may name another property of the file.
         r_key = str(r_val).lower()
+        # Comparators by the value of that property ('width>height' would
+        # build one per file). By type too: 1 and 1.0 are the same key, but
+        # not the same text.
+        comparators = {}
 
         def condition(data):
-            if r_key in data:
-                return _value_comparator(op, data[r_key])(data.get(l_key))
-            return literal(data.get(l_key))
+            if r_key not in data:
+                return literal(data.get(l_key))
+            r_data = data[r_key]
+            key = (type(r_data), r_data)
+            try:
+                compare = comparators[key]
+            except KeyError:
+                if len(comparators) >= 4096:
+                    comparators.clear()
+                compare = comparators[key] = _value_comparator(op, r_data)
+            except TypeError:  # A list of values.
+                compare = _value_comparator(op, r_data)
+            return compare(data.get(l_key))
         if r_key in _PROPERTY_NAMES:
             # tags=word compares with the property called word if the file
             # has one: Baloo cannot look for that.
@@ -522,6 +537,9 @@ class _Pagination:
         return True
 
 
+_WORD = re.compile(r"\w+")
+
+
 def _having_filter(having):
     """Return the predicate and the data sources of a HAVING expression.
 
@@ -534,9 +552,16 @@ def _having_filter(having):
     predicate = _get_evaluator().compile(expression, strict=True)
     needs = {key: count > 0 for key, count in
              analyze_query_properties(expression).items()}
+    # Every name the expression could compare a file by: the words of the
+    # expression (a few more, from values, do no harm).
+    words = set(_WORD.findall(expression.lower()))
     # Splitting the user comment words is most of the cost of reading the
     # xattr terms: done only when the expression may use them.
-    needs['usercomment'] = 'usercomment' in expression.lower()
+    needs['usercomment'] = 'usercomment' in words
+    # Only the properties and dates the expression names are read.
+    needs['properties'] = property_keys(words)
+    needs['created'] = 'created' in words
+    needs['modified'] = 'modified' in words
     return predicate, needs
 
 
@@ -746,7 +771,9 @@ class BagheeraSearcher:
             'type': "unknown"
         }
         if needs.get('property'):
-            _update_lowercase(info, get_info(file_id))
+            # Lowercase names already; only the properties the expression
+            # names when the needs say which (see _having_filter).
+            info.update(get_properties(file_id, needs.get('properties')))
         if needs.get('xattr'):
             terms = get_xattr_terms(file_id, needs.get('usercomment', True))
             if self.alias_index and terms.get('tags'):
@@ -755,7 +782,8 @@ class BagheeraSearcher:
         if needs.get('mimetype'):
             _update_lowercase(info, get_mime_type(file_id))
         if needs.get('dates'):
-            _update_lowercase(info, get_dates(file_id))
+            info.update(get_dates(file_id, needs.get('created', True),
+                                  needs.get('modified', True)))
         return info
 
     def search_subquery(
@@ -770,8 +798,7 @@ class BagheeraSearcher:
         options["query"] = self._narrowed_query(query_text, having_evaluator)
         files = self._execute_query(options)
 
-        # Pre-calculate source requirements
-        needs = {k: v > 0 for k, v in having_sources.items()}
+        needs = having_sources
         processed = self.ids_processed
 
         for item in files:

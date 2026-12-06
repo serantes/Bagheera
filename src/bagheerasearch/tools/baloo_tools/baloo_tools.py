@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import threading
+import time
 import unicodedata
 from datetime import datetime
 from typing import List, Optional, Tuple
@@ -126,6 +127,60 @@ PROPERTIES_ID_MAP = {
     '82': 'ColorSpace',
     '83': 'AssistiveAlternateDescription'
 }
+
+
+# Lowercase property names by Baloo property number, and the reverse.
+PROPERTY_NAMES_LOWER = {key: name.lower() for key, name in PROPERTIES_ID_MAP.items()}
+PROPERTY_IDS_BY_LOWER = {name: key for key, name in PROPERTY_NAMES_LOWER.items()}
+_raw_decode = json.JSONDecoder().raw_decode
+
+
+def property_keys(names) -> tuple:
+    """Return the documentdatadb keys of some lowercase property names, for
+    BalooTools.get_properties.
+
+    A name made of digits is a key too: get_info keeps a property number it
+    does not know as its name. Other names are left out.
+
+    Returns:
+        tuple: (name, '"key":') pairs.
+    """
+    keys = []
+    for name in sorted(set(names)):
+        key = PROPERTY_IDS_BY_LOWER.get(name)
+        if key is None and name.isdigit() and name not in PROPERTIES_ID_MAP:
+            key = name
+        if key is not None:
+            keys.append((name, f'"{key}":'))
+    return tuple(keys)
+
+
+# Files are seldom modified within the same quarter of an hour, but every
+# time zone offset and change of offset since 1972 is a multiple of 15
+# minutes: the local day of every instant of an aligned quarter is the same.
+_DATE_BUCKET = 900
+
+
+@functools.lru_cache(maxsize=65536)
+def _local_day(bucket: int) -> str:
+    """Return the local yyyy-MM-dd day of a quarter of an hour."""
+    return datetime.fromtimestamp(bucket * _DATE_BUCKET).date().isoformat()
+
+
+def local_day(timestamp: int) -> str:
+    """Return the local yyyy-MM-dd day of a Unix time."""
+    return _local_day(timestamp // _DATE_BUCKET)
+
+
+# A read transaction is shared by the reads of a thread (see
+# BalooTools._read_txn): beginning one took two thirds of the time of a
+# lookup. The environment is opened without locks, so Baloo does not know
+# about the transaction and may reuse its pages: it is replaced after a few
+# reads or milliseconds, keeping the window close to that of a transaction
+# per read.
+_READ_TXN_MAX_READS = 256
+_READ_TXN_MAX_AGE = 0.005
+_thread_state = threading.local()
 
 
 def iter_baloo_terms(raw):
@@ -480,6 +535,9 @@ class BalooTools:
     _shared_env: Optional[lmdb.Environment] = None
     _shared_dbs: dict = {}
     _shared_lock = threading.RLock()
+    # Changes when a database is opened: a transaction begun before cannot
+    # read it (mdb_get fails with EINVAL), so the shared one is replaced.
+    _dbs_generation = 0
 
     def __init__(self) -> None:
         """Initializes the connection path and opens the Baloo LMDB environment."""
@@ -517,6 +575,7 @@ class BalooTools:
         with BalooTools._shared_lock:
             if name not in BalooTools._shared_dbs:
                 BalooTools._shared_dbs[name] = self.env.open_db(name)
+                BalooTools._dbs_generation += 1
             return BalooTools._shared_dbs[name]
 
     def list_tags(self) -> List[str]:
@@ -532,47 +591,86 @@ class BalooTools:
                     tags.append(key[4:].decode("utf-8"))
         return tags
 
+    def _read_txn(self) -> lmdb.Transaction:
+        """Return the read transaction of this thread (see _READ_TXN_MAX_READS)."""
+        state = _thread_state
+        txn = getattr(state, "txn", None)
+        env = self.env
+        now = time.monotonic()
+        generation = BalooTools._dbs_generation
+        if txn is not None:
+            if state.env is env and state.reads < _READ_TXN_MAX_READS \
+                    and now - state.started < _READ_TXN_MAX_AGE \
+                    and state.generation == generation:
+                state.reads += 1
+                return txn
+            self._drop_read_txn()
+        state.txn = txn = env.begin()
+        state.env = env
+        state.generation = generation
+        state.reads = 1
+        state.started = now
+        return txn
+
+    @staticmethod
+    def _drop_read_txn() -> None:
+        """End the read transaction of this thread, if any."""
+        state = _thread_state
+        txn = getattr(state, "txn", None)
+        state.txn = state.env = None
+        if txn is not None:
+            try:
+                txn.abort()
+            except lmdb.Error:
+                pass
+
     def _read_single_value(self, db_name: bytes, file_id: int):
         """
         Generic helper to read a single value for a given file_id from a
         specific LMDB database. Returns the raw value or None.
         """
+        key = file_id.to_bytes(8, 'little')
         try:
             db = self._open_db(db_name)
-            file_id_bytes = file_id.to_bytes(8, 'little')
             # One key per document: a lookup, not a cursor walk.
-            with self.env.begin(db=db) as txn:
-                return txn.get(file_id_bytes)
+            try:
+                return self._read_txn().get(key, db=db)
+            except lmdb.Error:
+                # Once more in a new transaction: the shared one may be
+                # older than the database handle (another thread opened it).
+                self._drop_read_txn()
+                return self._read_txn().get(key, db=db)
         except lmdb.Error as e:
+            self._drop_read_txn()
             print(f"Warning: Failed to access Baloo LMDB index: "
                   f"{e}", file=sys.stderr)
         return None
 
-    def get_dates(self, file_id: int) -> dict:
+    def get_dates(self, file_id: int, created: bool = True,
+                  modified: bool = True) -> dict:
         """
         Retrieves file dates metadata from the Baloo index.
 
         Args:
             file_id: The integer ID of the file.
+            created: Return the creation day.
+            modified: Return the modification day.
 
         Returns:
-            A dict with all file metadata fields.
+            A dict with 'created' and 'modified', as yyyy-MM-dd local days.
         """
         value = self._read_single_value(b'documenttimedb', file_id)
-        if value is None:
+        if value is None or len(value) != 8:
             return {}
+        result = {}
         try:
-            if len(value) == 8:
-                mtime = int.from_bytes(value[:4], 'little')
-                ctime = int.from_bytes(value[4:], 'little')
-                # isoformat() writes the same yyyy-MM-dd text as
-                # strftime('%Y-%m-%d'), several times faster.
-                mtime_str = datetime.fromtimestamp(mtime).date().isoformat()
-                ctime_str = datetime.fromtimestamp(ctime).date().isoformat()
-                return {'created': ctime_str, 'modified': mtime_str}
+            if created:
+                result['created'] = local_day(int.from_bytes(value[4:], 'little'))
+            if modified:
+                result['modified'] = local_day(int.from_bytes(value[:4], 'little'))
         except (ValueError, OverflowError, OSError):
-            pass
-        return {}
+            return {}
+        return result
 
     def get_docterms(self, file_id: int) -> bytes:
         """
@@ -604,6 +702,42 @@ class BalooTools:
             jvalue = json.loads(value.decode())
             return {PROPERTIES_ID_MAP.get(k, k): v for k, v in jvalue.items()}
         except (json.JSONDecodeError, KeyError):
+            return {}
+
+    def get_properties(self, file_id: int, keys: Optional[tuple] = None) -> dict:
+        """
+        Retrieves file metadata from the Baloo index with lowercase names.
+
+        Args:
+            file_id: The integer ID of the file.
+            keys: Only these properties, as property_keys returns them; all
+                of them when None.
+
+        Returns:
+            A dict of the properties of the file, by lowercase name.
+        """
+        if keys is not None and not keys:
+            return {}
+        value = self._read_single_value(b'documentdatadb', file_id)
+        if value is None:
+            return {}
+        try:
+            if keys is None:
+                names = PROPERTY_NAMES_LOWER
+                return {names.get(k, k.lower()): v
+                        for k, v in json.loads(value).items()}
+            # Parsing the whole value was most of the time of a HAVING on a
+            # property. Baloo writes compact JSON objects with the property
+            # numbers as keys and no nested objects; a quote inside a text
+            # is escaped, so "26": can only be the key 26.
+            text = value.decode()
+            result = {}
+            for name, needle in keys:
+                position = text.find(needle)
+                if position >= 0:
+                    result[name] = _raw_decode(text, position + len(needle))[0]
+            return result
+        except (ValueError, AttributeError):
             return {}
 
     def get_mime_type(self, file_id: int) -> dict:
