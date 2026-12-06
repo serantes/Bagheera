@@ -407,6 +407,8 @@ def baloo_term_holds(term, data):
     if key in ("modified", "created"):
         return {">=": left >= value, "<": left < value, "=": left == value,
                 ">": left > value, "<=": left <= value}[op]
+    if not re.fullmatch(r"0|[1-9]\d*", value):
+        return False  # Baloo finds nothing for "rating=05".
     value = int(value)
     return {">=": left >= value, "<=": left <= value, "=": left == value,
             ">": left > value, "<": left < value}[op]
@@ -419,6 +421,7 @@ PUSHED_CONDITIONS = [
     "modified>=2024-01-01", "modified<2024-06-01", "modified=2024-05-31",
     "modified>2023-12-31", "modified<=2024-01-01", "modified==2024-06-01",
     "tags!=work", "rating!=5", "title=Sunset", "width>height", "NOT rating>=3",
+    "rating=05", "rating>=03", "width<=01080", "height==0800", "rating=00",
 ]
 
 

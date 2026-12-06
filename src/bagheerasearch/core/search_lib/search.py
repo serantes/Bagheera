@@ -251,7 +251,9 @@ def _baloo_term(key, op, value):
     if op in _BALOO_ORDER_OPERATORS:
         baloo_op = "=" if op == "==" else op
         if key in _BALOO_NUMBER_KEYS and _INTEGER_VALUE.fullmatch(value):
-            return key, value, f"{key}{baloo_op}{value}"
+            # Baloo finds nothing for "rating=05": the number is written
+            # as Baloo reads it, while HAVING compares 05 as 5.
+            return key, value, f"{key}{baloo_op}{int(value)}"
         if key in _BALOO_DATE_KEYS and _DATE_VALUE.fullmatch(value):
             return _baloo_date_term(key, op, value)
     # tags=X holds when a tag, a level or a word of a tag is X: Baloo
@@ -605,9 +607,10 @@ def _without_quotes(text: str) -> str:
 def check_baloo_query(query_text: Optional[str]) -> None:
     """Reject a Baloo query with the NOT operator.
 
-    Baloo has no NOT: it looks for the word "NOT" and, joined with AND to
-    the rest of the query, finds nothing, without an error. A lowercase
-    "not" and a quoted "NOT" are words.
+    Baloo has no NOT: it looks for the word "NOT", joined with AND to the
+    rest of the query, so it finds nothing or only the files that contain
+    that word, without an error. A lowercase "not" and a quoted "NOT" are
+    words.
 
     Raises:
         ValueError: The query has NOT.
@@ -615,10 +618,11 @@ def check_baloo_query(query_text: Optional[str]) -> None:
     if query_text and "NOT" in query_text \
             and _BALOO_NOT.search(_without_quotes(query_text)):
         raise ValueError(
-            f"Baloo has no NOT operator, so the query {query_text!r} would "
-            "find nothing. Use HAVING to leave files out (HAVING "
-            "\"NOT tags=Work\" or HAVING tags!=Work), or AND NOT SUBQUERY "
-            "to subtract the results of a subquery.")
+            f"Baloo has no NOT operator: in the query {query_text!r} it would "
+            "look for the word \"NOT\" instead of leaving files out. Use "
+            "HAVING to leave files out (HAVING \"NOT tags=Work\" or HAVING "
+            "tags!=Work), or AND NOT SUBQUERY to subtract the results of a "
+            "subquery.")
 
 
 class BagheeraSearcher:
@@ -1006,6 +1010,12 @@ class BagheeraSearcher:
         """
         Main search generator. Yields file dictionaries.
         """
+        # A folder written with ~ (quoted in a shell, or typed in a
+        # graphical interface): Baloo does not expand it and found nothing.
+        directory = main_options.get("directory")
+        if directory and directory.startswith("~"):
+            main_options = dict(main_options, directory=os.path.expanduser(directory))
+
         # Every query Baloo will be sent, before searching: a NOT is an
         # error whatever the index holds.
         check_baloo_query(query_text)

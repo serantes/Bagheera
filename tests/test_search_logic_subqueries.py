@@ -372,3 +372,17 @@ def test_not_where_bagheera_supports_it(monkeypatch, files_are_regular, text):
     query, having, subqueries = parse_query_clauses(text.replace("'", ""))
     list(searcher.search(query, {"type": "image", "directory": "/"},
                          {"having": having, "subqueries": subqueries}))
+
+
+# --- Folders written with ~ -----------------------------------------------
+
+@pytest.mark.parametrize("text", ["type:Image", "type:Image HAVING rating>=0", "k SUBQUERY a"])
+def test_a_folder_with_a_tilde_is_expanded(monkeypatch, files_are_regular, text):
+    """Baloo does not expand ~: a quoted '~/Pictures' found nothing."""
+    index = FakeIndex(random.Random(2))
+    searcher = searcher_for(index, monkeypatch)
+    query, having, subqueries = parse_query_clauses(text)
+    list(searcher.search(query, {"directory": "~/Pictures"},
+                         {"having": having, "subqueries": subqueries}))
+    home = os.path.expanduser("~")
+    assert index.queries[0]["directory"] == home + "/Pictures"

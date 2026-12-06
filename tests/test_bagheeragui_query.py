@@ -1,8 +1,13 @@
+import importlib
+
 import pytest
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QApplication, QHeaderView, QToolButton
 
 from bagheeragui.gui import app as gui
+
+
+search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
 
 
 @pytest.fixture
@@ -66,7 +71,7 @@ def test_query_bar_and_advanced_fields_combine_using_new_syntax(window, searches
     assert query == "album"
     assert main["type"] == "image"
     assert "limit" not in main and "offset" not in main
-    assert other["having"] == 'tags="HAVING SUBQUERY" AND width > height'
+    assert other["having"] == '(tags="HAVING SUBQUERY") AND (width > height)'
     assert other["subqueries"] == [
         ("AND", "cat", "rating=5"), ("OR NOT", "dog", None),
         ("OR EXCLUSIVE", "bird", "rating=7"),
@@ -74,6 +79,23 @@ def test_query_bar_and_advanced_fields_combine_using_new_syntax(window, searches
     assert (other["limit"], other["offset"]) == (5, 2)
     assert other["subquery"] is None
     assert window.config["query_history"][0].startswith("album HAVING")
+
+
+@pytest.mark.parametrize("bar, field, expected", [
+    ("album HAVING tags=a OR tags=b", "rating=5", "(tags=a OR tags=b) AND (rating=5)"),
+    ("album HAVING tags=a", "", "tags=a"),
+    ("album", "tags=a OR tags=b", "tags=a OR tags=b"),
+])
+def test_bar_and_field_having_are_joined_as_wholes(window, searches, bar, field, expected):
+    """"a OR b" in the bar and "c" in the field used to be "a OR b AND c"."""
+    window.query_input.setEditText(bar)
+    window.having_input.setEditText(field)
+    window.perform_search()
+    assert searches[0][2]["having"] == expected
+    predicate = search_module._get_evaluator().compile(expected)
+    assert predicate({"tags": ["a"], "rating": 5})
+    if "rating" in expected:
+        assert not predicate({"tags": ["a"], "rating": 1})
 
 
 @pytest.mark.parametrize("text,active,expected", [
