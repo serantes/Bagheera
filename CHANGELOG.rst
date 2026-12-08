@@ -2,6 +2,58 @@
 Changelog
 =========
 
+Version 1.4.2
+=============
+
+- Bagheera Image Viewer no longer freezes while it loads the thumbnails of
+  a folder: two threads reading images could block each other inside Qt,
+  which with PySide6 6.12.1 happened on almost every start. Thumbnails are
+  read by path, and the embedded preview of RAW files is decoded with
+  Pillow.
+- The suite can be installed in parts: BAGHEERA_COMPONENTS lists the
+  components to install (search, gui, view), and the ones they need are
+  added, for example "BAGHEERA_COMPONENTS=search,gui pip install ." for
+  Bagheera Search and its GUI without the viewer. Without it every
+  component is installed, as before. Bagheera Search no longer needs the
+  viewer to find the aliases.
+- Duplicates window: the Skip button has a drop-down menu with Undo
+  (Backspace), which reverts the last action and can be repeated: a
+  skipped pair is listed again, Keep Both and Keep Group stop ignoring the
+  pairs, a trashed image is restored from the trash to its folder, an
+  overwrite gets the renamed image its name back and restores the replaced
+  one. Shift+click on Keep Both undoes any action. The window no longer
+  closes when the last pair is resolved, so that action can be undone too.
+- Bagheera Search reads only what a HAVING expression uses from the Baloo
+  index, and the reads of a thread share a transaction: over 490,000
+  images, "HAVING width>height" takes 6.5 s instead of 9.4 s.
+- Search logic checked against a reference model of the documented rules,
+  which found and fixed several errors: a property compared with another
+  one whose value is 0 was taken as empty; repeated HAVING clauses are
+  joined as wholes ("HAVING a OR b HAVING c" is "(a OR b) AND (c)"), also
+  the HAVING of the search bar and the HAVING field of Bagheera GUI;
+  conditions written one after another have the precedence of AND; an
+  uppercase AND, OR or NOT out of place is a syntax error.
+- '=' and '!=' compare numbers when both values are numbers, and a number
+  sent to Baloo is written as Baloo reads it: "HAVING rating=05" finds the
+  files rated 5.
+- Baloo has no NOT: it looked for the word "not" instead of leaving files
+  out. A query or subquery with NOT now stops with an error that suggests
+  HAVING or AND NOT SUBQUERY, and Bagheera Image Viewer shows the errors of
+  a search in a window and in the status bar instead of only in the
+  terminal.
+- Quoted texts are sent to Baloo as phrases, joined with "_", whatever the
+  quotes: Baloo does not know single quotes ("generator:'Adobe Photoshop'"
+  found nothing) and the search bar of the viewer lost the quotes with the
+  Baloo search engine.
+- A --directory written with "~" (quoted in a shell, or typed in a
+  graphical interface) is expanded.
+- The manuals explain the limits of Baloo and how HAVING and SUBQUERY get
+  past them, and how to write phrases in a terminal and in the search bar.
+  The help no longer says that quoted phrases do not work in user
+  comments, and explains that HAVING compares tags by full path and words.
+- The RPM requires hicolor-icon-theme, which owns the icon directories: the
+  1.4.1 build failed on the Open Build Service without it.
+
 Version 1.4.1
 =============
 
