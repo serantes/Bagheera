@@ -1,4 +1,3 @@
-import os
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -118,8 +117,7 @@ def test_raw_without_embedded_preview_falls_back_to_image_reader(
     ("extension", "orientation"),
     [(extension, orientation) for extension in ("png", "webp")
      for orientation in range(1, 9)] + [("jpg", 6), ("tiff", 8)])
-@pytest.mark.parametrize("use_fd", [False, True])
-def test_thumbnail_respects_exif_orientation(tmp_path, extension, orientation, use_fd):
+def test_thumbnail_respects_exif_orientation(tmp_path, extension, orientation):
     path = tmp_path / f"oriented.{extension}"
     original = Image.new("RGB", (64, 40))
     for y in range(40):
@@ -134,12 +132,7 @@ def test_thumbnail_respects_exif_orientation(tmp_path, extension, orientation, u
     with Image.open(path) as stored:
         expected = ImageOps.exif_transpose(stored).convert("RGB")
 
-    fd = os.open(path, os.O_RDONLY) if use_fd else None
-    try:
-        thumbnail = imagescanner.generate_thumbnail(str(path), 64, fd=fd)
-    finally:
-        if fd is not None:
-            os.close(fd)
+    thumbnail = imagescanner.generate_thumbnail(str(path), 64)
 
     assert (thumbnail.width(), thumbnail.height()) == expected.size
     for x, y in ((5, 5), (expected.width - 6, 5),
@@ -200,3 +193,52 @@ def test_raw_preview_uses_its_own_or_parent_orientation(
     for x, y in ((4, 4), (expected.width - 5, expected.height - 5)):
         actual = thumbnail.pixelColor(x, y).getRgb()[:3]
         assert all(abs(a - b) <= 8 for a, b in zip(actual, expected.getpixel((x, y))))
+
+
+def test_thumbnails_never_give_qimagereader_a_python_device(
+        monkeypatch, tmp_path):
+    # QImageReader holds a global Qt lock while it probes its device, and a
+    # QFile or QBuffer created in Python needs the GIL for every virtual
+    # call: a thread decoding while holding the GIL deadlocked with it.
+    real_reader = imagescanner.QImageReader
+    sources = []
+
+    def reader(*args):
+        sources.append(args[0] if args else None)
+        return real_reader(*args)
+
+    monkeypatch.setattr(imagescanner, "QImageReader", reader)
+    preview_data = _jpeg_bytes(80, 40)
+
+    class RawImage:
+        def readMetadata(self):
+            pass
+
+        def exifData(self):
+            return _exif_data(None)
+
+    class PreviewManager:
+        def __init__(self, _image):
+            pass
+
+        def getPreviewProperties(self):
+            return [SimpleNamespace(
+                mimeType="image/jpeg", extension="jpg", width=80, height=40)]
+
+        def getPreviewImage(self, _properties):
+            return SimpleNamespace(data=lambda: memoryview(preview_data))
+
+    monkeypatch.setattr(imagescanner, "exiv2", SimpleNamespace(
+        ImageFactory=SimpleNamespace(open=lambda _path: RawImage()),
+        PreviewManager=PreviewManager, ExifKey=lambda key: key))
+    raw_path = tmp_path / "image.nrw"
+    raw_path.touch()
+    jpeg_path = tmp_path / "image.jpg"
+    jpeg_path.write_bytes(preview_data)
+
+    raw_thumbnail = imagescanner.generate_thumbnail(str(raw_path), 40)
+    jpeg_thumbnail = imagescanner.generate_thumbnail(str(jpeg_path), 40)
+
+    assert (raw_thumbnail.width(), raw_thumbnail.height()) == (40, 20)
+    assert (jpeg_thumbnail.width(), jpeg_thumbnail.height()) == (40, 20)
+    assert sources and all(isinstance(source, str) for source in sources)
