@@ -34,7 +34,20 @@ import os
 import re
 import unicodedata
 
-from bagheeraview.paths import data_dir
+try:
+    from bagheeraview.paths import data_dir
+except ImportError:
+    # Bagheera Search installed without the viewer: the aliases are still
+    # read from the viewer's folder, if another installation created it.
+    def data_dir():
+        """Return the data folder of Bagheera Image Viewer."""
+        override = os.environ.get("BAGHEERA_DATA_DIR", "").strip()
+        if override:
+            return os.path.abspath(os.path.expanduser(override))
+        xdg = os.environ.get("XDG_DATA_HOME", "")
+        if not os.path.isabs(xdg):
+            xdg = os.path.expanduser("~/.local/share")
+        return os.path.join(xdg, "iserantes", "bagheeraview")
 
 logger = logging.getLogger(__name__)
 
