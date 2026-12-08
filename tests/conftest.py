@@ -8,6 +8,11 @@ import sys
 # to test against a real platform. It must be set before Qt is imported.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Load no input method. The fcitx5 plugin answers its D-Bus calls
+# asynchronously and crashes the run (SIGSEGV in inputContextCreated) when
+# the reply arrives after the test has destroyed the window that asked.
+os.environ["QT_IM_MODULE"] = "none"
+
 # Run the applications in English (the source language) regardless of the
 # user's locale or configured language, so assertions on UI texts are
 # deterministic. Tests that check translations use the ui_language fixture.
