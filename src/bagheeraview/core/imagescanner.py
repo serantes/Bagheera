@@ -41,7 +41,7 @@ from PIL import Image
 from PySide6.QtCore import (
     QObject, QThread, Signal, QMutex, QReadWriteLock, QSize, QSemaphore,
     QWaitCondition, QByteArray, QBuffer, QIODevice, Qt, QTimer, QRunnable,
-    QThreadPool, QFile, QUrl
+    QThreadPool, QUrl
 )
 from PySide6.QtGui import QImage, QImageReader, QImageIOHandler, QIcon, QTransform
 
@@ -515,7 +515,7 @@ class ScannerWorker(QRunnable):
 
                         if should_gen:
                             # I am the owner, I generate the thumbnail
-                            new_thumb = generate_thumbnail(self.path, size, fd=fd)
+                            new_thumb = generate_thumbnail(self.path, size)
                             if self._is_cancelled:
                                 return
                             if new_thumb and not new_thumb.isNull():
@@ -681,38 +681,28 @@ def _read_embedded_jpeg_thumbnail(path, size):
             key=lambda entry: entry[1] if large_enough else -entry[1]
         )[0]
         preview = preview_manager.getPreviewImage(preview_properties)
-        preview_data = QByteArray(bytes(preview.data()))
+        preview_data = bytes(preview.data())
         if not preview_data:
             return None
 
-        preview_orientation = _pillow_orientation(BytesIO(bytes(preview_data)))
-        orientation = None
-        if preview_orientation is None:
+        # The preview's own orientation wins; the RAW file's applies only
+        # when the preview has none.
+        orientation = _pillow_orientation(BytesIO(preview_data))
+        if orientation is None:
             exif = image.exifData()
             datum = exif.findKey(exiv2.ExifKey("Exif.Image.Orientation"))
             if datum != exif.end():
                 orientation = _validated_orientation(datum.toString(), path)
 
-        buffer = QBuffer()
-        buffer.setData(preview_data)
-        if not buffer.open(QIODevice.ReadOnly):
-            return None
-        try:
-            reader = QImageReader(buffer)
-            reader.setAutoTransform(True)
-            if reader.transformation() != QImageIOHandler.TransformationNone:
-                orientation = None
-            if reader.supportsOption(QImageIOHandler.ImageOption.ScaledSize):
-                original_size = reader.size()
-                if original_size.isValid() and (
-                        original_size.width() > size or
-                        original_size.height() > size):
-                    target_size = QSize(original_size)
-                    target_size.scale(size, size, Qt.KeepAspectRatio)
-                    reader.setScaledSize(target_size)
-            image = reader.read()
-        finally:
-            buffer.close()
+        # Decode with Pillow, not with a QImageReader on a QBuffer: a device
+        # created in Python deadlocks QImageReader with the GIL (see
+        # generate_thumbnail). draft() lets the JPEG decoder scale by 1/2,
+        # 1/4 or 1/8 while it reads, as QImageReader.setScaledSize did.
+        with Image.open(BytesIO(preview_data)) as preview_image:
+            preview_image.draft("RGB", (size, size))
+            rgb = preview_image.convert("RGB")
+        image = QImage(rgb.tobytes(), rgb.width, rgb.height, 3 * rgb.width,
+                       QImage.Format.Format_RGB888).copy()
 
         if image.isNull():
             return None
@@ -726,30 +716,21 @@ def _read_embedded_jpeg_thumbnail(path, size):
         return None
 
 
-def generate_thumbnail(path, size, fd=None):
+def generate_thumbnail(path, size):
     """Generates a QImage thumbnail for a given path and size."""
     if os.path.splitext(path)[1].lower() in RAW_IMAGE_EXTENSIONS:
         preview = _read_embedded_jpeg_thumbnail(path, size)
         if preview is not None and not preview.isNull():
             return preview
 
-    qfile = None
-    reader = None
     try:
-        if fd is not None:
-            try:
-                # Ensure we are at the beginning of the file
-                os.lseek(fd, 0, os.SEEK_SET)
-                qfile = QFile()
-                if qfile.open(fd, QIODevice.ReadOnly, QFile.DontCloseHandle):
-                    reader = QImageReader(qfile)
-                else:
-                    qfile = None
-                    reader = QImageReader(path)
-            except OSError:
-                reader = QImageReader(path)
-        else:
-            reader = QImageReader(path)
+        # Read by path, never through a QFile or QBuffer created in Python.
+        # QImageReader holds a global Qt lock while it probes the device, and
+        # every virtual call on a device created from Python needs the GIL.
+        # Another thread that decodes while holding the GIL (such as
+        # QImage.loadFromData in ThumbnailCache) then deadlocks with this one
+        # and freezes the whole application.
+        reader = QImageReader(path)
 
         orientation = None
         if bytes(reader.format()).lower() in (b"png", b"webp") and \
@@ -797,12 +778,6 @@ def generate_thumbnail(path, size, fd=None):
     except Exception as e:
         logger.debug(f"Could not generate thumbnail for {path}: {e}")
         return None
-    finally:
-        # QImageReader does not own its QIODevice. Release the reader while
-        # QFile is still alive; TIFF handlers access the device during close.
-        reader = None
-        if qfile is not None:
-            qfile.close()
 
 
 class CacheWriter(QThread):

@@ -1,5 +1,3 @@
-import os
-
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
@@ -79,17 +77,13 @@ def test_save_and_load_layout_shortcuts_work_with_hidden_main_window():
     app.processEvents()
 
 
-def test_tiff_thumbnail_reader_closes_before_its_qfile(tmp_path):
+def test_tiff_thumbnail_is_generated(tmp_path):
     source = tmp_path / "source.tiff"
     image = QImage(32, 24, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.blue)
     assert image.save(str(source), "TIFF")
 
-    fd = os.open(source, os.O_RDONLY)
-    try:
-        thumbnail = generate_thumbnail(str(source), 16, fd=fd)
-    finally:
-        os.close(fd)
+    thumbnail = generate_thumbnail(str(source), 16)
 
     assert thumbnail is not None
     assert not thumbnail.isNull()

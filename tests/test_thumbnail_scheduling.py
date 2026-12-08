@@ -574,7 +574,7 @@ def test_scan_populates_all_placeholders_before_prioritized_generation(
     release_first = threading.Event()
     calls = []
 
-    def generate(path, size, fd=None):
+    def generate(path, size):
         calls.append(path)
         if len(calls) == 1:
             first_started.set()
@@ -664,13 +664,13 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
     calls = []
     generate_thumbnail = imagescanner.generate_thumbnail
 
-    def generate(path, size, fd=None):
+    def generate(path, size):
         calls.append(path)
         if len(calls) == 1:
             first_started.set()
             if not release_first.wait(10):
                 raise TimeoutError("filmstrip test did not release first worker")
-        return generate_thumbnail(path, size, fd=fd)
+        return generate_thumbnail(path, size)
 
     monkeypatch.setattr(imagescanner, "generate_thumbnail", generate)
     cache = imagescanner.ThumbnailCache()
