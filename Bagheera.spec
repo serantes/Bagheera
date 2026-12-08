@@ -105,6 +105,9 @@ BuildRequires:  gettext-tools
 # System and desktop integration utilities
 BuildRequires:  fdupes
 BuildRequires:  update-desktop-files
+# Owns /usr/share/icons/hicolor/*/apps, where the icons go
+BuildRequires:  hicolor-icon-theme
+Requires:       hicolor-icon-theme
 
 %description
 Bagheera Suite is an advanced collection of tools including a search tool
