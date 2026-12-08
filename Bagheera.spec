@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        1.4.1
+Version:        1.4.2
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -169,6 +169,17 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
 
 %changelog
+* Tue Dec 8 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.2
+- Install only some components with BAGHEERA_COMPONENTS.
+- Fix the viewer freezing while it loads the thumbnails of a folder.
+- Undo the last action in the duplicates window.
+- Faster HAVING: read only what the expression uses from Baloo.
+- Fix HAVING precedence, repeated clauses and numbers like "rating=05".
+- Stop queries with NOT, which Baloo has not; show search errors.
+- Send quoted texts to Baloo as phrases, also in single quotes.
+- Expand "~" in --directory; document the limits of Baloo.
+- Require hicolor-icon-theme, which owns the icon directories.
+
 * Sat Dec 5 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.1
 - Faster region browser: tag clicks and grouped views.
 - Faster Bagheera Search; HAVING conditions are also sent to Baloo.
