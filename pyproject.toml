@@ -16,17 +16,9 @@ classifiers = [
     "Framework :: KDE",
     "Topic :: Multimedia :: Graphics :: Viewers",
 ]
-dependencies = [
-    "geopy",
-    "imagehash",
-    "lmdb",
-    "Pillow",
-    "psutil",
-    "pyparsing",
-    "PySide6",
-    "requests",
-    "watchdog",
-]
+# Dependencies, scripts, packages and data files depend on the components
+# being installed: setup.py takes them from [tool.bagheera.components].
+dynamic = ["dependencies", "scripts"]
 
 [project.optional-dependencies]
 all = [
@@ -61,18 +53,9 @@ duplicates = [
 ]
 test = ["pytest"]
 
-[project.scripts]
-bagheerasearch = "bagheerasearch.core.app:main"
-bagheeragui = "bagheeragui.gui.main:main"
-bagheeraview = "bagheeraview.cli:main"
-
 [tool.setuptools]
 package-dir = {"" = "src"}
 zip-safe = false
-
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["bagheerasearch*", "bagheeraview*", "bagheeragui*"]
 
 [tool.setuptools.package-data]
 "*" = ["libbaloo_wrapper.so"]
@@ -80,14 +63,51 @@ include = ["bagheerasearch*", "bagheeraview*", "bagheeragui*"]
 "bagheeragui" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 "bagheeraview" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 
-[tool.setuptools.data-files]
+# Components of the suite. All of them are installed by default; to install
+# only some, list them in BAGHEERA_COMPONENTS (the components they require
+# are added), for instance Bagheera Search and its GUI without the viewer:
+#
+#     BAGHEERA_COMPONENTS=search,gui pip install .
+#
+# Each component gives its packages (subpackages included), scripts,
+# dependencies and data files; setup.py joins those of the chosen ones.
+[tool.bagheera.components.search]
+packages = ["bagheerasearch"]
+dependencies = ["lmdb", "pyparsing"]
+scripts = { bagheerasearch = "bagheerasearch.core.app:main" }
+
+[tool.bagheera.components.gui]
+requires = ["search"]
+packages = ["bagheeragui"]
+dependencies = ["PySide6"]
+scripts = { bagheeragui = "bagheeragui.gui.main:main" }
+
+[tool.bagheera.components.gui.data-files]
+"share/applications" = ["data/bagheeragui.desktop"]
+"share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeragui.svg"]
+
+[tool.bagheera.components.view]
+requires = ["search"]
+packages = ["bagheeraview"]
+dependencies = [
+    "geopy",
+    "imagehash",
+    "lmdb",
+    "Pillow",
+    "psutil",
+    "pyparsing",
+    "PySide6",
+    "requests",
+    "watchdog",
+]
+scripts = { bagheeraview = "bagheeraview.cli:main" }
+
+[tool.bagheera.components.view.data-files]
 "share/applications" = [
     "data/bagheeraview.desktop",
     "data/bagheeraview_x11.desktop",
-    "data/bagheeragui.desktop"
 ]
 "share/icons/hicolor/scalable/apps" = [
     "data/icons/hicolor/scalable/apps/bagheeraview.svg",
     "data/icons/hicolor/scalable/apps/bagheeraview_x11.svg",
-    "data/icons/hicolor/scalable/apps/bagheeragui.svg"
 ]

@@ -1,7 +1,8 @@
 import os
 import subprocess
 import sys
-from setuptools import setup
+import tomllib
+from setuptools import find_namespace_packages, setup
 from setuptools.dist import Distribution
 from setuptools.command.install import install
 from setuptools.command.develop import develop
@@ -151,7 +152,75 @@ class CustomBdistWheel(_bdist_wheel):
         return 'py3', 'none', plat
 
 
-# Only cmdclass remains, the rest is read from pyproject.toml
+SRC_DIR = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'src')
+COMPONENTS_ENV = 'BAGHEERA_COMPONENTS'
+
+
+def selected_components():
+    """Return the components to install, with those they require.
+
+    They are read from BAGHEERA_COMPONENTS, a list separated by commas or
+    spaces; when it is unset or empty, every component is installed.
+
+    Returns:
+        tuple: The components, and their names, or None when all of them
+        are installed by default.
+    """
+    base_path = os.path.abspath(os.path.dirname(__file__))
+    with open(os.path.join(base_path, 'pyproject.toml'), 'rb') as f:
+        components = tomllib.load(f)['tool']['bagheera']['components']
+
+    requested = os.environ.get(COMPONENTS_ENV, '').replace(',', ' ').split()
+    unknown = sorted(set(requested) - set(components))
+    if unknown:
+        sys.exit(f"✘ Error: unknown {COMPONENTS_ENV} components: {', '.join(unknown)}"
+                 f" (available: {', '.join(components)})")
+
+    if not requested:
+        return list(components.values()), None
+    pending, chosen = list(requested), []
+    while pending:
+        name = pending.pop(0)
+        if name not in chosen:
+            chosen.append(name)
+            pending.extend(components[name].get('requires', []))
+    # Keep the order of pyproject.toml, so the metadata does not depend on
+    # the order of the variable.
+    chosen = [name for name in components if name in chosen]
+    return [components[name] for name in chosen], chosen
+
+
+def component_options():
+    """Return the setup() options of the selected components."""
+    packages, requires, scripts, data_files = [], [], [], {}
+    components, names = selected_components()
+    for component in components:
+        for package in component.get('packages', []):
+            packages.append(package)
+            packages.extend(
+                f'{package}.{sub}'
+                for sub in find_namespace_packages(
+                    os.path.join(SRC_DIR, package)))
+        requires.extend(component.get('dependencies', []))
+        scripts.extend(f'{name} = {target}'
+                       for name, target in component.get('scripts', {}).items())
+        for target, files in component.get('data-files', {}).items():
+            data_files.setdefault(target, []).extend(files)
+    options = {}
+    if names:
+        # A build folder of their own: the default one may hold the
+        # packages of the other components, which would be installed too.
+        options['build'] = {'build_base': os.path.join('build', '-'.join(names))}
+    return {
+        'options': options,
+        'packages': packages,
+        'install_requires': list(dict.fromkeys(requires)),
+        'entry_points': {'console_scripts': scripts},
+        'data_files': list(data_files.items()),
+    }
+
+
+# The rest is read from pyproject.toml
 setup(
     distclass=BinaryDistribution,
     cmdclass={
@@ -161,10 +230,5 @@ setup(
         'build_py': CustomBuildPy,
         'bdist_wheel': CustomBdistWheel,
     },
-    data_files=[
-        ('share/applications', [
-            'src/bagheeragui/assets/bagheeragui.desktop',
-            'src/bagheeraview/assets/bagheeraview.desktop'
-        ]),
-    ],
+    **component_options(),
 )
