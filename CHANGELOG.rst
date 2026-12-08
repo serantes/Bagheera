@@ -21,7 +21,8 @@ Version 1.4.2
   skipped pair is listed again, Keep Both and Keep Group stop ignoring the
   pairs, a trashed image is restored from the trash to its folder, an
   overwrite gets the renamed image its name back and restores the replaced
-  one. Shift+click on Keep Both undoes any action. The window no longer
+  one, and in review mode Remove from ignored ignores the pair again.
+  Shift+click on Keep Both undoes any action. The window no longer
   closes when the last pair is resolved, so that action can be undone too.
 - Bagheera Search reads only what a HAVING expression uses from the Baloo
   index, and the reads of a thread share a transaction: over 490,000
