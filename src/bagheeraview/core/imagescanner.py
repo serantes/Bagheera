@@ -27,6 +27,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import sys
 import threading
 import time
 import argparse
@@ -785,9 +786,9 @@ def generate_thumbnail(path, size):
         # Read by path, never through a QFile or QBuffer created in Python.
         # QImageReader holds a global Qt lock while it probes the device, and
         # every virtual call on a device created from Python needs the GIL.
-        # Another thread that decodes while holding the GIL (such as
-        # QImage.loadFromData in ThumbnailCache) then deadlocks with this one
-        # and freezes the whole application.
+        # Another thread that decodes while holding the GIL (as
+        # QImage.loadFromData does, see decode_thumbnail_png) then deadlocks
+        # with this one and freezes the whole application.
         reader = QImageReader(path)
 
         orientation = None
@@ -836,6 +837,65 @@ def generate_thumbnail(path, size):
     except Exception as e:
         logger.debug(f"Could not generate thumbnail for {path}: {e}")
         return None
+
+
+# Pillow modes of the thumbnails Qt saves: the mode and raw mode that give
+# the bytes of the QImage format Qt's own PNG reader returns for them. The
+# 32-bit formats hold native-endian words: these are the little-endian bytes.
+_PNG_MODE_FORMATS = {
+    "RGB": ("RGBA", "BGRA", 4, QImage.Format.Format_RGB32),
+    "RGBA": ("RGBA", "BGRA", 4, QImage.Format.Format_ARGB32),
+    "L": ("L", "L", 1, QImage.Format.Format_Grayscale8),
+}
+# Every PNG ends with an empty IEND chunk, whose CRC is fixed.
+_PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+
+
+def decode_thumbnail_png(data):
+    """Decode a cached thumbnail without holding the GIL.
+
+    QImage.loadFromData keeps the GIL while it decodes, about 1 ms per
+    thumbnail, and every other Python thread, the GUI one included, waits
+    meanwhile. Pillow releases it. The image gets the format Qt's reader
+    would give it, so painting it costs the same. The other images (16-bit
+    channels, a palette, grey with alpha or a transparent colour), rare in
+    thumbnails, are left to Qt: Pillow would not give the same image. So is
+    everything on big-endian systems, and data that does not end with the
+    IEND chunk: face_recognition turns on Pillow's LOAD_TRUNCATED_IMAGES,
+    and Pillow would then fill a truncated thumbnail that Qt rejects.
+
+    Args:
+        data (bytes): PNG data.
+
+    Returns:
+        QImage: The thumbnail; a null image when the data cannot be decoded.
+    """
+    pixels = None
+    if sys.byteorder == "little" and data.endswith(_PNG_END):
+        try:
+            with Image.open(BytesIO(data)) as png:
+                formats = _PNG_MODE_FORMATS.get(png.mode)
+                # IHDR, always the first chunk, holds the bit depth at
+                # byte 24.
+                if formats is not None and data[24:25] == b"\x08" and \
+                        "transparency" not in png.info:
+                    mode, raw_mode, depth, qt_format = formats
+                    png.load()
+                    pixels = (png if png.mode == mode else png.convert(mode)
+                              ).tobytes("raw", raw_mode)
+                    width, height = png.size
+        except Exception as exc:
+            logger.debug("Pillow could not decode a cached thumbnail: %s", exc)
+            pixels = None
+    if pixels is not None:
+        # Pillow's buffers are freed by now and had the size of the copy,
+        # which reuses their place in the heap. Converting 24-bit pixels
+        # with Qt instead kept 70 % more memory than Qt's reader with 10,000
+        # thumbnails in the cache: the heap did not reuse the smaller holes.
+        return QImage(pixels, width, height, depth * width, qt_format).copy()
+    image = QImage()
+    image.loadFromData(data, "PNG")
+    return image
 
 
 class CacheWriter(QThread):
@@ -1827,8 +1887,8 @@ class ThumbnailCache(QObject):
             return EMPTY_THUMBNAIL
 
         size, img_data = found
-        img = QImage()
-        if not img.loadFromData(img_data, "PNG"):
+        img = decode_thumbnail_png(img_data)
+        if img.isNull():
             return EMPTY_THUMBNAIL
         with self._write_lock():
             if gen == self._invalidation_gen:
