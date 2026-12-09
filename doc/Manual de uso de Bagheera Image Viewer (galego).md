@@ -66,8 +66,10 @@ comiñas adicionais:
   `type:Image HAVING vacacións` conserva as imaxes cuxa ruta contén
   `vacacións`; `vacacións SUBQUERY type:Image` busca dentro dos cartafoles
   que coinciden con `vacacións`.
-* **Comparar dúas propiedades ou usar a data de creación**:
-  `type:Image HAVING width>height`, `type:Image HAVING created>=2024-01-01`.
+* **Comparar dúas propiedades ou usar a data de cambio**:
+  `type:Image HAVING width>height`, `type:Image HAVING changed>=2024-01-01`
+  (`changed` é o día do último cambio do ficheiro, o seu nome ou as súas
+  etiquetas; Baloo non garda a data de creación).
 * **Textos con espazos**: Baloo busca un texto entre comiñas dobres, ou coas
   súas palabras unidas por `_`, como unha frase (`usercomment:"perfect face"` ou
   `usercomment:perfect_face`), pero toma as comiñas simples como palabras

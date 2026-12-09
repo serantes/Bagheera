@@ -2,6 +2,39 @@
 Changelog
 =========
 
+Unreleased
+==========
+
+- The "created" property of HAVING is now called "changed", with no alias:
+  it was never the creation date, which Baloo does not keep, but the day
+  of the last change of the file or of its attributes (its ctime: contents,
+  name, permissions or tags). A search that still uses "created" finds
+  nothing, without an error: write "changed" instead, also in the saved
+  searches of the viewer and of Bagheera GUI.
+- The help and the manuals of Bagheera Search now describe the dates as
+  Baloo and HAVING compare them. In a Baloo query '==' is the same as '='
+  (with "modified", '=' already finds the whole day), and a date is
+  compared with the start of its day, so '>' also finds that day and '<='
+  leaves it out. The dates of the metadata (ImageDateTime,
+  PhotoDateTimeOriginal, CreationDate) have a time too, so '=' with a day
+  never finds them: use '>=' and '<', or ':' in HAVING. --year, --month and
+  --day filter by the modification date.
+- New application, Bagheera Tags (bagheeratags): the tag editor of the
+  viewer for the files given on the command line (paths or file:// URLs).
+  The Tags tab edits the tags of the checked files and keeps the changes
+  not applied yet; the Files tab lists the files, with check boxes, Select
+  All/None, Invert Selection, Add Files... and Remove. Apply writes the
+  changes, OK writes them and closes, and Cancel or Escape close without
+  writing. It is the "tags" component (it requires "view"), with its
+  desktop file, icon, Galician and Spanish translations and a Dolphin
+  service menu: Edit Tags with Bagheera, at the top of the context menu.
+- The tag tree of the viewer searches the tags in double quotes, keeping
+  their spaces ('tags="Science Fiction"'), instead of changing the spaces
+  to underscores.
+- Galician manual of the viewer and Spanish and Galician manuals of
+  Bagheera Search. The Spanish manual of the viewer is now named with the
+  "(español)" suffix.
+
 Version 1.4.2
 =============
 

@@ -88,8 +88,10 @@ Bagheera clauses. Type them in the search bar as shown, without extra quotes:
   `type:Image HAVING holidays` keeps the images whose path contains
   `holidays`; `holidays SUBQUERY type:Image` searches inside the folders that
   match `holidays`.
-* **Compare two properties or use the creation date**:
-  `type:Image HAVING width>height`, `type:Image HAVING created>=2024-01-01`.
+* **Compare two properties or use the change date**:
+  `type:Image HAVING width>height`, `type:Image HAVING changed>=2024-01-01`
+  (`changed` is the day of the last change of the file, its name or its tags;
+  Baloo does not keep the creation date).
 * **Texts with spaces**: Baloo finds a text in double quotes, or with its
   words joined by `_`, as a phrase (`usercomment:"perfect face"` or
   `usercomment:perfect_face`), but takes single quotes as words anywhere.

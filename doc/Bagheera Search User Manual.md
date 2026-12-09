@@ -20,9 +20,9 @@ bagheerasearch "your query terms" [options]
 - `--type [type]`: Filters results by file type (e.g., `image`, `video`, `audio`).
 - `--id`: Displays document IDs.
 - `--konsole`: Displays files using the `file:/` protocol and quotes.
-- `--year [YYYY]`: Filters results by a specific year.
-- `--month [MM]`: Filters results by month (requires `--year`).
-- `--day [DD]`: Filters results by day (requires `--year` and `--month`).
+- `--year [YYYY]`: Filters results by the year they were modified.
+- `--month [MM]`: Filters results by the month they were modified (requires `--year`).
+- `--day [DD]`: Filters results by the day they were modified (requires `--year` and `--month`).
 - `--no-aliases`: Searches the tags as written, not by their aliases (see
   [Tag Aliases](#tag-aliases)).
 - `--version`: Displays the current version of the **Bagheera Search**.
@@ -111,9 +111,9 @@ A full list of available properties is provided in Chapter 7.
 **Bagheera** supports various ways to compare values:
 
 - `=`: Equals.
-- `==`: Strict equality (case-sensitive), available only with `having` options or equal comparison on date properties to avoid hour/minute/second comparison.
+- `==`: Strict equality (case-sensitive), available only with `having` options. In the **Baloo** query it is the same as `=`.
 - `!=`: Not equal, available only with `having` options.
-- `>` / `<`/ `>=`/ `<=`: Greater than, less than, greater than or equal to, less than or equal to (for numeric values and dates).
+- `>` / `<`/ `>=`/ `<=`: Greater than, less than, greater than or equal to, less than or equal to (for numeric values and dates). With a date, **Baloo** compares with the start of that day: `modified>2025-06-10` also finds the files of that day and `modified<=2025-06-10` leaves them out. Use `>=` and `<`: `modified>=2025-06-10 modified<2025-06-11` is that day.
 - `:`:  Contains or starts with (case-insensitive).
 - `!:`: Does not contain, available only with `having` options.
 
@@ -133,12 +133,12 @@ One of **Bagheera's** standout features is its **English Natural Language Date P
 
 The first word of an expression (`MODIFIED`) must be written in uppercase.
 
-- `MODIFIED TODAY` or `MODIFIED THIS DAY`: Files changed today.
-- `MODIFIED YESTERDAY` or `MODIFIED LAST DAY`: Files changed during the previous day.
-- `MODIFIED THIS WEEK`, `MODIFIED THIS MONTH`, `MODIFIED THIS YEAR`: Files changed since the start of the current week (Monday), month or year.
-- `MODIFIED LAST WEEK`, `MODIFIED LAST MONTH`, `MODIFIED LAST YEAR`: Files changed during the previous calendar week, month or year.
-- `MODIFIED LAST [N] DAYS`: Files changed within the last N days, today included (e.g., `MODIFIED LAST 7 DAYS`). `WEEKS`, `MONTHS` and `YEARS` count back the same way from today.
-- `MODIFIED [N] DAYS AGO`: Files changed on that day. With `WEEKS`, `MONTHS` or `YEARS`, files changed during that calendar week, month or year (e.g., `MODIFIED 1 YEAR AGO` is the whole previous year).
+- `MODIFIED TODAY` or `MODIFIED THIS DAY`: Files modified today.
+- `MODIFIED YESTERDAY` or `MODIFIED LAST DAY`: Files modified during the previous day.
+- `MODIFIED THIS WEEK`, `MODIFIED THIS MONTH`, `MODIFIED THIS YEAR`: Files modified since the start of the current week (Monday), month or year.
+- `MODIFIED LAST WEEK`, `MODIFIED LAST MONTH`, `MODIFIED LAST YEAR`: Files modified during the previous calendar week, month or year.
+- `MODIFIED LAST [N] DAYS`: Files modified within the last N days, today included (e.g., `MODIFIED LAST 7 DAYS`). `WEEKS` counts N × 7 days the same way. `MONTHS` and `YEARS` start on the same day N months or years back (e.g., on 2026-12-09, `MODIFIED LAST 2 MONTHS` goes from 2026-10-09 to today).
+- `MODIFIED [N] DAYS AGO`: Files modified on that day. With `WEEKS`, `MONTHS` or `YEARS`, files modified during that calendar week, month or year (e.g., `MODIFIED 1 YEAR AGO` is the whole previous year).
 - **Number Conversion**: You can use words from ONE to TWENTY instead of digits (e.g., `MODIFIED LAST TWO DAYS`).
 
 ### Galician and Spanish
@@ -225,7 +225,7 @@ Properties are grouped by file type for easier reference.
 
 - filename
 - mimetype (Note: You cannot search for full strings like `"text/plain"`. Search for individual words: `mimetype:text AND mimetype:plain`)
-- modified (Formatted as yyyy-MM-dd. Note: use always '==' instead of '=' to avoid hour/minute/seconds comparison)
+- modified (Formatted as yyyy-MM-dd. `=` finds the files modified that day, at any time; a month or a year alone, like `modified=2025-06`, finds nothing)
 - rating
 - tags
 - type
@@ -251,7 +251,7 @@ Properties are grouped by file type for easier reference.
 
 - Author
 - Copyright
-- CreationDate (Formatted as yyyy-MM-dd. Note: inconsistent in **Baloo** with '==' comparison; use only in `having` options to obtain reliable results).
+- CreationDate (A date and time, like `2024-04-02T10:30:00`. Note: `=`, `==` and `:` with a day find nothing; use `>=` and `<`, like `creationdate>=2024-04-02 creationdate<2024-04-03`, or `:` with a year: `creationdate:2024`. For `having` options, see the **Dates** remark in [Having](#8-having)).
 - Generator
 - Keywords
 - Language
@@ -271,12 +271,12 @@ Properties are grouped by file type for easier reference.
 
 ### Images
 
-- ImageDateTime (Formatted as yyyy-MM-dd. Note: inconsistent in **Baloo** with '==' comparison; use only in `having` options to obtain reliable results).
+- ImageDateTime (A date and time, like `2024-04-02T10:30:00+02:00`. Note: `=`, `==` and `:` with a day find nothing; use `>=` and `<`, like `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, or `:` with a year: `imagedatetime:2024`. For `having` options, see the **Dates** remark in [Having](#8-having)).
 - ImageMake
 - ImageModel
 - ImageOrientation
 - PhotoApertureValue
-- PhotoDateTimeOriginal
+- PhotoDateTimeOriginal (A date and time, like ImageDateTime)
 - PhotoExposureBiasValue
 - PhotoExposureTime
 - PhotoFlash
@@ -344,13 +344,14 @@ Additionally, you can use:
 - `!=` (not equal)
 - `!:` (does not contain)
 - Property-to-property comparison (e.g., `width > height`).
-- `created`: A **Bagheera-specific** property for file creation dates (Formatted as `yyyy-MM-dd`).
+- `changed`: A **Bagheera-specific** property with the day of the last change of the file or of its attributes: its contents, name, permissions or tags (the `ctime` that **Baloo** keeps, formatted as `yyyy-MM-dd`). It is not the creation date, which **Baloo** does not keep.
 
 ### Important Remarks
 
 - **Precedence**: `NOT` binds tightest, then `AND`, then `OR`, and conditions written one after another are joined with `AND`: `a OR b c` is `a OR (b AND c)`. This is not the order of **Baloo**, which goes from left to right. `AND`, `OR` and `NOT` must be uppercase, and are only values when quoted: `tags="NOT"`.
 - **Case Sensitivity**: All text comparisons are case-insensitive unless `==` is used.
 - **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. Other values are compared as texts.
+- **Dates**: Dates are compared as texts, which keeps their order. `modified` and `changed` are local days (`yyyy-MM-dd`), so `=` finds a day and `:` a month or a year (`modified:2025-06`). The dates of the metadata (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) have a time too (`2024-04-02T10:30:00`): `=` and `==` with a day never match them and `<=` leaves that day out. Use `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) or `>=` and `<`.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
 - **Tag Levels**: Comparisons are performed against the full tag path and each of its words. A file tagged `Person/María Callas` matches `Maria`, `María`, `Callas`, `Person`, the full path, and the full path changing spaces for underscores (`Person/María_Callas`), but not a part of the path with more than one word, like `María Callas`.
@@ -586,17 +587,19 @@ property:
 # Landscape images.
 bagheerasearch type:Image HAVING 'width>height'
 
-# Images modified after they were created.
-bagheerasearch type:Image HAVING 'created<modified'
+# Images whose name, permissions or tags changed after their contents.
+bagheerasearch type:Image HAVING 'changed>modified'
 ```
 
-### There is no creation date
+### There is no change date
 
-**Baloo** does not search by creation date. `HAVING` has `created`:
+**Baloo** keeps the date of the last change of each file (`ctime`: contents,
+name, permissions or tags), but does not search by it. `HAVING` has `changed`
+(there is no creation date: **Baloo** does not keep it):
 
 ```bash
-# Images created in 2024.
-bagheerasearch type:Image HAVING 'created>=2024-01-01 created<2025-01-01'
+# Images whose name, permissions, tags or contents changed in 2024 or later.
+bagheerasearch type:Image HAVING 'changed>=2024-01-01'
 ```
 
 ### Text comparisons ignore case
@@ -718,7 +721,7 @@ keeps them, so write the expression there without outer quotes:
 | Files inside folders by folder name | Not possible | `HAVING holidays`, `holidays SUBQUERY type:Image` |
 | Files without a value | Not possible | `HAVING 'rating=""'`, `HAVING 'tags=""'` |
 | Compare two properties | Not possible | `HAVING width>height` |
-| Creation date | Not possible | `HAVING created>=2024-01-01` |
+| Change date (`ctime`) | Not possible | `HAVING changed>=2024-01-01` |
 | Case-sensitive text | Not possible | `HAVING tags==NASA` |
 | Relative dates | Not possible | `MODIFIED LAST WEEK` |
 | Difference, XOR of searches | Not possible | `AND NOT SUBQUERY`, `OR EXCLUSIVE SUBQUERY` |
@@ -736,7 +739,7 @@ joined by `AND`), so `HAVING rating>=4` is as fast as the **Baloo** term.
 Here are some practical examples of how to use **Bagheera Search** effectively:
 
 ```bash
-# Images taken today.
+# Images modified today.
 bagheerasearch --type image MODIFIED TODAY
 
 # Landscape is not tagged as "Work".

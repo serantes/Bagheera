@@ -404,7 +404,7 @@ def baloo_term_holds(term, data):
     left = data.get(key)
     if left is None:
         return False
-    if key in ("modified", "created"):
+    if key in ("modified", "changed"):
         return {">=": left >= value, "<": left < value, "=": left == value,
                 ">": left > value, "<=": left <= value}[op]
     if not re.fullmatch(r"0|[1-9]\d*", value):

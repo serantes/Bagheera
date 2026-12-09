@@ -97,18 +97,18 @@ def test_dates_are_read_only_when_asked(index):
          (86400 * 400).to_bytes(4, "little") + (86400 * 10).to_bytes(4, "little"))
     tools = BalooTools()
     both = tools.get_dates(1)
-    assert set(both) == {"created", "modified"}
-    assert tools.get_dates(1, created=False) == {"modified": both["modified"]}
-    assert tools.get_dates(1, modified=False) == {"created": both["created"]}
+    assert set(both) == {"changed", "modified"}
+    assert tools.get_dates(1, changed=False) == {"modified": both["modified"]}
+    assert tools.get_dates(1, modified=False) == {"changed": both["changed"]}
 
 
 def test_having_reads_the_properties_it_names():
     _predicate, needs = _having_filter("width>height OR album:'x'")
     assert dict(needs["properties"]) == {
         "width": '"26":', "height": '"27":', "album": '"10":'}
-    assert not needs["created"] and not needs["modified"]
+    assert not needs["changed"] and not needs["modified"]
     _predicate, needs = _having_filter("modified>2020-01-01")
-    assert needs["modified"] and not needs["created"]
+    assert needs["modified"] and not needs["changed"]
 
 
 def test_property_comparisons_keep_the_type_of_the_value():

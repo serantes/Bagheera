@@ -68,8 +68,10 @@ muestran, sin comillas adicionales:
   `type:Image HAVING vacaciones` conserva las imágenes cuya ruta contiene
   `vacaciones`; `vacaciones SUBQUERY type:Image` busca dentro de las carpetas
   que coinciden con `vacaciones`.
-* **Comparar dos propiedades o usar la fecha de creación**:
-  `type:Image HAVING width>height`, `type:Image HAVING created>=2024-01-01`.
+* **Comparar dos propiedades o usar la fecha de cambio**:
+  `type:Image HAVING width>height`, `type:Image HAVING changed>=2024-01-01`
+  (`changed` es el día del último cambio del archivo, su nombre o sus
+  etiquetas; Baloo no guarda la fecha de creación).
 * **Textos con espacios**: Baloo busca un texto entre comillas dobles, o con
   sus palabras unidas por `_`, como una frase (`usercomment:"perfect face"` o
   `usercomment:perfect_face`), pero toma las comillas simples como palabras

@@ -220,9 +220,9 @@ def main() -> None:
     parser.add_argument("--no-aliases", action="store_true",
                         help=i18nc("@info:shell", "search the tags as written, without their aliases"))
 
-    parser.add_argument("--day", type=int, help=i18nc("@info:shell", "day fixed filter, --month is required"))
-    parser.add_argument("--month", type=int, help=i18nc("@info:shell", "month fixed filter, --year is required"))
-    parser.add_argument("--year", type=int, help=i18nc("@info:shell", "year fixed filter"))
+    parser.add_argument("--day", type=int, help=i18nc("@info:shell", "filter by the day of modification, --month is required"))
+    parser.add_argument("--month", type=int, help=i18nc("@info:shell", "filter by the month of modification, --year is required"))
+    parser.add_argument("--year", type=int, help=i18nc("@info:shell", "filter by the year of modification"))
 
     parser.add_argument("--help-query", action="store_true", help=i18nc("@info:shell", "show query syntax help"))
     parser.add_argument("--version", action="store_true", help=i18nc("@info:shell", "show version information"))
