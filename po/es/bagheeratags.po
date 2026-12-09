@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeratags\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-09 12:00+0100\n"
+"POT-Creation-Date: 2026-12-09 12:24+0100\n"
 "PO-Revision-Date: 2026-12-09 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -16,67 +16,62 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
-#: src/bagheeratags/gui/app.py:84
-msgctxt "@action:button"
+#: src/bagheeratags/gui/app.py:93
+msgctxt "@info:tooltip"
 msgid "Select All"
 msgstr "Seleccionar todo"
 
-#: src/bagheeratags/gui/app.py:86
-msgctxt "@action:button"
+#: src/bagheeratags/gui/app.py:95
+msgctxt "@info:tooltip"
 msgid "Select None"
 msgstr "No seleccionar nada"
 
-#: src/bagheeratags/gui/app.py:88
-msgctxt "@action:button"
+#: src/bagheeratags/gui/app.py:97
+msgctxt "@info:tooltip"
 msgid "Invert Selection"
 msgstr "Invertir selección"
 
-#: src/bagheeratags/gui/app.py:90
-msgctxt "@action:button"
+#: src/bagheeratags/gui/app.py:99
+msgctxt "@info:tooltip"
 msgid "Add Files…"
 msgstr "Añadir archivos…"
 
-#: src/bagheeratags/gui/app.py:92
-msgctxt "@action:button"
-msgid "Remove"
-msgstr "Quitar"
-
-#: src/bagheeratags/gui/app.py:94
+#: src/bagheeratags/gui/app.py:101
 msgctxt "@info:tooltip"
 msgid "Remove the highlighted files from the list (Delete)"
 msgstr "Quitar de la lista los archivos resaltados (Supr)"
 
-#: src/bagheeratags/gui/app.py:171
+#: src/bagheeratags/gui/app.py:178
 msgctxt "@title:tab"
 msgid "Tags"
 msgstr "Etiquetas"
 
-#: src/bagheeratags/gui/app.py:179
+#: src/bagheeratags/gui/app.py:186
 msgctxt "@action:button"
 msgid "OK"
 msgstr "Aceptar"
 
-#: src/bagheeratags/gui/app.py:180
+#: src/bagheeratags/gui/app.py:187
 msgctxt "@action:button"
 msgid "Apply"
 msgstr "Aplicar"
 
-#: src/bagheeratags/gui/app.py:181
+#: src/bagheeratags/gui/app.py:188
 msgctxt "@action:button"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheeratags/gui/app.py:253
+#: src/bagheeratags/gui/app.py:259
 msgctxt "@title:window"
 msgid "Add Files"
 msgstr "Añadir archivos"
 
-#: src/bagheeratags/gui/app.py:291
+#: src/bagheeratags/gui/app.py:297
 msgctxt "@title:window"
 msgid "Error"
 msgstr "Error"
 
-#: src/bagheeratags/gui/app.py:292
+#: src/bagheeratags/gui/app.py:298
 msgctxt "@info"
 msgid ""
 "The tags of %1 file could not be saved:\n"
@@ -91,19 +86,20 @@ msgstr[1] ""
 "No se pudieron guardar las etiquetas de %1 archivos:\n"
 "%2"
 
-#: src/bagheeratags/gui/app.py:327
+#: src/bagheeratags/gui/app.py:333
 msgctxt "@title:tab %1 checked files, %2 files"
 msgid "Files (%1/%2)"
 msgstr "Archivos (%1/%2)"
 
-#: src/bagheeratags/gui/app.py:330
-msgctxt "@info:status %1 is the number of files in the list, %2 the checked ones"
+#: src/bagheeratags/gui/app.py:336
+msgctxt ""
+"@info:status %1 is the number of files in the list, %2 the checked ones"
 msgid "%2 of %1 file selected"
 msgid_plural "%2 of %1 files selected"
-msgstr[0] "%2 de %1 archivo seleccionados"
+msgstr[0] "%2 de %1 archivo seleccionado"
 msgstr[1] "%2 de %1 archivos seleccionados"
 
-#: src/bagheeratags/gui/app.py:331
+#: src/bagheeratags/gui/app.py:337
 msgctxt "@info:status"
 msgid "No files"
 msgstr "Ningún archivo"
