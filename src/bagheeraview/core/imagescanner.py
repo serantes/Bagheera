@@ -3505,8 +3505,9 @@ class ImageScanner(QThread):
                     # No check that the file exists: a stat per result
                     # took long on slow mounts, and could block the search
                     # on a disconnected one. The scanner opens each file
-                    # anyway, and skips the ones that are gone.
-                    p = item["path"].strip()
+                    # anyway, and skips the ones that are gone. The path is
+                    # used as is: a name can start or end with a space.
+                    p = item["path"]
                     if p and p not in self._seen_files:
                         self.all_files.append(p)
                         self._seen_files.add(p)
