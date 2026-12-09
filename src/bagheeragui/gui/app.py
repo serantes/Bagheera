@@ -704,7 +704,7 @@ class BagheeraSearchWindow(QMainWindow):
         properties = [
             "type:Audio", "type:Video", "type:Image", "type:Document",
             "type:Folder", "type:Archive", "type:Spreadsheet", "type:Presentation",
-            "type:Text", "tags", "rating", "modified", "created", "filename",
+            "type:Text", "tags", "rating", "modified", "changed", "filename",
             "mimetype", "userComment", "width", "height", "duration", "author",
             "title", "subject", "keywords", "pageCount", "album", "artist",
             "genre", "bitRate", "channels", "comment", "composer", "lyricist",
@@ -870,7 +870,7 @@ class BagheeraSearchWindow(QMainWindow):
                 "· tags=\"\" (no tags)\n"
                 "· tags!=\"\" (with tags)\n"
                 "· NOT (tags=gals)\n"
-                "· created >= \"2024-01-01\"\n"
+                "· changed >= \"2024-01-01\"\n"
                 "· userComment:vacations\n"
                 "\n"
                 "Operators: =, ==, !=, :, !:, >, >=, <, <=")

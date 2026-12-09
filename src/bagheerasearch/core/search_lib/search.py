@@ -73,7 +73,7 @@ def analyze_query_properties(text: str) -> dict:
     quoted values while identifying the property name preceding them.
 
     Categories:
-    - dates: created, modified
+    - dates: changed, modified
     - mimetype: mimetype, type
     - property: any other property followed by an operator
     - xattr: rating, tags, usercomment
@@ -85,8 +85,8 @@ def analyze_query_properties(text: str) -> dict:
         "xattr": 0,
     }
 
-    # Created is not supported by Baloo, but we can still recognize it as a date property.
-    date_keywords = {"created", "modified"}
+    # Changed is not supported by Baloo, but we can still recognize it as a date property.
+    date_keywords = {"changed", "modified"}
     mimetype_keywords = {"type", "mimetype"}
     xattr_keywords = {"tags", "rating", "usercomment"}
 
@@ -237,7 +237,7 @@ _TAG_WORD_VALUE = re.compile(r"[^\W_]+")
 _PROPERTY_NAMES = frozenset(
     [name.lower() for name in PROPERTIES_ID_MAP.values()]
     + ["path", "filename", "type", "mimetype", "tags", "rating",
-       "usercomment", "created", "modified"])
+       "usercomment", "changed", "modified"])
 
 
 def _baloo_term(key, op, value):
@@ -575,7 +575,7 @@ def _having_filter(having):
     needs['usercomment'] = 'usercomment' in words
     # Only the properties and dates the expression names are read.
     needs['properties'] = property_keys(words)
-    needs['created'] = 'created' in words
+    needs['changed'] = 'changed' in words
     needs['modified'] = 'modified' in words
     return predicate, needs
 
@@ -890,7 +890,7 @@ class BagheeraSearcher:
         if needs.get('mimetype'):
             _update_lowercase(info, get_mime_type(file_id))
         if needs.get('dates'):
-            info.update(get_dates(file_id, needs.get('created', True),
+            info.update(get_dates(file_id, needs.get('changed', True),
                                   needs.get('modified', True)))
         return info
 

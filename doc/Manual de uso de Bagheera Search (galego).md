@@ -20,9 +20,9 @@ bagheerasearch "termos da consulta" [opcións]
 - `--type [tipo]`: Filtra os resultados por tipo de ficheiro (por exemplo, `image`, `video`, `audio`).
 - `--id`: Amosa os ID dos documentos.
 - `--konsole`: Amosa os ficheiros co protocolo `file:/` e entre comiñas.
-- `--year [AAAA]`: Filtra os resultados por un ano concreto.
-- `--month [MM]`: Filtra os resultados por mes (require `--year`).
-- `--day [DD]`: Filtra os resultados por día (require `--year` e `--month`).
+- `--year [AAAA]`: Filtra os resultados polo ano en que se modificaron.
+- `--month [MM]`: Filtra os resultados polo mes en que se modificaron (require `--year`).
+- `--day [DD]`: Filtra os resultados polo día en que se modificaron (require `--year` e `--month`).
 - `--no-aliases`: Busca as etiquetas tal como se escriben, non polos seus alias
   (ver [Alias de etiquetas](#alias-de-etiquetas)).
 - `--version`: Amosa a versión actual de **Bagheera Search**.
@@ -116,9 +116,9 @@ A lista completa de propiedades está no capítulo 7.
 **Bagheera** admite varias formas de comparar valores:
 
 - `=`: Igual.
-- `==`: Igualdade estrita (distingue maiúsculas), dispoñible só coas opcións `having`, ou comparación de igualdade en propiedades de data para non comparar horas, minutos e segundos.
+- `==`: Igualdade estrita (distingue maiúsculas), dispoñible só coas opcións `having`. Na consulta de **Baloo** é o mesmo ca `=`.
 - `!=`: Distinto, dispoñible só coas opcións `having`.
-- `>` / `<`/ `>=`/ `<=`: Maior que, menor que, maior ou igual que, menor ou igual que (para valores numéricos e datas).
+- `>` / `<`/ `>=`/ `<=`: Maior que, menor que, maior ou igual que, menor ou igual que (para valores numéricos e datas). Cunha data, **Baloo** compara co comezo dese día: `modified>2025-06-10` tamén atopa os ficheiros dese día e `modified<=2025-06-10` déixaos fóra. Usa `>=` e `<`: `modified>=2025-06-10 modified<2025-06-11` é ese día.
 - `:`: Contén ou empeza por (non distingue maiúsculas).
 - `!:`: Non contén, dispoñible só coas opcións `having`.
 
@@ -142,7 +142,7 @@ A primeira palabra dunha expresión (`MODIFIED`) débese escribir en maiúsculas
 - `MODIFIED YESTERDAY` ou `MODIFIED LAST DAY`: Ficheiros modificados durante o día anterior.
 - `MODIFIED THIS WEEK`, `MODIFIED THIS MONTH`, `MODIFIED THIS YEAR`: Ficheiros modificados desde o inicio da semana (luns), do mes ou do ano en curso.
 - `MODIFIED LAST WEEK`, `MODIFIED LAST MONTH`, `MODIFIED LAST YEAR`: Ficheiros modificados durante a semana, o mes ou o ano naturais anteriores.
-- `MODIFIED LAST [N] DAYS`: Ficheiros modificados nos últimos N días, hoxe incluído (por exemplo, `MODIFIED LAST 7 DAYS`). `WEEKS`, `MONTHS` e `YEARS` contan cara atrás desde hoxe da mesma forma.
+- `MODIFIED LAST [N] DAYS`: Ficheiros modificados nos últimos N días, hoxe incluído (por exemplo, `MODIFIED LAST 7 DAYS`). `WEEKS` conta N × 7 días da mesma forma. `MONTHS` e `YEARS` comezan o mesmo día de hai N meses ou anos (por exemplo, o 2026-12-09, `MODIFIED LAST 2 MONTHS` vai do 2026-10-09 a hoxe).
 - `MODIFIED [N] DAYS AGO`: Ficheiros modificados ese día. Con `WEEKS`, `MONTHS` ou `YEARS`, ficheiros modificados durante esa semana, ese mes ou ese ano naturais (por exemplo, `MODIFIED 1 YEAR AGO` é todo o ano anterior).
 - **Conversión de números**: Podes usar palabras de ONE a TWENTY en lugar de cifras (por exemplo, `MODIFIED LAST TWO DAYS`).
 
@@ -233,7 +233,7 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 
 - filename
 - mimetype (Nota: non se poden buscar cadeas completas como `"text/plain"`. Busca as palabras por separado: `mimetype:text AND mimetype:plain`)
-- modified (Co formato aaaa-MM-dd. Nota: usa sempre '==' en lugar de '=' para non comparar horas, minutos e segundos)
+- modified (Co formato aaaa-MM-dd. `=` atopa os ficheiros modificados ese día, a calquera hora; un mes ou un ano sós, como `modified=2025-06`, non atopan nada)
 - rating
 - tags
 - type
@@ -259,7 +259,7 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 
 - Author
 - Copyright
-- CreationDate (Co formato aaaa-MM-dd. Nota: **Baloo** non é coherente coa comparación '=='; úsaa só nas opcións `having` para obter resultados fiables).
+- CreationDate (Unha data e hora, como `2024-04-02T10:30:00`. Nota: `=`, `==` e `:` cun día non atopan nada; usa `>=` e `<`, como `creationdate>=2024-04-02 creationdate<2024-04-03`, ou `:` cun ano: `creationdate:2024`. Para as opcións `having`, consulta a observación **Datas** en [Having](#8-having)).
 - Generator
 - Keywords
 - Language
@@ -279,12 +279,12 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 
 ### Imaxes
 
-- ImageDateTime (Co formato aaaa-MM-dd. Nota: **Baloo** non é coherente coa comparación '=='; úsaa só nas opcións `having` para obter resultados fiables).
+- ImageDateTime (Unha data e hora, como `2024-04-02T10:30:00+02:00`. Nota: `=`, `==` e `:` cun día non atopan nada; usa `>=` e `<`, como `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, ou `:` cun ano: `imagedatetime:2024`. Para as opcións `having`, consulta a observación **Datas** en [Having](#8-having)).
 - ImageMake
 - ImageModel
 - ImageOrientation
 - PhotoApertureValue
-- PhotoDateTimeOriginal
+- PhotoDateTimeOriginal (Unha data e hora, coma ImageDateTime)
 - PhotoExposureBiasValue
 - PhotoExposureTime
 - PhotoFlash
@@ -352,13 +352,14 @@ Ademais, podes usar:
 - `!=` (distinto)
 - `!:` (non contén)
 - Comparación entre propiedades (por exemplo, `width > height`).
-- `created`: Unha propiedade **propia de Bagheera** para a data de creación dos ficheiros (co formato `aaaa-MM-dd`).
+- `changed`: Unha propiedade **propia de Bagheera** co día do último cambio do ficheiro ou dos seus atributos: o seu contido, nome, permisos ou etiquetas (o `ctime` que garda **Baloo**, co formato `aaaa-MM-dd`). Non é a data de creación, que **Baloo** non garda.
 
 ### Observacións importantes
 
 - **Precedencia**: `NOT` é o que máis liga, despois `AND` e despois `OR`, e as condicións escritas unha detrás doutra únense con `AND`: `a OR b c` é `a OR (b AND c)`. Non é a orde de **Baloo**, que vai de esquerda a dereita. `AND`, `OR` e `NOT` escríbense en maiúsculas, e só son valores entre comiñas: `tags="NOT"`.
 - **Maiúsculas e minúsculas**: Todas as comparacións de texto ignoran as maiúsculas, salvo con `==`.
 - **Números**: `=`, `!=`, `>`, `<`, `>=` e `<=` comparan números cando os dous valores son números: `rating=05` atopa os ficheiros con valoración 5 e `width=1920.0` as imaxes de 1920 píxeles de largo. Os demais valores compáranse como textos.
+- **Datas**: As datas compáranse como textos, o que respecta a súa orde. `modified` e `changed` son días locais (`aaaa-MM-dd`), así que `=` atopa un día e `:` un mes ou un ano (`modified:2025-06`). As datas dos metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) levan tamén a hora (`2024-04-02T10:30:00`): `=` e `==` cun día nunca coinciden con elas e `<=` deixa fóra ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) ou `>=` e `<`.
 - **Valores baleiros**: Podes comprobar se hai ou non un valor con comiñas baleiras. Por exemplo, `tags!=""` atopa calquera ficheiro con polo menos unha etiqueta, e `tags=""` os ficheiros sen etiquetas.
 - **Valores que faltan**: Un ficheiro sen unha propiedade (un ficheiro sen valorar non ten `rating`) só cumpre as comparacións `!=` e `!:` cun valor. Por exemplo, `rating<4` non atopa os ficheiros sen valorar: usa `rating=""` para atopalos, `NOT rating>0` para atopar os ficheiros sen valorar ou con valoración 0, ou `rating<4 OR rating=""` para incluílos.
 - **Niveis das etiquetas**: As comparacións fanse coa ruta completa da etiqueta e con cada unha das súas palabras. Un ficheiro etiquetado `Person/María Callas` coincide con `Maria`, `María`, `Callas`, `Person`, a ruta completa e a ruta completa cos espazos cambiados por guións baixos (`Person/María_Callas`), pero non cunha parte da ruta de máis dunha palabra, como `María Callas`.
@@ -600,17 +601,19 @@ propiedade:
 # Imaxes apaisadas.
 bagheerasearch type:Image HAVING 'width>height'
 
-# Imaxes modificadas despois de crearse.
-bagheerasearch type:Image HAVING 'created<modified'
+# Imaxes cuxo nome, permisos ou etiquetas cambiaron despois ca o seu contido.
+bagheerasearch type:Image HAVING 'changed>modified'
 ```
 
-### Non hai data de creación
+### Non hai data de cambio
 
-**Baloo** non busca por data de creación. `HAVING` ten `created`:
+**Baloo** garda a data do último cambio de cada ficheiro (`ctime`: contido,
+nome, permisos ou etiquetas), pero non busca por ela. `HAVING` ten `changed`
+(non hai data de creación: **Baloo** non a garda):
 
 ```bash
-# Imaxes creadas en 2024.
-bagheerasearch type:Image HAVING 'created>=2024-01-01 created<2025-01-01'
+# Imaxes cuxo nome, permisos, etiquetas ou contido cambiaron en 2024 ou despois.
+bagheerasearch type:Image HAVING 'changed>=2024-01-01'
 ```
 
 ### As comparacións de texto non distinguen maiúsculas
@@ -735,7 +738,7 @@ exteriores: `NOT tags=Traballo`.
 | Ficheiros dentro de cartafoles polo nome do cartafol | Non é posible | `HAVING vacacións`, `vacacións SUBQUERY type:Image` |
 | Ficheiros sen un valor | Non é posible | `HAVING 'rating=""'`, `HAVING 'tags=""'` |
 | Comparar dúas propiedades | Non é posible | `HAVING width>height` |
-| Data de creación | Non é posible | `HAVING created>=2024-01-01` |
+| Data de cambio (`ctime`) | Non é posible | `HAVING changed>=2024-01-01` |
 | Texto que distingue maiúsculas | Non é posible | `HAVING tags==NASA` |
 | Datas relativas | Non é posible | `MODIFICADO A SEMANA PASADA` |
 | Diferenza, XOR de buscas | Non é posible | `AND NOT SUBQUERY`, `OR EXCLUSIVE SUBQUERY` |
@@ -754,7 +757,7 @@ buscar por si mesmo (unha palabra de etiqueta, e `rating`, `width`, `height` ou
 Estes son algúns exemplos prácticos de como usar **Bagheera Search**:
 
 ```bash
-# Imaxes tomadas hoxe.
+# Imaxes modificadas hoxe.
 bagheerasearch --type image MODIFICADO HOXE
 
 # Apaisadas e sen a etiqueta "Traballo".

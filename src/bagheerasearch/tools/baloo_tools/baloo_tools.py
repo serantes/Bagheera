@@ -646,26 +646,27 @@ class BalooTools:
                   f"{e}", file=sys.stderr)
         return None
 
-    def get_dates(self, file_id: int, created: bool = True,
+    def get_dates(self, file_id: int, changed: bool = True,
                   modified: bool = True) -> dict:
         """
         Retrieves file dates metadata from the Baloo index.
 
         Args:
             file_id: The integer ID of the file.
-            created: Return the creation day.
+            changed: Return the change day (ctime: contents, name,
+                permissions or tags).
             modified: Return the modification day.
 
         Returns:
-            A dict with 'created' and 'modified', as yyyy-MM-dd local days.
+            A dict with 'changed' and 'modified', as yyyy-MM-dd local days.
         """
         value = self._read_single_value(b'documenttimedb', file_id)
         if value is None or len(value) != 8:
             return {}
         result = {}
         try:
-            if created:
-                result['created'] = local_day(int.from_bytes(value[4:], 'little'))
+            if changed:
+                result['changed'] = local_day(int.from_bytes(value[4:], 'little'))
             if modified:
                 result['modified'] = local_day(int.from_bytes(value[:4], 'little'))
         except (ValueError, OverflowError, OSError):
