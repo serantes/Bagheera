@@ -117,9 +117,9 @@ The user manuals are in the [doc](doc/) folder:
 
 | Application | English | Español | Galego |
 | --- | --- | --- | --- |
-| Bagheera Image Viewer | [User Manual](doc/Bagheera%20Image%20Viewer%20User%20Manual.md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(espa%C3%B1ol).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(galego).md) |
-| Bagheera Search | [User Manual](doc/Bagheera%20Search%20User%20Manual.md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(espa%C3%B1ol).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(galego).md) |
-| Bagheera Tags | [User Manual](doc/Bagheera%20Tags%20User%20Manual.md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(espa%C3%B1ol).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(galego).md) |
+| Bagheera Image Viewer | [User Manual](doc/Bagheera%20Image%20Viewer%20User%20Manual%20(en).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(es).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(gl).md) |
+| Bagheera Search | [User Manual](doc/Bagheera%20Search%20User%20Manual%20(en).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(es).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(gl).md) |
+| Bagheera Tags | [User Manual](doc/Bagheera%20Tags%20User%20Manual%20(en).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(es).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(gl).md) |
 
 `bagheerasearch --help-query` shows the query syntax in the terminal.
 

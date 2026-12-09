@@ -137,7 +137,7 @@ Contén as seccións **Etiquetas** e **Información**.
 
 Permite consultar e modificar as etiquetas asignadas ás imaxes seleccionadas.
 
-![Bagheera Image Viewer - Lapela Etiquetas](BagheeraView - tags.png)
+![Bagheera Image Viewer - Lapela Etiquetas](BagheeraView%20-%20tags.png)
 
 * **Resumo visual**: Na captura superior vese a lapela **Etiquetas** dentro do panel lateral de **Metadatos**. Despois de aplicar o filtro `tags=Travel AND tags=Xapón` na grella principal, seleccionáronse varias imaxes. Na árbore da dereita amósase a xerarquía de etiquetas (`Travel > Xapón > Kyoto`). As caixas marcadas indican etiquetas asignadas; cando unha etiqueta só está presente nalgunhas das imaxes seleccionadas, amósase en *texto en cursiva* (como *Fushimi Inari* ou *Kynkakuji*). Ao facer clic en "Aplicar cambios", gárdanse os cambios pendentes.
 
@@ -185,7 +185,7 @@ Agrupa as lapelas **Filtro**, **Marcadores**, **Historial** e **Rexións**.
 
 Permite acoutar os resultados amosados na grella de miniaturas.
 
-![Bagheera Image Viewer - Lapela Filtro](BagheeraView - filter.png)
+![Bagheera Image Viewer - Lapela Filtro](BagheeraView%20-%20filter.png)
 
 * **Resumo visual**: A imaxe amosa a sección **Filtro** dentro do panel **Explorar**. Na parte superior pódense activar ou desactivar formatos concretos (`.jpg`, `.nef`, `.nrw`). Na lista inferior seleccionáronse etiquetas concretas (`Travel/Xapón/Kyoto/Fushimi Inari` e `Travel/Xapón/Kyoto/Kynkakuji`), o que reduce a vista central a 324 imaxes dun total de 5.767, como confirma a barra de estado ("5474 elementos ocultos, 324 elementos visibles").
 
@@ -258,7 +258,7 @@ Os deseños pódense gardar, editar e restaurar en X11 ou KDE Wayland. En Waylan
 
 Amosa nun mapa interactivo a localización GPS das imaxes seleccionadas. Require QtWebEngine e conexión a Internet.
 
-![Bagheera Image Viewer - Lapela Mapas](BagheeraView - maps.png)
+![Bagheera Image Viewer - Lapela Mapas](BagheeraView%20-%20maps.png)
 
 * **Resumo visual**: Na imaxe vese a lapela **Mapas** en funcionamento. Ao buscar "Kinkakuji" na barra do mapa, este céntrase nas coordenadas atopadas e amosa un marcador azul. As marcas vermellas indican a posición xeográfica das fotos seleccionadas na grella central.
 

@@ -77,7 +77,7 @@ aparece baleira e podes engadilos con **Engadir ficheiros…** (ver
 
 ## 3. Lapela Etiquetas
 
-![Bagheera Tags - Lapela Etiquetas](BagheeraTags - tags (gl).png)
+![Bagheera Tags - Lapela Etiquetas](BagheeraTags%20-%20tags%20(gl).png)
 
 Na captura están marcados cinco dos sete ficheiros da lista. Todos teñen
 etiquetas `Travel/Portugal/…`, pero só algúns teñen `Lisbon`, `Sintra`,
@@ -190,7 +190,7 @@ Viewer: as dúas aplicacións léntos do mesmo cartafol de datos.
 
 ## 4. Lapela Ficheiros
 
-![Bagheera Tags - Lapela Ficheiros](BagheeraTags - files (gl).png)
+![Bagheera Tags - Lapela Ficheiros](BagheeraTags%20-%20files%20(gl).png)
 
 O título da lapela amosa o número de ficheiros marcados e o de ficheiros da
 lista: **Ficheiros (5/7)** na captura.

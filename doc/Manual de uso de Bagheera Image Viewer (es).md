@@ -140,7 +140,7 @@ Contiene las secciones **Etiquetas** e **Información**.
 
 Permite consultar y modificar las etiquetas asignadas a las imágenes seleccionadas.
 
-![Bagheera Image Viewer - Pestaña Etiquetas](BagheeraView - tags.png)
+![Bagheera Image Viewer - Pestaña Etiquetas](BagheeraView%20-%20tags.png)
 
 * **Resumen visual**: En la captura superior se aprecia la pestaña **Etiquetas** dentro del panel lateral de **Metadatos**. Tras aplicar el filtro `tags=Travel AND tags=Xapón` en la cuadrícula principal, se han seleccionado varias imágenes. En el árbol de la derecha se muestra la jerarquía de etiquetas (`Travel > Xapón > Kyoto`). Las casillas marcadas indican etiquetas asignadas; cuando una etiqueta solo está presente en algunas de las imágenes seleccionadas, se muestra en *texto en cursiva* (como *Fushimi Inari* o *Kynkakuji*). Al hacer clic en "Aplicar cambios", se guardan los cambios pendientes.
 
@@ -188,7 +188,7 @@ Agrupa las pestañas **Filtro**, **Marcadores**, **Historial** y **Regiones**.
 
 Permite acotar los resultados mostrados en la cuadrícula de miniaturas.
 
-![Bagheera Image Viewer - Pestaña Filtro](BagheeraView - filter.png)
+![Bagheera Image Viewer - Pestaña Filtro](BagheeraView%20-%20filter.png)
 
 * **Resumen visual**: La imagen muestra la sección **Filtro** dentro del panel **Explorar**. En la parte superior es posible activar o desactivar formatos específicos (`.jpg`, `.nef`, `.nrw`). En la lista inferior se han seleccionado etiquetas concretas (`Travel/Xapón/Kyoto/Fushimi Inari` y `Travel/Xapón/Kyoto/Kynkakuji`), lo que reduce la vista central a 324 imágenes de un total de 5.767, como confirma la barra de estado ("5474 elementos ocultos, 324 elementos mostrados").
 
@@ -261,7 +261,7 @@ Los diseños se pueden guardar, editar y restaurar en X11 o KDE Wayland. En Wayl
 
 Muestra en un mapa interactivo la ubicación GPS de las imágenes seleccionadas. Requiere QtWebEngine y conexión a Internet.
 
-![Bagheera Image Viewer - Pestaña Mapas](BagheeraView - maps.png)
+![Bagheera Image Viewer - Pestaña Mapas](BagheeraView%20-%20maps.png)
 
 * **Resumen visual**: En la imagen se observa la pestaña **Mapas** en funcionamiento. Al buscar "Kinkakuji" en la barra del mapa, este se centra en las coordenadas encontradas mostrando un marcador azul. Las marcas rojas indican la posición geográfica de las fotos seleccionadas en la cuadrícula central.
 

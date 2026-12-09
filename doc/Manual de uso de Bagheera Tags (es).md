@@ -77,7 +77,7 @@ aparece vacía y puedes añadirlos con **Añadir archivos…** (ver
 
 ## 3. Pestaña Etiquetas
 
-![Bagheera Tags - Pestaña Etiquetas](BagheeraTags - tags (es).png)
+![Bagheera Tags - Pestaña Etiquetas](BagheeraTags%20-%20tags%20(es).png)
 
 En la captura están marcados cinco de los siete archivos de la lista. Todos
 tienen etiquetas `Travel/Portugal/…`, pero solo algunos tienen `Lisbon`,
@@ -196,7 +196,7 @@ Viewer: las dos aplicaciones los leen de la misma carpeta de datos.
 
 ## 4. Pestaña Archivos
 
-![Bagheera Tags - Pestaña Archivos](BagheeraTags - files (es).png)
+![Bagheera Tags - Pestaña Archivos](BagheeraTags%20-%20files%20(es).png)
 
 El título de la pestaña muestra el número de archivos marcados y el de
 archivos de la lista: **Archivos (5/7)** en la captura.

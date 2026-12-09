@@ -73,7 +73,7 @@ opens empty and you can add them with **Add Files…** (see
 
 ## 3. Tags Tab
 
-![Bagheera Tags - Tags tab](./BagheeraTags%20-%20tags.png)
+![Bagheera Tags - Tags tab](./BagheeraTags%20-%20tags%20(en).png)
 
 In the screenshot, five of the seven files of the list are checked. All of
 them are tagged `Travel/Portugal/…`, but only some are tagged `Lisbon`,
@@ -180,7 +180,7 @@ both applications read them from the same data folder.
 
 ## 4. Files Tab
 
-![Bagheera Tags - Files tab](./BagheeraTags%20-%20files.png)
+![Bagheera Tags - Files tab](./BagheeraTags%20-%20files%20(en).png)
 
 The tab title shows the number of checked files and the number of files in
 the list: **Files (5/7)** in the screenshot.
