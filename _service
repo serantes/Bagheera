@@ -2,7 +2,7 @@
   <service name="tar_scm">
     <param name="url">https://github.com/serantes/Bagheera.git</param>
     <param name="scm">git</param>
-    <param name="revision">1.4.2</param>
+    <param name="revision">1.5.0</param>
     <param name="filename">bagheera</param>
     <param name="versionformat">@PARENT_TAG@</param>
   </service>
