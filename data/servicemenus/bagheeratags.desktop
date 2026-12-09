@@ -1,11 +1,13 @@
 [Desktop Entry]
-Type=Service
-MimeType=all/allfiles;
 Actions=editTags;
+Icon=bagheeratags
+MimeType=all/allfiles;
+Type=Service
+X-KDE-Priority=TopLevel
 
 [Desktop Action editTags]
+Exec=bagheeratags %F
+Icon=bagheeratags
 Name=Edit Tags with Bagheera
 Name[es]=Editar etiquetas con Bagheera
 Name[gl]=Editar etiquetas con Bagheera
-Icon=bagheeratags
-Exec=bagheeratags %F

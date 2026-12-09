@@ -457,8 +457,8 @@ own, to edit the tags of the files given on the command line (paths or
 bagheeratags ~/Pictures/2026/*.jpg
 ```
 
-Installed with the suite, Dolphin offers it in the context menu of the
-selected files: *Actions > Edit Tags with Bagheera*. For a user
+Installed with the suite, Dolphin offers *Edit Tags with Bagheera* at the
+top level of the context menu of the selected files. For a user
 installation in a virtual environment, copy the service menu and make it
 executable (KIO only runs executable service menus outside the system
 folders), and make sure `bagheeratags` is in the `PATH`:
