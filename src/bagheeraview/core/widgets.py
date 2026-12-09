@@ -301,6 +301,11 @@ class TagTreeView(QTreeView):
     delete_alias_requested = Signal(object)
     alias_as_tag_name_requested = Signal(object)
 
+    # Outside the viewer (Bagheera Tags) there is no search, grouping nor
+    # quick tags: their menu entries are hidden, and the partial rename
+    # acts on the selected files instead of the viewed ones.
+    standalone = False
+
     def mousePressEvent(self, event):
         """Handles mouse press events to implement Ctrl+Click toggling.
 
@@ -344,36 +349,43 @@ class TagTreeView(QTreeView):
             # Don't show menu for the root items "USED TAGS", "ALL TAGS"
             if item and item.parent():
                 menu = QMenu(self)
-                search_action = menu.addAction(
-                    QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag"))
-                add_and_action = menu.addAction(
-                    QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add AND this tag to search"))
-                add_or_action = menu.addAction(
-                    QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add OR this tag to search"))
+                search_action = add_and_action = add_or_action = None
+                search_on_new_session_action = group_by_tag_action = None
+                add_to_quick_tags_action = remove_from_quick_tags_action = None
+                if not self.standalone:
+                    search_action = menu.addAction(
+                        QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag"))
+                    add_and_action = menu.addAction(
+                        QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add AND this tag to search"))
+                    add_or_action = menu.addAction(
+                        QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add OR this tag to search"))
 
-                menu.addSeparator()
+                    menu.addSeparator()
 
-                search_on_new_session_action = menu.addAction(
-                    QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag on a new session"))
+                    search_on_new_session_action = menu.addAction(
+                        QIcon.fromTheme("system-search"),
+                        i18nc("@action:inmenu", "Search by this tag on a new session"))
 
-                menu.addSeparator()
+                    menu.addSeparator()
 
-                group_by_tag_action = menu.addAction(
-                    QIcon.fromTheme("view-group"), i18nc("@action:inmenu", "Separate by this tag"))
+                    group_by_tag_action = menu.addAction(
+                        QIcon.fromTheme("view-group"), i18nc("@action:inmenu", "Separate by this tag"))
 
-                menu.addSeparator()
+                    menu.addSeparator()
 
-                add_to_quick_tags_action = menu.addAction(
-                    QIcon.fromTheme("bookmark-new"), i18nc("@action:inmenu", "Add tag to quick tags"))
-                remove_from_quick_tags_action = menu.addAction(
-                    QIcon.fromTheme("bookmark-remove"), i18nc("@action:inmenu", "Remove tag from quick tags"))
+                    add_to_quick_tags_action = menu.addAction(
+                        QIcon.fromTheme("bookmark-new"), i18nc("@action:inmenu", "Add tag to quick tags"))
+                    remove_from_quick_tags_action = menu.addAction(
+                        QIcon.fromTheme("bookmark-remove"), i18nc("@action:inmenu", "Remove tag from quick tags"))
 
-                menu.addSeparator()
+                    menu.addSeparator()
 
                 rename_all_action = menu.addAction(
                     QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename tag in all files"))
                 rename_viewed_action = menu.addAction(
-                    QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename tag in viewed files only"))
+                    QIcon.fromTheme("edit-rename"),
+                    i18nc("@action:inmenu", "Rename tag in selected files only") if self.standalone
+                    else i18nc("@action:inmenu", "Rename tag in viewed files only"))
 
                 menu.addSeparator()
                 add_alias_action = menu.addAction(
@@ -431,14 +443,16 @@ class TagTreeView(QTreeView):
     def _alias_context_menu(self, event, index, item):
         """Show the menu of an alias: the searches act on its tag."""
         menu = QMenu(self)
-        search_action = menu.addAction(
-            QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag"))
-        add_and_action = menu.addAction(
-            QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add AND this tag to search"))
-        add_or_action = menu.addAction(
-            QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add OR this tag to search"))
+        search_action = add_and_action = add_or_action = None
+        if not self.standalone:
+            search_action = menu.addAction(
+                QIcon.fromTheme("system-search"), i18nc("@action:inmenu", "Search by this tag"))
+            add_and_action = menu.addAction(
+                QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add AND this tag to search"))
+            add_or_action = menu.addAction(
+                QIcon.fromTheme("add"), i18nc("@action:inmenu", "Add OR this tag to search"))
 
-        menu.addSeparator()
+            menu.addSeparator()
         rename_action = menu.addAction(
             QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename alias..."))
         delete_action = menu.addAction(
@@ -455,15 +469,18 @@ class TagTreeView(QTreeView):
             QIcon.fromTheme("tag-edit"), i18nc("@action:inmenu", "Edit tag information"))
 
         signals = {
-            search_action: self.search_requested,
-            add_and_action: self.add_and_requested,
-            add_or_action: self.add_or_requested,
             rename_action: self.rename_alias_requested,
             delete_action: self.delete_alias_requested,
             real_name_action: self.real_name_requested,
             tag_name_action: self.alias_as_tag_name_requested,
             tag_info_action: self.tag_info_requested,
         }
+        if not self.standalone:
+            signals.update({
+                search_action: self.search_requested,
+                add_and_action: self.add_and_requested,
+                add_or_action: self.add_or_requested,
+            })
         action = menu.exec(event.globalPos())
         if action in signals:
             signals[action].emit(index)
@@ -577,7 +594,9 @@ class TagRenameDialog(QDialog):
                 except Exception as e:
                     logger.error(f"Error searching files with BagheeraSearcher: {e}")
 
-        else:
+        elif self.main_win is not None:
+            # Without a main window (Bagheera Tags) the partial rename acts
+            # on the files of the tag editor, added below.
             model = self.main_win.proxy_model
             if model and hasattr(model, '_name_filter_active'):
                 if model._name_filter_active:
@@ -813,11 +832,26 @@ class TagRenameDialog(QDialog):
 
 
 class TagEditWidget(QWidget):
-    """A widget for editing tags associated with one or more files."""
-    tags_updated = Signal(dict)
+    """A widget for editing tags associated with one or more files.
 
-    def __init__(self, main_win=None, parent=None):
-        """Initializes the tag editing widget and its UI components."""
+    Signals:
+        tags_updated(dict): The changes were saved; maps each edited file
+            to its sorted list of tags.
+        tags_renamed(): A tag was renamed, possibly in files that are not
+            being edited.
+    """
+    tags_updated = Signal(dict)
+    tags_renamed = Signal()
+
+    def __init__(self, main_win=None, parent=None, standalone=False):
+        """Initializes the tag editing widget and its UI components.
+
+        Args:
+            main_win (MainWindow | None): The viewer's main window.
+            parent (QWidget | None): The parent widget.
+            standalone (bool): Used outside the viewer (Bagheera Tags): the
+                tree hides the actions that need the viewer.
+        """
         super().__init__(parent)
         self.main_win = main_win
         self.file_paths = []  # Paths of the files being edited
@@ -868,6 +902,7 @@ class TagEditWidget(QWidget):
         self.proxy_model.setSourceModel(self.source_model)
 
         self.tree_view = TagTreeView()
+        self.tree_view.standalone = standalone
         self.tree_view.setModel(self.proxy_model)
         self.tree_view.setItemDelegate(AliasDelegate(self.tree_view))
         self.tree_view.setHeaderHidden(True)
@@ -908,13 +943,17 @@ class TagEditWidget(QWidget):
         self.tree_view.delete_alias_requested.connect(self.on_delete_alias_requested)
         self.tree_view.alias_as_tag_name_requested.connect(self.on_alias_as_tag_name_requested)
 
-    def set_files_data(self, files_data):
+    def set_files_data(self, files_data, keep_pending=False):
         """Sets the files whose tags are to be edited.
 
         Args:
             files_data (dict): A dictionary mapping file paths to a list of
                                their current tags.
+            keep_pending (bool): Keep the changes not applied yet, so they
+                apply to the new files.
         """
+        pending = self.pending_changes() if keep_pending else {}
+        forced = set(self.forced_sync_tags) if keep_pending else set()
         self.file_paths = list(files_data.keys())
         # Handle None tags safely to avoid crashes during selection changes
         self.original_tags_per_file = {
@@ -922,6 +961,49 @@ class TagEditWidget(QWidget):
             for path, tags in files_data.items()
         }
         self.refresh_ui()
+        if pending:
+            self._restore_pending_changes(pending, forced)
+
+    def pending_changes(self):
+        """Return the tag changes not applied yet.
+
+        Returns:
+            dict[str, bool]: Whether each changed tag is to be added (True)
+            or removed (False).
+        """
+        changes = {}
+        for tag in self.manually_changed:
+            node = next((node for node in self.item_mapping.get(tag, ()) if node), None)
+            if node is not None:
+                changes[tag] = node.checkState() == Qt.Checked
+        return changes
+
+    def _restore_pending_changes(self, changes, forced):
+        """Mark again the changes kept by set_files_data.
+
+        A change that the new files already have (a tag added to files that
+        all have it) is no longer a change, unless it was forced.
+
+        Args:
+            changes (dict[str, bool]): The changes, from pending_changes().
+            forced (set[str]): The tags forced with Ctrl+click.
+        """
+        for tag, checked in changes.items():
+            if tag in forced:
+                self.forced_sync_tags.add(tag)
+            node = next((node for node in self.item_mapping.get(tag, ()) if node), None)
+            if node is None:
+                if not checked:
+                    continue  # None of the files has it.
+                root = self.root_all if self._is_tag_visible_in_all(tag) else self.root_favs
+                self.get_or_create_node(tag, root, False, False)
+                node = next(node for node in self.item_mapping[tag] if node)
+            state = Qt.Checked if checked else Qt.Unchecked
+            if node.checkState() != state:
+                node.setCheckState(state)  # sync_tags tracks the change.
+            else:
+                self.sync_tags(node)
+        self.reset_expansion()
 
     def refresh_available_tags(self):
         """Manual refresh of available tags from Baloo."""
@@ -1469,6 +1551,7 @@ class TagEditWidget(QWidget):
 
             # 3. Refresh available tags and rebuild TagTreeView
             self.refresh_available_tags()
+            self.tags_renamed.emit()
 
             # 4. Notify main window components if available
             if self.main_win:
@@ -1597,7 +1680,7 @@ class TagEditWidget(QWidget):
     def on_tag_info_requested(self, proxy_index):
         """Handles request to edit tag information."""
         tag = self._get_tag_path_from_proxy_index(proxy_index)
-        if not tag or not self.main_win:
+        if not tag:
             return
 
         dialog = TagInformationEditor(

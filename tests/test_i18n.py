@@ -11,7 +11,7 @@ from bagheeraview.core.i18n import i18n as i18n_text, i18nc, i18ncp, i18np
 
 REPO = Path(__file__).resolve().parent.parent
 LANGUAGES = ("es", "gl")
-DOMAINS = ("bagheeraview", "bagheeragui", "bagheerasearch")
+DOMAINS = ("bagheeraview", "bagheeragui", "bagheerasearch", "bagheeratags")
 XGETTEXT_KEYWORDS = ["-ki18n:1", "-ki18nc:1c,2", "-ki18np:1,2", "-ki18ncp:1c,2,3",
                      "-kkli18n:1", "-kkli18nc:1c,2", "-kkli18np:1,2", "-kkli18ncp:1c,2,3"]
 
@@ -191,6 +191,7 @@ I18N_MODULES = {
     "bagheeraview": REPO / "src" / "bagheeraview" / "core" / "i18n.py",
     "bagheeragui": REPO / "src" / "bagheeragui" / "gui" / "i18n.py",
     "bagheerasearch": REPO / "src" / "bagheerasearch" / "core" / "i18n.py",
+    "bagheeratags": REPO / "src" / "bagheeratags" / "gui" / "i18n.py",
 }
 LAZY_HELPERS_START = "\n\n\nclass KLazyLocalizedString(str):"
 
@@ -202,7 +203,7 @@ def _normalized_i18n_source(domain):
     return source.replace(domain, "<domain>")
 
 
-@pytest.mark.parametrize("domain", ["bagheeragui", "bagheerasearch"])
+@pytest.mark.parametrize("domain", ["bagheeragui", "bagheerasearch", "bagheeratags"])
 def test_i18n_module_copies_stay_in_sync(domain):
     import difflib
 

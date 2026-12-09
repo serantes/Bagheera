@@ -1,0 +1,158 @@
+# Spanish translation of bagheeratags.
+# Copyright (C) 2026 Ignacio Serantes
+# This file is distributed under the same license as the Bagheera package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: bagheeratags\n"
+"Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
+"POT-Creation-Date: 2026-12-09 12:00+0100\n"
+"PO-Revision-Date: 2026-12-09 12:00+0100\n"
+"Last-Translator: Ignacio Serantes\n"
+"Language-Team: Spanish\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+
+#: src/bagheeratags/gui/app.py:84
+msgctxt "@action:button"
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+#: src/bagheeratags/gui/app.py:86
+msgctxt "@action:button"
+msgid "Select None"
+msgstr "No seleccionar nada"
+
+#: src/bagheeratags/gui/app.py:88
+msgctxt "@action:button"
+msgid "Invert Selection"
+msgstr "Invertir selección"
+
+#: src/bagheeratags/gui/app.py:90
+msgctxt "@action:button"
+msgid "Add Files…"
+msgstr "Añadir archivos…"
+
+#: src/bagheeratags/gui/app.py:92
+msgctxt "@action:button"
+msgid "Remove"
+msgstr "Quitar"
+
+#: src/bagheeratags/gui/app.py:94
+msgctxt "@info:tooltip"
+msgid "Remove the highlighted files from the list (Delete)"
+msgstr "Quitar de la lista los archivos resaltados (Supr)"
+
+#: src/bagheeratags/gui/app.py:171
+msgctxt "@title:tab"
+msgid "Tags"
+msgstr "Etiquetas"
+
+#: src/bagheeratags/gui/app.py:179
+msgctxt "@action:button"
+msgid "OK"
+msgstr "Aceptar"
+
+#: src/bagheeratags/gui/app.py:180
+msgctxt "@action:button"
+msgid "Apply"
+msgstr "Aplicar"
+
+#: src/bagheeratags/gui/app.py:181
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/bagheeratags/gui/app.py:253
+msgctxt "@title:window"
+msgid "Add Files"
+msgstr "Añadir archivos"
+
+#: src/bagheeratags/gui/app.py:291
+msgctxt "@title:window"
+msgid "Error"
+msgstr "Error"
+
+#: src/bagheeratags/gui/app.py:292
+msgctxt "@info"
+msgid ""
+"The tags of %1 file could not be saved:\n"
+"%2"
+msgid_plural ""
+"The tags of %1 files could not be saved:\n"
+"%2"
+msgstr[0] ""
+"No se pudieron guardar las etiquetas de %1 archivo:\n"
+"%2"
+msgstr[1] ""
+"No se pudieron guardar las etiquetas de %1 archivos:\n"
+"%2"
+
+#: src/bagheeratags/gui/app.py:327
+msgctxt "@title:tab %1 checked files, %2 files"
+msgid "Files (%1/%2)"
+msgstr "Archivos (%1/%2)"
+
+#: src/bagheeratags/gui/app.py:330
+msgctxt "@info:status %1 is the number of files in the list, %2 the checked ones"
+msgid "%2 of %1 file selected"
+msgid_plural "%2 of %1 files selected"
+msgstr[0] "%2 de %1 archivo seleccionados"
+msgstr[1] "%2 de %1 archivos seleccionados"
+
+#: src/bagheeratags/gui/app.py:331
+msgctxt "@info:status"
+msgid "No files"
+msgstr "Ningún archivo"
+
+#: src/bagheeratags/gui/filelist.py:148
+msgctxt "@title:column"
+msgid "File"
+msgstr "Archivo"
+
+#: src/bagheeratags/gui/filelist.py:150
+msgctxt "@title:column"
+msgid "Tags"
+msgstr "Etiquetas"
+
+#: src/bagheeratags/gui/main.py:24
+msgctxt "@info:shell"
+msgid "Edit the tags of one or more files."
+msgstr "Edita las etiquetas de uno o más archivos."
+
+#: src/bagheeratags/gui/main.py:27
+msgctxt "@info:shell"
+msgid "files whose tags are edited (paths or file:// URLs)"
+msgstr "archivos cuyas etiquetas se editan (rutas o URL file://)"
+
+#: src/bagheeratags/gui/main.py:30
+msgctxt "@info:shell"
+msgid "folder of the Bagheera configuration"
+msgstr "carpeta de la configuración de Bagheera"
+
+#: src/bagheeratags/gui/main.py:33
+msgctxt "@info:shell"
+msgid "folder of the Bagheera data (tag information and aliases)"
+msgstr "carpeta de los datos de Bagheera (información de etiquetas y alias)"
+
+#: src/bagheeratags/gui/main.py:75
+msgctxt "@info:shell"
+msgid "File not found: %1"
+msgstr "Archivo no encontrado: %1"
+
+#: src/bagheeratags/gui/main.py:78
+msgctxt "@title:window"
+msgid "Files Not Found"
+msgstr "Archivos no encontrados"
+
+#: src/bagheeratags/gui/main.py:79
+msgctxt "@info"
+msgid ""
+"These files do not exist and were not added:\n"
+"%1"
+msgstr ""
+"Estos archivos no existen y no se han añadido:\n"
+"%1"

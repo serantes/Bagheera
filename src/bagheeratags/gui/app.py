@@ -1,0 +1,337 @@
+"""
+Main window of Bagheera Tags.
+
+Two tabs: the tag editor of Bagheera Image Viewer, working on the checked
+files, and the list of files. Changes are written only with Apply or OK;
+Escape, Cancel and closing the window discard the changes not applied.
+"""
+import logging
+import os
+
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
+    QLabel, QMainWindow, QMessageBox, QPushButton, QTableView, QTabWidget,
+    QVBoxLayout, QWidget)
+
+from bagheeraview.core.widgets import TagEditWidget
+
+from .filelist import (
+    CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, read_tags)
+from .i18n import i18nc, i18ncp
+
+logger = logging.getLogger(__name__)
+
+PROG_ID = "bagheeratags"
+PROG_NAME = "Bagheera Tags"
+# Delay before the tag editor follows the checked files, so that several
+# quick clicks rebuild the tag tree only once.
+REFRESH_DELAY_MS = 150
+
+
+def settings_path() -> str:
+    """Return the file where the window keeps its size and last folder."""
+    config_home = (os.environ.get("XDG_CONFIG_HOME")
+                   or os.path.expanduser("~/.config"))
+    return os.path.join(config_home, "iserantes", PROG_ID, f"{PROG_ID}rc")
+
+
+class FileTableView(QTableView):
+    """Table of files with keys for the selected rows.
+
+    Space toggles their checks and Delete removes them.
+
+    Signals:
+        remove_requested(): Delete was pressed.
+    """
+
+    remove_requested = Signal()
+
+    def selected_rows(self) -> list[int]:
+        """Return the selected rows, sorted."""
+        return sorted(index.row() for index in self.selectionModel().selectedRows())
+
+    def keyPressEvent(self, event):
+        """Handle Space and Delete on the selected rows."""
+        if event.key() == Qt.Key_Space and event.modifiers() == Qt.NoModifier:
+            rows = self.selected_rows()
+            if rows:
+                self.model().toggle_rows(rows)
+                return
+        if event.key() == Qt.Key_Delete and event.modifiers() == Qt.NoModifier:
+            self.remove_requested.emit()
+            return
+        super().keyPressEvent(event)
+
+
+class FilesPanel(QWidget):
+    """The list of files with the buttons that check, add and remove them."""
+
+    def __init__(self, model: FileListModel, parent=None):
+        """Build the panel.
+
+        Args:
+            model: The list of files.
+            parent (QWidget | None): The parent widget.
+        """
+        super().__init__(parent)
+        self.model = model
+
+        layout = QVBoxLayout(self)
+        buttons = QHBoxLayout()
+        self.btn_all = QPushButton(
+            QIcon.fromTheme("edit-select-all"), i18nc("@action:button", "Select All"))
+        self.btn_none = QPushButton(
+            QIcon.fromTheme("edit-select-none"), i18nc("@action:button", "Select None"))
+        self.btn_invert = QPushButton(
+            QIcon.fromTheme("edit-select-invert"), i18nc("@action:button", "Invert Selection"))
+        self.btn_add = QPushButton(
+            QIcon.fromTheme("list-add"), i18nc("@action:button", "Add Files…"))
+        self.btn_remove = QPushButton(
+            QIcon.fromTheme("list-remove"), i18nc("@action:button", "Remove"))
+        self.btn_remove.setToolTip(
+            i18nc("@info:tooltip", "Remove the highlighted files from the list (Delete)"))
+        for button in (self.btn_all, self.btn_none, self.btn_invert):
+            buttons.addWidget(button)
+        buttons.addStretch()
+        buttons.addWidget(self.btn_add)
+        buttons.addWidget(self.btn_remove)
+        layout.addLayout(buttons)
+
+        self.table = FileTableView()
+        self.table.setModel(model)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(False)
+        self.table.verticalHeader().hide()
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(CHECK_COLUMN, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(PATH_COLUMN, QHeaderView.Stretch)
+        header.setSectionResizeMode(TAGS_COLUMN, QHeaderView.Interactive)
+        header.resizeSection(TAGS_COLUMN, 250)
+        self.table.setTextElideMode(Qt.ElideMiddle)
+        layout.addWidget(self.table)
+
+        self.btn_all.clicked.connect(model.check_all)
+        self.btn_none.clicked.connect(model.check_none)
+        self.btn_invert.clicked.connect(model.invert_checks)
+        self.btn_remove.clicked.connect(self.remove_selected)
+        self.table.remove_requested.connect(self.remove_selected)
+        self.table.doubleClicked.connect(self._on_double_clicked)
+        self.table.selectionModel().selectionChanged.connect(self._update_buttons)
+        model.rowsInserted.connect(self._update_buttons)
+        model.rowsRemoved.connect(self._update_buttons)
+        self._update_buttons()
+
+    @Slot()
+    def remove_selected(self):
+        """Remove the highlighted files from the list."""
+        self.model.remove_rows(self.table.selected_rows())
+
+    @Slot(object)
+    def _on_double_clicked(self, index):
+        if index.isValid() and index.column() != CHECK_COLUMN:
+            self.model.toggle_rows([index.row()])
+
+    @Slot()
+    def _update_buttons(self, *_args):
+        has_files = self.model.rowCount() > 0
+        for button in (self.btn_all, self.btn_none, self.btn_invert):
+            button.setEnabled(has_files)
+        self.btn_remove.setEnabled(self.table.selectionModel().hasSelection())
+
+
+class TagManagerWindow(QMainWindow):
+    """Bagheera Tags: edit the tags of the checked files."""
+
+    def __init__(self, paths=(), settings: QSettings | None = None):
+        """Build the window and load the files.
+
+        Args:
+            paths (Iterable[str]): Absolute paths of the files to edit.
+            settings: Where the size of the window and the last folder are
+                kept; the user's configuration file by default.
+        """
+        super().__init__()
+        self.settings = settings if settings is not None else QSettings(
+            settings_path(), QSettings.IniFormat)
+        self.setWindowTitle(PROG_NAME)
+
+        self.files_model = FileListModel(self)
+        self.tag_widget = TagEditWidget(standalone=True)
+        # The window has its own Apply and OK buttons.
+        self.tag_widget.btn_apply.hide()
+        self.files_panel = FilesPanel(self.files_model)
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.tag_widget, QIcon.fromTheme("tag"),
+                         i18nc("@title:tab", "Tags"))
+        self.tabs.addTab(self.files_panel, QIcon.fromTheme("document-multiple"), "")
+
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.addWidget(self.tabs)
+        buttons = QHBoxLayout()
+        self.lbl_status = QLabel()
+        self.btn_ok = QPushButton(QIcon.fromTheme("dialog-ok"), i18nc("@action:button", "OK"))
+        self.btn_apply = QPushButton(QIcon.fromTheme("dialog-ok-apply"), i18nc("@action:button", "Apply"))
+        self.btn_cancel = QPushButton(QIcon.fromTheme("dialog-cancel"), i18nc("@action:button", "Cancel"))
+        buttons.addWidget(self.lbl_status)
+        buttons.addStretch()
+        buttons.addWidget(self.btn_ok)
+        buttons.addWidget(self.btn_apply)
+        buttons.addWidget(self.btn_cancel)
+        layout.addLayout(buttons)
+        self.setCentralWidget(central)
+
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.setInterval(REFRESH_DELAY_MS)
+        self._refresh_timer.timeout.connect(self.refresh_tags)
+        self._saved_files = None
+
+        self.btn_ok.clicked.connect(self.accept)
+        self.btn_apply.clicked.connect(self.apply)
+        self.btn_cancel.clicked.connect(self.close)
+        self.files_panel.btn_add.clicked.connect(self.ask_files)
+        self.files_model.selection_changed.connect(self._on_selection_changed)
+        self.files_model.rowsInserted.connect(self._update_status)
+        self.files_model.rowsRemoved.connect(self._update_status)
+        self.tag_widget.tags_updated.connect(self._on_tags_updated)
+        self.tag_widget.tags_renamed.connect(self._on_tags_renamed)
+        # Escape closes without applying anything, wherever the focus is.
+        self.escape_shortcut = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        self.escape_shortcut.setContext(Qt.WindowShortcut)
+        self.escape_shortcut.activated.connect(self.close)
+
+        self.resize(900, 700)
+        geometry = self.settings.value("geometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+
+        self.add_files(paths)
+        if not paths:
+            self.refresh_tags()
+        self._update_status()
+
+    # --- Files ---
+
+    def add_files(self, paths) -> int:
+        """Add files to the list, checked, and read their tags.
+
+        Args:
+            paths (Iterable[str]): Absolute paths.
+
+        Returns:
+            The number of files added.
+        """
+        known = set(self.files_model.paths())
+        new = [path for path in dict.fromkeys(paths) if path not in known]
+        if not new:
+            return 0
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            files = {path: read_tags(path) for path in new}
+        finally:
+            QApplication.restoreOverrideCursor()
+        added = self.files_model.add_files(files)
+        # The first files are shown right away, not after the delay.
+        if self._refresh_timer.isActive():
+            self._refresh_timer.stop()
+            self.refresh_tags()
+        return added
+
+    @Slot()
+    def ask_files(self):
+        """Ask for more files and add them to the list."""
+        folder = self.settings.value("last_folder", "") or os.path.expanduser("~")
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self, i18nc("@title:window", "Add Files"), folder)
+        if not paths:
+            return
+        self.settings.setValue("last_folder", os.path.dirname(paths[0]))
+        self.add_files([os.path.abspath(path) for path in paths])
+
+    # --- Tags ---
+
+    @Slot()
+    def refresh_tags(self):
+        """Show in the tag editor the tags of the checked files.
+
+        Changes not applied yet are kept, so they apply to the new files.
+        """
+        self._refresh_timer.stop()
+        files = {path: self.files_model.tags(path)
+                 for path in self.files_model.checked_paths()}
+        self.tag_widget.set_files_data(files, keep_pending=True)
+        self._update_status()
+
+    @Slot()
+    def apply(self) -> bool:
+        """Write the changes to the checked files.
+
+        Returns:
+            True when every file was written.
+        """
+        if self._refresh_timer.isActive():
+            self.refresh_tags()
+        checked = self.files_model.checked_paths()
+        if not checked:
+            return True
+        self._saved_files = None
+        self.tag_widget.save_changes()
+        saved = self._saved_files or {}
+        failed = [path for path in checked if path not in saved]
+        if failed:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Error"),
+                i18ncp("@info", "The tags of %1 file could not be saved:\n%2",
+                       "The tags of %1 files could not be saved:\n%2",
+                       len(failed), "\n".join(failed[:20])))
+            return False
+        return True
+
+    @Slot()
+    def accept(self):
+        """Apply the changes and close the window."""
+        if self.apply():
+            self.close()
+
+    @Slot(dict)
+    def _on_tags_updated(self, files):
+        self._saved_files = files
+        self.files_model.set_tags(files)
+
+    @Slot()
+    def _on_tags_renamed(self):
+        # A rename can change files that are not checked.
+        self.files_model.reload_tags()
+        files = {path: self.files_model.tags(path)
+                 for path in self.files_model.checked_paths()}
+        self.tag_widget.set_files_data(files)
+
+    @Slot()
+    def _on_selection_changed(self):
+        self._update_status()
+        self._refresh_timer.start()
+
+    @Slot()
+    def _update_status(self, *_args):
+        total = self.files_model.rowCount()
+        checked = len(self.files_model.checked_paths())
+        self.tabs.setTabText(1, i18nc("@title:tab %1 checked files, %2 files",
+                                      "Files (%1/%2)", checked, total))
+        self.lbl_status.setText(i18ncp(
+            "@info:status %1 is the number of files in the list, %2 the checked ones",
+            "%2 of %1 file selected", "%2 of %1 files selected", total, checked)
+            if total else i18nc("@info:status", "No files"))
+        self.btn_apply.setEnabled(checked > 0)
+
+    def closeEvent(self, event):
+        """Keep the size of the window; changes not applied are lost."""
+        self.settings.setValue("geometry", self.saveGeometry())
+        self.settings.sync()
+        super().closeEvent(event)

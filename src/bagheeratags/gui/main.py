@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""
+Command line entry point of Bagheera Tags.
+
+The folder options of Bagheera Image Viewer (``--config-dir`` and
+``--data-dir``) are read before the viewer's modules are imported, because
+their constants (the configuration, the tag information store) are
+computed on import.
+"""
+import argparse
+import os
+import sys
+
+from .. import __version__
+from .i18n import i18nc, set_language
+
+PROG_ID = "bagheeratags"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Return the parser of the command line arguments."""
+    parser = argparse.ArgumentParser(
+        prog=PROG_ID,
+        description=i18nc("@info:shell", "Edit the tags of one or more files."))
+    parser.add_argument(
+        "files", nargs="*", metavar="FILE",
+        help=i18nc("@info:shell", "files whose tags are edited (paths or file:// URLs)"))
+    parser.add_argument(
+        "--config-dir", metavar="DIR",
+        help=i18nc("@info:shell", "folder of the Bagheera configuration"))
+    parser.add_argument(
+        "--data-dir", metavar="DIR",
+        help=i18nc("@info:shell", "folder of the Bagheera data (tag information and aliases)"))
+    parser.add_argument("--version", action="version",
+                        version=f"%(prog)s {__version__}")
+    return parser
+
+
+def main():
+    """Parse the arguments and open the window."""
+    args = build_parser().parse_args()
+    from bagheeraview.paths import CONFIG_DIR_ENV, DATA_DIR_ENV
+    for value, variable in ((args.config_dir, CONFIG_DIR_ENV),
+                            (args.data_dir, DATA_DIR_ENV)):
+        if value:
+            os.environ[variable] = os.path.abspath(os.path.expanduser(value))
+
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("Bagheera Tags")
+    app.setDesktopFileName(PROG_ID)
+    if QIcon.themeName() == "":
+        QIcon.setThemeName("breeze-dark")
+    icon_path = os.path.join(os.path.dirname(__file__), "..", "assets",
+                             f"{PROG_ID}.svg")
+    app.setWindowIcon(QIcon.fromTheme(PROG_ID, QIcon(icon_path)))
+
+    # Importing the viewer's modules loads its configuration, and with it
+    # the language chosen in the viewer, used here too.
+    from bagheeraview.core.constants import APP_CONFIG
+    from bagheeraview.core.i18n import SYSTEM_LANGUAGE
+    set_language(os.getenv("BAGHEERA_LANG")
+                 or APP_CONFIG.get("language", SYSTEM_LANGUAGE))
+
+    from .app import TagManagerWindow
+    from .filelist import split_existing
+
+    paths, missing = split_existing(args.files)
+    window = TagManagerWindow(paths)
+    window.show()
+    if missing:
+        for argument in missing:
+            print(i18nc("@info:shell", "File not found: %1", argument),
+                  file=sys.stderr)
+        QMessageBox.warning(
+            window, i18nc("@title:window", "Files Not Found"),
+            i18nc("@info", "These files do not exist and were not added:\n%1",
+                  "\n".join(missing)))
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
