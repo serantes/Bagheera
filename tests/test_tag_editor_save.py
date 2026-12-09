@@ -236,6 +236,22 @@ def test_the_viewer_reports_the_files_it_could_not_save(
                record.levelname == "WARNING" for record in caplog.records)
 
 
+def test_the_message_of_unsaved_files_is_translated(
+        make_editor, tmp_path, monkeypatch, ui_language):
+    ui_language("es")
+    editor = make_editor(standalone=False)
+    read_only = _file(tmp_path, "a.jpg")
+    _edit(editor, read_only)
+    _fail_to_write(monkeypatch, read_only)
+    shown = _record_warnings(monkeypatch)
+
+    _check(editor, PARTY)
+    editor.save_changes()
+
+    assert shown == [
+        f"No se pudieron guardar las etiquetas de 1 archivo:\n{read_only}"]
+
+
 def test_bagheera_tags_shows_its_own_message(
         editor, tmp_path, monkeypatch, caplog):
     read_only = _file(tmp_path, "a.jpg")
