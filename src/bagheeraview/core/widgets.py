@@ -1334,7 +1334,7 @@ class TagEditWidget(QWidget):
         Args:
             proxy_index: Index of the tag in the proxy model.
             split: If True, each path component becomes a separate
-                ``tags='...'`` term. If False, the whole tag (keeping
+                ``tags="..."`` term. If False, the whole tag (keeping
                 its ``/`` separators) is used as a single term.
         """
         source_index = self.proxy_model.mapToSource(proxy_index)
@@ -1344,11 +1344,11 @@ class TagEditWidget(QWidget):
         full_path = self.reconstruct_path(item)
         if not full_path:
             return ""
-        full_path = full_path.replace(' ', '_')
+        # full_path = full_path.replace(' ', '_')
         if not split:
-            return f"tags='{full_path}'"
+            return f"tags=\"{full_path}\""
         words = full_path.split('/')
-        search_terms = [f"tags='{word}'" for word in words if word not in ('-')]
+        search_terms = [f"tags=\"{word}\"" for word in words if word not in ('-')]
         return " ".join(search_terms)
 
     def _get_current_query_text(self):
