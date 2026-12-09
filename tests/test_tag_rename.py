@@ -199,3 +199,34 @@ def test_face_name_mru_discards_tags_that_no_longer_exist(
     assert getattr(main_win, history_attribute) == ["Root/Keep"]
     assert config[config_key] == ["Root/Keep"]
     assert saves == [True]
+
+
+def test_face_name_mru_keeps_tags_created_in_this_session(qapp, monkeypatch):
+    """Baloo has not indexed a new tag yet: the MRU must not drop it."""
+    config = {"person_tags": "Root"}
+    monkeypatch.setattr(widgets, "APP_CONFIG", config)
+    main_win = SimpleNamespace(
+        tag_edit_widget=SimpleNamespace(available_tags=["Root/Keep"]),
+        session_tags=set(),
+        face_names_history=[],
+        save_config=lambda: None,
+    )
+
+    creator = widgets.FaceNameInputWidget(main_win)
+    creator.load_data([])
+    creator.update_history("Root/New")
+    assert main_win.session_tags == {"Root/New"}
+
+    input_widget = widgets.FaceNameInputWidget(main_win)
+    input_widget.load_data(["Root/New", "Root/Keep", "Root/Deleted"])
+
+    assert input_widget.get_history() == ["Root/New", "Root/Keep"]
+
+
+def test_tag_rename_updates_session_tags(qapp, monkeypatch):
+    monkeypatch.setattr(widgets, "APP_CONFIG", {})
+    main_win = SimpleNamespace(session_tags={"Root/Old", "Root/Old/Child", "Other"})
+
+    widgets._update_config_for_tag_rename("Root/Old", "Root/New", main_win)
+
+    assert main_win.session_tags == {"Root/New", "Root/New/Child", "Other"}

@@ -2152,6 +2152,8 @@ class MainWindow(QMainWindow):
         self.body_names_history = []
         self.object_names_history = []
         self.landmark_names_history = []
+        # Tags created or used in this session; Baloo may not list them yet.
+        self.session_tags = set()
         self.mru_tags = deque(maxlen=APP_CONFIG.get(
             "tags_menu_max_items", TAGS_MENU_MAX_ITEMS_DEFAULT))
         self.scanner = None
@@ -7576,6 +7578,7 @@ class MainWindow(QMainWindow):
         if tag in self.mru_tags:
             self.mru_tags.remove(tag)
         self.mru_tags.appendleft(tag)
+        self.session_tags.add(tag)
         self.save_config()  # Save on change
 
     def update_metadata_for_path(self, path, metadata=None, refresh=True):

@@ -194,6 +194,13 @@ def _update_config_for_tag_rename(old_tag, new_tag, main_win):
         APP_CONFIG["last_region_name"] = _renamed_tag_value(
             last_region_name, old_tag, new_tag)
 
+    session_tags = getattr(main_win, "session_tags", None)
+    if isinstance(session_tags, set) and session_tags:
+        renamed_session_tags = set(_renamed_tag_list(
+            list(session_tags), old_tag, new_tag))
+        session_tags.clear()
+        session_tags.update(renamed_session_tags)
+
     quick_tags = getattr(main_win, "mru_tags", APP_CONFIG.get("mru_tags", []))
     renamed_quick_tags = _renamed_tag_list(
         list(quick_tags), old_tag, new_tag)
@@ -3160,6 +3167,9 @@ class FaceNameInputWidget(QWidget):
         if full_tag_path in self.history:
             self.history.remove(full_tag_path)
         self.history.appendleft(full_tag_path)
+        session_tags = getattr(self.main_win, "session_tags", None)
+        if isinstance(session_tags, set):
+            session_tags.add(full_tag_path)
 
     def _update_models(self, display_names):
         """
@@ -3184,7 +3194,10 @@ class FaceNameInputWidget(QWidget):
             all_tags = self.main_win.tag_edit_widget.available_tags
 
         if mru_history:
-            known_tags = set(all_tags)
+            # Baloo indexes new tags with some delay, so a tag created in
+            # this session may not be listed yet: keep it all the same.
+            known_tags = set(all_tags) | set(
+                getattr(self.main_win, "session_tags", None) or ())
             items_to_load = [
                 tag for tag in mru_history
                 if isinstance(tag, str) and tag in known_tags
