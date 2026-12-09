@@ -2,8 +2,8 @@
 Changelog
 =========
 
-Unreleased
-==========
+Version 1.5.0
+=============
 
 - The "created" property of HAVING is now called "changed", with no alias:
   it was never the creation date, which Baloo does not keep, but the day
@@ -31,6 +31,47 @@ Unreleased
 - The tag tree of the viewer searches the tags in double quotes, keeping
   their spaces ('tags="Science Fiction"'), instead of changing the spaces
   to underscores.
+- Bagheera Image Viewer is faster with large folders. The flat view sorts
+  by keys that Qt compares itself: sorting or filtering 10,000 images takes
+  0.06 s instead of 2.75 s, also on every change of the name filter or of
+  the checked tags. The visible thumbnails are found from the first visible
+  row instead of probing the whole view. With 10,000 images the longest
+  freeze while the folder opens goes from more than 5 s to less than 1 s,
+  and the scan takes about half the time.
+- Faster thumbnails: new ones are encoded in the worker threads instead of
+  one by one in the thread that writes the cache, cached ones are decoded
+  with Pillow, which lets the window and the other threads run meanwhile,
+  and the orientation of a PNG is read without decoding the image. All the
+  thumbnails of a 10,000-image folder: 22 s instead of 30 s with an empty
+  cache, and 15 s instead of 24 s with a full one.
+- Tag editor of the viewer and of Bagheera Tags: the changes are applied to
+  the tags each file has when it is saved, so the tags another program
+  saved meanwhile are kept, and a file whose tags cannot be read is left
+  as it is. Files whose tags do not change are not written, so their
+  change date, their Baloo index and their "changed" day stay as they
+  were. The files that could not be saved are listed in a message.
+- The memory cache of thumbnails, when full, drops the thumbnails of the
+  oldest image instead of a hundred of them, which then had to be read
+  again from the disk cache.
+- The folder watches are set up in a background thread: watching the
+  subfolders of a slow or lost mount no longer freezes the window. The GPS
+  indicator no longer checks the files from the window's thread either.
+- Library searches find again the files whose names start or end with a
+  space: the results lost those spaces.
+- When Baloo is not available, saving tags logs one warning instead of
+  printing one per file.
+- The missing images of a layout are listed in a single warning, shown
+  above the thumbnails window. When none is found, the last search that is
+  not a layout opens instead.
+- The region name dialog keeps in its history the tags created during the
+  session, which Baloo indexes some time later.
+- Bagheera Search spends less time on queries with many results: a result
+  becomes a dictionary only when it is read, and the tags and comment
+  words of a file are found without looking at all its terms.
+- Bagheera GUI shows the results at once and then loads, in the
+  background, the thumbnails of the rows on screen as the table scrolls,
+  instead of reading the thumbnail of every result before showing any: 300
+  results appear in 0.2 s instead of 2 to 5 s.
 - Galician manual of the viewer and Spanish and Galician manuals of
   Bagheera Search. The Spanish manual of the viewer is now named with the
   "(español)" suffix.

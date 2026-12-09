@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        1.4.2
+Version:        1.5.0
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -178,6 +178,15 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/icons/hicolor/*/apps/bagheeratags.*
 
 %changelog
+* Thu Dec 10 2026 Ignacio Serantes <kde@aynoa.es> - 1.5.0
+- New application Bagheera Tags, with a Dolphin service menu.
+- The HAVING property "created" is now "changed", with no alias.
+- Faster viewer with large folders: sorting, filtering and thumbnails.
+- The tag editor keeps tags saved meanwhile and reports failed files.
+- Folder watches and GPS checks no longer block the window.
+- Bagheera GUI shows the results before loading their thumbnails.
+- Galician viewer manual; Bagheera Search and Bagheera Tags manuals.
+
 * Tue Dec 8 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.2
 - Install only some components with BAGHEERA_COMPONENTS.
 - Fix the viewer freezing while it loads the thumbnails of a folder.

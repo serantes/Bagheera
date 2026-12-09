@@ -3,7 +3,7 @@ Bagheera Tags: a tag manager for one or more files.
 """
 
 __appname__ = "BagheeraTags"
-__version__ = "1.4.2"
+__version__ = "1.5.0"
 __author__ = "Ignacio Serantes"
 __email__ = "kde@aynoa.net"
 __license__ = "GPLv3"
