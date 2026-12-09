@@ -104,6 +104,86 @@ def test_a_file_whose_tags_cannot_be_read_is_not_overwritten(
     assert editor.saved == {other: [PARTY]}
 
 
+def _record_writes(monkeypatch):
+    written = []
+    write = XattrManager.set_attribute
+
+    def set_attribute(path, name, value):
+        written.append(path)
+        write(path, name, value)
+
+    monkeypatch.setattr(XattrManager, "set_attribute",
+                        staticmethod(set_attribute))
+    return written
+
+
+def _force_check(editor, tag):
+    """Check a tag some of the files have, as Ctrl+click does."""
+    node = next(node for node in editor.item_mapping[tag] if node)
+    assert node.checkState() == Qt.Checked  # Shown as applied, in italics.
+    editor.forced_sync_tags.add(tag)
+    node.setCheckState(Qt.Unchecked)
+    node.setCheckState(Qt.Checked)
+
+
+def test_files_that_already_have_a_forced_tag_are_not_written(
+        editor, tmp_path, monkeypatch):
+    tagged = _file(tmp_path, "a.jpg", f"Family,{PARTY}")
+    untagged = _file(tmp_path, "b.jpg", "Family")
+    _edit(editor, tagged, untagged)
+    ctime = os.stat(tagged).st_ctime_ns
+    written = _record_writes(monkeypatch)
+
+    _force_check(editor, PARTY)
+    editor.save_changes()
+
+    assert written == [untagged]
+    assert os.stat(tagged).st_ctime_ns == ctime
+    assert _tags(untagged) == {"Family", PARTY}
+    # Both files were saved, as far as Bagheera Tags and the viewer know.
+    assert editor.saved == {tagged: [PARTY, "Family"],
+                            untagged: [PARTY, "Family"]}
+
+
+def test_files_without_a_removed_tag_are_not_written(
+        editor, tmp_path, monkeypatch):
+    with_tag = _file(tmp_path, "a.jpg", "Family,Old")
+    without_tag = _file(tmp_path, "b.jpg", "Family")
+    _edit(editor, with_tag, without_tag)
+    written = _record_writes(monkeypatch)
+
+    node = next(node for node in editor.item_mapping["Old"] if node)
+    node.setCheckState(Qt.Unchecked)
+    editor.save_changes()
+
+    assert written == [with_tag]
+    assert _tags(with_tag) == {"Family"}
+    assert editor.saved == {with_tag: ["Family"], without_tag: ["Family"]}
+
+
+def test_saving_without_changes_writes_nothing(editor, tmp_path, monkeypatch):
+    paths = [_file(tmp_path, "a.jpg", "Family"), _file(tmp_path, "b.jpg")]
+    _edit(editor, *paths)
+    written = _record_writes(monkeypatch)
+
+    editor.save_changes()
+
+    assert written == []
+    assert editor.saved == {paths[0]: ["Family"], paths[1]: []}
+
+
+def test_removing_the_last_tag_removes_the_attribute(editor, tmp_path):
+    path = _file(tmp_path, "a.jpg", PARTY)
+    _edit(editor, path)
+
+    nodes = editor.item_mapping[PARTY]
+    (nodes[0] or nodes[1]).setCheckState(Qt.Unchecked)
+    editor.save_changes()
+
+    assert XattrManager.read_attribute(path, XATTR_NAME) is None
+    assert editor.saved == {path: []}
+
+
 def test_read_attribute_tells_a_missing_attribute_from_a_failed_read(tmp_path):
     path = _file(tmp_path, "a.jpg")
     assert XattrManager.read_attribute(path, XATTR_NAME) is None

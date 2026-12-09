@@ -1774,6 +1774,11 @@ class TagEditWidget(QWidget):
         The changes apply to the tags each file has when it is saved, read
         again just before writing: the tags another program (Bagheera Tags,
         Dolphin...) saved since the files were selected are kept.
+
+        A file whose tags do not change is not written, but it is reported
+        in tags_updated like the others. Writing it would change its ctime,
+        which invalidates its metadata cache, makes Baloo index it again and
+        makes it match ``changed`` in HAVING.
         """
         QApplication.setOverrideCursor(Qt.WaitCursor)
         paths_to_index = []
@@ -1804,9 +1809,9 @@ class TagEditWidget(QWidget):
                     newly_added_tags = final_tags - original_file_tags
                     all_newly_added_tags.update(newly_added_tags)
 
-                    tags_str = ",".join(sorted(list(final_tags))) if final_tags \
-                        else None
-                    XattrManager.set_attribute(path, XATTR_NAME, tags_str)
+                    if final_tags != original_file_tags:
+                        tags_str = ",".join(sorted(final_tags)) or None
+                        XattrManager.set_attribute(path, XATTR_NAME, tags_str)
 
                     self.original_tags_per_file[path] = final_tags
                     updated_files_tags[path] = sorted(list(final_tags))
