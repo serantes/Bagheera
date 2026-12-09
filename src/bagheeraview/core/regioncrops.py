@@ -30,7 +30,7 @@ import os
 
 from PySide6.QtCore import (
     QObject, QRect, QRunnable, QSize, QThreadPool, QTimer, Qt, Signal, Slot)
-from PySide6.QtGui import QImage, QImageIOHandler, QImageReader
+from PySide6.QtGui import QImageIOHandler, QImageReader
 
 from .constants import (
     APP_CONFIG, RAW_IMAGE_EXTENSIONS, REGION_CROP_MEMORY_BYTES,
@@ -210,6 +210,12 @@ def _encode_png(image):
     return ThumbnailCache._image_to_bytes(image)
 
 
+def _decode_png(data):
+    """Decode a stored thumbnail as the thumbnail cache does."""
+    from .imagescanner import decode_thumbnail_png
+    return decode_thumbnail_png(data)
+
+
 class _CancelToken:
     """Shared flag telling queued jobs to stop early."""
     __slots__ = ("cancelled",)
@@ -267,7 +273,7 @@ class RegionCropJob(QRunnable):
                 record = self._store.get_region_crop(key) \
                     if self._store is not None else None
                 if record is not None and abs(record[0] - self._mtime) < 0.001:
-                    image = QImage.fromData(record[2], "PNG")
+                    image = _decode_png(record[2])
                     if not image.isNull():
                         results[key] = image
                         continue
