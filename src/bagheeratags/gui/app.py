@@ -37,6 +37,18 @@ def settings_path() -> str:
     return os.path.join(config_home, "iserantes", PROG_ID, f"{PROG_ID}rc")
 
 
+def _icon_button(icon_name: str, tooltip: str) -> QPushButton:
+    """Return a button that shows only an icon, with its text as tooltip.
+
+    Without the icon in the theme, the button shows the text instead.
+    """
+    icon = QIcon.fromTheme(icon_name)
+    button = QPushButton(icon, "" if not icon.isNull() else tooltip)
+    button.setToolTip(tooltip)
+    button.setAccessibleName(tooltip)
+    return button
+
+
 class FileTableView(QTableView):
     """Table of files with keys for the selected rows.
 
@@ -80,18 +92,17 @@ class FilesPanel(QWidget):
 
         layout = QVBoxLayout(self)
         buttons = QHBoxLayout()
-        self.btn_all = QPushButton(
-            QIcon.fromTheme("edit-select-all"), i18nc("@action:button", "Select All"))
-        self.btn_none = QPushButton(
-            QIcon.fromTheme("edit-select-none"), i18nc("@action:button", "Select None"))
-        self.btn_invert = QPushButton(
-            QIcon.fromTheme("edit-select-invert"), i18nc("@action:button", "Invert Selection"))
-        self.btn_add = QPushButton(
-            QIcon.fromTheme("list-add"), i18nc("@action:button", "Add Files…"))
-        self.btn_remove = QPushButton(
-            QIcon.fromTheme("list-remove"), i18nc("@action:button", "Remove"))
-        self.btn_remove.setToolTip(
-            i18nc("@info:tooltip", "Remove the highlighted files from the list (Delete)"))
+        # Icon-only buttons: their texts are the tooltips.
+        self.btn_all = _icon_button(
+            "edit-select-all", i18nc("@info:tooltip", "Select All"))
+        self.btn_none = _icon_button(
+            "edit-select-none", i18nc("@info:tooltip", "Select None"))
+        self.btn_invert = _icon_button(
+            "edit-select-invert", i18nc("@info:tooltip", "Invert Selection"))
+        self.btn_add = _icon_button(
+            "list-add", i18nc("@info:tooltip", "Add Files…"))
+        self.btn_remove = _icon_button(
+            "list-remove", i18nc("@info:tooltip", "Remove the highlighted files from the list (Delete)"))
         for button in (self.btn_all, self.btn_none, self.btn_invert):
             buttons.addWidget(button)
         buttons.addStretch()
@@ -111,7 +122,7 @@ class FilesPanel(QWidget):
         header.setSectionResizeMode(CHECK_COLUMN, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(PATH_COLUMN, QHeaderView.Stretch)
         header.setSectionResizeMode(TAGS_COLUMN, QHeaderView.Interactive)
-        header.resizeSection(TAGS_COLUMN, 250)
+        header.resizeSection(TAGS_COLUMN, 150)
         self.table.setTextElideMode(Qt.ElideMiddle)
         layout.addWidget(self.table)
 
@@ -207,7 +218,7 @@ class TagManagerWindow(QMainWindow):
         self.escape_shortcut.setContext(Qt.WindowShortcut)
         self.escape_shortcut.activated.connect(self.close)
 
-        self.resize(900, 700)
+        self.resize(450, 600)
         geometry = self.settings.value("geometry")
         if geometry:
             self.restoreGeometry(geometry)
