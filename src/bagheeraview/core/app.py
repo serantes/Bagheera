@@ -294,6 +294,12 @@ def _navigation_term(term):
     return term
 
 
+def _layout_viewer_exists(viewer_data):
+    """Return whether the image of a layout viewer is still on disk."""
+    path = viewer_data.get("path") if isinstance(viewer_data, dict) else None
+    return bool(path) and os.path.exists(path)
+
+
 def _layout_path_from_term(term):
     """Return the layout file path represented by a ``layout:/`` term."""
     filename = os.path.join(LAYOUTS_DIR, term[8:])
@@ -3119,6 +3125,20 @@ class MainWindow(QMainWindow):
                 self, i18nc("@title:window", "Error"),
                 i18nc("@info", "Could not update layout usage date: %1", e))
 
+        # Check every image of the layout before touching the open windows.
+        viewers_data = data.get("viewers", [])
+        missing_paths = [
+            str(v_data.get("path") or "") for v_data in viewers_data
+            if not _layout_viewer_exists(v_data)]
+        if missing_paths:
+            QTimer.singleShot(
+                0, lambda missing=missing_paths:
+                self._warn_missing_layout_files(missing))
+        if viewers_data and len(missing_paths) == len(viewers_data):
+            # No image is left: show the thumbnails with the last search.
+            QTimer.singleShot(0, self._open_last_search_after_layout)
+            return
+
         mw_data = data.get("main_window", {})
         if self.is_wayland:
             mw_data["layout_role"] = self._layout_window_role
@@ -3144,7 +3164,6 @@ class MainWindow(QMainWindow):
                 QByteArray.fromBase64(mw_data["window_state"].encode()))
 
         # Restore viewers
-        viewers_data = data.get("viewers", [])
         wayland_windows = []
 
         if self.is_wayland and mw_data.get("visible", True):
@@ -3163,7 +3182,7 @@ class MainWindow(QMainWindow):
         paths = []
         for v_data in viewers_data:
             path = v_data.get("path")
-            if path not in paths:
+            if path and path not in paths:
                 paths.append(path)
 
         # Set scan mode and search text
@@ -3181,7 +3200,7 @@ class MainWindow(QMainWindow):
         # 4. Restore Viewers
         for v_data in viewers_data:
             path = v_data.get("path")
-            if os.path.exists(path):
+            if _layout_viewer_exists(v_data):
                 if self.is_wayland:
                     v_data["layout_role"] = v_data.get("layout_role") or (
                         f"bagheera-viewer-{uuid.uuid4().hex}")
@@ -3231,6 +3250,28 @@ class MainWindow(QMainWindow):
 
         if search_text:
             self.search_input.setEditText(search_text)
+
+    def _warn_missing_layout_files(self, missing_paths):
+        """Lists the layout images that were not found."""
+        QMessageBox.warning(
+            self, i18nc("@title:window", "Layout"),
+            i18ncp("@info",
+                   "This file of the layout was not found:\n%2",
+                   "These %1 files of the layout were not found:\n%2",
+                   len(missing_paths), "\n".join(missing_paths)))
+
+    def _open_last_search_after_layout(self):
+        """Shows the thumbnails with the last search that is not a layout."""
+        self.show()
+        self.activateWindow()
+        last_term = next(
+            (term for term in self.history
+             if not term.startswith("layout:/")), None)
+        if last_term:
+            self.process_term(last_term, flat_for_folder=False)
+        else:
+            self.progress_bar.hide()
+            self.status_lbl.setText(i18nc("@label", "Ready"))
 
     def _apply_kwin_layout(self, windows):
         """Applies the restored window geometries through KWin on Wayland."""

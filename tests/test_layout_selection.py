@@ -338,3 +338,83 @@ def test_deleted_qt_viewers_are_skipped_when_checking_visibility(
 
     assert app_module._is_visible_viewer(live_viewer)
     assert not app_module._is_visible_viewer(deleted_viewer)
+
+
+class _RestoredViewer:
+    def __init__(self, _cache, paths, _index, **kwargs):
+        self.path = paths[0]
+        self.restore_config = kwargs["restore_config"]
+        self._layout_window_role = self.restore_config.get("layout_role")
+        self.destroyed = SimpleNamespace(connect=lambda _callback: None)
+
+    def setGeometry(self, *_geometry):
+        pass
+
+    def update_title(self):
+        pass
+
+    def windowTitle(self):
+        return "viewer"
+
+    def show(self):
+        pass
+
+
+def _missing_files_main(monkeypatch, layout_path, viewer_paths):
+    layout_path.write_text(json.dumps({
+        "main_window": {"visible": False},
+        "viewers": [{"path": path} for path in viewer_paths],
+    }), encoding="utf-8")
+    main = _LayoutMainWindow(is_wayland=False, backend=_LayoutBackend())
+    timers = []
+    monkeypatch.setattr(
+        app_module.QTimer, "singleShot",
+        lambda _delay, callback: timers.append(callback))
+    monkeypatch.setattr(app_module, "ImageViewer", _RestoredViewer)
+    main.warnings = []
+    main._warn_missing_layout_files = main.warnings.append
+    main.scans = []
+    main.start_scan = lambda paths, **_kwargs: main.scans.append(paths)
+    main._setup_viewer_sync = lambda _viewer: None
+    main.restoreState = lambda _state: None
+    return main, timers
+
+
+def test_restore_layout_lists_all_missing_files_once(tmp_path, monkeypatch):
+    found = tmp_path / "found.jpg"
+    found.touch()
+    missing = [str(tmp_path / "gone1.jpg"), str(tmp_path / "gone2.jpg")]
+    main, timers = _missing_files_main(
+        monkeypatch, tmp_path / "partial.layout",
+        [missing[0], str(found), missing[1]])
+
+    app_module.MainWindow.restore_layout(main, str(tmp_path / "partial.layout"))
+    for callback in timers:
+        callback()
+
+    assert [viewer.path for viewer in main.viewers] == [str(found)]
+    assert main.warnings == [missing]
+    assert len(main.scans) == 1
+
+
+def test_restore_layout_without_files_opens_last_search(tmp_path, monkeypatch):
+    missing = [str(tmp_path / "gone1.jpg"), str(tmp_path / "gone2.jpg")]
+    layout_path = tmp_path / "empty.layout"
+    main, timers = _missing_files_main(monkeypatch, layout_path, missing)
+    main.history = ["layout:/empty", "search:/cats", "file:/tmp"]
+    main.terms = []
+    main.process_term = lambda term, **kwargs: main.terms.append(term)
+    main.shown = []
+    main.show = lambda: main.shown.append(True)
+    main._open_last_search_after_layout = (
+        lambda: app_module.MainWindow._open_last_search_after_layout(main))
+
+    app_module.MainWindow.restore_layout(main, str(layout_path))
+    for callback in timers:
+        callback()
+
+    assert main.viewers == []
+    assert main.scans == []
+    assert main.warnings == [missing]
+    assert main.shown == [True]
+    assert main.terms == ["search:/cats"]
