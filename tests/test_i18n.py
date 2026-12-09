@@ -128,6 +128,11 @@ def test_catalog_keeps_placeholders(compiled_catalogs, domain, language):
         if plural_index == 0:
             # The singular form may omit the number placeholder.
             assert placeholders(translation) <= expected, (msgid, translation)
+        elif plural_index is not None:
+            # The catalog keeps only the singular msgid, which may omit the
+            # number: %1 is always valid in the other plural forms.
+            found = placeholders(translation)
+            assert found - {"%1"} == expected - {"%1"}, (msgid, translation)
         else:
             assert placeholders(translation) == expected, (msgid, translation)
 
