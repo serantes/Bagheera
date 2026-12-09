@@ -11,13 +11,15 @@ Classes:
 """
 import os
 import logging
+import queue
+import threading
 try:
     from watchdog.observers import Observer
     from watchdog.events import FileSystemEventHandler
     HAVE_WATCHDOG = True
 except ImportError:
     HAVE_WATCHDOG = False
-from PySide6.QtCore import QObject, Signal, QTimer
+from PySide6.QtCore import QObject, Signal, Slot, QTimer
 from .constants import IMAGE_EXTENSIONS
 from .utils import THREAD_STOP_WAIT_MS
 
@@ -43,6 +45,8 @@ class FileSystemWatcher(QObject):
     directory_moved = Signal(str, str)
     directory_modified = Signal(str)  # For changes that might not be specific files
     _directory_modified_from_handler = Signal(str)  # Internal, from handler thread
+    # Internal, from the jobs thread: undo the bookkeeping of a failed job.
+    _undo_requested = Signal(object)
 
     def __init__(self, parent=None):
         """
@@ -61,6 +65,21 @@ class FileSystemWatcher(QObject):
         self._watch_handles = {}
         self._recursive_watches = {}
         self._debounce_interval = 500  # milliseconds
+
+        # The observer's schedule() walks the whole tree of a recursive
+        # watch in the thread that calls it (inotify adds a watch for every
+        # folder), holding the observer's lock: seconds on a slow mount.
+        # Every call to the observer runs in this thread instead, in order.
+        # The bookkeeping above stays in the watcher's thread and is updated
+        # at once; a job that fails undoes its part (see _submit).
+        # _watch_handles is only used in the jobs thread.
+        self._jobs = queue.Queue()
+        self._jobs_thread = None
+        self._stopping = False
+        # path -> token of the last job that scheduled it, so the undo of an
+        # older failed job does not remove a watch requested again later.
+        self._pending = {}
+        self._undo_requested.connect(self._undo)
 
         if HAVE_WATCHDOG:
             self._observer = Observer()
@@ -133,7 +152,9 @@ class FileSystemWatcher(QObject):
 
         This method ensures that redundant watches are avoided by checking if
         the path is already covered by an existing watch or if it should
-        consolidate multiple sub-watches into a single parent watch.
+        consolidate multiple sub-watches into a single parent watch. The
+        observer applies the watch later, in the jobs thread; a failure is
+        reported with monitoring_error.
 
         Args:
             path (str): The directory path to monitor.
@@ -148,22 +169,11 @@ class FileSystemWatcher(QObject):
         # 1. Check if path is already covered by an existing watch (exact or parent)
         for watched in self._watched_directories:
             if abs_path == watched:
-                if self._recursive_watches.get(watched, True) == recursive:
+                previous = self._recursive_watches.get(watched, True)
+                if previous == recursive:
                     return
-                try:
-                    new_watch = self._observer.schedule(
-                        self._event_handler, watched, recursive=recursive)
-                    try:
-                        self._unschedule(watched)
-                    except Exception:
-                        self._observer.unschedule(new_watch)
-                        raise
-                    self._watch_handles[watched] = new_watch
-                    self._recursive_watches[watched] = recursive
-                except Exception as e:
-                    message = f"Error updating watchdog for {abs_path}: {e}"
-                    logger.exception(message)
-                    self.monitoring_error.emit(message)
+                self._recursive_watches[watched] = recursive
+                self._replace_mode(watched, recursive, previous)
                 return
             parent_prefix = watched if watched.endswith(os.sep) else watched + os.sep
             if abs_path.startswith(parent_prefix) and \
@@ -178,35 +188,151 @@ class FileSystemWatcher(QObject):
         covered_children = [w for w in self._watched_directories
                             if w.startswith(child_prefix)] if recursive else []
 
-        try:
-            if covered_children:
-                self._schedule(abs_path, True)
-                self._watched_directories.add(abs_path)
-                self._recursive_watches[abs_path] = True
-                for child in covered_children:
-                    self._unschedule(child)
-                    self._watched_directories.remove(child)
-                    self._recursive_watches.pop(child, None)
-                print(f"Consolidated monitoring at parent: {abs_path}")
-            else:
-                self._schedule(abs_path, recursive)
-                self._watched_directories.add(abs_path)
-                self._recursive_watches[abs_path] = recursive
-                print(f"Monitoring: {abs_path}")
-        except Exception as e:
-            message = f"Error scheduling watchdog for {abs_path}: {e}"
-            logger.exception(message)
-            self.monitoring_error.emit(message)
-            return
+        self._watched_directories.add(abs_path)
+        if covered_children:
+            self._recursive_watches[abs_path] = True
+            children = {child: self._recursive_watches.pop(child, True)
+                        for child in covered_children}
+            self._watched_directories.difference_update(children)
+            self._consolidate(abs_path, children)
+            print(f"Consolidated monitoring at parent: {abs_path}")
+        else:
+            self._recursive_watches[abs_path] = recursive
+            token = self._pending[abs_path] = object()
+            self._submit(
+                lambda: self._schedule(abs_path, recursive),
+                lambda: self._forget(abs_path, token),
+                f"Error scheduling watchdog for {abs_path}")
+            print(f"Monitoring: {abs_path}")
 
         if not old_monitoring_state and self._watched_directories:
             self.monitoring_status_changed.emit(True)
 
+    def _replace_mode(self, path, recursive, previous):
+        """Change the recursion of a watch; the old one stays if that fails."""
+        # The undo of an earlier job that scheduled the path no longer
+        # applies: this one watches it.
+        self._pending[path] = object()
+
+        def replace():
+            new_watch = self._observer.schedule(
+                self._event_handler, path, recursive=recursive)
+            try:
+                self._unschedule(path)
+            except Exception:
+                self._observer.unschedule(new_watch)
+                raise
+            self._watch_handles[path] = new_watch
+
+        def undo():
+            if self._recursive_watches.get(path) == recursive:
+                self._recursive_watches[path] = previous
+
+        self._submit(replace, undo, f"Error updating watchdog for {path}")
+
+    def _consolidate(self, path, children):
+        """Watch a folder recursively instead of the watches inside it.
+
+        Args:
+            path (str): The folder.
+            children (dict[str, bool]): The watches it replaces, with their
+                recursion; they stay if the folder cannot be watched.
+        """
+        token = self._pending[path] = object()
+
+        def consolidate():
+            self._schedule(path, True)
+            for child in children:
+                try:
+                    self._unschedule(child)
+                except Exception:
+                    logger.exception("Error unscheduling watchdog for %s", child)
+
+        def undo():
+            if self._forget(path, token):
+                for child, child_recursive in children.items():
+                    self._watched_directories.add(child)
+                    self._recursive_watches[child] = child_recursive
+
+        self._submit(consolidate, undo, f"Error scheduling watchdog for {path}")
+
+    def _forget(self, path, token):
+        """Undo the bookkeeping of a watch the observer could not apply.
+
+        Args:
+            path (str): The watched folder.
+            token (object): The token of the failed job.
+
+        Returns:
+            bool: False when the folder was requested again meanwhile.
+        """
+        if self._pending.get(path) is not token:
+            return False
+        del self._pending[path]
+        was_monitoring = bool(self._watched_directories)
+        self._watched_directories.discard(path)
+        self._recursive_watches.pop(path, None)
+        if was_monitoring and not self._watched_directories:
+            self.monitoring_status_changed.emit(False)
+        return True
+
+    def _submit(self, job, undo, error):
+        """Run a call to the observer in the jobs thread.
+
+        Args:
+            job (callable): Calls the observer; runs in the jobs thread.
+            undo (callable | None): Undoes the bookkeeping of the job when
+                it fails; runs in the watcher's thread.
+            error (str): Start of the error message.
+        """
+        if self._stopping:
+            return
+        if self._jobs_thread is None:
+            self._jobs_thread = threading.Thread(
+                target=self._run_jobs, name="FileSystemWatcherJobs",
+                daemon=True)
+            self._jobs_thread.start()
+        self._jobs.put((job, undo, error))
+
+    def _run_jobs(self):
+        while True:
+            item = self._jobs.get()
+            try:
+                if item is None:
+                    return
+                job, undo, error = item
+                if self._stopping:
+                    continue
+                try:
+                    job()
+                except Exception as e:
+                    message = f"{error}: {e}"
+                    logger.exception(message)
+                    self.monitoring_error.emit(message)
+                    if undo is not None:
+                        self._undo_requested.emit(undo)
+            finally:
+                self._jobs.task_done()
+
+    @Slot(object)
+    def _undo(self, undo):
+        undo()
+
+    def wait_for_jobs(self):
+        """Wait until the observer has applied the requested watches.
+
+        The undo of a failed job still needs the watcher's event loop.
+        """
+        if self._jobs_thread is not None:
+            self._jobs.join()
+
     def _schedule(self, path, recursive):
+        """Watch a folder. Runs in the jobs thread."""
         self._watch_handles[path] = self._observer.schedule(
             self._event_handler, path, recursive=recursive)
 
     def _unschedule(self, path):
+        """Stop watching a folder. Runs in the jobs thread."""
         watch = self._watch_handles.get(path)
         if watch is not None:
             try:
@@ -227,7 +353,9 @@ class FileSystemWatcher(QObject):
         abs_path = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
         if abs_path in self._watched_directories:
             old_monitoring_state = bool(self._watched_directories)
-            self._unschedule(abs_path)
+            self._pending.pop(abs_path, None)
+            self._submit(lambda: self._unschedule(abs_path), None,
+                         f"Error unscheduling watchdog for {abs_path}")
             self._watched_directories.remove(abs_path)
             self._recursive_watches.pop(abs_path, None)
             print(f"Stopped monitoring: {abs_path}")
@@ -239,9 +367,13 @@ class FileSystemWatcher(QObject):
         if not HAVE_WATCHDOG or not self._observer:
             return
 
+        def clear():
+            self._observer.unschedule_all()
+            self._watch_handles.clear()
+
         old_monitoring_state = bool(self._watched_directories)
-        self._observer.unschedule_all()
-        self._watch_handles.clear()
+        self._submit(clear, None, "Error clearing the watchdog watches")
+        self._pending.clear()
         self._watched_directories.clear()
         self._recursive_watches.clear()
         print("Cleared all monitored paths.")
@@ -252,11 +384,22 @@ class FileSystemWatcher(QObject):
         """
         Stops the file system observer and cleans up active timers.
         """
-        if HAVE_WATCHDOG and self._observer:
+        # The pending jobs are dropped. A job still walking a lost mount
+        # holds the observer's lock, which stopping the observer needs too:
+        # both are left behind then. watchdog's threads and the jobs thread
+        # are daemon threads that do not use the application's databases.
+        self._stopping = True
+        jobs_done = True
+        if self._jobs_thread is not None:
+            self._jobs.put(None)
+            self._jobs_thread.join(THREAD_STOP_WAIT_MS / 1000)
+            jobs_done = not self._jobs_thread.is_alive()
+            if not jobs_done:
+                logger.warning("The file system watches were still being "
+                               "applied; the observer is left running")
+        if HAVE_WATCHDOG and self._observer and jobs_done:
             self._observer.stop()
-            # watchdog's threads are daemon threads that do not use the
-            # application's databases: do not wait long for an emitter
-            # blocked on a lost mount.
+            # Do not wait long for an emitter blocked on a lost mount either.
             self._observer.join(THREAD_STOP_WAIT_MS / 1000)
             if self._observer.is_alive():
                 logger.warning("The file system observer did not stop in time")

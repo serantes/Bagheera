@@ -268,7 +268,8 @@ Bagheera Tags no tiene opciones propias:
 * **Etiquetas de TODAS LAS ETIQUETAS**: las expresiones regulares de
   etiquetas visibles del ámbito de biblioteca activo de Bagheera Image Viewer.
 * **Ventana**: su tamaño y posición, y la carpeta de **Añadir archivos…**, se
-  guardan en `~/.config/iserantes/bagheeratags/bagheeratagsrc`.
+  guardan en `~/.config/iserantes/bagheeratags/bagheeratagsrc`, o en
+  `bagheeratagsrc` dentro de la carpeta de `--config-dir` si se indica.
 
 ---
 

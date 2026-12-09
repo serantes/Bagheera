@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget)
 
 from bagheeraview.core.widgets import TagEditWidget
+from bagheeraview.paths import CONFIG_DIR_ENV, config_dir
 
 from .filelist import (
     CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, read_tags)
@@ -31,7 +32,14 @@ REFRESH_DELAY_MS = 150
 
 
 def settings_path() -> str:
-    """Return the file where the window keeps its size and last folder."""
+    """Return the file where the window keeps its size and last folder.
+
+    With ``--config-dir`` (or ``BAGHEERA_CONFIG_DIR``) it is in that folder,
+    so each Bagheera configuration keeps its own; otherwise in the folder
+    of Bagheera Tags.
+    """
+    if os.environ.get(CONFIG_DIR_ENV, "").strip():
+        return os.path.join(config_dir(), f"{PROG_ID}rc")
     config_home = (os.environ.get("XDG_CONFIG_HOME")
                    or os.path.expanduser("~/.config"))
     return os.path.join(config_home, "iserantes", PROG_ID, f"{PROG_ID}rc")

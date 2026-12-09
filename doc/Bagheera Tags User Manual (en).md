@@ -251,7 +251,8 @@ Bagheera Tags has no settings of its own:
 * **Tags of ALL TAGS**: the visible tag regular expressions of the active
   library scope of Bagheera Image Viewer.
 * **Window**: its size and position, and the folder of **Add Files…**, are
-  kept in `~/.config/iserantes/bagheeratags/bagheeratagsrc`.
+  kept in `~/.config/iserantes/bagheeratags/bagheeratagsrc`, or in
+  `bagheeratagsrc` in the folder of `--config-dir` when it is given.
 
 ---
 

@@ -84,6 +84,30 @@ def test_view_search_does_not_check_each_result_on_disk(monkeypatch, tmp_path):
     assert scanner.all_files == [missing]
 
 
+def test_view_search_keeps_the_spaces_around_a_file_name(monkeypatch, tmp_path):
+    paths = [str(tmp_path / " leading.jpg"), str(tmp_path / "trailing.jpg ")]
+
+    class Searcher:
+        def __init__(self, alias_index=None):
+            pass
+
+        def search(self, query_text, main_options, other_options):
+            for path in paths:
+                yield {"path": path}
+
+    monkeypatch.setitem(imagescanner.APP_CONFIG, "search_engine", "Bagheera")
+    monkeypatch.setattr(imagescanner, "HAVE_BAGHEERASEARCH_LIB", True)
+    monkeypatch.setattr(imagescanner, "BagheeraSearcher", Searcher)
+    monkeypatch.setattr(imagescanner, "stored_alias_index", lambda: None)
+    scanner = SimpleNamespace(
+        _parse_query=lambda query: ImageScanner._parse_query(None, query),
+        _is_running=True, _seen_files=set(), all_files=[],
+        _update_viewers=lambda: None,
+    )
+    ImageScanner._search(scanner, "main")
+    assert scanner.all_files == paths
+
+
 @pytest.mark.parametrize("text", [
     "main --having rating=5", "main --subquery test", "main -r test",
     "main --limit nope", "main --month 5", "main HAVING 'unclosed",

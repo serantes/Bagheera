@@ -1549,13 +1549,18 @@ class ThumbnailCache(QObject):
         """Enforces cache size limit and reacts to system memory pressure.
         Must be called with a write lock held."""
 
-        # 1. Enforce internal limits using tiered strategy
+        # 1. Enforce internal limits. Only evicting a whole path lowers the
+        # number of paths; dropping the large tiers of the oldest paths first
+        # (see _evict_tiered) is for the memory limit. Dropping tiers for the
+        # number of paths emptied up to 100 paths before evicting one.
         if len(self._thumbnail_cache) >= CACHE_MAX_SIZE or \
                 self._cache_bytes_size > CACHE_MAX_RAM_BYTES:
             self._promote_recent_hits()
-        while len(self._thumbnail_cache) > 0 and (
-                len(self._thumbnail_cache) >= CACHE_MAX_SIZE or
-                self._cache_bytes_size > CACHE_MAX_RAM_BYTES):
+        while self._thumbnail_cache and \
+                len(self._thumbnail_cache) >= CACHE_MAX_SIZE:
+            self._evict_oldest_path_entirely()
+        while self._thumbnail_cache and \
+                self._cache_bytes_size > CACHE_MAX_RAM_BYTES:
             self._evict_tiered()
 
         # Check system-wide memory pressure (Low RAM fallback). Reading
@@ -1622,6 +1627,8 @@ class ThumbnailCache(QObject):
                     img, _ = sizes.pop(tier)
                     if img:
                         self._cache_bytes_size -= img.sizeInBytes()
+                    if not sizes:
+                        self._forget_path(path)
                     return
                 count += 1
                 if count >= check_limit:
@@ -1631,11 +1638,16 @@ class ThumbnailCache(QObject):
 
     def _prune_tier(self, tier):
         """Removes all thumbnails of a specific tier from cache to free RAM quickly."""
+        emptied = []
         for path, sizes in self._thumbnail_cache.items():
             if tier in sizes:
                 img, _ = sizes.pop(tier)
                 if img:
                     self._cache_bytes_size -= img.sizeInBytes()
+                if not sizes:
+                    emptied.append(path)
+        for path in emptied:
+            self._forget_path(path)
 
     def _evict_oldest_path_entirely(self):
         """Removes the oldest cache entry completely. Must be called with write lock."""
@@ -1645,6 +1657,19 @@ class ThumbnailCache(QObject):
             if img:
                 self._cache_bytes_size -= img.sizeInBytes()
         self._path_to_inode.pop(oldest_path, None)
+
+    def _forget_path(self, path):
+        """Remove a path left without thumbnails from the memory cache.
+
+        An empty entry would still count against CACHE_MAX_SIZE. Must be
+        called with the write lock held; a loop over the cache must stop
+        right after it.
+
+        Args:
+            path (str): The path.
+        """
+        self._thumbnail_cache.pop(path, None)
+        self._path_to_inode.pop(path, None)
 
     # ------------------------------------------------------------------
     # Maintenance: entries of files and folders that no longer exist.
@@ -3480,8 +3505,9 @@ class ImageScanner(QThread):
                     # No check that the file exists: a stat per result
                     # took long on slow mounts, and could block the search
                     # on a disconnected one. The scanner opens each file
-                    # anyway, and skips the ones that are gone.
-                    p = item["path"].strip()
+                    # anyway, and skips the ones that are gone. The path is
+                    # used as is: a name can start or end with a space.
+                    p = item["path"]
                     if p and p not in self._seen_files:
                         self.all_files.append(p)
                         self._seen_files.add(p)

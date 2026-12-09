@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from bagheeraview.core import widgets
 from bagheeraview.core.constants import XATTR_NAME
 from bagheeraview.core.metadatamanager import XattrManager
+from bagheeraview.paths import CONFIG_DIR_ENV
 from bagheeratags.gui import app as tags_app
 from bagheeratags.gui.filelist import (
     CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, normalize_path,
@@ -101,6 +102,18 @@ def test_missing_and_repeated_files_are_separated(files):
         [files["b.jpg"], "/does/not/exist.jpg", "file://" + files["b.jpg"], files["A.jpg"]])
     assert existing == [files["b.jpg"], files["A.jpg"]]
     assert missing == ["/does/not/exist.jpg"]
+
+
+def test_window_settings_follow_the_config_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path / "profile"))
+    assert tags_app.settings_path() == str(tmp_path / "profile" / "bagheeratagsrc")
+
+
+def test_window_settings_without_config_dir(tmp_path, monkeypatch):
+    monkeypatch.delenv(CONFIG_DIR_ENV, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert tags_app.settings_path() == str(
+        tmp_path / "iserantes" / "bagheeratags" / "bagheeratagsrc")
 
 
 # --- File list ---

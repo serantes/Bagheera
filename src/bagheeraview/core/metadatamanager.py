@@ -11,7 +11,6 @@ import errno
 import os
 import re
 import shutil
-import sys
 import tempfile
 import threading
 import time
@@ -171,6 +170,8 @@ def is_baloo_available() -> bool:
 
 _BALOO_CHECK_TTL = 30.0  # seconds
 _baloo_check = [None, 0.0]  # [available, checked_at]
+# Whether notify_baloo already warned that Baloo is not available.
+_baloo_warned = [False]
 
 
 def _baloo_available_cached() -> bool:
@@ -190,7 +191,8 @@ def notify_baloo(path: str) -> None:
     """
     Notifies the Baloo file indexer about a file change using DBus.
 
-    Prints a warning message if the 'org.kde.baloo' service does not exist.
+    Logs a warning if the 'org.kde.baloo' service does not exist: once,
+    not for every file of a bulk edit, until the service is back.
 
     Args:
         path (str): The absolute path of the file that was modified.
@@ -200,12 +202,12 @@ def notify_baloo(path: str) -> None:
 
     # Check if Baloo is registered on the bus before pushing the message
     if not _baloo_available_cached():
-        print(
-            "Warning: Cannot notify Baloo. 'org.kde.baloo' service "
-            "is not available on DBus.",
-            file=sys.stderr
-        )
+        if not _baloo_warned[0]:
+            _baloo_warned[0] = True
+            logger.warning("Cannot notify Baloo: the 'org.kde.baloo' "
+                           "service is not available on D-Bus.")
         return
+    _baloo_warned[0] = False
 
     # Use QDBusMessage directly for robust calling
     msg = QDBusMessage.createMethodCall(

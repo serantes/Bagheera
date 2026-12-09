@@ -112,3 +112,87 @@ def test_reading_a_thumbnail_keeps_it_in_memory(cache_path, monkeypatch):
                                                 "/x/d.jpg"]
     finally:
         cache.lmdb_close()
+
+
+def _image(side):
+    from PySide6.QtGui import QImage
+    image = QImage(side, side, QImage.Format_RGB32)
+    image.fill(0)
+    return image
+
+
+def _assert_consistent(cache):
+    """Every path has thumbnails, and the byte count matches them."""
+    assert all(cache._thumbnail_cache.values())
+    assert set(cache._path_to_inode) == set(cache._thumbnail_cache)
+    assert cache._cache_bytes_size == sum(
+        image.sizeInBytes() for sizes in cache._thumbnail_cache.values()
+        for image, _mtime in sizes.values())
+
+
+def test_a_full_cache_evicts_one_path_for_a_new_one(cache_path, monkeypatch):
+    """Paths with only large tiers: the oldest one goes, the rest stay."""
+    monkeypatch.setattr(imagescanner, "CACHE_MAX_SIZE", 5)
+    cache = imagescanner.ThumbnailCache()
+    try:
+        for inode in range(1, 7):
+            cache.set_thumbnail(f"/x/{inode}.jpg", _image(16), 10.0, 256,
+                                inode=inode, device_id=1)
+
+        assert list(cache._thumbnail_cache) == [
+            f"/x/{inode}.jpg" for inode in range(2, 7)]
+        _assert_consistent(cache)
+    finally:
+        cache.lmdb_close()
+
+
+def test_the_memory_limit_drops_large_tiers_and_emptied_paths(
+        cache_path, monkeypatch):
+    small, large = _image(8), _image(16)
+    # Room for two paths with both tiers.
+    monkeypatch.setattr(imagescanner, "CACHE_MAX_RAM_BYTES",
+                        2 * (small.sizeInBytes() + large.sizeInBytes()))
+    cache = imagescanner.ThumbnailCache()
+    try:
+        cache.set_thumbnail("/x/a.jpg", large, 10.0, 256, inode=1, device_id=1)
+        for inode, name in ((2, "b"), (3, "c")):
+            cache.set_thumbnail(f"/x/{name}.jpg", small, 10.0, 128,
+                                inode=inode, device_id=1)
+            cache.set_thumbnail(f"/x/{name}.jpg", large, 10.0, 256,
+                                inode=inode, device_id=1)
+
+        # Over the limit: the oldest large thumbnail goes, and a.jpg, left
+        # without thumbnails, goes with it.
+        cache.set_thumbnail("/x/d.jpg", small, 10.0, 128, inode=4, device_id=1)
+        assert list(cache._thumbnail_cache) == [
+            "/x/b.jpg", "/x/c.jpg", "/x/d.jpg"]
+        assert set(cache._thumbnail_cache["/x/b.jpg"]) == {128, 256}
+        _assert_consistent(cache)
+
+        # Over it again: b.jpg loses its large thumbnail and keeps the small.
+        cache.set_thumbnail("/x/e.jpg", small, 10.0, 128, inode=5, device_id=1)
+        assert list(cache._thumbnail_cache) == [
+            "/x/b.jpg", "/x/c.jpg", "/x/d.jpg", "/x/e.jpg"]
+        assert set(cache._thumbnail_cache["/x/b.jpg"]) == {128}
+        _assert_consistent(cache)
+    finally:
+        cache.lmdb_close()
+
+
+def test_pruning_a_tier_under_memory_pressure_drops_emptied_paths(cache_path):
+    cache = imagescanner.ThumbnailCache()
+    try:
+        cache.set_thumbnail("/x/a.jpg", _image(16), 10.0, 256,
+                            inode=1, device_id=1)
+        cache.set_thumbnail("/x/b.jpg", _image(8), 10.0, 128,
+                            inode=2, device_id=1)
+        cache.set_thumbnail("/x/b.jpg", _image(16), 10.0, 256,
+                            inode=2, device_id=1)
+
+        with cache._write_lock():
+            cache._prune_tier(256)
+
+        assert list(cache._thumbnail_cache) == ["/x/b.jpg"]
+        _assert_consistent(cache)
+    finally:
+        cache.lmdb_close()
