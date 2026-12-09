@@ -34,6 +34,10 @@ Unreleased
 - Galician manual of the viewer and Spanish and Galician manuals of
   Bagheera Search. The Spanish manual of the viewer is now named with the
   "(español)" suffix.
+- Manuals of Bagheera Tags in English, Spanish and Galician, with
+  screenshots.
+- Galician translation: "ficheiros" instead of "arquivos" in the menus and
+  messages of the viewer that still used it.
 
 Version 1.4.2
 =============

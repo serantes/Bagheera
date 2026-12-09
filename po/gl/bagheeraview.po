@@ -669,12 +669,12 @@ msgstr "Detectar na procura actual ignorando a caché"
 #: src/bagheeraview/core/app.py:3360
 msgctxt "@action:inmenu"
 msgid "All files detection"
-msgstr "Detectar en todos os arquivos"
+msgstr "Detectar en todos os ficheiros"
 
 #: src/bagheeraview/core/app.py:3364
 msgctxt "@action:inmenu"
 msgid "All files detection ignoring cache"
-msgstr "Detectar en todos os arquivos ignorando a caché"
+msgstr "Detectar en todos os ficheiros ignorando a caché"
 
 #: src/bagheeraview/core/app.py:3371
 msgctxt "@action:inmenu"
@@ -5109,7 +5109,7 @@ msgstr "Eliminar etiqueta dos accesos rápidos"
 #: src/bagheeraview/core/widgets.py:384
 msgctxt "@action:inmenu"
 msgid "Rename tag in all files"
-msgstr "Renomear etiqueta en todos os arquivos"
+msgstr "Renomear etiqueta en todos os ficheiros"
 
 #: src/bagheeraview/core/widgets.py:387
 msgctxt "@action:inmenu"
@@ -5119,7 +5119,7 @@ msgstr "Renomear etiqueta só nos ficheiros seleccionados"
 #: src/bagheeraview/core/widgets.py:388
 msgctxt "@action:inmenu"
 msgid "Rename tag in viewed files only"
-msgstr "Renomear etiqueta só nos arquivos visibles"
+msgstr "Renomear etiqueta só nos ficheiros visibles"
 
 #: src/bagheeraview/core/widgets.py:392
 msgctxt "@action:inmenu"
@@ -5210,7 +5210,7 @@ msgid ""
 "person recognition. Continue?"
 msgstr ""
 "Este cambio parcial actualizará %1 rexistro(s) de recoñecemento de persoas "
-"de '%2' a '%3'. Tamén afectará a rexistros fóra dos arquivos seleccionados e "
+"de '%2' a '%3'. Tamén afectará a rexistros fóra dos ficheiros seleccionados e "
 "pode afectar ao recoñecemento de persoas. Continuar?"
 
 #: src/bagheeraview/core/widgets.py:888
