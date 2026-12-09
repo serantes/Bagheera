@@ -2891,22 +2891,56 @@ class MainWindow(QMainWindow):
             self.scanner.set_paused(False)
 
     def _viewport_thumbnail_paths(self):
-        """Return thumbnail paths intersecting the actual viewport."""
-        viewport = self.thumbnail_view.viewport()
+        """Return thumbnail paths intersecting the actual viewport.
+
+        The view lays its rows out in order (IconMode with a static
+        movement, in the flat and the grouped views), so the visible rows
+        are consecutive: only the first one is searched with indexAt, whose
+        cost grows with the number of rows, and the following ones are
+        walked until one starts below the viewport. Sampling the viewport
+        every 32 px took about 1,300 indexAt calls, 1.9 s with 10,000 rows.
+        """
+        view = self.thumbnail_view
+        viewport = view.viewport()
         width, height = viewport.width(), viewport.height()
         if not viewport.isVisible() or width <= 0 or height <= 0:
             return []
-        xs = list(range(0, width, 32)) + [width - 1]
-        ys = list(range(0, height, 32)) + [height - 1]
-        visible = {}
-        for y in ys:
-            for x in xs:
-                index = self.thumbnail_view.indexAt(QPoint(x, y))
-                if index.isValid() and index.data(ITEM_TYPE_ROLE) == "thumbnail":
-                    path = index.data(PATH_ROLE)
-                    if path:
-                        visible[index.row()] = path
-        return [visible[row] for row in sorted(visible)]
+        model = view.model()
+        if model is None:
+            return []
+        area = viewport.rect()
+
+        # The first point that hits a row, line by line from the top: the
+        # top edge may fall in the spacing between rows.
+        first = QModelIndex()
+        for y in list(range(0, height, 16)) + [height - 1]:
+            for x in list(range(0, width, 32)) + [width - 1]:
+                first = view.indexAt(QPoint(x, y))
+                if first.isValid():
+                    break
+            if first.isValid():
+                break
+        if not first.isValid():
+            return []
+
+        # Rows of the same line to its left that the points missed.
+        start = first.row()
+        while start > 0 and \
+                view.visualRect(model.index(start - 1, 0)).intersects(area):
+            start -= 1
+
+        paths = []
+        for row in range(start, model.rowCount()):
+            index = model.index(row, 0)
+            rect = view.visualRect(index)
+            if rect.top() > area.bottom():
+                break
+            if rect.intersects(area) and \
+                    index.data(ITEM_TYPE_ROLE) == "thumbnail":
+                path = index.data(PATH_ROLE)
+                if path:
+                    paths.append(path)
+        return paths
 
     def _prioritize_visible_thumbnails(self):
         generator = self.thumbnail_generator
