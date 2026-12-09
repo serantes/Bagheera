@@ -40,7 +40,7 @@ entre subconsultas. Por ejemplo:
 Una `SUBQUERY` vacía busca el contenido de las carpetas seleccionadas; un
 `HAVING` vacío se ignora. Con subconsultas, `--type`, `--year`, `--month` y
 `--day` filtran solo los elementos encontrados dentro de esas carpetas.
-Consulta el [manual de Bagheera Search](Bagheera%20Search%20User%20Manual.md)
+Consulta el [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20%28español%29.md)
 para conocer la sintaxis completa y la precedencia de los operadores. Estas
 cláusulas requieren el motor Bagheera; el motor Baloo externo utiliza su propia
 sintaxis de búsqueda. La vista ordena los resultados por su cuenta, así que
@@ -84,7 +84,7 @@ muestran, sin comillas adicionales:
   `(a OR b) AND c`), mientras que `HAVING` da prioridad a `AND`. Escribe
   paréntesis cuando los mezcles.
 
-El [manual de Bagheera Search](Bagheera%20Search%20User%20Manual.md#10-baloo-limitations-and-how-to-overcome-them)
+El [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20%28español%29.md#10-limitaciones-de-baloo-y-cómo-superarlas)
 explica cada limitación de Baloo con más ejemplos.
 
 ### 2.2. Cuadrícula de miniaturas
