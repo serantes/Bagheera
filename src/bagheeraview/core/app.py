@@ -3130,14 +3130,16 @@ class MainWindow(QMainWindow):
         missing_paths = [
             str(v_data.get("path") or "") for v_data in viewers_data
             if not _layout_viewer_exists(v_data)]
+        if viewers_data and len(missing_paths) == len(viewers_data):
+            # No image is left: show the thumbnails with the last search.
+            QTimer.singleShot(
+                0, lambda missing=missing_paths:
+                self._open_last_search_after_layout(missing))
+            return
         if missing_paths:
             QTimer.singleShot(
                 0, lambda missing=missing_paths:
                 self._warn_missing_layout_files(missing))
-        if viewers_data and len(missing_paths) == len(viewers_data):
-            # No image is left: show the thumbnails with the last search.
-            QTimer.singleShot(0, self._open_last_search_after_layout)
-            return
 
         mw_data = data.get("main_window", {})
         if self.is_wayland:
@@ -3260,8 +3262,12 @@ class MainWindow(QMainWindow):
                    "These %1 files of the layout were not found:\n%2",
                    len(missing_paths), "\n".join(missing_paths)))
 
-    def _open_last_search_after_layout(self):
-        """Shows the thumbnails with the last search that is not a layout."""
+    def _open_last_search_after_layout(self, missing_paths):
+        """Shows the thumbnails with the last search that is not a layout.
+
+        The missing images are listed afterwards, so the warning stays
+        above the thumbnails window.
+        """
         self.show()
         self.activateWindow()
         last_term = next(
@@ -3272,6 +3278,7 @@ class MainWindow(QMainWindow):
         else:
             self.progress_bar.hide()
             self.status_lbl.setText(i18nc("@label", "Ready"))
+        self._warn_missing_layout_files(missing_paths)
 
     def _apply_kwin_layout(self, windows):
         """Applies the restored window geometries through KWin on Wayland."""
