@@ -406,8 +406,12 @@ def test_restore_layout_without_files_opens_last_search(tmp_path, monkeypatch):
     main.process_term = lambda term, **kwargs: main.terms.append(term)
     main.shown = []
     main.show = lambda: main.shown.append(True)
+    # The warning comes after the search, so it stays above the window.
+    main._warn_missing_layout_files = (
+        lambda missing: main.warnings.append((list(main.terms), missing)))
     main._open_last_search_after_layout = (
-        lambda: app_module.MainWindow._open_last_search_after_layout(main))
+        lambda missing: app_module.MainWindow._open_last_search_after_layout(
+            main, missing))
 
     app_module.MainWindow.restore_layout(main, str(layout_path))
     for callback in timers:
@@ -415,6 +419,6 @@ def test_restore_layout_without_files_opens_last_search(tmp_path, monkeypatch):
 
     assert main.viewers == []
     assert main.scans == []
-    assert main.warnings == [missing]
+    assert main.warnings == [(["search:/cats"], missing)]
     assert main.shown == [True]
     assert main.terms == ["search:/cats"]
