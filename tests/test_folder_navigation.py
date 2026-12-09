@@ -6,9 +6,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QApplication
 
+from bagheeraview.core import app as app_module
 from bagheeraview.core.app import MainWindow, ThumbnailSortFilterProxyModel
 from bagheeraview.core.constants import (
-    APP_CONFIG, ITEM_TYPE_ROLE, MTIME_ROLE, PATH_ROLE,
+    APP_CONFIG, DATE_SORT_ROLE, ITEM_TYPE_ROLE, MTIME_ROLE, NAME_SORT_ROLE,
+    PATH_ROLE,
 )
 from bagheeraview.core.imagescanner import ImageScanner
 
@@ -153,57 +155,96 @@ def test_directories_ignore_filters_in_flat_and_are_hidden_when_grouped(app):
     assert proxy.rowCount() == 0
 
 
+def _append_sorted_item(model, item_type, path, name, mtime, descending):
+    """Append a row with the sort keys the main window gives it."""
+    item = QStandardItem(name)
+    item.setData(item_type, ITEM_TYPE_ROLE)
+    item.setData(path, PATH_ROLE)
+    item.setData(mtime, MTIME_ROLE)
+    if item_type == "thumbnail":
+        app_module._set_sort_keys(item, name, mtime)
+    else:
+        app_module._set_navigation_sort_keys(
+            item, item_type, name, mtime, descending)
+    model.appendRow(item)
+
+
+@pytest.mark.parametrize("sort_order", [Qt.AscendingOrder, Qt.DescendingOrder])
 @pytest.mark.parametrize(
-    ("sort_order", "expected_directories"),
+    ("sort_role", "directories", "images"),
     [
-        (Qt.AscendingOrder, ["/photos/a", "/photos/z"]),
-        (Qt.DescendingOrder, ["/photos/z", "/photos/a"]),
+        # By name the folder "a" comes before "z" and "a.jpg" before
+        # "B.jpg" (case is ignored); by date it is the other way round.
+        (NAME_SORT_ROLE, ["/photos/a", "/photos/z"],
+         ["/photos/a.jpg", "/photos/B.jpg"]),
+        (DATE_SORT_ROLE, ["/photos/z", "/photos/a"],
+         ["/photos/B.jpg", "/photos/a.jpg"]),
     ],
 )
-def test_navigation_rows_keep_parent_and_directories_before_images(
-        app, sort_order, expected_directories):
+def test_navigation_rows_stay_before_images_in_both_orders(
+        app, sort_order, sort_role, directories, images):
+    descending = sort_order == Qt.DescendingOrder
     source = QStandardItemModel()
-    _append_item(source, "thumbnail", "/photos/image.jpg", "image.jpg", 5)
-    _append_item(source, "directory", "/photos/z", "z", 20)
-    _append_item(source, "parent_directory", "/", "..", 0)
-    _append_item(source, "directory", "/photos/a", "a", 10)
+    _append_sorted_item(source, "thumbnail", "/photos/a.jpg", "a.jpg", 30,
+                        descending)
+    _append_sorted_item(source, "directory", "/photos/z", "z", 10, descending)
+    _append_sorted_item(source, "parent_directory", "/", "..", 0, descending)
+    _append_sorted_item(source, "thumbnail", "/photos/B.jpg", "B.jpg", 5,
+                        descending)
+    _append_sorted_item(source, "directory", "/photos/a", "a", 20, descending)
 
     proxy = ThumbnailSortFilterProxyModel()
     proxy.setSourceModel(source)
-    proxy.setSortRole(MTIME_ROLE)
+    proxy.setSortRole(sort_role)
     proxy.sort(0, sort_order)
 
     rows = [proxy.index(row, 0) for row in range(proxy.rowCount())]
     assert [index.data(ITEM_TYPE_ROLE) for index in rows] == [
-        "parent_directory", "directory", "directory", "thumbnail"]
-    assert [index.data(PATH_ROLE) for index in rows[1:3]] == \
-        expected_directories
+        "parent_directory", "directory", "directory", "thumbnail",
+        "thumbnail"]
+    if descending:
+        directories, images = directories[::-1], images[::-1]
+    assert [index.data(PATH_ROLE) for index in rows[1:3]] == directories
+    assert [index.data(PATH_ROLE) for index in rows[3:]] == images
 
 
-@pytest.mark.parametrize(
-    ("sort_order", "expected_directories"),
-    [
-        (Qt.AscendingOrder, ["/photos/a", "/photos/z"]),
-        (Qt.DescendingOrder, ["/photos/z", "/photos/a"]),
-    ],
-)
-def test_name_sorting_keeps_navigation_rows_before_images(
-        app, sort_order, expected_directories):
-    source = QStandardItemModel()
-    _append_item(source, "thumbnail", "/photos/image.jpg", "0-image.jpg")
-    _append_item(source, "directory", "/photos/z", "z")
-    _append_item(source, "parent_directory", "/", "..")
-    _append_item(source, "directory", "/photos/a", "a")
+def test_proxy_sorts_without_a_python_less_than():
+    # Qt calls lessThan for every comparison: in Python it took 2.7 s to
+    # sort 10,000 rows, and filtering sorts again.
+    assert "lessThan" not in ThumbnailSortFilterProxyModel.__dict__
+
+
+@pytest.mark.parametrize("mode", ["name_asc", "name_desc", "date_asc",
+                                  "date_desc"])
+def test_navigation_items_take_the_keys_of_the_current_order(
+        tmp_path, app, mode):
+    child = tmp_path / "child"
+    child.mkdir()
+    window = SimpleNamespace(
+        thumbnail_model=QStandardItemModel(),
+        sort_combo=SimpleNamespace(currentData=lambda: mode),
+        _directory_navigation_root=str(tmp_path),
+        _directory_navigation_paths=[str(child)],
+    )
+    MainWindow._insert_navigation_items(window)
+    # An image that a plain sort would put first: older than the folders
+    # in ascending order, newer in descending order ("0.jpg" also sorts
+    # between ".." and "child" by name).
+    image_mtime = 1e10 if mode.endswith("_desc") else 0
+    _append_sorted_item(window.thumbnail_model, "thumbnail",
+                        str(tmp_path / "0.jpg"), "0.jpg", image_mtime,
+                        mode.endswith("_desc"))
 
     proxy = ThumbnailSortFilterProxyModel()
-    proxy.setSourceModel(source)
-    proxy.sort(0, sort_order)
+    proxy.setSourceModel(window.thumbnail_model)
+    proxy.setSortRole(NAME_SORT_ROLE if mode.startswith("name")
+                      else DATE_SORT_ROLE)
+    proxy.sort(0, Qt.DescendingOrder if mode.endswith("_desc")
+               else Qt.AscendingOrder)
 
-    rows = [proxy.index(row, 0) for row in range(proxy.rowCount())]
-    assert [index.data(ITEM_TYPE_ROLE) for index in rows] == [
-        "parent_directory", "directory", "directory", "thumbnail"]
-    assert [index.data(PATH_ROLE) for index in rows[1:3]] == \
-        expected_directories
+    assert [proxy.index(row, 0).data(ITEM_TYPE_ROLE)
+            for row in range(proxy.rowCount())] == [
+                "parent_directory", "directory", "thumbnail"]
 
 
 def test_navigation_items_add_parent_even_without_children(tmp_path, app):

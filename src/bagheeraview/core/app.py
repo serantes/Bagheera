@@ -22,6 +22,7 @@ import subprocess
 import json
 import glob
 import logging
+import math
 import shutil
 import tempfile
 import time
@@ -80,7 +81,8 @@ from .constants import (
     save_app_config, set_session_value, clear_session_value,
     PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
-    GROUP_NAME_ROLE, GPS_STATUS_ROLE, deepest_region_tags, get_region_roots
+    GROUP_NAME_ROLE, GPS_STATUS_ROLE, NAME_SORT_ROLE, DATE_SORT_ROLE,
+    deepest_region_tags, get_region_roots
 )
 from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
@@ -413,6 +415,65 @@ def _model_index(ref):
     if isinstance(ref, QPersistentModelIndex):
         return QModelIndex(ref)
     return ref.index()
+
+
+# Navigation rows ("..", then the subfolders) come before the images in both
+# sort orders. File names never contain NUL, so a name key starting with it
+# sorts before every file name; QString compares UTF-16 code units, and
+# U+FFFF is the largest one. Folder dates are moved far beyond any file's.
+_NAVIGATION_NAME_FIRST = "\x00"
+_NAVIGATION_NAME_LAST = "￿￿"
+_NAVIGATION_DATE_OFFSET = 1e15
+
+
+def _set_sort_keys(item, name, mtime):
+    """Store the keys the flat view sorts a thumbnail row by.
+
+    The proxy compares them in C++ (see NAME_SORT_ROLE): a lessThan written
+    in Python took 2.7 s to sort 10,000 rows, on every filter change too.
+
+    Args:
+        item (QStandardItem): The thumbnail row.
+        name (str): The file name shown.
+        mtime (float | None): The modification time; None sorts as 0.
+    """
+    item.setData(name.lower(), NAME_SORT_ROLE)
+    item.setData(float(mtime or 0), DATE_SORT_ROLE)
+
+
+def _set_navigation_sort_keys(item, item_type, name, mtime, descending):
+    """Store sort keys that keep a navigation row before the images.
+
+    The parent folder comes first, then the subfolders, sorted among
+    themselves by name or date in the order of the view.
+
+    Args:
+        item (QStandardItem): The navigation row.
+        item_type (str): "parent_directory" or "directory".
+        name (str): The folder name.
+        mtime (float | None): The folder's modification time.
+        descending (bool): Whether the view sorts in descending order.
+    """
+    parent = item_type == "parent_directory"
+    date = float(mtime or 0)
+    if descending:
+        name_key = _NAVIGATION_NAME_LAST + ("￿" if parent else name.lower())
+        date_key = math.inf if parent else date + _NAVIGATION_DATE_OFFSET
+    else:
+        name_key = _NAVIGATION_NAME_FIRST + ("" if parent else "\x01" + name.lower())
+        date_key = -math.inf if parent else date - _NAVIGATION_DATE_OFFSET
+    item.setData(name_key, NAME_SORT_ROLE)
+    item.setData(date_key, DATE_SORT_ROLE)
+
+
+def _sort_descending(window):
+    """Return whether the view sorts in descending order.
+
+    Test stand-ins without a sort selector sort in ascending order.
+    """
+    combo = getattr(window, "sort_combo", None)
+    mode = combo.currentData() if combo is not None else None
+    return isinstance(mode, str) and mode.endswith("_desc")
 
 
 def _notify_region_browser(window, method, *args):
@@ -2041,51 +2102,8 @@ class ThumbnailSortFilterProxyModel(QSortFilterProxyModel):
 
         return True
 
-    def lessThan(self, left, right):
-        """Custom sorting logic for name and date."""
-        sort_role = self.sortRole()
-        left_type = self.sourceModel().data(left, ITEM_TYPE_ROLE)
-        right_type = self.sourceModel().data(right, ITEM_TYPE_ROLE)
-        nav_types = ("directory", "parent_directory")
-        left_is_nav = left_type in nav_types
-        right_is_nav = right_type in nav_types
-        descending = self.sortOrder() == Qt.DescendingOrder
-
-        if left_is_nav != right_is_nav:
-            return left_is_nav if not descending else right_is_nav
-        if left_is_nav and right_is_nav:
-            left_is_parent = left_type == "parent_directory"
-            right_is_parent = right_type == "parent_directory"
-            if left_is_parent != right_is_parent:
-                return left_is_parent if not descending else right_is_parent
-
-        if sort_role == MTIME_ROLE:
-            left_data = self.sourceModel().data(left, sort_role)
-            right_data = self.sourceModel().data(right, sort_role)
-            # Treat None as 0 for safe comparison
-            left_val = left_data if left_data is not None else 0
-            right_val = right_data if right_data is not None else 0
-            return left_val < right_val
-
-        # Default (DisplayRole) is name sorting.
-        # Optimization: Use the pre-calculated lowercase name from the cache
-        # to avoid repeated string operations during sorting.
-        left_path = self.sourceModel().data(left, PATH_ROLE)
-        right_path = self.sourceModel().data(right, PATH_ROLE)
-
-        # Fallback for non-thumbnail items (like headers) or if cache is missing
-        if not left_path or not right_path or not self._data_cache:
-            l_str = str(self.sourceModel().data(left, Qt.DisplayRole) or "")
-            r_str = str(self.sourceModel().data(right, Qt.DisplayRole) or "")
-            return l_str.lower() < r_str.lower()
-
-        # Get from cache, with a fallback just in case
-        _, left_name_lower = self._data_cache.get(
-            left_path, (None, os.path.basename(left_path).lower()))
-        _, right_name_lower = self._data_cache.get(
-            right_path, (None, os.path.basename(right_path).lower()))
-
-        return left_name_lower < right_name_lower
+    # No lessThan: the flat view sorts by NAME_SORT_ROLE or DATE_SORT_ROLE,
+    # which Qt compares itself (see _set_sort_keys).
 
 
 class _ReverseSearchThread(QThread):
@@ -5364,6 +5382,7 @@ class MainWindow(QMainWindow):
                         item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                         item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
                         item.setData(new_mtime, MTIME_ROLE)
+                        _set_sort_keys(item, item.text(), new_mtime)
                         item.setData(new_inode, INODE_ROLE)
                         item.setData(new_dev, DEVICE_ROLE)
                         self._update_internal_data(path, qi=thumb_img, mtime=new_mtime,
@@ -5473,6 +5492,7 @@ class MainWindow(QMainWindow):
                         item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
                         item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
                         item.setData(new_mtime, MTIME_ROLE)
+                        _set_sort_keys(item, item.text(), new_mtime)
                         item.setData(new_inode, INODE_ROLE)
                         item.setData(new_dev, DEVICE_ROLE)
                         self._update_internal_data(path, qi=thumb_img, mtime=new_mtime,
@@ -5638,6 +5658,9 @@ class MainWindow(QMainWindow):
         if not root:
             return
 
+        # Created again on every rebuild_view, which a change of the sort
+        # order triggers: their keys always follow the current order.
+        descending = _sort_descending(self)
         root = os.path.abspath(root)
         parent = os.path.dirname(os.path.normpath(root))
         if parent != root:
@@ -5650,6 +5673,9 @@ class MainWindow(QMainWindow):
                 parent_item.setData(os.stat(parent).st_mtime, MTIME_ROLE)
             except OSError:
                 parent_item.setData(0, MTIME_ROLE)
+            _set_navigation_sort_keys(
+                parent_item, "parent_directory", "..",
+                parent_item.data(MTIME_ROLE), descending)
             parent_item.setToolTip(parent)
             self.thumbnail_model.appendRow(parent_item)
             self._navigation_row_count += 1
@@ -5665,6 +5691,8 @@ class MainWindow(QMainWindow):
                 item.setData(os.stat(path).st_mtime, MTIME_ROLE)
             except OSError:
                 item.setData(0, MTIME_ROLE)
+            _set_navigation_sort_keys(
+                item, "directory", name, item.data(MTIME_ROLE), descending)
             item.setToolTip(path)
             self.thumbnail_model.appendRow(item)
             self._navigation_row_count += 1
@@ -6172,7 +6200,7 @@ class MainWindow(QMainWindow):
                 # This avoids expensive O(N) source model reshuffling/syncing on the
                 # main thread.
 
-                sort_role = Qt.DisplayRole if sort_by_name else MTIME_ROLE
+                sort_role = NAME_SORT_ROLE if sort_by_name else DATE_SORT_ROLE
                 sort_order = Qt.DescendingOrder if rev else Qt.AscendingOrder
                 self.proxy_model.setSortRole(sort_role)
                 self.proxy_model.sort(0, sort_order)
@@ -6505,6 +6533,7 @@ class MainWindow(QMainWindow):
         thumb_item.setData('thumbnail', ITEM_TYPE_ROLE)
         thumb_item.setData(path, PATH_ROLE)
         thumb_item.setData(mtime, MTIME_ROLE)
+        _set_sort_keys(thumb_item, os.path.basename(path), mtime)
         cached_gps = self._gps_status_cache.get(path)
         gps_status = cached_gps[1] if cached_gps and cached_gps[0] == mtime \
             else None
@@ -9492,6 +9521,7 @@ class MainWindow(QMainWindow):
 
                         # Update metadata roles
                         item.setData(new_mtime, MTIME_ROLE)
+                        _set_sort_keys(item, item.text(), new_mtime)
                         item.setData(res.tags, TAGS_ROLE)
                         item.setData(res.rating, RATING_ROLE)
                         item.setData(new_stat.st_ino, INODE_ROLE)
@@ -9615,6 +9645,8 @@ class MainWindow(QMainWindow):
                 if item:
                     item.setData(new_path, PATH_ROLE)
                     item.setText(os.path.basename(new_path))
+                    _set_sort_keys(item, os.path.basename(new_path),
+                                   item.data(MTIME_ROLE))
                     item.setData(os.path.dirname(new_path), DIR_ROLE)
                     # Actualizar el tooltip ya que contiene la ruta antigua
                     tags = item.data(TAGS_ROLE) or []
