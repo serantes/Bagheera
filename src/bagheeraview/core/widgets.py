@@ -118,6 +118,18 @@ class MiddleElidedLabel(QLabel):
             self._update_elision()
 
 
+def _split_tags(raw_tags):
+    """Return the set of tags of a tag attribute value.
+
+    Args:
+        raw_tags (str | None): Comma-separated tags, as saved in the file.
+
+    Returns:
+        set[str]: The tags, without blanks or empty ones.
+    """
+    return {tag.strip() for tag in (raw_tags or "").split(",") if tag.strip()}
+
+
 def _renamed_tag_value(tag, old_tag, new_tag):
     if tag == old_tag or tag.startswith(old_tag + "/"):
         return new_tag + tag[len(old_tag):]
@@ -1757,7 +1769,12 @@ class TagEditWidget(QWidget):
                 self.main_win.status_lbl.setText(i18nc("@info", "Tag '%1' was not in quick tags.", tag))
 
     def save_changes(self):
-        """Applies the tracked tag changes to the selected files' xattrs."""
+        """Apply the tracked tag changes to the selected files' xattrs.
+
+        The changes apply to the tags each file has when it is saved, read
+        again just before writing: the tags another program (Bagheera Tags,
+        Dolphin...) saved since the files were selected are kept.
+        """
         QApplication.setOverrideCursor(Qt.WaitCursor)
         paths_to_index = []
         all_newly_added_tags = set()
@@ -1765,7 +1782,8 @@ class TagEditWidget(QWidget):
         try:
             for path in self.file_paths:
                 try:
-                    file_tags = self.original_tags_per_file.get(path, set()).copy()
+                    file_tags = _split_tags(
+                        XattrManager.read_attribute(path, XATTR_NAME))
 
                     original_file_tags = set(file_tags)
 

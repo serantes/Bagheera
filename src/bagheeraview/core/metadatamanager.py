@@ -680,6 +680,34 @@ class XattrManager:
             return default_value
 
     @staticmethod
+    def read_attribute(path_or_fd, attr_name):
+        """Read a string attribute, telling a missing one from a failed read.
+
+        get_attribute() returns its default in both cases; a caller that
+        writes back what it read must not take an unreadable attribute for
+        an empty one.
+
+        Args:
+            path_or_fd (str or int): The path to the file or a file descriptor.
+            attr_name (str): The name of the extended attribute.
+
+        Returns:
+            str | None: The value, or None when the file has no such
+            attribute.
+
+        Raises:
+            OSError: The attribute could not be read (missing file, no
+                extended attributes on its file system, I/O error...).
+            UnicodeDecodeError: The value is not UTF-8.
+        """
+        try:
+            return os.getxattr(path_or_fd, attr_name).decode('utf-8')
+        except OSError as error:
+            if error.errno == errno.ENODATA:
+                return None
+            raise
+
+    @staticmethod
     def set_attribute(file_path, attr_name, value):
         """
         Sets a string value for a file's extended attribute.
