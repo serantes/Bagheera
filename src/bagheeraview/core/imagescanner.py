@@ -625,11 +625,69 @@ def _apply_exif_orientation(image, orientation):
     return image.transformed(QTransform().rotate(degrees)) if degrees else image
 
 
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# Chunks Pillow takes an orientation from: EXIF, or the XMP and the
+# "Raw profile type exif" kept in text chunks.
+_PNG_METADATA_CHUNKS = frozenset((b"eXIf", b"tEXt", b"zTXt", b"iTXt"))
+
+
+def _png_has_late_metadata(path):
+    """Tell whether a PNG stores metadata chunks after its image data.
+
+    Only the chunk headers are read and the data of each chunk is skipped,
+    so the image is not decoded. A file that is not a PNG, or that cannot
+    be read, counts as having late metadata: Pillow then decides.
+
+    Args:
+        path (str): PNG file path.
+
+    Returns:
+        bool: True when an eXIf, tEXt, zTXt or iTXt chunk follows an IDAT.
+    """
+    try:
+        with open(path, "rb", buffering=0) as png:
+            if png.read(len(_PNG_SIGNATURE)) != _PNG_SIGNATURE:
+                return True
+            after_data = False
+            while True:
+                header = png.read(8)
+                if len(header) < 8:
+                    return False
+                length, kind = struct.unpack(">I4s", header)
+                if kind == b"IEND":
+                    return False
+                if kind == b"IDAT":
+                    after_data = True
+                elif after_data and kind in _PNG_METADATA_CHUNKS:
+                    return True
+                png.seek(length + 4, os.SEEK_CUR)  # Chunk data and CRC.
+    except OSError:
+        return True
+
+
 def _pillow_orientation(source):
-    """Read an EXIF orientation without decoding the image pixels."""
+    """Read an EXIF orientation without decoding the image pixels.
+
+    Pillow's PNG getexif() decodes the whole image to reach the metadata
+    chunks that may follow the pixels: about 55 ms for a photo-sized PNG,
+    and QImageReader decodes it again for the thumbnail. When the file has
+    none there, the base class reads the same metadata from the chunks
+    Pillow parsed on opening.
+
+    Args:
+        source (str | BytesIO): Image path or data.
+
+    Returns:
+        int | None: Orientation 1-8, or None when the image has none.
+    """
     try:
         with Image.open(source) as image:
-            return _validated_orientation(image.getexif().get(274), source)
+            if image.format == "PNG" and isinstance(source, str) and \
+                    not _png_has_late_metadata(source):
+                exif = Image.Image.getexif(image)
+            else:
+                exif = image.getexif()
+            return _validated_orientation(exif.get(274), source)
     except (OSError, ValueError, SyntaxError) as exc:
         logger.debug("Could not read image orientation from %s: %s", source, exc)
         return None
