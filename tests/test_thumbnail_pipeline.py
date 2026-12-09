@@ -1,10 +1,12 @@
 """Thumbnail encoding, decoding and PNG orientation off the GUI thread."""
 import struct
+import time
 import zlib
 from io import BytesIO
 
 import pytest
 from PIL import Image, ImageFile, PngImagePlugin
+from PySide6.QtCore import QThread, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
@@ -14,6 +16,15 @@ from bagheeraview.core import imagescanner
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def cache(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(imagescanner, "APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(imagescanner, "CACHE_PATH", str(tmp_path / "cache"))
+    thumbnail_cache = imagescanner.ThumbnailCache()
+    yield thumbnail_cache
+    thumbnail_cache.lmdb_close()
 
 
 def _png_chunk(kind, data):
@@ -181,3 +192,95 @@ def test_thumbnails_pillow_cannot_decode_are_left_to_qt(
     expected = QImage()
     expected.loadFromData(truncated, "PNG")
     assert imagescanner.decode_thumbnail_png(truncated) == expected
+
+
+# Encoding new thumbnails in the workers.
+
+def _identity(path):
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_mtime
+
+
+@pytest.mark.parametrize("block", [True, False])
+def test_only_workers_queue_the_png_already_encoded(
+        cache, tmp_path, monkeypatch, block):
+    path = tmp_path / "image.png"
+    path.touch()
+    dev, inode, mtime = _identity(path)
+    queued = []
+    monkeypatch.setattr(cache._cache_writer, "enqueue",
+                        lambda item, block=False: queued.append(item))
+    image = _thumbnail(QImage.Format_RGB32)
+
+    assert cache.set_thumbnail(str(path), image, mtime, 128, inode=inode,
+                               device_id=dev, block=block)
+
+    assert len(queued) == 1 and len(queued[0]) == 7
+    png = queued[0][6]
+    if block:
+        assert png == imagescanner.ThumbnailCache._image_to_bytes(image)
+    else:
+        assert png is None
+
+
+def test_writer_stores_the_png_it_receives_without_encoding(
+        cache, tmp_path, monkeypatch):
+    path = tmp_path / "image.png"
+    path.touch()
+    dev, inode, mtime = _identity(path)
+    image = _thumbnail(QImage.Format_RGB32)
+    png = imagescanner.ThumbnailCache._image_to_bytes(image)
+
+    def fail(_img):
+        raise AssertionError("the writer encoded the thumbnail again")
+
+    monkeypatch.setattr(cache, "_image_to_bytes", fail)
+    key = struct.pack("Q", inode)
+    cache._batch_write_to_lmdb([(dev, key, image, mtime, 128, str(path), png)])
+
+    stored = cache._check_disk_cache(str(path), [128], mtime, dev, key)
+    assert stored.image == _qt_decoded(png)
+
+
+def test_writer_still_encodes_the_thumbnails_of_other_producers(
+        cache, tmp_path):
+    path = tmp_path / "image.png"
+    path.touch()
+    dev, inode, mtime = _identity(path)
+    image = _thumbnail(QImage.Format_RGB32)
+    key = struct.pack("Q", inode)
+
+    cache._batch_write_to_lmdb([(dev, key, image, mtime, 256, str(path))])
+    cache._batch_write_to_lmdb([(dev, key, image, mtime, 512, str(path), None)])
+
+    for size in (256, 512):
+        assert cache._check_disk_cache(
+            str(path), [size], mtime, dev, key).image == image
+
+
+def test_writer_thread_does_not_run_at_idle_priority(cache):
+    writer = cache._cache_writer
+    deadline = time.monotonic() + 5
+    while writer.priority() == QThread.InheritPriority and \
+            time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert writer.priority() == QThread.LowPriority
+
+
+def test_a_thumbnail_round_trips_through_the_cache(cache, tmp_path):
+    path = tmp_path / "image.png"
+    path.touch()
+    dev, inode, mtime = _identity(path)
+    image = _thumbnail(QImage.Format_ARGB32).scaled(
+        30, 30, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
+    assert cache.set_thumbnail(str(path), image, mtime, 128, inode=inode,
+                               device_id=dev, block=True)
+    cache.lmdb_close()
+    cache.lmdb_open()
+
+    stored = cache._check_disk_cache(
+        str(path), [128], mtime, dev, struct.pack("Q", inode)).image
+    assert stored.format() == QImage.Format_ARGB32
+    assert stored == image.convertToFormat(QImage.Format_ARGB32)

@@ -918,8 +918,17 @@ class CacheWriter(QThread):
         self._running = True
 
     def enqueue(self, item, block=False):
-        """Queue an item for writing. Item: (device_id, inode_key, img, mtime, size,
-        path)"""
+        """Queue an item for writing.
+
+        A thumbnail item is ``(device_id, inode_key, img, mtime, size, path,
+        png)``, where png holds the encoded image or None. The other items
+        carry a negative marker in place of the size (metadata, folders,
+        regions; see ThumbnailCache._batch_write_to_lmdb).
+
+        Args:
+            item (tuple): The item to write.
+            block (bool): Wait while the queue is full.
+        """
         if not self._running:
             return
 
@@ -1004,7 +1013,10 @@ class CacheWriter(QThread):
             self._batch_mutex.unlock()
 
     def run(self):
-        self.setPriority(QThread.IdlePriority)
+        # Not IdlePriority: on Linux that is SCHED_IDLE, which gives the
+        # thread almost no CPU while the workers keep the machine busy, and
+        # they wait for room in the queue meanwhile.
+        self.setPriority(QThread.LowPriority)
         while self._running or self._queue:
             self._mutex.lock()
             if not self._queue:
@@ -2029,7 +2041,24 @@ class ThumbnailCache(QObject):
 
     def set_thumbnail(self, path, img, mtime, size, inode=None, device_id=None,
                       block=False):
-        """Safely store a thumbnail of a specific size in cache."""
+        """Safely store a thumbnail of a specific size in cache.
+
+        Args:
+            path (str): Image path.
+            img (QImage): The thumbnail.
+            mtime (float): ``st_mtime`` of the image.
+            size (int): Thumbnail tier.
+            inode (int | None): Inode number; read from the file when None.
+            device_id (int | None): Device id; read from the file when None.
+            block (bool): Wait for room in the write queue. Only the
+                scanner workers pass True, and they also encode the PNG
+                here, in parallel: the single writer thread then only
+                writes. Encoding takes about 3 ms per thumbnail and
+                QImage.save releases the GIL.
+
+        Returns:
+            bool: Whether the thumbnail was stored.
+        """
         if not img or img.isNull() or size not in THUMBNAIL_SIZES:
             return False
 
@@ -2065,8 +2094,9 @@ class ThumbnailCache(QObject):
 
         # Enqueue asynchronous write to LMDB
         if self._cache_writer:
+            png = self._image_to_bytes(img) if block else None
             self._cache_writer.enqueue(
-                (dev_id, inode_key, img, mtime, size, path), block=block)
+                (dev_id, inode_key, img, mtime, size, path, png), block=block)
         self.thumbnail_loaded.emit(path, size)
         return True
 
@@ -2499,9 +2529,8 @@ class ThumbnailCache(QObject):
         regions_to_write = []
         crops_to_write = []
 
-        # 1. Prepare data (image encoding) outside the transaction lock
-        # This is CPU intensive, better done without holding the DB lock if possible,
-        # though LMDB write lock mostly blocks other writers.
+        # 1. Prepare the data outside the transaction. Thumbnails not encoded
+        # by their producer are encoded here.
         for item in batch:
             if len(item) >= 7 and item[4] == CACHE_WRITE_REGIONS_MARKER:
                 dev_id, inode_key, _, stamp, _, path, payload = item[:7]
@@ -2539,12 +2568,16 @@ class ThumbnailCache(QObject):
             else:
                 device_id, inode_key, img, mtime, size = item[:5]
                 path = None
+            # The scanner workers queue the PNG already encoded (see
+            # set_thumbnail); the other producers leave it to this thread.
+            img_data = item[6] if len(item) >= 7 else None
 
-            if not img or img.isNull():
+            if not img_data and (not img or img.isNull()):
                 continue
 
             try:
-                img_data = self._image_to_bytes(img)
+                if not img_data:
+                    img_data = self._image_to_bytes(img)
                 if not img_data:
                     continue
 
