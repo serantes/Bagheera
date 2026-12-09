@@ -5,6 +5,7 @@ A Python interface for the Baloo search wrapper.
 
 import ctypes
 import datetime
+from collections.abc import Sequence
 import itertools
 import json
 import logging
@@ -673,6 +674,34 @@ def check_baloo_query(query_text: Optional[str]) -> None:
             "subquery.")
 
 
+class _QueryResults(Sequence):
+    """The results of a query, as dicts made when they are read.
+
+    The search reads the results one by one and keeps only those it yields:
+    a dict per result made at once took 90 MB with 490.000 results.
+    """
+
+    __slots__ = ("_ids", "_paths")
+
+    def __init__(self, ids: list, paths: list) -> None:
+        """Keep the hexadecimal ids and the paths, in the same order."""
+        self._ids = ids
+        self._paths = paths
+
+    def __len__(self) -> int:
+        return len(self._paths)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [{"path": path, "id": file_id} for file_id, path in
+                    zip(self._ids[index], self._paths[index])]
+        return {"path": self._paths[index], "id": self._ids[index]}
+
+    def __iter__(self) -> Iterator[Dict[str, str]]:
+        for file_id, path in zip(self._ids, self._paths):
+            yield {"path": path, "id": file_id}
+
+
 class BagheeraSearcher:
     """Class to handle Baloo searches and interact with the C wrapper.
 
@@ -774,7 +803,7 @@ class BagheeraSearcher:
 
         return properties
 
-    def _execute_query(self, options: Dict[str, Any]) -> list:
+    def _execute_query(self, options: Dict[str, Any]) -> Sequence:
         """Helper method to execute the query against the C wrapper.
 
         Returns:
@@ -802,7 +831,7 @@ class BagheeraSearcher:
         return results
 
     @staticmethod
-    def _execute_raw_query(raw_query, query_json: bytes) -> list:
+    def _execute_raw_query(raw_query, query_json: bytes) -> "_QueryResults":
         """Run a query with the wrapper's "id\\0path\\0" results.
 
         Building and parsing JSON took more than half of the time of a
@@ -823,10 +852,7 @@ class BagheeraSearcher:
         if len(fields) % 2 != 1 or fields[-1]:
             raise RuntimeError(
                 "Baloo wrapper returned an invalid query response")
-        ids = fields[0:-1:2]
-        paths = fields[1::2]
-        return [{"path": path, "id": file_id}
-                for file_id, path in zip(ids, paths)]
+        return _QueryResults(fields[0:-1:2], fields[1::2])
 
     def _is_alias_word(self, word: str) -> bool:
         """Whether a word is one of the words of an alias: HAVING sees the
