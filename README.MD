@@ -110,6 +110,19 @@ deactivate
 "$HOME/.local/share/bagheera/venv/bin/bagheerasearch"
 "$HOME/.local/share/bagheera/venv/bin/bagheeraview"
 ```
+
+## 📖 Documentation
+
+The user manuals are in the [doc](doc/) folder:
+
+| Application | English | Español | Galego |
+| --- | --- | --- | --- |
+| Bagheera Image Viewer | [User Manual](doc/Bagheera%20Image%20Viewer%20User%20Manual.md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(espa%C3%B1ol).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(galego).md) |
+| Bagheera Search | [User Manual](doc/Bagheera%20Search%20User%20Manual.md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(espa%C3%B1ol).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(galego).md) |
+| Bagheera Tags | [User Manual](doc/Bagheera%20Tags%20User%20Manual.md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(espa%C3%B1ol).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(galego).md) |
+
+`bagheerasearch --help-query` shows the query syntax in the terminal.
+
 ## 🤝 Contributing
 
 We follow an **English-first policy** for the codebase and documentation.
