@@ -1245,7 +1245,14 @@ class AppShortcutController(QObject):
 
 
 class GpsLookupSignals(QObject):
-    finished = Signal(str, float, int, bool)
+    """Signals of GpsLookupWorker.
+
+    Signals:
+        finished(str, float, int, bool, bool): Path, mtime and version of
+            the request, whether the file has GPS coordinates, and whether
+            it still had that mtime after they were read.
+    """
+    finished = Signal(str, float, int, bool, bool)
 
 
 class GpsLookupWorker(QRunnable):
@@ -1258,8 +1265,14 @@ class GpsLookupWorker(QRunnable):
 
     def run(self):
         has_gps = MetadataManager.read_gps(self.path) is not None
+        # Checked here rather than when the result arrives: a stat in the
+        # GUI thread blocks on a slow or disconnected mount.
+        try:
+            current = os.path.getmtime(self.path) == self.mtime
+        except OSError:
+            current = False
         self.signals.finished.emit(
-            self.path, self.mtime, self.version, has_gps)
+            self.path, self.mtime, self.version, has_gps, current)
 
 
 class ThumbnailListView(QListView):
@@ -6600,14 +6613,18 @@ class MainWindow(QMainWindow):
         worker.signals.finished.connect(self._on_gps_status_read)
         self.thread_pool_manager.get_pool().start(worker)
 
-    def _on_gps_status_read(self, path, mtime, version, has_gps):
+    def _on_gps_status_read(self, path, mtime, version, has_gps, current):
+        """Show the GPS indicator read by a GpsLookupWorker.
+
+        Args:
+            path (str): The image.
+            mtime (float): The mtime the request was made for.
+            version (int): The GPS version of the request.
+            has_gps (bool): Whether the image has GPS coordinates.
+            current (bool): Whether the file still had that mtime.
+        """
         self._gps_status_pending.discard((path, mtime, version))
-        if self._gps_status_versions[path] != version:
-            return
-        try:
-            if os.path.getmtime(path) != mtime:
-                return
-        except OSError:
+        if self._gps_status_versions[path] != version or not current:
             return
         self._gps_status_cache[path] = (mtime, has_gps)
         persistent_index = self._path_to_model_index.get(path)
