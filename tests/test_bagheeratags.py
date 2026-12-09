@@ -24,6 +24,9 @@ def xattrs(monkeypatch):
     def get_attribute(path, name, default_value=""):
         return store.get((path, name), default_value)
 
+    def read_attribute(path, name):
+        return store.get((path, name))
+
     def set_attribute(path, name, value):
         if value:
             store[(path, name)] = value
@@ -31,6 +34,7 @@ def xattrs(monkeypatch):
             store.pop((path, name), None)
 
     monkeypatch.setattr(XattrManager, "get_attribute", staticmethod(get_attribute))
+    monkeypatch.setattr(XattrManager, "read_attribute", staticmethod(read_attribute))
     monkeypatch.setattr(XattrManager, "set_attribute", staticmethod(set_attribute))
     return store
 
