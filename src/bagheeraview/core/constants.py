@@ -671,6 +671,11 @@ GPS_STATUS_ROLE = Qt.UserRole + 11
 # Region thumbnails: the region's cache key and its region dictionary.
 REGION_KEY_ROLE = Qt.UserRole + 12
 REGION_ROLE = Qt.UserRole + 13
+# Keys the flat view sorts by, compared by Qt itself: the lowercase file
+# name and the modification time. Directory navigation rows get keys that
+# keep them first (see app._set_navigation_sort_keys).
+NAME_SORT_ROLE = Qt.UserRole + 14
+DATE_SORT_ROLE = Qt.UserRole + 15
 
 # --- Data roles for the tag and region trees ---
 # Alias nodes: the full tag the alias belongs to.
