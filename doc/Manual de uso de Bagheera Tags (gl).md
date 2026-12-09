@@ -262,7 +262,8 @@ Bagheera Tags non ten opcións propias:
 * **Etiquetas de TÓDALAS ETIQUETAS**: as expresións regulares de etiquetas
   visibles do ámbito activo da biblioteca de Bagheera Image Viewer.
 * **Xanela**: o seu tamaño e posición, e o cartafol de **Engadir
-  ficheiros…**, gárdanse en `~/.config/iserantes/bagheeratags/bagheeratagsrc`.
+  ficheiros…**, gárdanse en `~/.config/iserantes/bagheeratags/bagheeratagsrc`,
+  ou en `bagheeratagsrc` dentro do cartafol de `--config-dir` se se indica.
 
 ---
 
