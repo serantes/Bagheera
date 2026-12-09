@@ -5,13 +5,14 @@ Provides the primary window and search logic integration.
 import calendar
 import csv
 import json
+import logging
 import os
 import subprocess
 from datetime import datetime
 
 from PySide6.QtCore import (
-    QDir, QMimeDatabase, QProcess, QSize, QStringListModel,
-    QThread, QTimer, Qt, QUrl, Signal, Slot
+    QDir, QEvent, QMimeDatabase, QObject, QProcess, QRunnable, QSize,
+    QStringListModel, QThread, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
 )
 from PySide6.QtGui import (
     QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPixmap, QShortcut
@@ -40,6 +41,8 @@ try:
     HAVE_BALOO_TOOLS = True
 except ImportError:
     HAVE_BALOO_TOOLS = False
+
+logger = logging.getLogger(__name__)
 
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Search"
@@ -191,14 +194,12 @@ class SearchWorker(QThread):
     # Not named `finished`, which would shadow QThread.finished.
     search_done = Signal()
 
-    def __init__(self, query, main_opts, other_opts, thumb_size, hide_icons):
+    def __init__(self, query, main_opts, other_opts):
         super().__init__()
         self._cancelled = False
         self.query = query
         self.main_opts = main_opts
         self.other_opts = other_opts
-        self.thumb_size = thumb_size
-        self.hide_icons = hide_icons
 
     def run(self):
         """
@@ -217,39 +218,21 @@ class SearchWorker(QThread):
                     return
                 results.append(result)
 
-            mime_db = QMimeDatabase()
+            # The type of each result, when the search did not give it.
+            # The thumbnails are not decoded here: the window loads those
+            # of the rows on screen once the results are shown.
             bt = BalooTools() if HAVE_BALOO_TOOLS else None
-
-            for item in results:
+            for item in results if bt else ():
                 if self._cancelled:
                     return
-                # 1. Enriquecemos los resultados con el tipo si falta
-                if bt:
-                    item_type = item.get("type")
-                    if "id" in item and (not item_type or item_type == "Unknown"):
-                        try:
-                            doc_id = int(item["id"], 16)
-                            info = bt.get_mime_type(doc_id)
-                            item["type"] = info.get("type", "Unknown")
-                        except (ValueError, TypeError):
-                            pass
-
-                # 2. Generación de miniatura en segundo plano (Background loading)
-                if not self.hide_icons:
-                    path = item.get("path")
-                    if path and os.path.exists(path):
-                        m_type = mime_db.mimeTypeForFile(path)
-                        if m_type.name().startswith("image/"):
-                            # Decode at thumbnail size instead of full size
-                            reader = QImageReader(path)
-                            reader.setAutoTransform(True)
-                            src = reader.size()
-                            if src.isValid():
-                                reader.setScaledSize(src.scaled(
-                                    self.thumb_size, Qt.KeepAspectRatio))
-                            img = reader.read()
-                            if not img.isNull():
-                                item["thumbnail"] = img
+                item_type = item.get("type")
+                if "id" in item and (not item_type or item_type == "Unknown"):
+                    try:
+                        doc_id = int(item["id"], 16)
+                        info = bt.get_mime_type(doc_id)
+                        item["type"] = info.get("type", "Unknown")
+                    except (ValueError, TypeError):
+                        pass
 
             if not self._cancelled:
                 self.results_found.emit(results)
@@ -262,6 +245,56 @@ class SearchWorker(QThread):
     def cancel(self):
         """Requests a cooperative stop; results are then discarded."""
         self._cancelled = True
+
+
+class ThumbnailSignals(QObject):
+    """Signals of ThumbnailLoader.
+
+    Signals:
+        loaded(int, str, QImage): Search the result belongs to, its path,
+            and its thumbnail: a null image when the file is not an image
+            or could not be read.
+    """
+    loaded = Signal(int, str, QImage)
+
+
+class ThumbnailLoader(QRunnable):
+    """Decode the thumbnail of a result, at the size of the table icons."""
+
+    def __init__(self, generation, path, size, running):
+        """Prepare the decoding.
+
+        Args:
+            generation: Number of the search the result belongs to.
+            path: File of the result.
+            size: Size of the icons of the table.
+            running: Set shared with the window, where the decoding adds
+                (generation, path) when it starts.
+        """
+        super().__init__()
+        self.generation = generation
+        self.path = path
+        self.size = size
+        self.running = running
+        self.signals = ThumbnailSignals()
+
+    def run(self):
+        self.running.add((self.generation, self.path))
+        image = QImage()
+        try:
+            mime_type = QMimeDatabase().mimeTypeForFile(self.path)
+            if mime_type.name().startswith("image/"):
+                reader = QImageReader(self.path)
+                reader.setAutoTransform(True)
+                source = reader.size()
+                if source.isValid():
+                    # Decoded at the icon size instead of the full size.
+                    reader.setScaledSize(
+                        source.scaled(self.size, Qt.KeepAspectRatio))
+                image = reader.read()
+        except Exception:
+            logger.exception("Could not read the thumbnail of %s", self.path)
+        self.signals.loaded.emit(self.generation, self.path, image)
 
 
 class SubqueryRow(QWidget):
@@ -352,10 +385,28 @@ class BagheeraSearchWindow(QMainWindow):
         super().__init__()
         self.worker = None
         self._cancelled_workers = set()
+        # Thumbnails of the results, decoded for the rows on screen.
+        self._thumb_pool = QThreadPool(self)
+        self._thumb_pool.setMaxThreadCount(
+            max(1, min(4, QThread.idealThreadCount())))
+        self._thumb_generation = 0
+        self._thumb_items = {}  # Path -> item of the icon column.
+        self._thumb_loaded = set()
+        self._thumb_running = set()  # (generation, path), see ThumbnailLoader.
+        self._thumb_timer = QTimer(self)
+        self._thumb_timer.setSingleShot(True)
+        self._thumb_timer.setInterval(30)
+        self._thumb_timer.timeout.connect(self._load_visible_thumbnails)
         self.config = load_app_config()
         self.setWindowTitle(f"{PROG_NAME} v{PROG_VERSION}")
         self.resize(1000, 700)
         self._setup_ui()
+        table = self.results_table
+        table.verticalScrollBar().valueChanged.connect(self._schedule_thumbnails)
+        table.verticalScrollBar().rangeChanged.connect(self._schedule_thumbnails)
+        table.horizontalHeader().sortIndicatorChanged.connect(
+            self._schedule_thumbnails)
+        table.viewport().installEventFilter(self)
         self._setup_property_completers()
         self._restore_state()
 
@@ -501,7 +552,8 @@ class BagheeraSearchWindow(QMainWindow):
         self.hide_icons_check = QCheckBox(i18nc("@option:check", "Hide Icons"))
         self.hide_icons_check.setToolTip(i18nc(
             "@info:tooltip",
-            "Hiding icons skips thumbnail generation and can speed up searches with many results."))
+            "Hiding icons skips thumbnail generation: the thumbnails of the rows on screen are read from "
+            "their files after the results are shown."))
         self.hide_icons_check.setChecked(False)
         self.hide_icons_check.toggled.connect(self._toggle_icon_column_visibility)
         basic_form.addRow(self.hide_icons_check)
@@ -815,7 +867,16 @@ class BagheeraSearchWindow(QMainWindow):
         if self.worker and self.worker.isRunning():
             self.worker.cancel()
             self.worker.wait(5000)
+        self._reset_thumbnails()
+        self._thumb_pool.waitForDone(2000)
         super().closeEvent(event)
+
+    def eventFilter(self, watched, event):
+        """Load the thumbnails of the rows a larger table shows."""
+        # Only the viewport of the results table is watched.
+        if event.type() == QEvent.Resize:
+            self._schedule_thumbnails()
+        return super().eventFilter(watched, event)
 
     def _browse_directory(self):
         """Opens a file dialog to select the search directory."""
@@ -1056,6 +1117,7 @@ class BagheeraSearchWindow(QMainWindow):
         self._save_current_state()
 
         self.status_label.setText(i18nc("@info:status", "Searching..."))
+        self._reset_thumbnails()
         self.results_table.setRowCount(0)
         self.progress_bar.setRange(0, 0)  # Indeterminate mode
         self.progress_bar.setVisible(True)
@@ -1065,10 +1127,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_next_page.setEnabled(False)
         self.btn_cancel.setVisible(True)
 
-        worker = SearchWorker(
-            query_text, main_opts, other_opts, self.results_table.iconSize(),
-            self.hide_icons_check.isChecked()
-        )
+        worker = SearchWorker(query_text, main_opts, other_opts)
         worker.results_found.connect(self._display_results)
         worker.search_failed.connect(self._on_search_error)
         worker.search_done.connect(self._on_search_finished)
@@ -1126,6 +1185,63 @@ class BagheeraSearchWindow(QMainWindow):
     def _toggle_icon_column_visibility(self, checked):
         """Hides or shows the icon column in the results table."""
         self.results_table.setColumnHidden(0, checked)
+        if not checked:
+            self._schedule_thumbnails()
+
+    def _reset_thumbnails(self):
+        """Forget the thumbnails of the results shown until now.
+
+        The decodings already running end, but their thumbnails are
+        discarded: they belong to an older generation.
+        """
+        self._thumb_generation += 1
+        self._thumb_pool.clear()
+        self._thumb_timer.stop()
+        self._thumb_items = {}
+        self._thumb_loaded = set()
+
+    def _schedule_thumbnails(self, *_args):
+        """Load the thumbnails of the rows on screen once scrolling stops."""
+        self._thumb_timer.start()
+
+    def _load_visible_thumbnails(self):
+        """Decode the thumbnails of the rows on screen and of one screen
+        more below, in the background."""
+        table = self.results_table
+        if self.hide_icons_check.isChecked() or not self._thumb_items:
+            return
+        first = table.rowAt(0)
+        if first < 0:
+            return
+        last = table.rowAt(table.viewport().height() - 1)
+        if last < 0:
+            last = table.rowCount() - 1
+        last = min(table.rowCount() - 1, 2 * last - first + 1)
+        # The rows scrolled past are no longer wanted: their decodings that
+        # did not start are dropped, and requested again if they come back.
+        self._thumb_pool.clear()
+        generation = self._thumb_generation
+        size = table.iconSize()
+        for row in range(first, last + 1):
+            path_item = table.item(row, 1)
+            path = path_item.text() if path_item else ""
+            if not path or path in self._thumb_loaded or \
+                    (generation, path) in self._thumb_running:
+                continue
+            loader = ThumbnailLoader(generation, path, size, self._thumb_running)
+            loader.signals.loaded.connect(self._on_thumbnail_loaded)
+            self._thumb_pool.start(loader)
+
+    @Slot(int, str, QImage)
+    def _on_thumbnail_loaded(self, generation, path, image):
+        """Show a thumbnail, if it belongs to the results on screen."""
+        self._thumb_running.discard((generation, path))
+        if generation != self._thumb_generation:
+            return
+        self._thumb_loaded.add(path)
+        item = self._thumb_items.get(path)
+        if item is not None and not image.isNull():
+            item.setIcon(QIcon(QPixmap.fromImage(image)))
 
     def _add_subquery_row(self, refresh=True):
         row = SubqueryRow(self, removable=bool(self.subquery_rows))
@@ -1341,28 +1457,31 @@ class BagheeraSearchWindow(QMainWindow):
         Args:
             results: A list of result dictionaries from the search engine.
         """
+        self._reset_thumbnails()
         self._toggle_icon_column_visibility(self.hide_icons_check.isChecked())
         self.results_table.setSortingEnabled(False)
         self.results_table.setRowCount(len(results))
         mime_db = QMimeDatabase()
+        icons = {}
 
         for i, item in enumerate(results):
             path = item.get("path", "")
             item_type = file_type_label(item.get("type", "Unknown"))
-            thumbnail = item.get("thumbnail")
 
-            if isinstance(thumbnail, QImage):
-                # Fast QImage to QPixmap conversion in main thread
-                icon = QIcon(QPixmap.fromImage(thumbnail))
-            else:
-                # Theme icon fallback
-                mime_type = mime_db.mimeTypeForFile(path)
-                icon = QIcon.fromTheme(
-                    mime_type.iconName(), QIcon.fromTheme("text-x-generic")
-                )
+            # The icon of the type until the thumbnail is loaded (see
+            # _load_visible_thumbnails). By the name only: reading every
+            # file here would block the window.
+            icon_name = mime_db.mimeTypeForFile(
+                path, QMimeDatabase.MatchMode.MatchExtension).iconName()
+            icon = icons.get(icon_name)
+            if icon is None:
+                icon = icons[icon_name] = QIcon.fromTheme(
+                    icon_name, QIcon.fromTheme("text-x-generic"))
 
             icon_item = QTableWidgetItem()
             icon_item.setIcon(icon)
+            if path:
+                self._thumb_items[path] = icon_item
 
             self.results_table.setItem(i, 0, icon_item)
             path_item = QTableWidgetItem(path)
@@ -1374,6 +1493,7 @@ class BagheeraSearchWindow(QMainWindow):
         self._update_status_label(len(results))
         self.btn_export.setEnabled(len(results) > 0)
         self._update_pagination_state()
+        self._schedule_thumbnails()
 
     def _update_status_label(self, count):
         """Updates the status label with current range info."""
@@ -1475,6 +1595,7 @@ class BagheeraSearchWindow(QMainWindow):
             self._remove_subquery_row(row)
         self.hide_icons_check.setChecked(False)
 
+        self._reset_thumbnails()
         self.results_table.setRowCount(0)
         self.progress_bar.setVisible(False)
         self.btn_cancel.setVisible(False)

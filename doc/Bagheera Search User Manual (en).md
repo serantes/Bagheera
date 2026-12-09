@@ -45,10 +45,10 @@ Deactivating the controls preserves their contents for later use. The search
 bar's syntax help describes the operators.
 
 Clear icons erase the current text or reset a list to its default without
-deleting its history. Hiding icons skips thumbnail generation and can improve
-performance for large result sets. Long result paths are shortened in the
-middle according to the column width; the full path remains available in the
-tooltip and is used for opening and exporting.
+deleting its history. Thumbnails are generated after the results are shown,
+only for the rows on screen; hiding icons skips them. Long result paths are
+shortened in the middle according to the column width; the full path remains
+available in the tooltip and is used for opening and exporting.
 
 ---
 

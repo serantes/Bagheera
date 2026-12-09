@@ -48,11 +48,11 @@ para usarlo más tarde. La ayuda de sintaxis de la barra de búsqueda describe l
 operadores.
 
 Los iconos de borrar eliminan el texto actual o devuelven una lista a su valor
-por defecto sin borrar su historial. Ocultar los iconos evita generar las
-miniaturas y puede mejorar el rendimiento con muchos resultados. Las rutas
-largas de los resultados se acortan por el centro según el ancho de la columna;
-la ruta completa sigue disponible en el globo informativo y es la que se usa al
-abrir y al exportar.
+por defecto sin borrar su historial. Las miniaturas se generan después de
+mostrar los resultados, solo para las filas visibles; ocultar los iconos las
+evita. Las rutas largas de los resultados se acortan por el centro según el
+ancho de la columna; la ruta completa sigue disponible en el globo informativo
+y es la que se usa al abrir y al exportar.
 
 ---
 
