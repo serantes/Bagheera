@@ -617,3 +617,110 @@ def test_search_and_pagination_work_after_a_finished_search(window, monkeypatch)
     run_until_deleted()
 
     assert queries == [0, 2, 2]
+
+
+# --- Thumbnails ---
+
+RED = "#ff0000"
+
+
+def _images(folder, count):
+    from PySide6.QtGui import QColor, QImage
+
+    image = QImage(8, 8, QImage.Format_RGB32)
+    image.fill(QColor(RED))
+    paths = []
+    for number in range(count):
+        path = folder / f"{number:04d}.png"
+        assert image.save(str(path))
+        paths.append(str(path))
+    return paths
+
+
+def _wait_for_thumbnails(window):
+    assert window._thumb_pool.waitForDone(5000)
+    QApplication.processEvents()
+
+
+def _shows_thumbnail(table, row):
+    image = table.item(row, 0).icon().pixmap(table.iconSize()).toImage()
+    return not image.isNull() and image.pixelColor(4, 4).name() == RED
+
+
+def test_search_worker_shows_the_results_without_decoding_thumbnails(
+        window, monkeypatch, tmp_path):
+    paths = _images(tmp_path, 3)
+
+    class FakeSearcher:
+        def __init__(self, **kwargs):
+            pass
+
+        def search(self, *args):
+            return [{"path": path} for path in paths]
+
+    def no_decoding(*args):
+        raise AssertionError("thumbnail decoded before showing the results")
+
+    monkeypatch.setattr(gui, "HAVE_SEARCH_LIB", True)
+    monkeypatch.setattr(gui, "HAVE_BALOO_TOOLS", False)
+    monkeypatch.setattr(gui, "BagheeraSearcher", FakeSearcher, raising=False)
+    monkeypatch.setattr(gui, "load_alias_index", lambda: {}, raising=False)
+    monkeypatch.setattr(gui, "QImageReader", no_decoding)
+    worker = gui.SearchWorker("", {}, {})
+    found = []
+    worker.results_found.connect(found.append)
+    worker.run()
+    assert found == [[{"path": path} for path in paths]]
+
+
+def test_only_the_thumbnails_of_the_rows_on_screen_are_loaded(window, tmp_path):
+    paths = _images(tmp_path, 300)
+    window.resize(800, 600)
+    window.show()
+    window._display_results([{"path": path, "type": "Image"} for path in paths])
+    table = window.results_table
+    window._load_visible_thumbnails()
+    _wait_for_thumbnails(window)
+
+    on_screen = table.rowAt(table.viewport().height() - 1) + 1
+    assert 0 < on_screen < 100
+    assert all(_shows_thumbnail(table, row) for row in range(on_screen))
+    # One screen more is ready for scrolling; the rest is not loaded.
+    assert len(window._thumb_loaded) <= 2 * on_screen + 1
+    assert not _shows_thumbnail(table, table.rowCount() - 1)
+
+    table.scrollToBottom()
+    window._load_visible_thumbnails()
+    _wait_for_thumbnails(window)
+    assert _shows_thumbnail(table, table.rowCount() - 1)
+
+
+def test_thumbnails_of_older_results_are_discarded(window, tmp_path):
+    from PySide6.QtGui import QColor, QImage
+
+    path = _images(tmp_path, 1)[0]
+    window._display_results([{"path": path, "type": "Image"}])
+    older = window._thumb_generation
+    window._display_results([{"path": path, "type": "Image"}])
+    image = QImage(24, 24, QImage.Format_RGB32)
+    image.fill(QColor(RED))
+
+    window._on_thumbnail_loaded(older, path, image)
+    assert not _shows_thumbnail(window.results_table, 0)
+    window._on_thumbnail_loaded(window._thumb_generation, path, image)
+    assert _shows_thumbnail(window.results_table, 0)
+
+
+def test_hidden_icons_load_no_thumbnails_until_shown(window, tmp_path):
+    paths = _images(tmp_path, 5)
+    window.show()
+    window.hide_icons_check.setChecked(True)
+    window._display_results([{"path": path, "type": "Image"} for path in paths])
+    window._load_visible_thumbnails()
+    _wait_for_thumbnails(window)
+    assert not window._thumb_loaded
+
+    window.hide_icons_check.setChecked(False)
+    window._load_visible_thumbnails()
+    _wait_for_thumbnails(window)
+    assert window._thumb_loaded == set(paths)

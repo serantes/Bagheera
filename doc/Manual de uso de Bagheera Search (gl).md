@@ -47,9 +47,9 @@ controis consérvase o seu contido para usalo máis tarde. A axuda de sintaxe da
 barra de busca describe os operadores.
 
 As iconas de borrar eliminan o texto actual ou devolven unha lista ao seu valor
-por defecto sen borrar o seu historial. Ocultar as iconas evita xerar as
-miniaturas e pode mellorar o rendemento con moitos resultados. As rutas longas
-dos resultados acúrtanse polo centro segundo o largo da columna; a ruta
+por defecto sen borrar o seu historial. As miniaturas xéranse despois de amosar
+os resultados, só para as filas visibles; ocultar as iconas evítaas. As rutas
+longas dos resultados acúrtanse polo centro segundo o largo da columna; a ruta
 completa segue dispoñible na axuda emerxente e é a que se usa ao abrir e ao
 exportar.
 

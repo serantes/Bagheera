@@ -5,6 +5,7 @@ Baloo Tools Library
 Helper functions to interact directly with the Baloo LMDB index.
 """
 
+import bisect
 import functools
 import json
 import lmdb
@@ -470,6 +471,18 @@ def _first_full_term(value: bytes, prefix: bytes) -> int:
     return first
 
 
+def _prefixed_terms(terms: list, prefix: str) -> list:
+    """Return the terms of a decoded term list that start with prefix.
+
+    Baloo keeps the terms sorted (see iter_baloo_terms), so those terms are
+    together: found by bisection instead of looking at every term.
+    """
+    start = bisect.bisect_left(terms, prefix)
+    end = bisect.bisect_left(terms, prefix[:-1] + chr(ord(prefix[-1]) + 1),
+                             start)
+    return terms[start:end]
+
+
 @functools.lru_cache(maxsize=16384)
 def _parse_xattr_terms(value: bytes, comments: bool = True) -> tuple:
     """Return the original tags, the rating and the user comment words of
@@ -508,14 +521,14 @@ def _parse_xattr_terms(value: bytes, comments: bool = True) -> tuple:
         terms = (decode_baloo_terms(value[position:]) if position >= 0
                  else ())
     tag_start = len(tag_prefix)
-    tags = [tag for tag in (t[tag_start:].strip() for t in terms
-                            if t.startswith(tag_prefix)) if tag]
+    tags = [tag for tag in (t[tag_start:].strip()
+                            for t in _prefixed_terms(terms, tag_prefix)) if tag]
     user_comment = []
     if comments:
         comment_start = len(comment_prefix)
-        user_comment = [t[comment_start:] for t in terms
-                        if t.startswith(comment_prefix)
-                        and len(t) > comment_start]
+        user_comment = [t[comment_start:]
+                        for t in _prefixed_terms(terms, comment_prefix)
+                        if len(t) > comment_start]
     return tuple(tags), rating, tuple(user_comment)
 
 

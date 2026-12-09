@@ -56,3 +56,12 @@ def test_parse_xattr_terms_ignores_suffix_pieces_that_look_like_terms():
 def test_parse_xattr_terms_without_tags_or_rating():
     assert bt._parse_xattr_terms.__wrapped__(b"Cword\x00", False) == (
         (), None, ())
+
+
+def test_prefixed_terms_are_found_in_the_sorted_list():
+    terms = ["Ca", "Cb", "D", "R7", "TA", "TAG-", "TAG-A", "TAG-b", "TAG.",
+             "TAa"]
+    assert bt._prefixed_terms(terms, "TAG-") == ["TAG-", "TAG-A", "TAG-b"]
+    assert bt._prefixed_terms(terms, "C") == ["Ca", "Cb"]
+    assert bt._prefixed_terms(terms, "X") == []
+    assert bt._prefixed_terms([], "C") == []

@@ -626,7 +626,28 @@ def test_raw_wrapper_results(raw, expected):
     def raw_query(_query, size):
         size._obj.value = len(raw)
         return ctypes.addressof(buffer)
-    assert BagheeraSearcher._execute_raw_query(raw_query, b"{}") == expected
+    results = BagheeraSearcher._execute_raw_query(raw_query, b"{}")
+    assert len(results) == len(expected)
+    assert list(results) == expected
+    assert results[:] == expected
+    assert [results[i] for i in range(len(results))] == expected
+
+
+def test_raw_wrapper_results_are_new_dicts_each_time():
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    raw = b"1a\0/a\0"
+    buffer = ctypes.create_string_buffer(raw, len(raw))
+
+    def raw_query(_query, size):
+        size._obj.value = len(raw)
+        return ctypes.addressof(buffer)
+    results = BagheeraSearcher._execute_raw_query(raw_query, b"{}")
+    # A caller that changes a result does not change the next reading.
+    first = next(iter(results))
+    first["path"] = "/changed"
+    assert list(results) == [{"path": "/a", "id": "1a"}]
+    assert results[-1] == {"path": "/a", "id": "1a"}
 
 
 @pytest.mark.parametrize("raw", [b"1a\0/a", b"1a\0", b"\xff\0/a\0"])
