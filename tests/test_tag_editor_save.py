@@ -14,8 +14,8 @@ PARTY = "Events/Party"
 
 
 @pytest.fixture
-def editor(tmp_path, monkeypatch):
-    """A tag editor without the user's tag databases or Baloo."""
+def make_editor(tmp_path, monkeypatch):
+    """Create tag editors without the user's tag databases or Baloo."""
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(widgets.TagEditWidget, "load_available_tags",
                         lambda self: setattr(self, "available_tags", [PARTY]))
@@ -24,12 +24,25 @@ def editor(tmp_path, monkeypatch):
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH",
                         str(tmp_path / "tag-info-db"))
     monkeypatch.setattr(metadatamanager, "notify_baloo", lambda path: None)
-    widget = widgets.TagEditWidget(standalone=True)
-    widget.saved = {}
-    widget.tags_updated.connect(widget.saved.update)
-    yield widget
-    widget.deleteLater()
+    created = []
+
+    def make(standalone=True):
+        widget = widgets.TagEditWidget(standalone=standalone)
+        widget.saved = {}
+        widget.tags_updated.connect(widget.saved.update)
+        created.append(widget)
+        return widget
+
+    yield make
+    for widget in created:
+        widget.deleteLater()
     QApplication.processEvents()
+
+
+@pytest.fixture
+def editor(make_editor):
+    """A tag editor as Bagheera Tags uses it."""
+    return make_editor(standalone=True)
 
 
 def _file(tmp_path, name, tags=""):
@@ -182,6 +195,60 @@ def test_removing_the_last_tag_removes_the_attribute(editor, tmp_path):
 
     assert XattrManager.read_attribute(path, XATTR_NAME) is None
     assert editor.saved == {path: []}
+
+
+def _fail_to_write(monkeypatch, failing):
+    write = XattrManager.set_attribute
+
+    def set_attribute(path, name, value):
+        if path == failing:
+            raise IOError(f"Could not save xattr '{name}' for {path}: "
+                          "Read-only file system")
+        write(path, name, value)
+
+    monkeypatch.setattr(XattrManager, "set_attribute",
+                        staticmethod(set_attribute))
+
+
+def _record_warnings(monkeypatch):
+    shown = []
+    monkeypatch.setattr(widgets.QMessageBox, "warning",
+                        lambda parent, title, text: shown.append(text))
+    return shown
+
+
+def test_the_viewer_reports_the_files_it_could_not_save(
+        make_editor, tmp_path, monkeypatch, caplog):
+    editor = make_editor(standalone=False)
+    read_only = _file(tmp_path, "a.jpg")
+    other = _file(tmp_path, "b.jpg")
+    _edit(editor, read_only, other)
+    _fail_to_write(monkeypatch, read_only)
+    shown = _record_warnings(monkeypatch)
+
+    _check(editor, PARTY)
+    editor.save_changes()
+
+    assert _tags(other) == {PARTY}
+    assert editor.saved == {other: [PARTY]}
+    assert len(shown) == 1 and read_only in shown[0] and other not in shown[0]
+    assert any(read_only in record.getMessage() and
+               record.levelname == "WARNING" for record in caplog.records)
+
+
+def test_bagheera_tags_shows_its_own_message(
+        editor, tmp_path, monkeypatch, caplog):
+    read_only = _file(tmp_path, "a.jpg")
+    _edit(editor, read_only)
+    _fail_to_write(monkeypatch, read_only)
+    shown = _record_warnings(monkeypatch)
+
+    _check(editor, PARTY)
+    editor.save_changes()
+
+    assert shown == []
+    assert editor.saved == {}
+    assert any(read_only in record.getMessage() for record in caplog.records)
 
 
 def test_read_attribute_tells_a_missing_attribute_from_a_failed_read(tmp_path):

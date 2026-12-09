@@ -60,7 +60,7 @@ from .constants import (
     NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
 from .imagelibrary import visible_tag_filters
-from .i18n import i18nc
+from .i18n import i18nc, i18ncp
 from .tag_information import get_tag_information_store
 from .tag_information_editor import TagInformationEditor
 
@@ -873,6 +873,7 @@ class TagEditWidget(QWidget):
         """
         super().__init__(parent)
         self.main_win = main_win
+        self.standalone = standalone
         self.file_paths = []  # Paths of the files being edited
         self.initial_states = {}
         self.original_tags_per_file = {}
@@ -1779,11 +1780,16 @@ class TagEditWidget(QWidget):
         in tags_updated like the others. Writing it would change its ctime,
         which invalidates its metadata cache, makes Baloo index it again and
         makes it match ``changed`` in HAVING.
+
+        The files that cannot be saved are left out of tags_updated and
+        logged; in the viewer they are also listed in a message (Bagheera
+        Tags shows its own).
         """
         QApplication.setOverrideCursor(Qt.WaitCursor)
         paths_to_index = []
         all_newly_added_tags = set()
         updated_files_tags = {}
+        failed = []
         try:
             for path in self.file_paths:
                 try:
@@ -1816,8 +1822,10 @@ class TagEditWidget(QWidget):
                     self.original_tags_per_file[path] = final_tags
                     updated_files_tags[path] = sorted(list(final_tags))
                     paths_to_index.append(path)
-                except Exception:
-                    continue
+                except Exception as error:
+                    logger.warning("Could not save the tags of %s: %s",
+                                   path, error)
+                    failed.append(path)
 
             if self.main_win:
                 for tag in sorted(list(all_newly_added_tags)):
@@ -1841,6 +1849,12 @@ class TagEditWidget(QWidget):
             QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
         finally:
             QApplication.restoreOverrideCursor()
+        if failed and not self.standalone:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Error"),
+                i18ncp("@info", "The tags of %1 file could not be saved:\n%2",
+                       "The tags of %1 files could not be saved:\n%2",
+                       len(failed), "\n".join(failed[:20])))
 
     def create_new_tag(self):
         """Opens a dialog to create a new tag and adds it to the trees."""
