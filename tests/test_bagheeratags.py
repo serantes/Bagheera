@@ -1,0 +1,274 @@
+"""Bagheera Tags: the file list, the tag editor on the checked files and
+the window buttons."""
+import os
+
+import pytest
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from bagheeraview.core import widgets
+from bagheeraview.core.constants import XATTR_NAME
+from bagheeraview.core.metadatamanager import XattrManager
+from bagheeratags.gui import app as tags_app
+from bagheeratags.gui.filelist import (
+    CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, normalize_path,
+    split_existing)
+
+
+@pytest.fixture
+def xattrs(monkeypatch):
+    """Keep the tags of the files in a dict instead of their attributes."""
+    store = {}
+
+    def get_attribute(path, name, default_value=""):
+        return store.get((path, name), default_value)
+
+    def set_attribute(path, name, value):
+        if value:
+            store[(path, name)] = value
+        else:
+            store.pop((path, name), None)
+
+    monkeypatch.setattr(XattrManager, "get_attribute", staticmethod(get_attribute))
+    monkeypatch.setattr(XattrManager, "set_attribute", staticmethod(set_attribute))
+    return store
+
+
+@pytest.fixture
+def files(tmp_path, xattrs):
+    """Three files with tags, in a dict path -> tags."""
+    tags = {"b.jpg": "Places/Beach,Family", "A.jpg": "Family", "c.jpg": ""}
+    paths = {}
+    for name, value in tags.items():
+        path = str(tmp_path / name)
+        open(path, "w").close()
+        if value:
+            xattrs[(path, XATTR_NAME)] = value
+        paths[name] = path
+    return paths
+
+
+@pytest.fixture
+def window(files, tmp_path, monkeypatch):
+    QApplication.instance() or QApplication([])
+    # Not the tags of the user's Baloo index: one that no file has.
+    monkeypatch.setattr(widgets.TagEditWidget, "load_available_tags",
+                        lambda self: setattr(self, "available_tags", [PARTY]))
+    created = []
+
+    def make(paths=None):
+        settings = QSettings(str(tmp_path / "bagheeratagsrc"), QSettings.IniFormat)
+        win = tags_app.TagManagerWindow(
+            list(files.values()) if paths is None else paths, settings)
+        created.append(win)
+        return win
+
+    yield make
+    for win in created:
+        win.close()
+        win.deleteLater()
+    QApplication.processEvents()
+
+
+PARTY = "Events/Party"
+
+
+def _tags(xattrs, path):
+    return set(filter(None, xattrs.get((path, XATTR_NAME), "").split(",")))
+
+
+def _check(tag_widget, tag, checked=True):
+    node = tag_widget.item_mapping[tag][0]
+    node.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+
+
+# --- Arguments ---
+
+def test_paths_are_absolute_and_file_urls_are_accepted(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert normalize_path("x.jpg") == str(tmp_path / "x.jpg")
+    assert normalize_path("file:///tmp/My%20Photo.jpg") == "/tmp/My Photo.jpg"
+    assert normalize_path("~/x.jpg") == os.path.expanduser("~/x.jpg")
+
+
+def test_missing_and_repeated_files_are_separated(files):
+    existing, missing = split_existing(
+        [files["b.jpg"], "/does/not/exist.jpg", "file://" + files["b.jpg"], files["A.jpg"]])
+    assert existing == [files["b.jpg"], files["A.jpg"]]
+    assert missing == ["/does/not/exist.jpg"]
+
+
+# --- File list ---
+
+def test_file_list_is_sorted_by_path_and_checked_by_default():
+    QApplication.instance() or QApplication([])
+    model = FileListModel()
+    model.add_files({"/p/b.jpg": {"x"}, "/p/C.jpg": set()})
+    model.add_files({"/p/a.jpg": {"y", "x"}, "/p/b.jpg": {"ignored"}})
+    assert model.paths() == ["/p/a.jpg", "/p/b.jpg", "/p/C.jpg"]
+    assert model.checked_paths() == model.paths()
+    assert model.index(0, CHECK_COLUMN).data(Qt.CheckStateRole) == Qt.Checked
+    assert model.index(0, PATH_COLUMN).data() == "/p/a.jpg"
+    assert model.index(0, TAGS_COLUMN).data() == "x, y"
+    # A file already in the list keeps its tags.
+    assert model.tags("/p/b.jpg") == {"x"}
+
+
+def test_select_none_all_invert_and_one_by_one():
+    QApplication.instance() or QApplication([])
+    model = FileListModel()
+    model.add_files({"/p/a": set(), "/p/b": set(), "/p/c": set()})
+    emitted = []
+    model.selection_changed.connect(lambda: emitted.append(True))
+
+    model.check_none()
+    assert model.checked_paths() == []
+    model.setData(model.index(1, CHECK_COLUMN), Qt.Checked.value, Qt.CheckStateRole)
+    assert model.checked_paths() == ["/p/b"]
+    model.invert_checks()
+    assert model.checked_paths() == ["/p/a", "/p/c"]
+    model.check_all()
+    assert model.checked_paths() == ["/p/a", "/p/b", "/p/c"]
+    # One signal per operation; nothing when nothing changes.
+    model.check_all()
+    assert len(emitted) == 4
+
+
+def test_removing_files():
+    QApplication.instance() or QApplication([])
+    model = FileListModel()
+    model.add_files({"/p/a": set(), "/p/b": set(), "/p/c": set()})
+    model.set_checked([1], False)
+    emitted = []
+    model.selection_changed.connect(lambda: emitted.append(True))
+    # Removing only unchecked files does not change the edited files.
+    assert model.remove_rows([1]) == 1
+    assert emitted == []
+    assert model.remove_rows([0, 1]) == 2
+    assert model.paths() == [] and emitted == [True]
+
+
+# --- Window ---
+
+def test_tags_are_those_of_every_file_at_start(window, files):
+    win = window()
+    tag_widget = win.tag_widget
+    assert sorted(tag_widget.file_paths) == sorted(files.values())
+    assert tag_widget.initial_states["Family"] is True
+    # Only in some of the files: italic.
+    assert tag_widget.item_mapping["Places/Beach"][0].font().italic()
+    assert tag_widget.item_mapping["Family"][0].font().italic()
+    assert tag_widget.tree_view.standalone
+    assert not tag_widget.btn_apply.isVisible()
+    assert win.tabs.tabText(1) == "Files (3/3)"
+
+
+def test_tag_tab_follows_the_checked_files(window, files):
+    win = window()
+    rows = {path: row for row, path in enumerate(win.files_model.paths())}
+    win.files_model.set_checked([rows[files["b.jpg"]]], False)
+    win.refresh_tags()  # Instead of waiting for the timer.
+    tag_widget = win.tag_widget
+    assert sorted(tag_widget.file_paths) == sorted([files["A.jpg"], files["c.jpg"]])
+    assert tag_widget.item_mapping["Places/Beach"][0].checkState() == Qt.Unchecked
+    assert win.tabs.tabText(1) == "Files (2/3)"
+    assert win.lbl_status.text() == "2 of 3 files selected"
+
+
+def test_pending_changes_survive_a_selection_change(window, files, xattrs):
+    win = window()
+    _check(win.tag_widget, PARTY)
+    assert PARTY in win.tag_widget.manually_changed
+    win.files_model.set_checked([0], False)  # A.jpg
+    win.refresh_tags()
+    assert PARTY in win.tag_widget.manually_changed
+    assert win.tag_widget.item_mapping[PARTY][0].checkState() == Qt.Checked
+    assert win.apply()
+    assert _tags(xattrs, files["c.jpg"]) == {PARTY}
+    assert _tags(xattrs, files["b.jpg"]) == {"Family", "Places/Beach", PARTY}
+    # The unchecked file is not written.
+    assert _tags(xattrs, files["A.jpg"]) == {"Family"}
+    # The list shows the new tags.
+    row = win.files_model.paths().index(files["c.jpg"])
+    assert win.files_model.index(row, TAGS_COLUMN).data() == PARTY
+
+
+def test_a_change_already_in_every_new_file_is_dropped(window, files):
+    win = window()
+    # Removing a tag that the new files do not have is no change.
+    _check(win.tag_widget, "Places/Beach", False)
+    assert "Places/Beach" in win.tag_widget.manually_changed
+    model = win.files_model
+    model.check_none()
+    model.set_checked([model.paths().index(files["c.jpg"])], True)
+    win.refresh_tags()
+    assert "Places/Beach" not in win.tag_widget.manually_changed
+
+
+def test_escape_closes_without_writing(window, files, xattrs):
+    win = window()
+    win.show()
+    QTest.qWaitForWindowExposed(win)
+    win.activateWindow()
+    _check(win.tag_widget, PARTY)
+    win.tag_widget.search_bar.setFocus()
+    QTest.keyClick(win.tag_widget.search_bar, Qt.Key_Escape)
+    QApplication.processEvents()
+    assert not win.isVisible()
+    assert _tags(xattrs, files["A.jpg"]) == {"Family"}
+
+
+def test_ok_applies_and_closes(window, files, xattrs):
+    win = window()
+    win.show()
+    _check(win.tag_widget, "Family", False)
+    win.btn_ok.click()
+    assert not win.isVisible()
+    assert _tags(xattrs, files["A.jpg"]) == set()
+    assert _tags(xattrs, files["b.jpg"]) == {"Places/Beach"}
+
+
+def test_apply_keeps_the_window_open(window, files, xattrs):
+    win = window()
+    win.show()
+    _check(win.tag_widget, PARTY)
+    win.btn_apply.click()
+    assert win.isVisible()
+    assert _tags(xattrs, files["A.jpg"]) == {"Family", PARTY}
+    assert win.tag_widget.manually_changed == set()
+
+
+def test_added_files_are_checked_and_shown(window, files, tmp_path, xattrs):
+    win = window([files["A.jpg"]])
+    assert win.files_model.paths() == [files["A.jpg"]]
+    assert win.add_files([files["c.jpg"], files["b.jpg"], files["A.jpg"]]) == 2
+    assert win.files_model.paths() == sorted(files.values(), key=str.casefold)
+    assert sorted(win.tag_widget.file_paths) == sorted(files.values())
+    assert win.tag_widget.item_mapping["Places/Beach"][0].font().italic()
+
+
+def test_without_files(window):
+    win = window([])
+    assert win.tag_widget.file_paths == []
+    assert win.lbl_status.text() == "No files"
+    assert not win.btn_apply.isEnabled()
+    assert win.apply()
+
+
+def test_partial_rename_uses_the_edited_files(window, files):
+    win = window()
+    win.files_model.set_checked([win.files_model.paths().index(files["A.jpg"])], False)
+    win.refresh_tags()
+    dialog = widgets.TagRenameDialog(
+        "Family", None, tag_edit_widget=win.tag_widget, parent=win, all_files=False)
+    assert dialog.found_files == [files["b.jpg"]]
+    dialog.deleteLater()
+
+
+def test_window_texts_are_translated(window, ui_language):
+    ui_language("es")
+    win = window()
+    assert win.btn_cancel.text() == "Cancelar"
+    assert win.tabs.tabText(1) == "Archivos (3/3)"
+    assert win.lbl_status.text() == "3 de 3 archivos seleccionados"

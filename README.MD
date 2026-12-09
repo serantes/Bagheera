@@ -5,6 +5,7 @@ developed and planned tools are:
 
 - **Search tool**
 - **Image viewer**
+- **Tag manager**
 - **Runner** (not available yet)
 
 ## 🛠 Technical Stack
@@ -64,6 +65,7 @@ pip install ".[all]"
 # Run applications
 python -m bagheerasearch
 python -m bagheeraview
+python -m bagheeratags photo1.jpg photo2.jpg
 # Run tests
 python -m pytest
 ```
@@ -84,7 +86,13 @@ pip install "bagheera-suite[full] @ git+https://github.com/serantes/Bagheera.git
 # Run the applications
 bagheerasearch
 bagheeraview
+bagheeratags photo1.jpg photo2.jpg
 ```
+
+The suite can also be installed in parts: `BAGHEERA_COMPONENTS` lists the
+components to install (`search`, `gui`, `view`, `tags`), and the ones they
+need are added. For example, `BAGHEERA_COMPONENTS=tags pip install .`
+installs Bagheera Tags with the viewer and Bagheera Search, which it uses.
 ### User Installation
 
 ```bash
@@ -438,6 +446,45 @@ user's environment state in the local configuration files:
 - **Interface Language:** The application automatically detects the system locale
   and applies the corresponding translation on startup, or the user can
   manually force a preferred language.
+
+## BagheeraTags
+
+**BagheeraTags** is the Tags tab of BagheeraView as an application of its
+own, to edit the tags of the files given on the command line (paths or
+`file://` URLs):
+
+```bash
+bagheeratags ~/Pictures/2026/*.jpg
+```
+
+Installed with the suite, Dolphin offers it in the context menu of the
+selected files: *Actions > Edit Tags with Bagheera*. For a user
+installation in a virtual environment, copy the service menu and make it
+executable (KIO only runs executable service menus outside the system
+folders), and make sure `bagheeratags` is in the `PATH`:
+
+```bash
+install -Dm755 data/servicemenus/bagheeratags.desktop \
+    ~/.local/share/kio/servicemenus/bagheeratags.desktop
+```
+
+- **Tags tab:** the same tag tree as the viewer, with the tags of the
+  checked files (italic when only some of them have a tag), aliases, tag
+  information and renaming. Searching, grouping and quick tags, which need
+  the viewer, are not offered.
+- **Files tab:** the files sorted by path, each with a check box. All are
+  checked at start; Select All, Select None, Invert Selection, a click on
+  the check box or Space on the highlighted rows change them, and the Tags
+  tab follows. Changes not applied yet are kept when the checked files
+  change. Add Files… adds several files at once; Remove (or Delete) takes
+  the highlighted ones out of the list.
+- **Apply** writes the changes to the checked files and keeps the window
+  open, **OK** writes them and closes it, and **Cancel**, **Escape** or
+  closing the window discard them.
+
+It uses the viewer's configuration and data (language, tag filters, tag
+information and aliases), also with `--config-dir` and `--data-dir`, and
+is translated into Galician and Spanish like the other applications.
 
 - - -
 *Bagheera uses Baloo's documentation as a reference but extends it with custom

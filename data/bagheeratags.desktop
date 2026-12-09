@@ -1,0 +1,22 @@
+[Desktop Entry]
+Categories=Qt;KDE;Utility;
+Comment[en_US]=Edit the tags of files
+Comment[es_ES]=Edita las etiquetas de los archivos
+Comment[gl_ES]=Edita as etiquetas dos ficheiros
+Comment=Edit the tags of files
+Exec=bagheeratags %F
+GenericName[en_US]=Tag Manager
+GenericName[es_ES]=Gestor de etiquetas
+GenericName[gl_ES]=Xestor de etiquetas
+GenericName=Tag Manager
+Icon=bagheeratags
+MimeType=
+Name[en_US]=Bagheera Tags
+Name[es_ES]=Etiquetas Bagheera
+Name[gl_ES]=Etiquetas Bagheera
+Name=Bagheera Tags
+NoDisplay=false
+StartupNotify=true
+StartupWMClass=bagheeratags
+Terminal=false
+Type=Application

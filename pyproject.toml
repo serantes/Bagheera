@@ -62,6 +62,7 @@ zip-safe = false
 "bagheerasearch" = ["locale/*/LC_MESSAGES/*.mo"]
 "bagheeragui" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 "bagheeraview" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
+"bagheeratags" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 
 # Components of the suite. All of them are installed by default; to install
 # only some, list them in BAGHEERA_COMPONENTS (the components they require
@@ -111,3 +112,17 @@ scripts = { bagheeraview = "bagheeraview.cli:main" }
     "data/icons/hicolor/scalable/apps/bagheeraview.svg",
     "data/icons/hicolor/scalable/apps/bagheeraview_x11.svg",
 ]
+
+# Bagheera Tags uses the tag editor of the viewer (aliases, tag information,
+# rename), so it requires the viewer component.
+[tool.bagheera.components.tags]
+requires = ["view"]
+packages = ["bagheeratags"]
+dependencies = ["PySide6"]
+scripts = { bagheeratags = "bagheeratags.gui.main:main" }
+
+[tool.bagheera.components.tags.data-files]
+"share/applications" = ["data/bagheeratags.desktop"]
+# Dolphin's context menu: Actions > Edit Tags with Bagheera.
+"share/kio/servicemenus" = ["data/servicemenus/bagheeratags.desktop"]
+"share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeratags.svg"]

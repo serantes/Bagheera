@@ -148,6 +148,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 # Register and integrate .desktop launchers in KDE/GNOME
 %suse_update_desktop_file -r bagheeraview Qt KDE Graphics Photography Viewer
 %suse_update_desktop_file -r bagheeragui Utility System
+%suse_update_desktop_file -r bagheeratags Utility System
 
 %files
 %doc README.MD
@@ -155,18 +156,26 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_bindir}/bagheerasearch
 %{_bindir}/bagheeragui
 %{_bindir}/bagheeraview
+%{_bindir}/bagheeratags
 %{python3_sitearch}/bagheerasearch*
 %{python3_sitearch}/bagheeraview*
 %{python3_sitearch}/bagheeragui*
+%{python3_sitearch}/bagheeratags*
 %{python3_sitearch}/bagheera_suite-%{version}*-info/
 %dir %{_libdir}/bagheera
 %{vendordir}
 %{_datadir}/applications/bagheeraview.desktop
 %{_datadir}/applications/bagheeraview_x11.desktop
 %{_datadir}/applications/bagheeragui.desktop
+%{_datadir}/applications/bagheeratags.desktop
+# Shared with the other applications that add Dolphin service menus
+%dir %{_datadir}/kio
+%dir %{_datadir}/kio/servicemenus
+%{_datadir}/kio/servicemenus/bagheeratags.desktop
 %{_datadir}/icons/hicolor/*/apps/bagheeraview.*
 %{_datadir}/icons/hicolor/*/apps/bagheeraview_x11.*
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
+%{_datadir}/icons/hicolor/*/apps/bagheeratags.*
 
 %changelog
 * Tue Dec 8 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.2
