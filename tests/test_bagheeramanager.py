@@ -111,7 +111,8 @@ def test_selection_shows_card_and_files_only_when_visible(manager):
     assert isinstance(manager.info_stack.currentWidget(), CardWidget)
     assert "Appears as: Author (3)" in manager._card.summary_label.text()
     panel = manager.files_panel
-    assert panel.query == 'author:"Arthur C. Clarke"'
+    # Each name is looked for by its words.
+    assert panel.query == '(author:"Arthur" AND author:"C" AND author:"Clarke")'
     # The Files tab is hidden: nothing is searched.
     assert panel._stale and not panel._workers
     panel._on_found(panel._request, ["/a/b.epub", "/a/c.epub"], False)
@@ -119,7 +120,11 @@ def test_selection_shows_card_and_files_only_when_visible(manager):
     persons.select_entities([clarke, _id(persons, "Gentry Lee")])
     QApplication.processEvents()
     assert isinstance(manager.info_stack.currentWidget(), SelectionPanel)
-    assert panel.query == '(author:"Arthur C. Clarke") OR (author:"Gentry Lee")'
+    assert panel.query == (
+        '(author:"Arthur" AND author:"C" AND author:"Clarke") OR '
+        '(author:"Gentry" AND author:"Lee")')
+    assert manager_app.grouped('(a:"x") AND b:"(y)"') == '((a:"x") AND b:"(y)")'
+    assert manager_app.grouped('(a:"x" OR tags="P (y)")') == '(a:"x" OR tags="P (y)")'
 
 
 def test_actions_are_undone(manager):
@@ -131,7 +136,8 @@ def test_actions_are_undone(manager):
     assert stored.stored
     # The stored entity stays selected, with its new identifier.
     assert [item.entity_id for item in persons.selected()] == [stored.id]
-    assert manager.files_panel.query == 'author:"Arthur C. Clarke"'
+    # The alias has part of the words of the name: it finds both.
+    assert manager.files_panel.query == '(author:"Arthur" AND author:"Clarke")'
     assert manager.undo_stack.count() == 1
     manager.undo_stack.undo()
     assert manager.index.entities() == []
@@ -158,8 +164,7 @@ def test_join_selected_keeps_the_chosen_name(manager, monkeypatch):
     assert "Dean Koontz 💡" not in rows
     entity = manager.index.entities()[0]
     assert entity.name == "Dean R. Koontz" and entity.aliases == ["Dean Koontz"]
-    assert manager.files_panel.query == (
-        '(author:"Dean R. Koontz" OR author:"Dean Koontz")')
+    assert manager.files_panel.query == '(author:"Dean" AND author:"Koontz")'
 
 
 def test_linked_tag_is_searched_and_shown(manager):
@@ -171,7 +176,7 @@ def test_linked_tag_is_searched_and_shown(manager):
     rows = {cells[0]: cells for cells in _rows(persons).values()}
     assert rows["Arthur C. Clarke"][3] == "7"
     assert manager.files_panel.query == (
-        '(author:"Arthur C. Clarke" OR tags="People/Clarke")')
+        '((author:"Arthur" AND author:"C" AND author:"Clarke") OR tags="People/Clarke")')
     assert manager.index.entities_for_tag("People/Clarke") == [entity]
 
 
@@ -423,3 +428,29 @@ def test_new_person_without_files_nor_tags(manager, monkeypatch):
     assert len(manager.index.entities()) == 1
     manager.undo_stack.undo()
     assert manager.index.entities() == []
+
+
+def test_files_are_searched_as_in_bagheera_search(monkeypatch):
+    import importlib
+    from bagheeramanager.gui.workers import FileSearchWorker
+    # The package exports a search function with the name of the module.
+    search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
+    created = []
+
+    class FakeSearcher:
+        def __init__(self, **kwargs):
+            created.append(kwargs)
+
+        def search(self, query, main_options, options):
+            yield {"path": "/m/a.mp3", "id": "1"}
+
+    monkeypatch.setattr(search_module, "BagheeraSearcher", FakeSearcher)
+    worker = FileSearchWorker(3, 'artist:"꼬깔이"', None, 10, "aliases",
+                              entity_index="index", entity_catalog="catalog")
+    found = []
+    worker.found.connect(lambda *args: found.append(args))
+    worker.run()
+    # The same names and aliases as Bagheera Search GUI.
+    assert created == [{"alias_index": "aliases", "entity_index": "index",
+                        "entity_catalog": "catalog"}]
+    assert found == [(3, ["/m/a.mp3"], False)]

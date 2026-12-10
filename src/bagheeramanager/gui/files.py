@@ -49,16 +49,20 @@ class FilesPanel(QWidget):
 
     count_changed = Signal(object)
 
-    def __init__(self, alias_index=None, parent=None):
+    def __init__(self, alias_index=None, parent=None, entities=None):
         """Build the panel.
 
         Args:
             alias_index (Callable[[], AliasIndex | None] | None): Returns the
                 tag aliases used by the searches.
             parent (QWidget | None): The parent widget.
+            entities (Callable[[], tuple[EntityIndex, Catalog]] | None):
+                Returns the entities and the catalog the searches look for
+                names with, as Bagheera Search GUI does.
         """
         super().__init__(parent)
         self._alias_index = alias_index or (lambda: None)
+        self._entities = entities or (lambda: (None, None))
         self._query = ""
         self._folder = None
         self._stale = False
@@ -171,8 +175,10 @@ class FilesPanel(QWidget):
         except Exception:  # noqa: BLE001 - search the tags as written
             logger.warning("Could not read the tag aliases", exc_info=True)
             alias_index = None
+        entity_index, catalog = self._entities()
         worker = FileSearchWorker(self._request, self._query, self._folder,
-                                  FILE_LIMIT, alias_index, self)
+                                  FILE_LIMIT, alias_index, self,
+                                  entity_index, catalog)
         worker.found.connect(self._on_found)
         worker.failed.connect(self._on_failed)
         worker.finished.connect(lambda worker=worker: self._forget(worker))

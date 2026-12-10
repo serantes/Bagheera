@@ -90,7 +90,7 @@ class FileSearchWorker(QThread):
     failed = Signal(int, str)
 
     def __init__(self, request, query, folder, limit, alias_index,
-                 parent=None):
+                 parent=None, entity_index=None, entity_catalog=None):
         """Prepare the search.
 
         Args:
@@ -100,6 +100,10 @@ class FileSearchWorker(QThread):
             limit (int): Most paths returned.
             alias_index (AliasIndex | None): The tag aliases.
             parent (QObject | None): The parent object.
+            entity_index (EntityIndex | None): The entities, whose names
+                are looked for as Bagheera Search GUI does.
+            entity_catalog (Catalog | None): The names harvest joined with
+                them.
         """
         super().__init__(parent)
         self.request = request
@@ -107,6 +111,8 @@ class FileSearchWorker(QThread):
         self.folder = folder
         self.limit = limit
         self.alias_index = alias_index
+        self.entity_index = entity_index
+        self.entity_catalog = entity_catalog
         self._cancelled = False
 
     def cancel(self):
@@ -117,7 +123,11 @@ class FileSearchWorker(QThread):
         """Run the query and give the paths found."""
         try:
             from bagheerasearch.core.search_lib.search import BagheeraSearcher
-            searcher = BagheeraSearcher(alias_index=self.alias_index)
+            # As Bagheera Search GUI searches, so that it finds the same
+            # files when the query is opened there.
+            searcher = BagheeraSearcher(
+                alias_index=self.alias_index, entity_index=self.entity_index,
+                entity_catalog=self.entity_catalog)
             main_options = {"directory": self.folder} if self.folder else {}
             options = {"limit": self.limit + 1, "offset": 0}
             paths = []

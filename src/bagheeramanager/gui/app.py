@@ -67,6 +67,23 @@ def settings_path():
     return os.path.join(config_home, "iserantes", PROG_ID, f"{PROG_ID}rc")
 
 
+def grouped(term):
+    """Return a query term in parentheses, unless it is in one pair."""
+    if term.startswith("(") and term.endswith(")"):
+        depth = 0
+        quoted = False
+        for index, char in enumerate(term):
+            if char == '"':
+                quoted = not quoted
+            elif not quoted and char in "()":
+                depth += 1 if char == "(" else -1
+                if depth == 0 and index < len(term) - 1:
+                    break
+        else:
+            return term
+    return f"({term})"
+
+
 def tag_query(tag):
     """Return the query of the files of a tag (as the viewer searches it)."""
     return f'tags="{tag}"' if tag and '"' not in tag else ""
@@ -172,7 +189,8 @@ class ManagerWindow(QMainWindow):
         self.selection_panel.create_button.clicked.connect(
             self._create_persons_for_selected_tags)
         self.info_stack.addWidget(self.selection_panel)
-        self.files_panel = FilesPanel(lambda: self.alias_index)
+        self.files_panel = FilesPanel(
+            lambda: self.alias_index, entities=lambda: (self.index, self.catalog))
         self.files_panel.count_changed.connect(self._on_files_count)
         self.right_tabs = QTabWidget()
         self.right_tabs.addTab(self.info_stack, QIcon.fromTheme("documentinfo"),
@@ -438,7 +456,7 @@ class ManagerWindow(QMainWindow):
         self.info_stack.setCurrentWidget(self.selection_panel)
         terms = [query for query, _folder in queries if query]
         query = terms[0] if len(terms) == 1 else " OR ".join(
-            f"({term})" for term in terms)
+            grouped(term) for term in terms)
         self.files_panel.set_request(query)
 
     def _query(self, item):
