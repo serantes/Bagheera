@@ -212,6 +212,13 @@ def _count_item(count, tooltip=""):
     return item
 
 
+def _largest_first(model, columns):
+    """Sort some columns from the largest count on their first click."""
+    for column in columns:
+        model.horizontalHeaderItem(column).setData(Qt.DescendingOrder,
+                                                   Qt.InitialSortOrderRole)
+
+
 def _text_item(text, sort=None):
     item = QStandardItem(text or "")
     item.setData((sort if sort is not None else text or "").casefold(),
@@ -315,10 +322,9 @@ def _person_columns(section, rows, kind_counts=None):
                 if any(row.role_files.get(role) for row in rows)]
         columns += [(role_title(role), (role,)) for role in used]
     if section.by_kind:
-        kinds = list(_KIND_COLUMNS)
-        # The column of the other files, only when there are some.
-        if any(counts["other"] for counts in kind_counts.values()):
-            kinds.append("other")
+        # Only the kinds with files: a column of zeros cannot be sorted.
+        kinds = [kind for kind in (*_KIND_COLUMNS, "other")
+                 if any(counts[kind] for counts in kind_counts.values())]
         columns += [(kind_column_title(kind), ("kind", kind)) for kind in kinds]
     columns.append((i18nc("@title:column", "Files"), section.roles))
     return columns
@@ -365,6 +371,7 @@ def build_model(catalog, section, parent=None, tag_rows=()):
                     for row in rows} if section.by_kind else None)
     columns = _person_columns(section, rows, kind_counts)
     model.setHorizontalHeaderLabels([title for title, _roles in columns])
+    _largest_first(model, range(1, len(columns)))
     root = model.invisibleRootItem()
     titles = {role: role_title(role) for role in PERSON_ROLES}
     kinds = {kind: kind_title(kind)
@@ -424,6 +431,7 @@ def _fill_albums(model, catalog):
                i18nc("@title:column", "Year"),
                i18nc("@title:column", "Tracks")]
     model.setHorizontalHeaderLabels(columns)
+    _largest_first(model, (len(columns) - 1,))
     root = model.invisibleRootItem()
     kinds = {kind: kind_title(kind) for kind in ("", "album")}
     for row in catalog.albums.values():

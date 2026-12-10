@@ -214,9 +214,13 @@ class EntitySection(QWidget):
         current_id = self._row_key(current) if current.isValid() else None
         header = self.view.header()
         first = self._model is None
-        state = header.saveState() if not first else self._saved_header()
-        sort_column = header.sortIndicatorSection() if not first else 0
-        sort_order = header.sortIndicatorOrder() if not first else Qt.AscendingOrder
+        if first:
+            state, titles = self._saved_header()
+            sort_title, sort_order = None, Qt.AscendingOrder
+        else:
+            state, titles = header.saveState(), self._titles()
+            sort_title = self._title(header.sortIndicatorSection())
+            sort_order = header.sortIndicatorOrder()
         model = build_model(self.catalog, self.section, self, self.tag_rows)
         selection_model = self.view.selectionModel()
         selection_model.blockSignals(True)
@@ -225,13 +229,18 @@ class EntitySection(QWidget):
             if self._model is not None:
                 self._model.deleteLater()
             self._model = model
-            if state is not None and not header.restoreState(state):
+            # A state of other columns would size and sort the wrong ones.
+            if titles != self._titles() or (
+                    state is not None and not header.restoreState(state)):
                 state = None
             if state is None:
-                self._default_columns(first)
+                self._default_columns()
             elif first:
-                sort_column = header.sortIndicatorSection()
+                sort_title = self._title(header.sortIndicatorSection())
                 sort_order = header.sortIndicatorOrder()
+            sort_column = self._column(sort_title)
+            if sort_column is None:
+                sort_column, sort_order = self._default_sort()
             self.view.sortByColumn(sort_column, sort_order)
             self.select_entities(selected, current_id, emit=False)
         finally:
@@ -240,30 +249,53 @@ class EntitySection(QWidget):
         if selected and [item.key for item in self.selected()] != selected:
             self.selection_changed.emit()
 
-    def _default_columns(self, first):
+    def _default_columns(self):
         header = self.view.header()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         for column in range(1, self.proxy.columnCount()):
             header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
-        if first and not self.section.is_albums:
-            # The entities with most files first.
-            last = self.proxy.columnCount() - 1
-            header.setSortIndicator(last, Qt.DescendingOrder)
 
-    def _settings_key(self):
-        return f"sections/{self.section.key}/header"
+    def _default_sort(self):
+        """Return the first sort: by title for albums, else most files first."""
+        if self.section.is_albums:
+            return 0, Qt.AscendingOrder
+        return self.proxy.columnCount() - 1, Qt.DescendingOrder
+
+    def _titles(self):
+        """Return the titles of the columns of the tree."""
+        return [self._title(column)
+                for column in range(self.proxy.columnCount())]
+
+    def _title(self, column):
+        if not 0 <= column < self.proxy.columnCount():
+            return None
+        return self.proxy.headerData(column, Qt.Horizontal)
+
+    def _column(self, title):
+        """Return the column with a title, or None."""
+        titles = self._titles()
+        return titles.index(title) if title in titles else None
+
+    def _settings_key(self, name="header"):
+        return f"sections/{self.section.key}/{name}"
 
     def _saved_header(self):
+        """Return the saved header state and the titles of its columns."""
         if self.settings is None:
-            return None
-        value = self.settings.value(self._settings_key())
-        return value if value else None
+            return None, None
+        state = self.settings.value(self._settings_key())
+        titles = self.settings.value(self._settings_key("columns"))
+        if not state or not isinstance(titles, str):
+            return None, None
+        return state, titles.split("\n")
 
     def save_state(self):
         """Keep the columns of the tree in the settings."""
         if self.settings is not None and self._model is not None:
             self.settings.setValue(self._settings_key(),
                                    self.view.header().saveState())
+            self.settings.setValue(self._settings_key("columns"),
+                                   "\n".join(self._titles()))
 
     # --- Filters ---
 

@@ -10,7 +10,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog
 
 from bagheerainfo.core import store as store_module
-from bagheerainfo.core.catalog import AlbumOccurrence, Harvest
+from bagheerainfo.core.catalog import AlbumOccurrence, Catalog, Harvest
 from bagheerainfo.gui.card import CardWidget
 from bagheeramanager.gui import app as manager_app
 from bagheeramanager.gui.app import ManagerWindow, SelectionPanel
@@ -76,6 +76,16 @@ def _rows(section):
         for row in range(proxy.rowCount())}
 
 
+def _headers(section):
+    return [section.proxy.headerData(column, Qt.Horizontal)
+            for column in range(section.proxy.columnCount())]
+
+
+def _names(section):
+    proxy = section.proxy
+    return [proxy.index(row, 0).data() for row in range(proxy.rowCount())]
+
+
 def _id(section, text):
     return next(entity_id for entity_id, cells in _rows(section).items()
                 if cells[0].startswith(text))
@@ -97,22 +107,74 @@ def test_sections_show_the_names_of_the_harvest(manager):
     manager.left_tabs.setCurrentWidget(musicians)
     QApplication.processEvents()
     musicians.refresh()
-    headers = [musicians.proxy.headerData(column, Qt.Horizontal)
-               for column in range(musicians.proxy.columnCount())]
-    assert headers == ["Name", "Artist", "Composer", "Files"]
+    assert _headers(musicians) == ["Name", "Artist", "Composer", "Files"]
     assert len(_rows(authors)) == 5
-    # Authors also counts the files by kind (Others only when there are some).
+    # Authors also counts the files by kind: only the kinds with files.
     manager.left_tabs.setCurrentWidget(authors)
     QApplication.processEvents()
     authors.refresh()
-    headers = [authors.proxy.headerData(column, Qt.Horizontal)
-               for column in range(authors.proxy.columnCount())]
-    assert headers == ["Name", "Audio", "Documents", "Videos", "Others", "Files"]
+    assert _headers(authors) == ["Name", "Audio", "Documents", "Others", "Files"]
     by_name = {cells[0]: cells[1:] for cells in _rows(authors).values()}
-    assert by_name["Arthur C. Clarke"] == ["–", "3", "–", "–", "3"]
-    assert by_name["Dean R. Koontz 💡"] == ["1", "–", "–", "1", "2"]
+    assert by_name["Arthur C. Clarke"] == ["–", "3", "–", "3"]
+    assert by_name["Dean R. Koontz 💡"] == ["1", "–", "1", "2"]
     assert [cells[:2] for cells in _rows(albums).values()] == [
         ["A Kind of Magic", "Queen"]]
+
+
+def test_counts_are_sorted_largest_first_and_columns_kept(manager):
+    authors = manager.sections[1]
+    manager.left_tabs.setCurrentWidget(authors)
+    QApplication.processEvents()
+    authors.refresh()
+    header = authors.view.header()
+    # A count column sorts from the largest on its first click.
+    assert header.model().headerData(0, Qt.Horizontal,
+                                     Qt.InitialSortOrderRole) is None
+    for column in range(1, len(_headers(authors))):
+        assert header.model().headerData(
+            column, Qt.Horizontal,
+            Qt.InitialSortOrderRole) == Qt.DescendingOrder
+    authors.view.sortByColumn(1, Qt.DescendingOrder)  # Audio
+    assert _names(authors)[0] == "Dean R. Koontz 💡"
+    authors.view.sortByColumn(2, Qt.DescendingOrder)  # Documents
+    assert _names(authors)[0] == "Arthur C. Clarke"
+    # A saved state of other columns is not restored on them.
+    harvest = manager.catalog.harvest
+    harvest.kinds["video"] = [8]
+    authors.set_catalog(Catalog(harvest, manager.index))
+    authors.refresh()
+    assert _headers(authors) == [
+        "Name", "Audio", "Documents", "Videos", "Files"]
+    authors.view.sortByColumn(3, Qt.DescendingOrder)  # Videos
+    QApplication.processEvents()
+    authors.save_state()
+    assert manager.settings.value("sections/authors/columns") == (
+        "Name\nAudio\nDocuments\nVideos\nFiles")
+    del harvest.kinds["video"]
+    other = type(authors)(authors.section, manager.settings)
+    other.set_catalog(Catalog(harvest, manager.index))
+    other.refresh()
+    header = other.view.header()
+    assert _headers(other) == ["Name", "Audio", "Documents", "Others", "Files"]
+    # Not Others, where Videos was: the entities with most files first.
+    assert header.sortIndicatorSection() == 4
+    assert header.sortIndicatorOrder() == Qt.DescendingOrder
+    # The sort column is found again by its title when the columns change.
+    other.view.sortByColumn(3, Qt.DescendingOrder)  # Others
+    harvest.kinds["video"] = [6]
+    other.set_catalog(Catalog(harvest, manager.index))
+    other.refresh()
+    assert _headers(other) == [
+        "Name", "Audio", "Documents", "Videos", "Others", "Files"]
+    assert header.sortIndicatorSection() == 4
+    # When it is gone, the entities with most files first.
+    harvest.kinds["video"] = [8]
+    other.set_catalog(Catalog(harvest, manager.index))
+    other.refresh()
+    assert _headers(other) == [
+        "Name", "Audio", "Documents", "Videos", "Files"]
+    assert header.sortIndicatorSection() == 4
+    other.deleteLater()
 
 
 def test_selection_shows_card_and_files_only_when_visible(manager):
