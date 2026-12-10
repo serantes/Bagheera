@@ -2,7 +2,8 @@
 The rows of the entity sections of Bagheera Manager.
 
 Each section (Persons, Authors, Musicians, Albums) is a tree: a row per
-entity with its numbers of files, and below it its other names (aliases,
+entity with its numbers of files (in Authors, also by kind of file: audios,
+documents and videos), and below it its other names (aliases,
 spellings found in the files, names imported from Wikidata and linked
 tags). The rows are built from a Catalog (see bagheerainfo.core.catalog).
 
@@ -68,11 +69,14 @@ class Section:
         key (str): Identifier ("persons", "authors", "musicians", "albums").
         roles (tuple[str, ...]): Properties of its entities.
         include_tags (bool): Its searches include the linked tags.
+        by_kind (bool): Its files are also counted by kind (audios,
+            documents, videos).
     """
 
     key: str
     roles: tuple
     include_tags: bool = False
+    by_kind: bool = False
 
     @property
     def is_albums(self):
@@ -108,7 +112,7 @@ def sections():
     """Return the entity sections, in the order of their tabs."""
     return [
         Section("persons", PERSON_ROLES, include_tags=True),
-        Section("authors", AUTHOR_ROLES),
+        Section("authors", AUTHOR_ROLES, by_kind=True),
         Section("musicians", MUSIC_ROLES),
         Section("albums", ()),
     ]
@@ -279,8 +283,26 @@ def _children(entity, row, columns, include_tags):
     return rows
 
 
-def _person_columns(section, rows):
-    """Return the columns of a person section: title and property group."""
+# Kinds of file of the columns of a section by kind (see
+# bagheerainfo.core.catalog.FILE_KINDS), in their order.
+_KIND_COLUMNS = ("audio", "document", "video")
+
+
+def kind_column_title(kind):
+    """Return the translated title of the column of a kind of file."""
+    return {
+        "audio": i18nc("@title:column files of this kind", "Audio"),
+        "document": i18nc("@title:column files of this kind", "Documents"),
+        "video": i18nc("@title:column files of this kind", "Videos"),
+        "other": i18nc("@title:column files of this kind", "Others"),
+    }[kind]
+
+
+def _person_columns(section, rows, kind_counts=None):
+    """Return the columns of a person section: title and property group.
+
+    A column of a kind of file has ("kind", kind) as its group.
+    """
     if section.key == "persons":
         return [(i18nc("@title:column", "Name"), None),
                 (i18nc("@title:column", "Authors"), AUTHOR_ROLES),
@@ -292,6 +314,12 @@ def _person_columns(section, rows):
         used = [role for role in section.roles
                 if any(row.role_files.get(role) for row in rows)]
         columns += [(role_title(role), (role,)) for role in used]
+    if section.by_kind:
+        kinds = list(_KIND_COLUMNS)
+        # The column of the other files, only when there are some.
+        if any(counts["other"] for counts in kind_counts.values()):
+            kinds.append("other")
+        columns += [(kind_column_title(kind), ("kind", kind)) for kind in kinds]
     columns.append((i18nc("@title:column", "Files"), section.roles))
     return columns
 
@@ -333,7 +361,9 @@ def build_model(catalog, section, parent=None, tag_rows=()):
         _fill_albums(model, catalog)
         return model
     rows = section_rows(catalog, section)
-    columns = _person_columns(section, rows)
+    kind_counts = ({row.entity.id: catalog.kind_counts(row.files(section.roles))
+                    for row in rows} if section.by_kind else None)
+    columns = _person_columns(section, rows, kind_counts)
     model.setHorizontalHeaderLabels([title for title, _roles in columns])
     root = model.invisibleRootItem()
     titles = {role: role_title(role) for role in PERSON_ROLES}
@@ -346,7 +376,9 @@ def build_model(catalog, section, parent=None, tag_rows=()):
         first = _entity_item(entity, names, suggestion, kinds)
         cells = [first]
         for _title, roles in columns[1:]:
-            if roles == "tags":
+            if isinstance(roles, tuple) and roles[0] == "kind":
+                cells.append(_count_item(kind_counts[entity.id][roles[1]]))
+            elif roles == "tags":
                 cells.append(_count_item(row.tag_count(), "\n".join(
                     f"{tag}: {count}" for tag, count in
                     sorted(row.tag_files.items()))))

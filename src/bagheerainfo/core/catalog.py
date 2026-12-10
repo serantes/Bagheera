@@ -2,8 +2,9 @@
 The names found in the files, grouped by entity.
 
 The *harvest* is what a reading of the metadata index found: the values of
-the person properties with the files where each one appears, the albums
-and the number of files of each tag. Reading the Baloo index takes seconds,
+the person properties with the files where each one appears, the albums,
+the number of files of each tag and which of the files are videos, audios
+or documents. Reading the Baloo index takes seconds,
 so the harvest is kept in a cache (see paths.harvest_path) and read again
 only when the index changes (see bagheerasearch.tools.harvest_tools).
 
@@ -31,7 +32,11 @@ from .names import MUSIC_ROLES, PERSON_ROLES, name_key, variant_keys
 
 logger = logging.getLogger(__name__)
 
-HARVEST_VERSION = 1
+HARVEST_VERSION = 2
+
+#: Kinds of file told apart, in order: a file of several kinds (an audio
+#: and video file) is counted as the first one.
+FILE_KINDS = ("video", "audio", "document")
 
 
 @dataclass
@@ -66,6 +71,8 @@ class Harvest:
             the identifiers of the files having it.
         albums (list[AlbumOccurrence]): The albums.
         tags (dict[str, int]): Number of files of each tag.
+        kinds (dict[str, list[int]]): Kind of file (see FILE_KINDS) to the
+            identifiers of the files of the values of that kind.
         index_mtime (float): Modification time of the index read.
         created (float): When it was read.
     """
@@ -73,6 +80,7 @@ class Harvest:
     values: dict = field(default_factory=dict)
     albums: list = field(default_factory=list)
     tags: dict = field(default_factory=dict)
+    kinds: dict = field(default_factory=dict)
     index_mtime: float = 0.0
     created: float = 0.0
 
@@ -85,6 +93,7 @@ class Harvest:
             "values": self.values,
             "albums": [album.__dict__ for album in self.albums],
             "tags": self.tags,
+            "kinds": self.kinds,
         }
 
     @classmethod
@@ -101,6 +110,8 @@ class Harvest:
                         for album in data.get("albums", [])],
                 tags={str(tag): int(count)
                       for tag, count in data.get("tags", {}).items()},
+                kinds={str(kind): [int(item) for item in files]
+                       for kind, files in data.get("kinds", {}).items()},
                 index_mtime=float(data.get("index_mtime", 0.0)),
                 created=float(data.get("created", 0.0)),
             )
@@ -227,6 +238,8 @@ class Catalog:
     def __init__(self, harvest, index):
         self.index = index
         self.harvest = harvest
+        self._kind_files = {kind: frozenset(files) for kind, files in
+                            (harvest.kinds if harvest is not None else {}).items()}
         self.persons = {}
         self.albums = {}
         self.ignored = defaultdict(dict)
@@ -286,6 +299,25 @@ class Catalog:
             if not row.entity.stored and row.titles:
                 row.entity.name = max(row.titles.items(),
                                       key=lambda item: item[1])[0]
+
+    def kind_counts(self, files):
+        """Return how many of some files are of each kind.
+
+        Args:
+            files (Iterable[int]): Identifiers of files of the harvest.
+
+        Returns:
+            dict[str, int]: The number of files of each kind of FILE_KINDS,
+            and of "other" for the rest (images, for example).
+        """
+        counts = {}
+        left = set(files)
+        for kind in FILE_KINDS:
+            found = left & self._kind_files.get(kind, frozenset())
+            counts[kind] = len(found)
+            left -= found
+        counts["other"] = len(left)
+        return counts
 
     def person(self, entity_id):
         """Return the row of a person entity, or None."""

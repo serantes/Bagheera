@@ -39,6 +39,14 @@ _ARTIST_KEY = PROPERTY_IDS_BY_LOWER[ARTIST_PROPERTY.lower()]
 _YEAR_KEY = PROPERTY_IDS_BY_LOWER[YEAR_PROPERTY.lower()]
 _NEEDLES = tuple(f'"{key}":'.encode() for key in (*_ROLE_KEYS, _ALBUM_KEY))
 _TAG_PREFIX = b"TAG-"
+# Baloo terms of the types of file (KFileMetaData::Type) of each kind of
+# bagheerainfo.core.catalog.FILE_KINDS: texts, spreadsheets and
+# presentations are documents too.
+_KIND_TERMS = {
+    "video": (b"T3",),
+    "audio": (b"T2",),
+    "document": (b"T5", b"T6", b"T7", b"T8"),
+}
 # Bytes of one document identifier in a posting list.
 _POSTING_ITEM = 8
 _ROOT = b"\0" * 8
@@ -127,8 +135,18 @@ def _albums(tracks, txn, idfilename):
     return albums
 
 
+def _posting_ids(txn, postings, term):
+    """Return the identifiers of the files of a term of the index."""
+    value = txn.get(term, db=postings)
+    if not value:
+        return set()
+    value = bytes(value)
+    return {int.from_bytes(value[start:start + _POSTING_ITEM], "little")
+            for start in range(0, len(value), _POSTING_ITEM)}
+
+
 def harvest_baloo(tools=None, should_stop=None):
-    """Read the person values, albums and tag counts of the Baloo index.
+    """Read the person values, albums, tag counts and file kinds of Baloo.
 
     Args:
         tools (BalooTools | None): Access to the index; the default one when
@@ -149,6 +167,7 @@ def harvest_baloo(tools=None, should_stop=None):
     values = {role: defaultdict(list) for role in PERSON_ROLES}
     tracks = []
     tags = {}
+    kinds = {}
     with env.begin() as txn:
         documents = env.open_db(b"documentdatadb", txn=txn)
         try:
@@ -182,6 +201,14 @@ def harvest_baloo(tools=None, should_stop=None):
         except Exception:  # noqa: BLE001 - tag counts are optional
             postings = None
         if postings is not None:
+            harvested = {doc_id for found in values.values()
+                         for files in found.values() for doc_id in files}
+            harvested.update(track[4] for track in tracks)
+            for kind, terms in _KIND_TERMS.items():
+                files = set()
+                for term in terms:
+                    files |= _posting_ids(txn, postings, term) & harvested
+                kinds[kind] = sorted(files)
             cursor = txn.cursor(postings)
             if cursor.set_range(_TAG_PREFIX):
                 for key, value in cursor:
@@ -192,4 +219,5 @@ def harvest_baloo(tools=None, should_stop=None):
                     tags[tag] = len(value) // _POSTING_ITEM
     return Harvest(
         values={role: dict(found) for role, found in values.items() if found},
-        albums=albums, tags=tags, index_mtime=mtime, created=time.time())
+        albums=albums, tags=tags, kinds=kinds, index_mtime=mtime,
+        created=time.time())

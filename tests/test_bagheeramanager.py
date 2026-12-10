@@ -37,7 +37,9 @@ def _harvest():
         },
         albums=[AlbumOccurrence(title="A Kind of Magic", artist="Queen",
                                 artist_role="AlbumArtist", files=[10, 11])],
-        tags={"People/Clarke": 7})
+        tags={"People/Clarke": 7},
+        # File 7 is an audiobook; 8 is neither a document nor an audio.
+        kinds={"document": [1, 2, 3, 4, 5, 6], "audio": [7, 10, 11, 12]})
 
 
 @pytest.fixture
@@ -99,6 +101,16 @@ def test_sections_show_the_names_of_the_harvest(manager):
                for column in range(musicians.proxy.columnCount())]
     assert headers == ["Name", "Artist", "Composer", "Files"]
     assert len(_rows(authors)) == 5
+    # Authors also counts the files by kind (Others only when there are some).
+    manager.left_tabs.setCurrentWidget(authors)
+    QApplication.processEvents()
+    authors.refresh()
+    headers = [authors.proxy.headerData(column, Qt.Horizontal)
+               for column in range(authors.proxy.columnCount())]
+    assert headers == ["Name", "Audio", "Documents", "Videos", "Others", "Files"]
+    by_name = {cells[0]: cells[1:] for cells in _rows(authors).values()}
+    assert by_name["Arthur C. Clarke"] == ["–", "3", "–", "–", "3"]
+    assert by_name["Dean R. Koontz 💡"] == ["1", "–", "–", "1", "2"]
     assert [cells[:2] for cells in _rows(albums).values()] == [
         ["A Kind of Magic", "Queen"]]
 
