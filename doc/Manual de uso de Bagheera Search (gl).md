@@ -709,8 +709,8 @@ Busca unha frase dun comentario na consulta, antes de `HAVING`.
 ### Non se atopa unha frase nunha propiedade con varios valores
 
 Un ficheiro pode ter varios valores nunha propiedade: os autores dun libro
-escrito por dúas persoas, ou os artistas dun dúo. **Baloo** non atopa unha
-frase nesa propiedade, nin con `:` nin con `=`, nin entre comiñas nin con `_`.
+escrito por dúas persoas, ou os artistas dun dúo. Desde a versión 6.32,
+**Baloo** non atopa unha frase nesa propiedade, nin con `:` nin con `=`, nin entre comiñas nin con `_`.
 Non atopa o ficheiro por ningún dos seus valores, aínda que si cada unha das
 súas palabras: unha canción de `"Joliet" Jake Blues` e `Ray Charles` non a
 atopa nin `artist:"Joliet Jake Blues"` nin `artist:"Ray Charles"`. Así, buscar

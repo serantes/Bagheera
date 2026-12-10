@@ -692,8 +692,8 @@ there. Look for a phrase of a comment in the query, before `HAVING`.
 ### A phrase is not found in a property with several values
 
 A file can have several values in a property: the authors of a book written
-by two people, or the artists of a duet. **Baloo** does not find a phrase in
-such a property, with `:` or `=`, in quotes or with `_`. It misses the file for
+by two people, or the artists of a duet. Since version 6.32, **Baloo** does
+not find a phrase in such a property, with `:` or `=`, in quotes or with `_`. It misses the file for
 every one of its values, although it finds each of their words: a song by
 `"Joliet" Jake Blues` and `Ray Charles` is found by neither
 `artist:"Joliet Jake Blues"` nor `artist:"Ray Charles"`. So looking for an
