@@ -533,3 +533,30 @@ def test_bagheera_search_is_the_one_of_this_environment(monkeypatch):
     # Another one in the PATH may be an older version.
     monkeypatch.setattr(files.shutil, "which", lambda name: "/usr/bin/bagheeragui")
     assert files.bagheera_search_command() == (sys.executable, ["-m", "bagheeragui"])
+
+
+def test_filtering_rows_away_keeps_the_card_of_the_selection(manager):
+    # Removing the rows above an expanded selected row used to emit
+    # selectionChanged once per range, each rebuilding the card.
+    persons = manager.sections[0]
+    persons.refresh()
+    persons.view.sortByColumn(0, Qt.AscendingOrder)
+    lem = _id(persons, "Stanislaw Lem")
+    persons.select_entities([lem])
+    QApplication.processEvents()
+    card = manager._card
+    index = persons.view.currentIndex()
+    assert persons.proxy.rowCount(index) and index.row() > 0
+    persons.view.expand(index)
+    emitted = []
+    persons.selection_changed.connect(lambda: emitted.append(True))
+    persons.filter_edit.setText("lem")
+    persons._apply_filter()
+    QApplication.processEvents()
+    assert _names(persons) == ["Stanislaw Lem"]
+    assert not emitted and manager._card is card
+    # A selection filtered out is still told.
+    persons.filter_edit.setText("koontz")
+    persons._apply_filter()
+    QApplication.processEvents()
+    assert emitted and manager._card is None
