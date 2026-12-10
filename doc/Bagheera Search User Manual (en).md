@@ -54,6 +54,51 @@ only for the rows on screen; hiding icons skips them. Long result paths are
 shortened in the middle according to the column width; the full path remains
 available in the tooltip and is used for opening and exporting.
 
+### Dolphin search
+
+Dolphin searches the contents of the files with the script
+`kio-filenamesearch-grep` of kio-extras, in `/usr/share/kio_filenamesearch/`,
+which runs an external program such as ripgrep. With the following script in
+its place, Dolphin searches with Bagheera Search: the text of the search bar
+is a query of Bagheera Search, with `HAVING` and `SUBQUERY`, and the results
+are the indexed files of the folder and its subfolders.
+
+Save it as `~/.local/share/kio_filenamesearch/kio-filenamesearch-grep` and make
+it executable (`chmod +x`). That copy takes precedence over the one of the
+system, and the updates of kio-extras do not overwrite it. Delete it to get the
+Dolphin search back as it was.
+
+```sh
+#!/bin/sh
+# Dolphin search with Bagheera Search: the text searched is a query of
+# Bagheera Search over the indexed files of the folder and its subfolders.
+set -ef
+
+case $1 in
+    --check)
+        # Without bagheerasearch --null, Dolphin uses its own search.
+        bagheerasearch --help 2>/dev/null | grep -q -- '--null' || exit 127
+        ;;
+    --run)
+        exec bagheerasearch --null -d "$PWD" -- "$2"
+        ;;
+    *)
+        echo "Invalid argument: $1" >&2
+        exit 1
+        ;;
+esac
+```
+
+- Dolphin uses the script when it searches the contents of the files without
+  the file indexer.
+- Only the folders that Baloo indexes have results: in the others the search
+  finds nothing.
+- The script requires the `--null` option of `bagheerasearch`. Without it,
+  Dolphin uses its own search.
+- Dolphin checks the text as a regular expression before the search: a query
+  with a parenthesis that is not closed is rejected as "Invalid search query".
+- Dolphin shows the errors of the query, such as a wrong `HAVING` expression.
+
 ---
 
 ## 3. Query Syntax
