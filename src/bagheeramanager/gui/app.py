@@ -28,7 +28,8 @@ from PySide6.QtWidgets import (
 from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
-    PERSON_KINDS, Entity, EntityIndex, decode_entity)
+    PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
+from bagheerainfo.core.names import PERSON_ROLES
 from bagheerainfo.core.store import TagInformationConflict, get_store
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
 from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
@@ -810,14 +811,23 @@ class ManagerWindow(QMainWindow):
         if tag:
             self.link_tag(entity, tag)
 
-    def link_tag(self, entity, tag):
-        """Link a tag to an entity, asking which card to keep if needed."""
+    def link_tag(self, entity, tag, text=None):
+        """Link a tag to an entity, asking which card to keep if needed.
+
+        Args:
+            entity (Entity): The entity (implicit or stored).
+            tag (str): The full tag.
+            text (str | None): Name of the action, for the Edit menu.
+
+        Returns:
+            Entity | None: The stored entity; None when cancelled or failed.
+        """
         information = None
         if entity.info and self.store.has_info(tag) and \
                 self.store.get_info_key(tag) != entity.info:
             information = ask_card_choice(self, tag, entity.name)
             if information is None:
-                return
+                return None
 
         def link():
             try:
@@ -825,8 +835,8 @@ class ManagerWindow(QMainWindow):
             except TagInformationConflict:
                 return self.store.link_tag(entity, tag, "tag")
 
-        self.run_action(i18nc("@action", "Link tag"), link,
-                        undoable=not self._has_card([entity], [tag]))
+        return self.run_action(text or i18nc("@action", "Link tag"), link,
+                               undoable=not self._has_card([entity], [tag]))
 
     def unlink_tag(self, entity, tag):
         """Unlink a tag from an entity."""
@@ -880,13 +890,55 @@ class ManagerWindow(QMainWindow):
     # --- Tags ---
 
     def _extend_tag_menu(self, menu, tag):
+        linked = self.index.entities_for_tag(tag)
+        if not linked:
+            menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
+                "@action:inmenu", "Create Person from Tag"),
+                lambda: self.create_person_from_tag(tag))
         menu.addAction(QIcon.fromTheme("im-user"), i18nc(
             "@action:inmenu", "Link to Person…"), lambda: self.link_tag_to_entity(tag))
-        for entity in self.index.entities_for_tag(tag):
+        for entity in linked:
             menu.addAction(i18nc("@action:inmenu", "Unlink from '%1'", entity.name),
                            lambda entity=entity: self.unlink_tag(copy.deepcopy(entity), tag))
             menu.addAction(i18nc("@action:inmenu", "Show '%1'", entity.name),
                            lambda entity=entity: self.show_entity(entity.id))
+
+    def create_person_from_tag(self, tag):
+        """Create a person linked to a tag, for people only found in tags.
+
+        The person is named after the real name of the tag, or its last
+        level; the aliases of the tag are names of the person too. When
+        someone with that name is already found in the files, the tag is
+        linked to them instead, if the user agrees: two people with the same
+        name cannot be told apart yet.
+
+        Returns:
+            Entity | None: The stored person; None when cancelled or failed.
+        """
+        real_name = self.alias_index.real_name(tag) if self.alias_index else None
+        name = real_name or tag_name(tag)
+        rows = self.catalog.find_persons(name)
+        if rows:
+            details = ", ".join(f"{row.entity.name} ({row.count(PERSON_ROLES)})"
+                                for row in rows[:5])
+            answer = QMessageBox.question(
+                self, i18nc("@title:window", "Create Person from Tag"),
+                i18nc("@info %1 is a name, %2 the people with that name and their numbers of files",
+                      "There is already someone called '%1': %2. Link the tag to that person?",
+                      name, details))
+            if answer != QMessageBox.Yes:
+                return None
+            entity_id = rows[0].entity.id if len(rows) == 1 else choose_entity(
+                self, self.catalog, i18nc("@title:window", "Link '%1' to…", tag),
+                initial_filter=name)
+            entity = self._entity(entity_id) if entity_id else None
+            return self.link_tag(entity, tag) if entity is not None else None
+        entity = implicit_person(name)
+        entity.kind = "person"
+        stored = self.link_tag(entity, tag, i18nc("@action", "Create person"))
+        if stored is not None:
+            self._set_status(i18nc("@info:status", "Person '%1' created.", stored.name))
+        return stored
 
     def link_tag_to_entity(self, tag):
         """Link a tag to an entity chosen by the user."""

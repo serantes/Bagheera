@@ -259,3 +259,44 @@ def test_harvest_worker_saves_and_skips_an_unchanged_index(tmp_path, monkeypatch
     worker.harvested.connect(got.append)
     worker.run()
     assert got == [harvest, None]
+
+
+def _menu_texts(manager, tag):
+    from PySide6.QtWidgets import QMenu
+    menu = QMenu()
+    manager._extend_tag_menu(menu, tag)
+    return [action.text() for action in menu.actions()]
+
+
+def test_person_created_from_a_tag(manager):
+    tag = "People/Clarke"
+    manager.store.set_aliases(tag, ["Arthur Charles Clarke"],
+                              real_name="Arthur Charles Clarke")
+    manager.reload()
+    assert "Create Person from Tag" in _menu_texts(manager, tag)
+    stored = manager.create_person_from_tag(tag)
+    # Named after the real name of the tag, a person linked to it.
+    assert (stored.name, stored.kind, stored.tags) == (
+        "Arthur Charles Clarke", "person", [tag])
+    rows = {cells[0]: cells for cells in _rows(manager.sections[0]).values()}
+    assert rows["Arthur Charles Clarke"][1:] == ["–", "–", "7", "–"]
+    texts = _menu_texts(manager, tag)
+    assert "Create Person from Tag" not in texts
+    assert "Show 'Arthur Charles Clarke'" in texts
+    manager.undo_stack.undo()
+    assert manager.index.entities() == []
+
+
+def test_person_from_a_tag_with_a_known_name_is_linked(manager, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(
+        lambda *args, **kwargs: asked.append(args[2]) or QMessageBox.Yes))
+    stored = manager.create_person_from_tag("People/Gentry Lee")
+    assert "Gentry Lee (1)" in asked[0]
+    assert stored.name == "Gentry Lee" and stored.tags == ["People/Gentry Lee"]
+    assert len(manager.index.entities()) == 1
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(
+        lambda *args, **kwargs: QMessageBox.No))
+    assert manager.create_person_from_tag("People/Freddie Mercury") is None
+    assert len(manager.index.entities()) == 1
