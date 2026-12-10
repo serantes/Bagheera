@@ -46,8 +46,13 @@ class HarvestWorker(QThread):
 
     def run(self):
         """Read the index; stop when an interruption is requested."""
-        from bagheerasearch.tools.harvest_tools import (
-            HarvestCancelled, baloo_index_mtime, harvest_baloo)
+        try:
+            from bagheerasearch.tools.harvest_tools import (
+                HarvestCancelled, baloo_index_mtime, harvest_baloo)
+        except ImportError as error:
+            logger.exception("Bagheera Search cannot read the Baloo index")
+            self.failed.emit(str(error))
+            return
         try:
             if self.known_mtime is not None and \
                     baloo_index_mtime() == self.known_mtime:

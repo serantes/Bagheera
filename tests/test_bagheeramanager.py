@@ -236,3 +236,26 @@ def test_export_and_import(manager, tmp_path, monkeypatch):
     manager.import_entities()
     assert manager.store.snapshot_entities() == snapshot
     assert manager.index.entities()[0].aliases == ["Arthur Clarke"]
+
+
+def test_harvest_worker_saves_and_skips_an_unchanged_index(tmp_path, monkeypatch):
+    from bagheerasearch.tools import harvest_tools
+    from bagheeramanager.gui.workers import HarvestWorker
+
+    harvest = _harvest()
+    harvest.index_mtime = 5.0
+    monkeypatch.setattr(harvest_tools, "harvest_baloo",
+                        lambda should_stop=None: harvest)
+    monkeypatch.setattr(harvest_tools, "baloo_index_mtime", lambda: 5.0)
+    path = str(tmp_path / "harvest.json")
+    got = []
+    worker = HarvestWorker(path)
+    worker.harvested.connect(got.append)
+    worker.run()
+    assert got == [harvest]
+    assert Harvest.load(path).values == harvest.values
+    # The same index time: not read again.
+    worker = HarvestWorker(path, known_mtime=5.0)
+    worker.harvested.connect(got.append)
+    worker.run()
+    assert got == [harvest, None]
