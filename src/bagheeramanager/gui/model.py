@@ -6,12 +6,19 @@ entity with its numbers of files, and below it its other names (aliases,
 spellings found in the files, names imported from Wikidata and linked
 tags). The rows are built from a Catalog (see bagheerainfo.core.catalog).
 
+Persons also has a row per person tag linked to nobody, shown only by
+its "unlinked person tags" filter: the people only found in tags.
+
 Classes:
     Section: What a section shows.
+    TagRow: A person tag linked to nobody.
     SectionFilterProxy: Filter by name, kind and suggestions.
 
 Functions:
     sections: The entity sections.
+    leaf_tags: The tags below some roots with no tags below them.
+    tag_person_name: The name of the person of a tag.
+    unlinked_person_tags: The person tags linked to nobody.
     build_model: The model of a section.
 """
 from dataclasses import dataclass
@@ -19,6 +26,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QSortFilterProxyModel, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 
+from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.names import (
     AUTHOR_ROLES, MUSIC_ROLES, PERSON_ROLES, name_key)
 from bagheerainfo.gui.aliasui import alias_brush, style_alias_font
@@ -38,8 +46,14 @@ SORT_ROLE = Qt.UserRole + 104
 FILTER_ROLE = Qt.UserRole + 105
 #: The entity row has suggestions (possible duplicates).
 SUGGESTION_ROLE = Qt.UserRole + 106
-#: Kind of the entity ("person", "group", "organization" or "").
+#: Kind of the entity ("person", "group", "organization" or ""), or
+#: UNLINKED_TAG_KIND for the rows of the tags linked to nobody.
 KIND_ROLE = Qt.UserRole + 107
+#: The tag of a row of a tag linked to nobody.
+TAG_ROLE = Qt.UserRole + 108
+
+#: Kind of the rows of the person tags linked to nobody.
+UNLINKED_TAG_KIND = "unlinked-tag"
 
 SUGGESTION_MARK = "💡"
 NO_FILES = "–"
@@ -75,6 +89,21 @@ class Section:
         }[self.key]
 
 
+@dataclass(frozen=True)
+class TagRow:
+    """A person tag linked to nobody.
+
+    Attributes:
+        tag (str): The full tag.
+        name (str): The name of its person (see tag_person_name).
+        count (int): Its number of files.
+    """
+
+    tag: str
+    name: str
+    count: int = 0
+
+
 def sections():
     """Return the entity sections, in the order of their tabs."""
     return [
@@ -108,6 +137,62 @@ def kind_title(kind):
         "organization": i18nc("@item kind of entity", "organization"),
         "album": i18nc("@item kind of entity", "album"),
     }.get(kind, i18nc("@item kind of entity", "no kind"))
+
+
+def leaf_tags(tags, roots=None):
+    """Return the tags with no tags below them, below some roots.
+
+    The roots themselves are not returned: a tag of a person is below the
+    root of the people (``People/Clarke``), and the tags with tags below
+    them are groups (``People/Family``).
+
+    Args:
+        tags (Iterable[str]): The full tags.
+        roots (Iterable[str] | None): Only the tags below these roots; all
+            when None.
+
+    Returns:
+        list[str]: The tags, sorted ignoring case.
+    """
+    tags = set(tags)
+    roots = None if roots is None else set(roots)
+    parents = set()
+    for tag in tags:
+        levels = tag.split("/")
+        for depth in range(1, len(levels)):
+            parents.add("/".join(levels[:depth]))
+    return sorted((tag for tag in tags
+                   if "/" in tag and tag not in parents
+                   and (roots is None or tag.split("/", 1)[0] in roots)),
+                  key=lambda tag: (tag.casefold(), tag))
+
+
+def tag_person_name(tag, alias_index=None):
+    """Return the name of the person of a tag.
+
+    It is the real name marked for the tag, or its last level.
+    """
+    real_name = alias_index.real_name(tag) if alias_index else None
+    return real_name or tag_name(tag)
+
+
+def unlinked_person_tags(catalog, tags, roots, alias_index=None):
+    """Return the person tags linked to nobody.
+
+    Args:
+        catalog (Catalog): The entities and the harvest (for the numbers of
+            files of the tags).
+        tags (Iterable[str]): The known tags.
+        roots (Iterable[str]): The roots of the tags of people.
+        alias_index (AliasIndex | None): The aliases of the tags.
+
+    Returns:
+        list[TagRow]: The leaf tags below the roots not linked to an entity.
+    """
+    counts = catalog.harvest.tags if catalog.harvest is not None else {}
+    return [TagRow(tag, tag_person_name(tag, alias_index), counts.get(tag, 0))
+            for tag in leaf_tags(tags, roots)
+            if not catalog.index.entities_for_tag(tag)]
 
 
 # The views do not edit: the items are left editable, which is cheaper
@@ -230,13 +315,15 @@ def section_rows(catalog, section):
             if any(row.role_files.get(role) for role in section.roles)]
 
 
-def build_model(catalog, section, parent=None):
+def build_model(catalog, section, parent=None, tag_rows=()):
     """Return the model of an entity section.
 
     Args:
         catalog (Catalog): The names harvest joined with the entities.
         section (Section): The section.
         parent (QObject | None): Parent of the model.
+        tag_rows (Iterable[TagRow]): Person tags linked to nobody, shown
+            after the entities (Persons only).
 
     Returns:
         QStandardItemModel: One row per entity, with its name rows.
@@ -269,7 +356,34 @@ def build_model(catalog, section, parent=None):
         for child in _children(entity, row, columns, section.include_tags):
             first.appendRow(child)
         root.appendRow(cells)
+    if section.key == "persons":
+        for tag_row in tag_rows:
+            root.appendRow(_tag_cells(tag_row, catalog, len(columns)))
     return model
+
+
+def _tag_cells(tag_row, catalog, column_count):
+    """Return the cells of the row of a tag linked to nobody."""
+    item = _text_item(tag_row.tag)
+    item.setData(tag_row.tag, TAG_ROLE)
+    item.setData(UNLINKED_TAG_KIND, KIND_ROLE)
+    item.setData(" ".join(name_key(name) for name in
+                          (tag_row.name, *tag_row.tag.split("/"))), FILTER_ROLE)
+    tips = [tag_row.tag, i18nc("@info:tooltip", "Tag linked to nobody"),
+            i18nc("@info:tooltip", "Name of its person: %1", tag_row.name)]
+    found = catalog.find_persons(tag_row.name)
+    if found:
+        item.setData(True, SUGGESTION_ROLE)
+        item.setText(f"{tag_row.tag} {SUGGESTION_MARK}")
+        tips.append(i18nc("@info:tooltip", "Maybe the same as: %1",
+                          ", ".join(row.entity.name for row in found)))
+    item.setToolTip("\n".join(tips))
+    cells = [item]
+    for _column in range(1, column_count - 2):
+        cells.append(_count_item(0))
+    cells.append(_count_item(tag_row.count))  # Tags
+    cells.append(_count_item(tag_row.count))  # Files
+    return cells
 
 
 def _fill_albums(model, catalog):
@@ -349,12 +463,19 @@ class SectionFilterProxy(QSortFilterProxyModel):
         self._changed(apply)
 
     def filterAcceptsRow(self, source_row, source_parent):
-        """Accept the entity rows that pass the filters, and their names."""
+        """Accept the entity rows that pass the filters, and their names.
+
+        The rows of the tags linked to nobody are only shown when their
+        kind (UNLINKED_TAG_KIND) is asked for.
+        """
         if source_parent.isValid():
             return True
         index = self.sourceModel().index(source_row, 0, source_parent)
-        if self._kinds is not None and \
-                (index.data(KIND_ROLE) or "") not in self._kinds:
+        kind = index.data(KIND_ROLE) or ""
+        if self._kinds is None:
+            if kind == UNLINKED_TAG_KIND:
+                return False
+        elif kind not in self._kinds:
             return False
         if self._suggestions_only and not index.data(SUGGESTION_ROLE):
             return False

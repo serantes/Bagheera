@@ -7,14 +7,15 @@ import json
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog
 
 from bagheerainfo.core import store as store_module
 from bagheerainfo.core.catalog import AlbumOccurrence, Harvest
 from bagheerainfo.gui.card import CardWidget
 from bagheeramanager.gui import app as manager_app
 from bagheeramanager.gui.app import ManagerWindow, SelectionPanel
-from bagheeramanager.gui.model import ENTITY_ROLE
+from bagheeramanager.gui.model import ENTITY_ROLE, TAG_ROLE, leaf_tags
+from bagheeramanager.gui.pickers import PersonsFromTagsDialog, person_tag_roots
 from bagheeraview.core import widgets
 
 TAGS = ["People/Clarke", "Places/Madrid"]
@@ -47,6 +48,8 @@ def manager(tmp_path, monkeypatch):
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", path)
     monkeypatch.setattr(widgets.TagEditWidget, "load_available_tags",
                         lambda self: setattr(self, "available_tags", list(TAGS)))
+    # Not the person roots of the user's settings.
+    monkeypatch.setattr(manager_app, "person_tag_roots", lambda: ("People",))
     store = store_module.get_store(path)
     harvest_file = str(tmp_path / "harvest.json")
     _harvest().save(harvest_file)
@@ -300,3 +303,123 @@ def test_person_from_a_tag_with_a_known_name_is_linked(manager, monkeypatch):
         lambda *args, **kwargs: QMessageBox.No))
     assert manager.create_person_from_tag("People/Freddie Mercury") is None
     assert len(manager.index.entities()) == 1
+
+
+def _tag_rows(section):
+    section.refresh()
+    proxy = section.proxy
+    return {proxy.index(row, 0).data(TAG_ROLE): [
+        proxy.index(row, column).data() for column in range(proxy.columnCount())]
+        for row in range(proxy.rowCount())}
+
+
+def _show_tags(manager, tags):
+    manager.harvest.tags.update(tags)
+    manager.reload()
+    persons = manager.sections[0]
+    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("tags"))
+    return persons
+
+
+def test_leaf_tags_and_person_tag_roots(monkeypatch):
+    tags = ["People", "People/Family", "People/Family/John", "People/Clarke",
+            "Places/Madrid", "Person"]
+    assert leaf_tags(tags, ["People"]) == ["People/Clarke", "People/Family/John"]
+    assert leaf_tags(tags) == ["People/Clarke", "People/Family/John", "Places/Madrid"]
+    from bagheeraview.core.constants import APP_CONFIG
+    monkeypatch.setitem(APP_CONFIG, "person_tags", "Gente/Familia, People")
+    monkeypatch.setitem(APP_CONFIG, "pet_tags", "Gals")
+    for key in ("body_tags", "object_tags", "landmark_tags"):
+        monkeypatch.setitem(APP_CONFIG, key, "")
+    # The roots of the settings, then the usual ones not used by other regions.
+    assert person_tag_roots() == ("Gente", "People", "Person", "Persons", "Trans")
+
+
+def test_unlinked_person_tags_are_listed_and_gone_through(manager):
+    persons = _show_tags(manager, {"People/Family": 1, "People/Family/John Doe": 2,
+                                   "People/Gentry Lee": 1})
+    rows = _tag_rows(persons)
+    # Leaf tags below the person roots; the one named like a person is marked.
+    assert list(rows) == ["People/Clarke", "People/Family/John Doe", "People/Gentry Lee"]
+    assert rows["People/Clarke"] == ["People/Clarke", "–", "–", "7", "7"]
+    assert rows["People/Gentry Lee"][0] == "People/Gentry Lee 💡"
+    assert persons.count_label.text() == "3 of 3 tags"
+    persons.select_entities([("tag", "People/Family/John Doe")])
+    QApplication.processEvents()
+    assert manager._card.subject.tag == "People/Family/John Doe"
+    assert manager.files_panel.query == 'tags="People/Family/John Doe"'
+    manager._from_tag_rows(persons, lambda: manager.create_person_from_tag(
+        "People/Family/John Doe"))
+    # The tag leaves the list and the next one is selected.
+    assert list(_tag_rows(persons)) == ["People/Clarke", "People/Gentry Lee"]
+    assert [item.tag for item in persons.selected()] == ["People/Gentry Lee"]
+    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("all"))
+    names = [cells[0] for cells in _rows(persons).values()]
+    assert "John Doe" in names and "People/Clarke" not in names
+    assert persons.count_label.text() == "8 of 8 names"
+
+
+def test_persons_created_for_the_subtags(manager, monkeypatch):
+    for _copy in range(2):
+        smith = manager_app.implicit_person("Smith")
+        manager.store.save_entity(smith)
+    manager.harvest.tags.update({
+        "People/Family/John Doe": 2, "People/Work/John Doe": 1,
+        "People/Family/Gentry Lee": 1, "People/Smith": 1})
+    manager.reload()
+    assert "Create Persons for the Subtags…" in _menu_texts(manager, "People")
+    assert "Create Persons for the Subtags…" not in _menu_texts(manager, "People/Clarke")
+    shown = []
+
+    def accept(dialog):
+        shown.append({dialog.tree.topLevelItem(row).text(0): (
+            dialog.tree.topLevelItem(row).text(2),
+            bool(dialog.tree.topLevelItem(row).flags() & Qt.ItemIsEnabled))
+            for row in range(dialog.tree.topLevelItemCount())})
+        return QDialog.Accepted
+
+    monkeypatch.setattr(PersonsFromTagsDialog, "exec", accept)
+    result = manager.create_persons_for_tags(manager._unlinked_subtags("People"))
+    assert shown[0] == {
+        "People/Clarke": ("New person: Clarke", True),
+        "People/Family/Gentry Lee": ("Link to Gentry Lee (1)", True),
+        "People/Family/John Doe": ("New person: John Doe", True),
+        "People/Smith": ("Several people are called Smith", False),
+        "People/Work/John Doe": ("New person: John Doe", True),
+    }
+    by_name = {entity.name: sorted(entity.tags) for entity in result}
+    # Tags with the same name share their new person.
+    assert by_name == {"Clarke": ["People/Clarke"],
+                       "Gentry Lee": ["People/Family/Gentry Lee"],
+                       "John Doe": ["People/Family/John Doe", "People/Work/John Doe"]}
+    assert manager.status_label.text() == (
+        "2 persons created. 1 tag linked to a known person.")
+    assert manager._unlinked_subtags("People") == ["People/Smith"]
+    manager.undo_stack.undo()
+    assert sorted(entity.name for entity in manager.index.entities()) == ["Smith", "Smith"]
+
+
+def test_new_person_without_files_nor_tags(manager, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    manager.left_tabs.setCurrentWidget(manager.sections[1])
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(
+        lambda *args, **kwargs: ("  Ada   Lovelace ", True)))
+    stored = manager.new_person()
+    assert (stored.name, stored.kind, stored.tags) == ("Ada Lovelace", "person", [])
+    persons = manager.sections[0]
+    # Shown and selected in Persons.
+    assert manager.left_tabs.currentWidget() is persons
+    assert [item.entity_id for item in persons.selected()] == [stored.id]
+    assert _rows(persons)[stored.id] == ["Ada Lovelace", "–", "–", "–", "–"]
+    # A known name is shown instead of creating someone else.
+    asked = []
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(
+        lambda *args, **kwargs: ("Gentry Lee", True)))
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(
+        lambda *args, **kwargs: asked.append(args[2]) or QMessageBox.Yes))
+    assert manager.new_person() is None
+    assert "Gentry Lee (1)" in asked[0]
+    assert persons.selected()[0].entity_id == _id(persons, "Gentry Lee")
+    assert len(manager.index.entities()) == 1
+    manager.undo_stack.undo()
+    assert manager.index.entities() == []

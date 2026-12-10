@@ -5,25 +5,58 @@ Classes:
     FilteredListDialog: Choose one item of a long list, with a filter.
     MainNameDialog: Choose the name kept when joining entities.
     CreditsDialog: How a value of the files is split into names.
+    TagCandidate: A tag to create a person for.
+    PersonsFromTagsDialog: Choose the tags to create persons for.
 
 Functions:
+    person_tag_roots: The roots of the tags of people.
     choose_entity: Choose an entity of the catalog.
     choose_tag: Choose a tag.
     ask_card_choice: Which card to keep when two are joined.
 """
+import logging
+from dataclasses import dataclass
+
 from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout)
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHeaderView, QLabel,
+    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+    QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from bagheerainfo.core.names import (
     PERSON_ROLES, clean_name, name_key, split_credits)
 
 from .i18n import i18nc
 
-# Roots of the tags of people in Bagheera Image Viewer: listed first when a
-# tag is linked to a person.
+logger = logging.getLogger(__name__)
+
+# Usual roots of the tags of people, besides the ones of the settings of
+# Bagheera Image Viewer (see person_tag_roots).
 PERSON_TAG_ROOTS = ("People", "Person", "Persons", "Gals", "Trans")
+
+
+def person_tag_roots():
+    """Return the roots of the tags of people.
+
+    They are the person tag roots of the settings of Bagheera Image Viewer,
+    then the usual ones (PERSON_TAG_ROOTS) not set there for another kind
+    of region (pets, objects...).
+
+    Returns:
+        tuple[str, ...]: The roots.
+    """
+    try:
+        from bagheeraview.core.constants import (
+            REGION_ROOT_TAG_KEYS, get_region_roots)
+    except ImportError:
+        logger.warning("Bagheera Image Viewer settings not available")
+        return PERSON_TAG_ROOTS
+    roots = get_region_roots("person_tags")
+    others = {root for key in REGION_ROOT_TAG_KEYS if key != "person_tags"
+              for root in get_region_roots(key)}
+    return tuple(dict.fromkeys(
+        [*roots, *(root for root in PERSON_TAG_ROOTS if root not in others)]))
 
 
 class FilteredListDialog(QDialog):
@@ -154,8 +187,10 @@ def choose_tag(parent, tags, title, alias_index=None, initial_filter=""):
     Returns:
         str | None: The tag chosen.
     """
+    roots = person_tag_roots()
+
     def is_person_tag(tag):
-        return tag.split("/", 1)[0] in PERSON_TAG_ROOTS
+        return tag.split("/", 1)[0] in roots
 
     ordered = sorted(set(tags), key=lambda tag: (not is_person_tag(tag),
                                                  tag.casefold()))
@@ -315,3 +350,134 @@ def ask_card_choice(parent, tag, entity_name):
     box.exec()
     return {tag_button: "tag", entity_button: "entity",
             join_button: "join"}.get(box.clickedButton())
+
+
+@dataclass(frozen=True)
+class TagCandidate:
+    """A tag to create a person for.
+
+    Attributes:
+        tag (str): The full tag.
+        name (str): The name of its person.
+        count (int): Its number of files.
+        matches (tuple[tuple[str, str, int], ...]): The people already
+            called that name: identifier, name and number of files.
+    """
+
+    tag: str
+    name: str
+    count: int = 0
+    matches: tuple = ()
+
+
+class PersonsFromTagsDialog(QDialog):
+    """Choose the tags to create persons for, seeing what is done to each.
+
+    A tag named like nobody gets a new person (tags with the same name, the
+    same one); a tag named like someone is linked to them; a tag named like
+    several people cannot be checked: it is linked by hand.
+    """
+
+    def __init__(self, candidates, parent=None):
+        """Build the dialog.
+
+        Args:
+            candidates (Iterable[TagCandidate]): The tags.
+            parent (QWidget | None): The parent widget.
+        """
+        super().__init__(parent)
+        self.setWindowTitle(i18nc("@title:window", "Create Persons from Tags"))
+        self.resize(680, 480)
+        layout = QVBoxLayout(self)
+        note = QLabel(i18nc(
+            "@info", "Check the tags to create persons for. A tag named like "
+            "someone already known is linked to that person, and tags with "
+            "the same name are linked to the same new person."))
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.tree = QTreeWidget()
+        self.tree.setRootIsDecorated(False)
+        self.tree.setUniformRowHeights(True)
+        self.tree.setAlternatingRowColors(True)
+        self.tree.setHeaderLabels([i18nc("@title:column", "Tag"),
+                                   i18nc("@title:column", "Files"),
+                                   i18nc("@title:column", "Person")])
+        for candidate in candidates:
+            self.tree.addTopLevelItem(self._item(candidate))
+        header = self.tree.header()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
+        layout.addWidget(self.tree, 1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.ok_button = buttons.button(QDialogButtonBox.Ok)
+        self.ok_button.setText(i18nc("@action:button", "Create"))
+        check_all = QPushButton(i18nc("@action:button", "Check All"))
+        uncheck_all = QPushButton(i18nc("@action:button", "Uncheck All"))
+        buttons.addButton(check_all, QDialogButtonBox.ActionRole)
+        buttons.addButton(uncheck_all, QDialogButtonBox.ActionRole)
+        layout.addWidget(buttons)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        check_all.clicked.connect(lambda: self._check_all(Qt.Checked))
+        uncheck_all.clicked.connect(lambda: self._check_all(Qt.Unchecked))
+        self.tree.itemChanged.connect(self._update_ok)
+        self._update_ok()
+
+    @staticmethod
+    def _item(candidate):
+        count = str(candidate.count) if candidate.count else "–"
+        item = QTreeWidgetItem([candidate.tag, count, ""])
+        item.setData(0, Qt.UserRole, candidate)
+        item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+        if not candidate.matches:
+            item.setText(2, i18nc("@item %1 is a name", "New person: %1",
+                                  candidate.name))
+            item.setIcon(2, QIcon.fromTheme("list-add-user"))
+            item.setCheckState(0, Qt.Checked)
+        elif len(candidate.matches) == 1:
+            _entity_id, name, files = candidate.matches[0]
+            item.setText(2, i18nc(
+                "@item %1 is a person, %2 their number of files",
+                "Link to %1 (%2)", name, files))
+            item.setIcon(2, QIcon.fromTheme("im-user"))
+            item.setCheckState(0, Qt.Checked)
+        else:
+            item.setText(2, i18nc("@item %1 is a name",
+                                  "Several people are called %1",
+                                  candidate.name))
+            item.setToolTip(2, i18nc(
+                "@info:tooltip", "Link the tag to one of them from its menu"))
+            item.setCheckState(0, Qt.Unchecked)
+            item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+        return item
+
+    def _items(self):
+        return [self.tree.topLevelItem(row)
+                for row in range(self.tree.topLevelItemCount())]
+
+    def _check_all(self, state):
+        for item in self._items():
+            if item.flags() & Qt.ItemIsEnabled:
+                item.setCheckState(0, state)
+
+    def _update_ok(self, *_args):
+        self.ok_button.setEnabled(bool(self.chosen()))
+
+    def chosen(self):
+        """Return the tags checked and what is done to each.
+
+        Returns:
+            list[tuple[TagCandidate, str | None]]: Each tag with the
+            identifier of the person it is linked to, or None for a new one.
+        """
+        result = []
+        for item in self._items():
+            if not item.flags() & Qt.ItemIsEnabled or \
+                    item.checkState(0) != Qt.Checked:
+                continue
+            candidate = item.data(0, Qt.UserRole)
+            entity_id = candidate.matches[0][0] if candidate.matches else None
+            result.append((candidate, entity_id))
+        return result

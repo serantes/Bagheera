@@ -13,6 +13,7 @@ import logging
 from dataclasses import dataclass
 
 from PySide6.QtCore import QItemSelectionModel, QTimer, Qt, Signal, Slot
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMenu, QToolButton, QTreeView, QVBoxLayout, QWidget)
@@ -21,7 +22,8 @@ from bagheerainfo.gui.aliasui import AliasDelegate
 
 from .i18n import i18nc
 from .model import (
-    ENTITY_ROLE, NAME_KIND_ROLE, NAME_ROLE, SectionFilterProxy, build_model)
+    ENTITY_ROLE, NAME_KIND_ROLE, NAME_ROLE, TAG_ROLE, UNLINKED_TAG_KIND,
+    SectionFilterProxy, build_model)
 
 logger = logging.getLogger(__name__)
 
@@ -31,17 +33,30 @@ FILTER_DELAY_MS = 200
 
 @dataclass(frozen=True)
 class Selected:
-    """An entity selected in a section, or one of its names.
+    """An entity selected in a section, one of its names, or a tag.
 
     Attributes:
-        entity_id (str): The entity.
+        entity_id (str | None): The entity; None for a tag.
         name (str | None): The name row selected below it, if any.
         name_kind (str | None): Kind of that name ("alias", "spelling"...).
+        tag (str | None): The tag of a row of a tag linked to nobody.
     """
 
-    entity_id: str
+    entity_id: str | None
     name: str | None = None
     name_kind: str | None = None
+    tag: str | None = None
+
+    @property
+    def key(self):
+        """Return what identifies the row: the entity or ("tag", tag)."""
+        return self.entity_id if self.tag is None else ("tag", self.tag)
+
+
+def _row_key(index):
+    """Return the key (see Selected.key) of a top level row."""
+    tag = index.data(TAG_ROLE)
+    return ("tag", tag) if tag else index.data(ENTITY_ROLE)
 
 
 class EntitySection(QWidget):
@@ -50,14 +65,19 @@ class EntitySection(QWidget):
     The model is built the first time the section is shown after the
     catalog changes (see set_catalog).
 
+    Persons also has a button to create a person, and a choice of its kind
+    filter showing the person tags linked to nobody (see set_catalog).
+
     Signals:
         selection_changed(): The selected entities changed.
         context_menu_requested(object, object): The menu of the selection
             was asked for (the section and the global position).
+        new_requested(): The button to create an entity was clicked.
     """
 
     selection_changed = Signal()
     context_menu_requested = Signal(object, object)
+    new_requested = Signal()
 
     #: Kinds shown by each choice of the kind filter of Persons.
     KIND_CHOICES = (
@@ -66,6 +86,7 @@ class EntitySection(QWidget):
         ("untyped", ("",)),
         ("groups", ("group", "organization")),
         ("all", None),
+        ("tags", (UNLINKED_TAG_KIND,)),
     )
 
     def __init__(self, section, settings=None, parent=None):
@@ -80,6 +101,7 @@ class EntitySection(QWidget):
         self.section = section
         self.settings = settings
         self.catalog = None
+        self.tag_rows = ()
         self._dirty = False
         self._model = None
 
@@ -96,6 +118,14 @@ class EntitySection(QWidget):
                 self.kind_combo.addItem(self._kind_choice_title(key), key)
             self.kind_combo.setToolTip(i18nc("@info:tooltip", "Kinds of entity shown"))
             bar.addWidget(self.kind_combo)
+        self.new_button = None
+        if section.key == "persons":
+            self.new_button = QToolButton()
+            self.new_button.setIcon(QIcon.fromTheme("list-add-user",
+                                                    QIcon.fromTheme("list-add")))
+            self.new_button.setToolTip(i18nc("@info:tooltip", "New person"))
+            self.new_button.clicked.connect(self.new_requested)
+            bar.addWidget(self.new_button)
         self.suggestions_button = QToolButton()
         self.suggestions_button.setText("💡")
         self.suggestions_button.setCheckable(True)
@@ -146,13 +176,22 @@ class EntitySection(QWidget):
             "untyped": i18nc("@item:inlistbox kinds of entity", "Untyped only"),
             "groups": i18nc("@item:inlistbox kinds of entity", "Groups and organizations"),
             "all": i18nc("@item:inlistbox kinds of entity", "All"),
+            "tags": i18nc("@item:inlistbox kinds of entity",
+                          "Person tags linked to nobody"),
         }[key]
 
     # --- Data ---
 
-    def set_catalog(self, catalog):
-        """Show a new catalog; the model is rebuilt when the tab is seen."""
+    def set_catalog(self, catalog, tag_rows=()):
+        """Show a new catalog; the model is rebuilt when the tab is seen.
+
+        Args:
+            catalog (Catalog): The entities and the harvest.
+            tag_rows (Iterable[TagRow]): The person tags linked to nobody
+                (Persons only).
+        """
         self.catalog = catalog
+        self.tag_rows = tuple(tag_rows)
         self._dirty = True
         if self.isVisible():
             self.refresh()
@@ -170,15 +209,15 @@ class EntitySection(QWidget):
         if not self._dirty or self.catalog is None:
             return
         self._dirty = False
-        selected = [item.entity_id for item in self.selected()]
+        selected = [item.key for item in self.selected()]
         current = self.view.currentIndex()
-        current_id = self._entity_id(current) if current.isValid() else None
+        current_id = self._row_key(current) if current.isValid() else None
         header = self.view.header()
         first = self._model is None
         state = header.saveState() if not first else self._saved_header()
         sort_column = header.sortIndicatorSection() if not first else 0
         sort_order = header.sortIndicatorOrder() if not first else Qt.AscendingOrder
-        model = build_model(self.catalog, self.section, self)
+        model = build_model(self.catalog, self.section, self, self.tag_rows)
         selection_model = self.view.selectionModel()
         selection_model.blockSignals(True)
         try:
@@ -198,7 +237,7 @@ class EntitySection(QWidget):
         finally:
             selection_model.blockSignals(False)
         self._update_count()
-        if selected and [item.entity_id for item in self.selected()] != selected:
+        if selected and [item.key for item in self.selected()] != selected:
             self.selection_changed.emit()
 
     def _default_columns(self, first):
@@ -245,20 +284,31 @@ class EntitySection(QWidget):
         self.proxy.set_suggestions_only(enabled)
         self._update_count()
 
+    def showing_tags(self):
+        """Return whether the person tags linked to nobody are shown."""
+        return (self.kind_combo is not None
+                and self.kind_combo.currentData() == "tags")
+
     def _update_count(self):
         shown = self.proxy.rowCount()
         total = self._model.rowCount() if self._model is not None else 0
+        tags = len(self.tag_rows) if self._model is not None else 0
+        if self.showing_tags():
+            self.count_label.setText(i18nc(
+                "@info:status %1 tags shown, %2 tags in all",
+                "%1 of %2 tags", shown, tags))
+            return
         self.count_label.setText(i18nc(
             "@info:status %1 names shown, %2 names in all",
-            "%1 of %2 names", shown, total))
+            "%1 of %2 names", shown, total - tags))
 
     # --- Selection ---
 
-    def _entity_id(self, proxy_index):
+    def _row_key(self, proxy_index):
         index = proxy_index.siblingAtColumn(0)
         if index.parent().isValid():
             index = index.parent()
-        return index.data(ENTITY_ROLE)
+        return _row_key(index)
 
     def selected(self):
         """Return the selected entities, each once, in the order of the tree.
@@ -280,8 +330,11 @@ class EntitySection(QWidget):
                         entity_id, index.data(NAME_ROLE),
                         index.data(NAME_KIND_ROLE))
             else:
+                tag = index.data(TAG_ROLE)
                 entity_id = index.data(ENTITY_ROLE)
-                if entity_id:
+                if tag:
+                    result[("tag", tag)] = Selected(None, tag=tag)
+                elif entity_id:
                     result[entity_id] = Selected(entity_id)
         return list(result.values())
 
@@ -289,17 +342,19 @@ class EntitySection(QWidget):
         """Select some entities (the ones in the tree).
 
         Args:
-            entity_ids (Iterable[str]): The entities.
-            current_id (str | None): The one made current.
+            entity_ids (Iterable[str | tuple]): The entities, or the keys of
+                the rows (see Selected.key).
+            current_id (str | tuple | None): The one made current.
             emit (bool): Emit selection_changed.
         """
         wanted = list(dict.fromkeys(entity_ids))
+        wanted_set = set(wanted)
         positions = {}
         for row in range(self.proxy.rowCount()):
             index = self.proxy.index(row, 0)
-            entity_id = index.data(ENTITY_ROLE)
-            if entity_id in wanted:
-                positions[entity_id] = index
+            key = _row_key(index)
+            if key in wanted_set:
+                positions[key] = index
         selection_model = self.view.selectionModel()
         blocked = selection_model.blockSignals(not emit)
         try:
@@ -319,6 +374,28 @@ class EntitySection(QWidget):
             selection_model.blockSignals(blocked)
         if emit:
             self.selection_changed.emit()
+
+    def current_row(self):
+        """Return the row of the current entity in the tree, or -1."""
+        index = self.view.currentIndex()
+        while index.isValid() and index.parent().isValid():
+            index = index.parent()
+        return index.row() if index.isValid() else -1
+
+    def select_row(self, row):
+        """Select the entity of a row of the tree (the last one if past it).
+
+        Returns:
+            bool: Whether a row was selected.
+        """
+        count = self.proxy.rowCount()
+        if row < 0 or count == 0:
+            return False
+        index = self.proxy.index(min(row, count - 1), 0)
+        self.view.selectionModel().setCurrentIndex(
+            index, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+        self.view.scrollTo(index)
+        return True
 
     @Slot()
     def _on_selection_changed(self, *_args):

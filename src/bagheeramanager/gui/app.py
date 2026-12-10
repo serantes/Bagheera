@@ -17,19 +17,20 @@ import html
 import json
 import logging
 import os
+from collections import defaultdict
 
 from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Slot
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QInputDialog, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QProgressBar, QPushButton, QSplitter, QStackedWidget,
-    QTabWidget, QVBoxLayout, QWidget)
+    QApplication, QDialog, QFileDialog, QInputDialog, QLabel, QLineEdit,
+    QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QSplitter,
+    QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
     PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
-from bagheerainfo.core.names import PERSON_ROLES
+from bagheerainfo.core.names import PERSON_ROLES, name_key
 from bagheerainfo.core.store import TagInformationConflict, get_store
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
 from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
@@ -39,9 +40,12 @@ from bagheerasearch.tools.entity_tools import (
 from .commands import SnapshotCommand
 from .files import FilesPanel
 from .i18n import current_language, i18nc, i18ncp
-from .model import kind_title, role_title, sections
+from .model import (
+    kind_title, leaf_tags, role_title, sections, tag_person_name,
+    unlinked_person_tags)
 from .pickers import (
-    CreditsDialog, MainNameDialog, ask_card_choice, choose_entity, choose_tag)
+    CreditsDialog, MainNameDialog, PersonsFromTagsDialog, TagCandidate,
+    ask_card_choice, choose_entity, choose_tag, person_tag_roots)
 from .sections import EntitySection, TagSection
 from .wikidata_dialog import WikidataDialog
 from .workers import CallWorker, HarvestWorker, start_worker, wait_for_workers
@@ -69,7 +73,10 @@ def tag_query(tag):
 
 
 class SelectionPanel(QWidget):
-    """Several entities selected: their names and the join action."""
+    """Several entities or tags selected: their names and what to do.
+
+    The entities can be joined; persons can be created for the tags.
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -82,10 +89,13 @@ class SelectionPanel(QWidget):
         self.join_button = QPushButton(QIcon.fromTheme("merge"), i18nc(
             "@action:button", "Join as the Same Entity…"))
         layout.addWidget(self.join_button, 0, Qt.AlignLeft)
+        self.create_button = QPushButton(QIcon.fromTheme("list-add-user"), i18nc(
+            "@action:button", "Create Persons for the Tags…"))
+        layout.addWidget(self.create_button, 0, Qt.AlignLeft)
         layout.addStretch(1)
 
-    def set_names(self, names, can_join):
-        """Show the names selected."""
+    def set_names(self, names, can_join, can_create=False):
+        """Show the names selected and the actions they allow."""
         items = "".join(f"<li>{html.escape(name)}</li>" for name in names[:50])
         more = len(names) - 50
         extra = (f"<p>{html.escape(i18nc('@info', 'And %1 more.', more))}</p>"
@@ -94,6 +104,7 @@ class SelectionPanel(QWidget):
             f"<p>{html.escape(i18ncp('@info', '%1 name selected:', '%1 names selected:', len(names)))}"
             f"</p><ul>{items}</ul>{extra}")
         self.join_button.setVisible(can_join)
+        self.create_button.setVisible(can_create)
 
 
 class ManagerWindow(QMainWindow):
@@ -119,6 +130,8 @@ class ManagerWindow(QMainWindow):
             settings_path(), QSettings.IniFormat)
         self.harvest_file = harvest_file or entity_tools.DEFAULT_HARVEST_PATH
         self.harvest = None
+        self.person_roots = person_tag_roots()
+        self.person_tags = []
         self.index = EntityIndex()
         self.catalog = Catalog(None, self.index)
         self.alias_index = None
@@ -137,6 +150,7 @@ class ManagerWindow(QMainWindow):
             widget = EntitySection(section, self.settings)
             widget.selection_changed.connect(self._on_selection_changed)
             widget.context_menu_requested.connect(self._show_entity_menu)
+            widget.new_requested.connect(self.new_person)
             self.sections.append(widget)
             self.left_tabs.addTab(widget, section.title())
         self.tag_section = TagSection(menu_extender=self._extend_tag_menu)
@@ -155,6 +169,8 @@ class ManagerWindow(QMainWindow):
         self.info_stack.addWidget(self.placeholder)
         self.selection_panel = SelectionPanel()
         self.selection_panel.join_button.clicked.connect(self.join_selected)
+        self.selection_panel.create_button.clicked.connect(
+            self._create_persons_for_selected_tags)
         self.info_stack.addWidget(self.selection_panel)
         self.files_panel = FilesPanel(lambda: self.alias_index)
         self.files_panel.count_changed.connect(self._on_files_count)
@@ -229,6 +245,11 @@ class ManagerWindow(QMainWindow):
         redo_action.setShortcut(QKeySequence.Redo)
         edit_menu.addAction(undo_action)
         edit_menu.addAction(redo_action)
+        edit_menu.addSeparator()
+        new_action = edit_menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
+            "@action:inmenu", "New Person…"))
+        new_action.setShortcut(QKeySequence.New)
+        new_action.triggered.connect(self.new_person)
 
     # --- Data ---
 
@@ -246,8 +267,10 @@ class ManagerWindow(QMainWindow):
         self.index = EntityIndex(entities, credits, self.alias_index)
         self.catalog = Catalog(self.harvest, self.index)
         self._generation = self.store.generation()
+        self.person_tags = unlinked_person_tags(
+            self.catalog, self._known_tags(), self.person_roots, self.alias_index)
         for section in self.sections:
-            section.set_catalog(self.catalog)
+            section.set_catalog(self.catalog, self.person_tags)
         self.tag_section.refresh_aliases()
         if show:
             self._show_selection(rebuild_card=False)
@@ -304,6 +327,12 @@ class ManagerWindow(QMainWindow):
     def _set_status(self, text):
         self.status_label.setText(text)
 
+    def _known_tags(self):
+        """Return the tags of the harvest and of the tag tree."""
+        tags = set(self.harvest.tags) if self.harvest is not None else set()
+        tags.update(self.tag_section.tags())
+        return tags
+
     def changeEvent(self, event):
         """Show the changes made by other windows when coming back."""
         super().changeEvent(event)
@@ -333,7 +362,7 @@ class ManagerWindow(QMainWindow):
     def _selection_key(self):
         section = self._current_section()
         if section is not None:
-            return section, tuple(item.entity_id for item in section.selected())
+            return section, tuple(item.key for item in section.selected())
         return self.tag_section, (self.tag_section.current_tag(),)
 
     @Slot()
@@ -373,6 +402,9 @@ class ManagerWindow(QMainWindow):
             return [("tag", tag)] if tag else []
         items = []
         for selected in section.selected():
+            if selected.tag:
+                items.append(("tag", selected.tag))
+                continue
             row = (self.catalog.album(selected.entity_id)
                    if section.section.is_albums
                    else self.catalog.person(selected.entity_id))
@@ -396,10 +428,13 @@ class ManagerWindow(QMainWindow):
             self.files_panel.set_request(query, folder)
             return
         self._set_card(None)
-        names = [row.entity.name for _section, row in items]
+        tags = [value for kind, value in items if kind == "tag"]
+        names = [value if kind == "tag" else value.entity.name
+                 for kind, value in items]
         # Albums are not joined: each title of an album goes with its artist.
-        can_join = not items[0][0].section.is_albums
-        self.selection_panel.set_names(names, can_join)
+        can_join = not tags and not items[0][0].section.is_albums
+        self.selection_panel.set_names(names, can_join,
+                                       can_create=len(tags) == len(items))
         self.info_stack.setCurrentWidget(self.selection_panel)
         terms = [query for query, _folder in queries if query]
         query = terms[0] if len(terms) == 1 else " OR ".join(
@@ -610,6 +645,10 @@ class ManagerWindow(QMainWindow):
     def _show_entity_menu(self, section, position):
         selected = section.selected()
         if not selected:
+            return
+        tags = [item.tag for item in selected if item.tag]
+        if tags:
+            self._show_tag_rows_menu(section, tags, position)
             return
         entities = [self._entity(item.entity_id) for item in selected]
         entities = [entity for entity in entities if entity is not None]
@@ -835,8 +874,10 @@ class ManagerWindow(QMainWindow):
             except TagInformationConflict:
                 return self.store.link_tag(entity, tag, "tag")
 
+        # Without a card of the entity only its record is written (the
+        # entity takes the card of the tag, if any): it can be undone.
         return self.run_action(text or i18nc("@action", "Link tag"), link,
-                               undoable=not self._has_card([entity], [tag]))
+                               undoable=not entity.info)
 
     def unlink_tag(self, entity, tag):
         """Unlink a tag from an entity."""
@@ -891,10 +932,15 @@ class ManagerWindow(QMainWindow):
 
     def _extend_tag_menu(self, menu, tag):
         linked = self.index.entities_for_tag(tag)
+        subtags = self._unlinked_subtags(tag)
         if not linked:
             menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
                 "@action:inmenu", "Create Person from Tag"),
                 lambda: self.create_person_from_tag(tag))
+        if subtags:
+            menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
+                "@action:inmenu", "Create Persons for the Subtags…"),
+                lambda: self.create_persons_for_tags(subtags))
         menu.addAction(QIcon.fromTheme("im-user"), i18nc(
             "@action:inmenu", "Link to Person…"), lambda: self.link_tag_to_entity(tag))
         for entity in linked:
@@ -915,8 +961,7 @@ class ManagerWindow(QMainWindow):
         Returns:
             Entity | None: The stored person; None when cancelled or failed.
         """
-        real_name = self.alias_index.real_name(tag) if self.alias_index else None
-        name = real_name or tag_name(tag)
+        name = tag_person_name(tag, self.alias_index)
         rows = self.catalog.find_persons(name)
         if rows:
             details = ", ".join(f"{row.entity.name} ({row.count(PERSON_ROLES)})"
@@ -940,6 +985,144 @@ class ManagerWindow(QMainWindow):
             self._set_status(i18nc("@info:status", "Person '%1' created.", stored.name))
         return stored
 
+    def _unlinked_subtags(self, tag):
+        """Return the tags below a tag with no tags below them, unlinked."""
+        prefix = tag + "/"
+        return [subtag for subtag in leaf_tags(
+                    known for known in self._known_tags() if known.startswith(prefix))
+                if not self.index.entities_for_tag(subtag)]
+
+    def create_persons_for_tags(self, tags):
+        """Create a person for each tag linked to nobody, as the user checks.
+
+        A dialog shows what is done to each tag: a new person (one for the
+        tags with the same name), a link to the only person with its name,
+        or nothing when several people have it. A tag whose card differs
+        from the card of its person is not linked.
+
+        Args:
+            tags (Iterable[str]): The tags.
+
+        Returns:
+            list[Entity] | None: The persons the tags were linked to; None
+            when cancelled or failed.
+        """
+        title = i18nc("@title:window", "Create Persons from Tags")
+        counts = self.harvest.tags if self.harvest is not None else {}
+        candidates = []
+        for tag in tags:
+            if self.index.entities_for_tag(tag):
+                continue
+            name = tag_person_name(tag, self.alias_index)
+            matches = tuple((row.entity.id, row.entity.name, row.count(PERSON_ROLES))
+                            for row in self.catalog.find_persons(name))
+            candidates.append(TagCandidate(tag, name, counts.get(tag, 0), matches))
+        if not candidates:
+            QMessageBox.information(self, title, i18nc(
+                "@info", "These tags are already linked to someone."))
+            return None
+        dialog = PersonsFromTagsDialog(candidates, self)
+        if dialog.exec() != QDialog.Accepted:
+            return None
+        chosen = dialog.chosen()
+        existing = {}
+        groups = defaultdict(list)
+        for candidate, entity_id in chosen:
+            if entity_id and entity_id not in existing:
+                existing[entity_id] = self._entity(entity_id)
+            key = entity_id or ("new", name_key(candidate.name))
+            groups[key].append(candidate.tag)
+        skipped = []
+        created = []
+        known = []
+
+        def create():
+            linked = {}
+            for candidate, entity_id in chosen:
+                key = entity_id or ("new", name_key(candidate.name))
+                entity = linked.get(key)
+                if entity is None and entity_id:
+                    entity = existing.get(entity_id)
+                    if entity is None:
+                        continue
+                elif entity is None:
+                    entity = implicit_person(candidate.name)
+                    entity.kind = "person"
+                try:
+                    stored = self.store.link_tag(entity, candidate.tag)
+                except TagInformationConflict:
+                    skipped.append(candidate.tag)
+                    continue
+                if entity_id:
+                    known.append(candidate.tag)
+                elif key not in linked:
+                    created.append(stored)
+                linked[key] = stored
+            return list(linked.values())
+
+        # Undone when only entity records are written: a tag takes the card
+        # of its person when the person has one.
+        undoable = not self._has_card([entity for entity in existing.values()
+                                       if entity is not None]) and not any(
+            len(group) > 1 and any(self.store.has_info(tag) for tag in group)
+            for group in groups.values())
+        result = self.run_action(i18nc("@action", "Create persons"), create,
+                                 undoable=undoable)
+        if result is None:
+            return None
+        status = [i18ncp("@info:status", "%1 person created.", "%1 persons created.",
+                         len(created))]
+        if known:
+            status.append(i18ncp("@info:status", "%1 tag linked to a known person.",
+                                 "%1 tags linked to known people.", len(known)))
+        if skipped:
+            status.append(i18ncp(
+                "@info:status", "%1 tag not linked: its information card is another one.",
+                "%1 tags not linked: their information cards are other ones.",
+                len(skipped)))
+        self._set_status(" ".join(status))
+        return result
+
+    @Slot()
+    def _create_persons_for_selected_tags(self):
+        section = self._current_section()
+        if section is None:
+            return
+        tags = [item.tag for item in section.selected() if item.tag]
+        if tags:
+            self._from_tag_rows(section, lambda: self.create_persons_for_tags(tags))
+
+    def _show_tag_rows_menu(self, section, tags, position):
+        """Show the menu of the rows of tags linked to nobody (Persons)."""
+        menu = QMenu(self)
+        if len(tags) == 1:
+            tag = tags[0]
+            menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
+                "@action:inmenu", "Create Person from Tag"),
+                lambda: self._from_tag_rows(
+                    section, lambda: self.create_person_from_tag(tag)))
+            menu.addAction(QIcon.fromTheme("im-user"), i18nc(
+                "@action:inmenu", "Link to Person…"),
+                lambda: self._from_tag_rows(
+                    section, lambda: self.link_tag_to_entity(tag)))
+        else:
+            menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
+                "@action:inmenu", "Create Persons for the Tags…"),
+                lambda: self._from_tag_rows(
+                    section, lambda: self.create_persons_for_tags(tags)))
+        menu.exec(position)
+
+    def _from_tag_rows(self, section, action):
+        """Do an action on rows of tags; then select the next row.
+
+        A tag linked by the action leaves the list: the row now in its place
+        is selected, so the list can be gone through.
+        """
+        row = section.current_row()
+        action()
+        if section.showing_tags() and not section.selected():
+            section.select_row(row)
+
     def link_tag_to_entity(self, tag):
         """Link a tag to an entity chosen by the user."""
         entity_id = choose_entity(
@@ -948,6 +1131,43 @@ class ManagerWindow(QMainWindow):
         entity = self._entity(entity_id) if entity_id else None
         if entity is not None:
             self.link_tag(entity, tag)
+
+    @Slot()
+    def new_person(self):
+        """Create a person with a name, in no file and with no tag.
+
+        When someone already has that name, it can be shown instead: two
+        people with the same name cannot be told apart yet.
+
+        Returns:
+            Entity | None: The stored person; None when cancelled or failed.
+        """
+        title = i18nc("@title:window", "New Person")
+        text, ok = QInputDialog.getText(self, title, i18nc("@label:textbox", "Name:"),
+                                        QLineEdit.Normal)
+        name = " ".join(text.split())
+        if not ok or not name:
+            return None
+        rows = self.catalog.find_persons(name)
+        if rows:
+            details = ", ".join(f"{row.entity.name} ({row.count(PERSON_ROLES)})"
+                                for row in rows[:5])
+            answer = QMessageBox.question(
+                self, title,
+                i18nc("@info %1 is a name, %2 the people with that name and their numbers of files",
+                      "There is already someone called '%1': %2. Show that person?",
+                      name, details))
+            if answer == QMessageBox.Yes:
+                self.show_entity(rows[0].entity.id)
+            return None
+        entity = implicit_person(name)
+        entity.kind = "person"
+        stored = self.run_action(i18nc("@action", "New person"),
+                                 lambda: self.store.save_entity(entity))
+        if stored is not None:
+            self.show_entity(stored.id)
+            self._set_status(i18nc("@info:status", "Person '%1' created.", stored.name))
+        return stored
 
     def show_entity(self, entity_id):
         """Show an entity in Persons."""
