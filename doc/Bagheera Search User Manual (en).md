@@ -20,6 +20,10 @@ bagheerasearch "your query terms" [options]
 - `--type [type]`: Filters results by file type (e.g., `image`, `video`, `audio`).
 - `--id`: Displays document IDs.
 - `--konsole`: Displays files using the `file:/` protocol and quotes.
+- `--null` (`-0`): Ends each result with a null character instead of a new
+  line and writes it as soon as it is found, for programs that read the
+  results, such as `xargs -0` or the Dolphin search. Errors and warnings go
+  to the standard error output.
 - `--year [YYYY]`: Filters results by the year they were modified.
 - `--month [MM]`: Filters results by the month they were modified (requires `--year`).
 - `--day [DD]`: Filters results by the day they were modified (requires `--year` and `--month`).
