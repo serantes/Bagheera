@@ -20,7 +20,7 @@ PROG_NAME = "Bagheera Search Tool"
 PROG_ID = "bagheerasearch"
 PROG_VERSION = "1.5.0"
 PROG_BY = "Ignacio Serantes"
-PROG_DATE = "2026-12-01"
+PROG_DATE = "2026-12-10"
 
 CONFIG_DIR = Path.home() / ".config" / PROG_ID
 CONFIG_FILE = CONFIG_DIR / "config.json"
