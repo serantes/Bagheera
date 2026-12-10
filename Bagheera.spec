@@ -149,6 +149,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %suse_update_desktop_file -r bagheeraview Qt KDE Graphics Photography Viewer
 %suse_update_desktop_file -r bagheeragui Utility System
 %suse_update_desktop_file -r bagheeratags Utility System
+%suse_update_desktop_file -r bagheeramanager Utility System
 
 %files
 %doc README.MD
@@ -157,10 +158,13 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_bindir}/bagheeragui
 %{_bindir}/bagheeraview
 %{_bindir}/bagheeratags
+%{_bindir}/bagheeramanager
 %{python3_sitearch}/bagheerasearch*
 %{python3_sitearch}/bagheeraview*
 %{python3_sitearch}/bagheeragui*
 %{python3_sitearch}/bagheeratags*
+%{python3_sitearch}/bagheerainfo*
+%{python3_sitearch}/bagheeramanager*
 %{python3_sitearch}/bagheera_suite-%{version}*-info/
 %dir %{_libdir}/bagheera
 %{vendordir}
@@ -168,6 +172,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/applications/bagheeraview_x11.desktop
 %{_datadir}/applications/bagheeragui.desktop
 %{_datadir}/applications/bagheeratags.desktop
+%{_datadir}/applications/bagheeramanager.desktop
 # Shared with the other applications that add Dolphin service menus
 %dir %{_datadir}/kio
 %dir %{_datadir}/kio/servicemenus
@@ -176,6 +181,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/icons/hicolor/*/apps/bagheeraview_x11.*
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
 %{_datadir}/icons/hicolor/*/apps/bagheeratags.*
+%{_datadir}/icons/hicolor/*/apps/bagheeramanager.*
 
 %changelog
 * Thu Dec 10 2026 Ignacio Serantes <kde@aynoa.es> - 1.5.0

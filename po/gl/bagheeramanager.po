@@ -1,0 +1,754 @@
+# Galician translation of bagheeramanager.
+# Copyright (C) 2026 Ignacio Serantes
+# This file is distributed under the same license as the Bagheera package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: bagheeramanager\n"
+"Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
+"POT-Creation-Date: 2026-12-10 13:31+0100\n"
+"PO-Revision-Date: 2026-12-10 12:00+0100\n"
+"Last-Translator: Ignacio Serantes\n"
+"Language-Team: Galician\n"
+"Language: gl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+
+#: src/bagheeramanager/gui/app.py:82
+msgctxt "@action:button"
+msgid "Join as the Same Entity…"
+msgstr "Unir como a mesma entidade…"
+
+#: src/bagheeramanager/gui/app.py:90
+msgctxt "@info"
+msgid "And %1 more."
+msgstr "E %1 máis."
+
+#: src/bagheeramanager/gui/app.py:93
+msgctxt "@info"
+msgid "%1 name selected:"
+msgid_plural "%1 names selected:"
+msgstr[0] "%1 nome seleccionado:"
+msgstr[1] "%1 nomes seleccionados:"
+
+#: src/bagheeramanager/gui/app.py:146
+msgctxt "@title:tab"
+msgid "Tags"
+msgstr "Etiquetas"
+
+#: src/bagheeramanager/gui/app.py:151
+msgctxt "@info"
+msgid "Select a name or a tag to see its information."
+msgstr "Selecciona un nome ou unha etiqueta para ver a súa información."
+
+#: src/bagheeramanager/gui/app.py:162
+msgctxt "@title:tab"
+msgid "Information"
+msgstr "Información"
+
+#: src/bagheeramanager/gui/app.py:164 src/bagheeramanager/gui/app.py:534
+msgctxt "@title:tab"
+msgid "Files"
+msgstr "Ficheiros"
+
+#: src/bagheeramanager/gui/app.py:196
+msgctxt "@info:status"
+msgid "The names of the files have not been read yet (F5)."
+msgstr "Aínda non se leron os nomes dos ficheiros (F5)."
+
+#: src/bagheeramanager/gui/app.py:201
+msgctxt "@title:menu"
+msgid "&File"
+msgstr "&Ficheiro"
+
+#: src/bagheeramanager/gui/app.py:203
+msgctxt "@action:inmenu"
+msgid "Read the Names of the Files Again"
+msgstr "Volver ler os nomes dos ficheiros"
+
+#: src/bagheeramanager/gui/app.py:209
+msgctxt "@action:inmenu"
+msgid "Export Names…"
+msgstr "Exportar nomes…"
+
+#: src/bagheeramanager/gui/app.py:212
+msgctxt "@action:inmenu"
+msgid "Import Names…"
+msgstr "Importar nomes…"
+
+#: src/bagheeramanager/gui/app.py:216
+msgctxt "@action:inmenu"
+msgid "Quit"
+msgstr "Saír"
+
+#: src/bagheeramanager/gui/app.py:220
+msgctxt "@title:menu"
+msgid "&Edit"
+msgstr "&Editar"
+
+#: src/bagheeramanager/gui/app.py:222
+msgctxt "@action:inmenu"
+msgid "Undo"
+msgstr "Desfacer"
+
+#: src/bagheeramanager/gui/app.py:226
+msgctxt "@action:inmenu"
+msgid "Redo"
+msgstr "Refacer"
+
+#: src/bagheeramanager/gui/app.py:272
+msgctxt "@info:status"
+msgid "Reading the names of the files…"
+msgstr "Lendo os nomes dos ficheiros…"
+
+#: src/bagheeramanager/gui/app.py:287
+msgctxt "@info:status"
+msgid "Names read: %1 people and groups, %2 albums."
+msgstr "Nomes lidos: %1 persoas e grupos, %2 álbums."
+
+#: src/bagheeramanager/gui/app.py:292
+msgctxt "@info:status"
+msgid "The names could not be read: %1"
+msgstr "Non se puideron ler os nomes: %1"
+
+#: src/bagheeramanager/gui/app.py:444
+msgctxt "@info"
+msgid "%1 track"
+msgid_plural "%1 tracks"
+msgstr[0] "%1 pista"
+msgstr[1] "%1 pistas"
+
+#: src/bagheeramanager/gui/app.py:452
+msgctxt "@info %1 is a list of properties with their numbers of files"
+msgid "Appears as: %1"
+msgstr "Aparece como: %1"
+
+#: src/bagheeramanager/gui/app.py:458
+msgctxt "@info %1 is a list of tags with their numbers of files"
+msgid "Linked tags: %1"
+msgstr "Etiquetas vinculadas: %1"
+
+#: src/bagheeramanager/gui/app.py:536
+msgctxt "@title:tab %1 is a number of files"
+msgid "Files (%1)"
+msgstr "Ficheiros (%1)"
+
+#: src/bagheeramanager/gui/app.py:623
+msgctxt "@action:inmenu"
+msgid "Add Alias…"
+msgstr "Engadir alias…"
+
+#: src/bagheeramanager/gui/app.py:629
+msgctxt "@action:inmenu"
+msgid "Is Alias of…"
+msgstr "É alias de…"
+
+#: src/bagheeramanager/gui/app.py:634
+msgctxt "@action:inmenu"
+msgid "Join as the Same Entity…"
+msgstr "Unir como a mesma entidade…"
+
+#: src/bagheeramanager/gui/app.py:637
+msgctxt "@title:menu"
+msgid "Kind"
+msgstr "Tipo"
+
+#: src/bagheeramanager/gui/app.py:647
+msgctxt "@action:inmenu"
+msgid "Link Tag…"
+msgstr "Vincular etiqueta…"
+
+#: src/bagheeramanager/gui/app.py:649
+msgctxt "@title:menu"
+msgid "Unlink Tag"
+msgstr "Desvincular etiqueta"
+
+#: src/bagheeramanager/gui/app.py:655
+msgctxt "@action:inmenu"
+msgid "Split Credits…"
+msgstr "Partir créditos…"
+
+#: src/bagheeramanager/gui/app.py:661
+msgctxt "@action:inmenu"
+msgid "Identify in Wikidata…"
+msgstr "Identificar en Wikidata…"
+
+#: src/bagheeramanager/gui/app.py:665
+msgctxt "@action:inmenu"
+msgid "Forget Aliases and Links…"
+msgstr "Esquecer alias e vínculos…"
+
+#: src/bagheeramanager/gui/app.py:673
+msgctxt "@action:inmenu"
+msgid "Unlink Tag"
+msgstr "Desvincular etiqueta"
+
+#: src/bagheeramanager/gui/app.py:678
+msgctxt "@action:inmenu"
+msgid "Remove Alias"
+msgstr "Quitar alias"
+
+#: src/bagheeramanager/gui/app.py:681
+msgctxt "@action:inmenu"
+msgid "Use as Name"
+msgstr "Usar como nome"
+
+#: src/bagheeramanager/gui/app.py:684
+msgctxt "@action:inmenu"
+msgid "Unmark as Real Name"
+msgstr "Desmarcar como nome real"
+
+#: src/bagheeramanager/gui/app.py:686
+msgctxt "@action:inmenu"
+msgid "Mark as Real Name"
+msgstr "Marcar como nome real"
+
+#: src/bagheeramanager/gui/app.py:692
+msgctxt "@title:window"
+msgid "Add Alias"
+msgstr "Engadir alias"
+
+#: src/bagheeramanager/gui/app.py:693
+msgctxt "@label:textbox"
+msgid "Other name of '%1':"
+msgstr "Outro nome de «%1»:"
+
+#: src/bagheeramanager/gui/app.py:703
+msgctxt "@action"
+msgid "Add alias"
+msgstr "Engadir alias"
+
+#: src/bagheeramanager/gui/app.py:713
+msgctxt "@action"
+msgid "Remove alias"
+msgstr "Quitar alias"
+
+#: src/bagheeramanager/gui/app.py:723
+msgctxt "@action"
+msgid "Use as name"
+msgstr "Usar como nome"
+
+#: src/bagheeramanager/gui/app.py:736
+msgctxt "@action"
+msgid "Real name"
+msgstr "Nome real"
+
+#: src/bagheeramanager/gui/app.py:747
+msgctxt "@action"
+msgid "Change kind"
+msgstr "Cambiar tipo"
+
+#: src/bagheeramanager/gui/app.py:752
+msgctxt "@title:window"
+msgid "'%1' Is Alias of…"
+msgstr "«%1» é alias de…"
+
+#: src/bagheeramanager/gui/app.py:758 src/bagheeramanager/gui/app.py:801
+msgctxt "@action"
+msgid "Join names"
+msgstr "Unir nomes"
+
+#: src/bagheeramanager/gui/app.py:808
+msgctxt "@title:window"
+msgid "Link Tag to '%1'"
+msgstr "Vincular etiqueta a «%1»"
+
+#: src/bagheeramanager/gui/app.py:828
+msgctxt "@action"
+msgid "Link tag"
+msgstr "Vincular etiqueta"
+
+#: src/bagheeramanager/gui/app.py:833
+msgctxt "@action"
+msgid "Unlink tag"
+msgstr "Desvincular etiqueta"
+
+#: src/bagheeramanager/gui/app.py:844
+msgctxt "@action"
+msgid "Split credits"
+msgstr "Partir créditos"
+
+#: src/bagheeramanager/gui/app.py:854
+msgctxt "@info:status"
+msgid "Reading %1 from Wikidata…"
+msgstr "Lendo %1 de Wikidata…"
+
+#: src/bagheeramanager/gui/app.py:858
+#: src/bagheeramanager/gui/wikidata_dialog.py:107
+msgctxt "@info:status"
+msgid "Wikidata could not be read: %1"
+msgstr "Non se puido ler Wikidata: %1"
+
+#: src/bagheeramanager/gui/app.py:865
+msgctxt "@action"
+msgid "Identify in Wikidata"
+msgstr "Identificar en Wikidata"
+
+#: src/bagheeramanager/gui/app.py:871
+msgctxt "@title:window"
+msgid "Forget"
+msgstr "Esquecer"
+
+#: src/bagheeramanager/gui/app.py:872
+msgctxt "@info"
+msgid ""
+"Forget the aliases, links, kind and Wikidata data of '%1'? Its information "
+"card is deleted if nothing else uses it."
+msgstr ""
+"Esquecer os alias, vínculos, tipo e datos de Wikidata de «%1»? A súa ficha "
+"bórrase se nada máis a usa."
+
+#: src/bagheeramanager/gui/app.py:876
+msgctxt "@action"
+msgid "Forget"
+msgstr "Esquecer"
+
+#: src/bagheeramanager/gui/app.py:884
+msgctxt "@action:inmenu"
+msgid "Link to Person…"
+msgstr "Vincular a persoa…"
+
+#: src/bagheeramanager/gui/app.py:886
+msgctxt "@action:inmenu"
+msgid "Unlink from '%1'"
+msgstr "Desvincular de «%1»"
+
+#: src/bagheeramanager/gui/app.py:888
+msgctxt "@action:inmenu"
+msgid "Show '%1'"
+msgstr "Amosar «%1»"
+
+#: src/bagheeramanager/gui/app.py:894
+msgctxt "@title:window"
+msgid "Link '%1' to…"
+msgstr "Vincular «%1» a…"
+
+#: src/bagheeramanager/gui/app.py:915 src/bagheeramanager/gui/app.py:931
+msgctxt "@title:window"
+msgid "Export Names"
+msgstr "Exportar nomes"
+
+#: src/bagheeramanager/gui/app.py:917 src/bagheeramanager/gui/app.py:940
+msgctxt "@item:inlistbox file type"
+msgid "JSON files (*.json)"
+msgstr "Ficheiros JSON (*.json)"
+
+#: src/bagheeramanager/gui/app.py:933
+msgctxt "@info:status"
+msgid "%1 name exported."
+msgid_plural "%1 names exported."
+msgstr[0] "%1 nome exportado."
+msgstr[1] "%1 nomes exportados."
+
+#: src/bagheeramanager/gui/app.py:939 src/bagheeramanager/gui/app.py:949
+msgctxt "@title:window"
+msgid "Import Names"
+msgstr "Importar nomes"
+
+#: src/bagheeramanager/gui/app.py:947
+msgctxt "@info"
+msgid "This is not a file of exported names."
+msgstr "Este non é un ficheiro de nomes exportados."
+
+#: src/bagheeramanager/gui/app.py:969
+msgctxt "@action"
+msgid "Import names"
+msgstr "Importar nomes"
+
+#: src/bagheeramanager/gui/app.py:971
+msgctxt "@info:status"
+msgid "%1 name imported."
+msgid_plural "%1 names imported."
+msgstr[0] "%1 nome importado."
+msgstr[1] "%1 nomes importados."
+
+#: src/bagheeramanager/gui/files.py:76
+msgctxt "@action:button"
+msgid "Open in Bagheera Search"
+msgstr "Abrir en Bagheera Search"
+
+#: src/bagheeramanager/gui/files.py:83 src/bagheeramanager/gui/model.py:197
+#: src/bagheeramanager/gui/model.py:202
+msgctxt "@title:column"
+msgid "Name"
+msgstr "Nome"
+
+#: src/bagheeramanager/gui/files.py:84
+msgctxt "@title:column"
+msgid "Folder"
+msgstr "Cartafol"
+
+#: src/bagheeramanager/gui/files.py:133
+msgctxt "@info:status"
+msgid "Not searched yet"
+msgstr "Aínda sen buscar"
+
+#: src/bagheeramanager/gui/files.py:148
+msgctxt "@info"
+msgid "Select a name to see its files."
+msgstr "Selecciona un nome para ver os seus ficheiros."
+
+#: src/bagheeramanager/gui/files.py:150
+msgctxt "@info %1 is a query, %2 a folder"
+msgid "%1 in %2"
+msgstr "%1 en %2"
+
+#: src/bagheeramanager/gui/files.py:168
+#: src/bagheeramanager/gui/wikidata_dialog.py:77
+msgctxt "@info:status"
+msgid "Searching…"
+msgstr "Buscando…"
+
+#: src/bagheeramanager/gui/files.py:212
+msgctxt "@info:status"
+msgid "Only the first %1 files are listed."
+msgstr "Só se amosan os primeiros %1 ficheiros."
+
+#: src/bagheeramanager/gui/files.py:215
+msgctxt "@info:status"
+msgid "%1 file"
+msgid_plural "%1 files"
+msgstr[0] "%1 ficheiro"
+msgstr[1] "%1 ficheiros"
+
+#: src/bagheeramanager/gui/files.py:222
+msgctxt "@info:status"
+msgid "Search error: %1"
+msgstr "Erro de busca: %1"
+
+#: src/bagheeramanager/gui/files.py:253
+msgctxt "@action:inmenu"
+msgid "Open"
+msgstr "Abrir"
+
+#: src/bagheeramanager/gui/files.py:255
+msgctxt "@action:inmenu"
+msgid "Open Containing Folder"
+msgstr "Abrir o cartafol contedor"
+
+#: src/bagheeramanager/gui/files.py:257
+msgctxt "@action:inmenu"
+msgid "Copy Path"
+msgstr "Copiar ruta"
+
+#: src/bagheeramanager/gui/files.py:278
+msgctxt "@info:status"
+msgid "Bagheera Search could not be started."
+msgstr "Non se puido iniciar Bagheera Search."
+
+#: src/bagheeramanager/gui/main.py:26
+msgctxt "@info:shell"
+msgid "Manage the people, groups, albums and tags of the files."
+msgstr "Xestiona as persoas, grupos, álbums e etiquetas dos ficheiros."
+
+#: src/bagheeramanager/gui/main.py:29
+msgctxt "@info:shell"
+msgid "folder of the Bagheera configuration"
+msgstr "cartafol da configuración de Bagheera"
+
+#: src/bagheeramanager/gui/main.py:32
+msgctxt "@info:shell"
+msgid "folder of the Bagheera data (tag information and aliases)"
+msgstr "cartafol dos datos de Bagheera (información de etiquetas e alias)"
+
+#: src/bagheeramanager/gui/main.py:35
+msgctxt "@info:shell"
+msgid "do not read the names of the files at start (F5 reads them)"
+msgstr "non ler os nomes dos ficheiros ao iniciar (F5 leos)"
+
+#: src/bagheeramanager/gui/model.py:70
+msgctxt "@title:tab"
+msgid "Persons"
+msgstr "Persoas"
+
+#: src/bagheeramanager/gui/model.py:71
+msgctxt "@title:tab"
+msgid "Authors"
+msgstr "Autores"
+
+#: src/bagheeramanager/gui/model.py:72
+msgctxt "@title:tab"
+msgid "Musicians"
+msgstr "Músicos"
+
+#: src/bagheeramanager/gui/model.py:73
+msgctxt "@title:tab"
+msgid "Albums"
+msgstr "Álbums"
+
+#: src/bagheeramanager/gui/model.py:90
+msgctxt "@title:column"
+msgid "Author"
+msgstr "Autor"
+
+#: src/bagheeramanager/gui/model.py:91
+msgctxt "@title:column"
+msgid "Artist"
+msgstr "Artista"
+
+#: src/bagheeramanager/gui/model.py:92 src/bagheeramanager/gui/model.py:268
+msgctxt "@title:column"
+msgid "Album artist"
+msgstr "Artista do álbum"
+
+#: src/bagheeramanager/gui/model.py:93
+msgctxt "@title:column"
+msgid "Composer"
+msgstr "Compositor"
+
+#: src/bagheeramanager/gui/model.py:94
+msgctxt "@title:column"
+msgid "Lyricist"
+msgstr "Letrista"
+
+#: src/bagheeramanager/gui/model.py:95
+msgctxt "@title:column"
+msgid "Performer"
+msgstr "Intérprete"
+
+#: src/bagheeramanager/gui/model.py:96
+msgctxt "@title:column"
+msgid "Ensemble"
+msgstr "Conxunto"
+
+#: src/bagheeramanager/gui/model.py:97
+msgctxt "@title:column"
+msgid "Arranger"
+msgstr "Arranxista"
+
+#: src/bagheeramanager/gui/model.py:98
+msgctxt "@title:column"
+msgid "Conductor"
+msgstr "Director"
+
+#: src/bagheeramanager/gui/model.py:105
+msgctxt "@item kind of entity"
+msgid "person"
+msgstr "persoa"
+
+#: src/bagheeramanager/gui/model.py:106
+msgctxt "@item kind of entity"
+msgid "group"
+msgstr "grupo"
+
+#: src/bagheeramanager/gui/model.py:107
+msgctxt "@item kind of entity"
+msgid "organization"
+msgstr "organización"
+
+#: src/bagheeramanager/gui/model.py:108
+msgctxt "@item kind of entity"
+msgid "album"
+msgstr "álbum"
+
+#: src/bagheeramanager/gui/model.py:109
+msgctxt "@item kind of entity"
+msgid "no kind"
+msgstr "sen tipo"
+
+#: src/bagheeramanager/gui/model.py:140
+msgctxt "@info:tooltip"
+msgid "Linked tag"
+msgstr "Etiqueta vinculada"
+
+#: src/bagheeramanager/gui/model.py:166
+msgctxt "@info:tooltip"
+msgid "Maybe the same as: %1"
+msgstr "Quizais sexa o mesmo ca: %1"
+
+#: src/bagheeramanager/gui/model.py:198
+msgctxt "@title:column"
+msgid "Authors"
+msgstr "Autores"
+
+#: src/bagheeramanager/gui/model.py:199
+msgctxt "@title:column"
+msgid "Musicians"
+msgstr "Músicos"
+
+#: src/bagheeramanager/gui/model.py:200
+msgctxt "@title:column"
+msgid "Tags"
+msgstr "Etiquetas"
+
+#: src/bagheeramanager/gui/model.py:201 src/bagheeramanager/gui/model.py:207
+msgctxt "@title:column"
+msgid "Files"
+msgstr "Ficheiros"
+
+#: src/bagheeramanager/gui/model.py:267
+msgctxt "@title:column"
+msgid "Album"
+msgstr "Álbum"
+
+#: src/bagheeramanager/gui/model.py:269
+msgctxt "@title:column"
+msgid "Year"
+msgstr "Ano"
+
+#: src/bagheeramanager/gui/model.py:270
+msgctxt "@title:column"
+msgid "Tracks"
+msgstr "Pistas"
+
+#: src/bagheeramanager/gui/pickers.py:52 src/bagheeramanager/gui/sections.py:89
+msgctxt "@info:placeholder"
+msgid "Filter…"
+msgstr "Filtrar…"
+
+#: src/bagheeramanager/gui/pickers.py:136
+msgctxt "@label"
+msgid "Name:"
+msgstr "Nome:"
+
+#: src/bagheeramanager/gui/pickers.py:168
+msgctxt "@label"
+msgid "Tag:"
+msgstr "Etiqueta:"
+
+#: src/bagheeramanager/gui/pickers.py:188
+msgctxt "@title:window"
+msgid "Join as the Same Entity"
+msgstr "Unir como a mesma entidade"
+
+#: src/bagheeramanager/gui/pickers.py:191
+msgctxt "@label"
+msgid "Name of the entity (the other names become aliases):"
+msgstr "Nome da entidade (os demais nomes pasan a ser alias):"
+
+#: src/bagheeramanager/gui/pickers.py:230
+msgctxt "@title:window"
+msgid "Split Credits"
+msgstr "Partir créditos"
+
+#: src/bagheeramanager/gui/pickers.py:241
+msgctxt "@info:placeholder"
+msgid "Names, separated by semicolons"
+msgstr "Nomes, separados por punto e coma"
+
+#: src/bagheeramanager/gui/pickers.py:242
+msgctxt "@label"
+msgid "Value:"
+msgstr "Valor:"
+
+#: src/bagheeramanager/gui/pickers.py:243
+msgctxt "@label"
+msgid "Names:"
+msgstr "Nomes:"
+
+#: src/bagheeramanager/gui/pickers.py:249
+msgctxt "@action:button"
+msgid "Ignore"
+msgstr "Ignorar"
+
+#: src/bagheeramanager/gui/pickers.py:251
+msgctxt "@info:tooltip"
+msgid "The value credits nobody (\"Various artists\")"
+msgstr "O valor non acredita a ninguén («Varios artistas»)"
+
+#: src/bagheeramanager/gui/pickers.py:252
+msgctxt "@action:button"
+msgid "Default"
+msgstr "Predeterminado"
+
+#: src/bagheeramanager/gui/pickers.py:254
+msgctxt "@info:tooltip"
+msgid "Split the value automatically again"
+msgstr "Volver partir o valor automaticamente"
+
+#: src/bagheeramanager/gui/pickers.py:272
+msgctxt "@info"
+msgid "This value has its own split."
+msgstr "Este valor ten a súa propia partición."
+
+#: src/bagheeramanager/gui/pickers.py:273
+msgctxt "@info"
+msgid "This value is split automatically."
+msgstr "Este valor pártese automaticamente."
+
+#: src/bagheeramanager/gui/pickers.py:304
+msgctxt "@title:window"
+msgid "Different Information"
+msgstr "Información distinta"
+
+#: src/bagheeramanager/gui/pickers.py:306
+msgctxt "@info"
+msgid "The tag '%1' and '%2' have different information. Which one is kept?"
+msgstr "A etiqueta «%1» e «%2» teñen información distinta. Cal se conserva?"
+
+#: src/bagheeramanager/gui/pickers.py:308
+msgctxt "@action:button"
+msgid "The Tag's"
+msgstr "A da etiqueta"
+
+#: src/bagheeramanager/gui/pickers.py:310
+msgctxt "@action:button"
+msgid "The Name's"
+msgstr "A do nome"
+
+#: src/bagheeramanager/gui/pickers.py:312
+msgctxt "@action:button"
+msgid "Join Both"
+msgstr "Unir ambas"
+
+#: src/bagheeramanager/gui/sections.py:97
+msgctxt "@info:tooltip"
+msgid "Kinds of entity shown"
+msgstr "Tipos de entidade amosados"
+
+#: src/bagheeramanager/gui/sections.py:103
+msgctxt "@info:tooltip"
+msgid "Show only the names that may be the same as another one"
+msgstr "Amosar só os nomes que poden ser o mesmo ca outro"
+
+#: src/bagheeramanager/gui/sections.py:144
+msgctxt "@item:inlistbox kinds of entity"
+msgid "Persons and untyped"
+msgstr "Persoas e sen tipo"
+
+#: src/bagheeramanager/gui/sections.py:145
+msgctxt "@item:inlistbox kinds of entity"
+msgid "Persons only"
+msgstr "Só persoas"
+
+#: src/bagheeramanager/gui/sections.py:146
+msgctxt "@item:inlistbox kinds of entity"
+msgid "Untyped only"
+msgstr "Só sen tipo"
+
+#: src/bagheeramanager/gui/sections.py:147
+msgctxt "@item:inlistbox kinds of entity"
+msgid "Groups and organizations"
+msgstr "Grupos e organizacións"
+
+#: src/bagheeramanager/gui/sections.py:148
+msgctxt "@item:inlistbox kinds of entity"
+msgid "All"
+msgstr "Todos"
+
+#: src/bagheeramanager/gui/sections.py:253
+msgctxt "@info:status %1 names shown, %2 names in all"
+msgid "%1 of %2 names"
+msgstr "%1 de %2 nomes"
+
+#: src/bagheeramanager/gui/wikidata_dialog.py:37
+msgctxt "@title:window"
+msgid "Identify in Wikidata"
+msgstr "Identificar en Wikidata"
+
+#: src/bagheeramanager/gui/wikidata_dialog.py:44
+msgctxt "@action:button"
+msgid "Search"
+msgstr "Buscar"
+
+#: src/bagheeramanager/gui/wikidata_dialog.py:54
+msgctxt "@action:button"
+msgid "Open in Browser"
+msgstr "Abrir no navegador"
+
+#: src/bagheeramanager/gui/wikidata_dialog.py:101
+msgctxt "@info:status"
+msgid "Nothing found."
+msgstr "Non se atopou nada."

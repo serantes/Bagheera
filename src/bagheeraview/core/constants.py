@@ -24,6 +24,8 @@ import contextlib
 
 from PySide6.QtCore import Qt
 
+from bagheerainfo.gui.i18n import set_language as set_info_language
+
 from .. import paths
 from .i18n import SYSTEM_LANGUAGE, i18nc, kli18nc, set_language, translated
 
@@ -422,6 +424,9 @@ APP_CONFIG = load_app_config()
 
 # The BAGHEERA_LANG environment variable overrides the configured language.
 set_language(os.getenv("BAGHEERA_LANG") or APP_CONFIG.get("language", SYSTEM_LANGUAGE))
+# The widgets shared with the other applications (information cards,
+# aliases) have their own catalog.
+set_info_language(os.getenv("BAGHEERA_LANG") or APP_CONFIG.get("language", SYSTEM_LANGUAGE))
 
 # --- UI: ICONS & THEMES ---
 ICON_THEME = "bagheeraview"
@@ -678,12 +683,10 @@ NAME_SORT_ROLE = Qt.UserRole + 14
 DATE_SORT_ROLE = Qt.UserRole + 15
 
 # --- Data roles for the tag and region trees ---
-# Alias nodes: the full tag the alias belongs to.
-ALIAS_OF_ROLE = Qt.UserRole + 20
-# True for the node whose name is the tag's real name.
-REAL_NAME_ROLE = Qt.UserRole + 21
-# Comparison form of the node text (see alias_tools.normalize_name).
-NORMALIZED_TEXT_ROLE = Qt.UserRole + 22
+# Alias nodes, real name marks and comparison forms: shared with the other
+# applications (see bagheerainfo.gui.roles).
+from bagheerainfo.gui.roles import (  # noqa: E402,F401
+    ALIAS_OF_ROLE, NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE)
 
 HAVE_IMAGEHASH = importlib.util.find_spec("imagehash") is not None
 

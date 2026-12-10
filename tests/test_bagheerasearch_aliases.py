@@ -125,7 +125,7 @@ def test_cli_reads_the_aliases_unless_disabled(tmp_path, monkeypatch, capsys):
     created = []
 
     class FakeSearcher:
-        def __init__(self, alias_index=None):
+        def __init__(self, alias_index=None, **_kwargs):
             created.append(alias_index)
 
         def search(self, *_args):

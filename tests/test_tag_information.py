@@ -9,7 +9,8 @@ from bagheeraview.core.tag_information_editor import (
     TagInformationEditor,
     TemplateNameDialog,
 )
-from bagheeraview.core.i18n import i18nc
+# The card translates with the bagheerainfo domain.
+from bagheerainfo.gui.i18n import i18nc
 
 
 @pytest.fixture

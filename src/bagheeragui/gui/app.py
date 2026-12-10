@@ -4,6 +4,7 @@ Provides the primary window and search logic integration.
 """
 import calendar
 import csv
+import functools
 import json
 import logging
 import os
@@ -32,6 +33,8 @@ try:
     from bagheerasearch.core.app import Subquery, parse_query_clauses
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
     from bagheerasearch.tools.alias_tools import load_alias_index
+    from bagheerasearch.tools.entity_tools import (
+        load_entity_index, load_harvest_catalog)
     HAVE_SEARCH_LIB = True
 except ImportError:
     HAVE_SEARCH_LIB = False
@@ -209,8 +212,14 @@ class SearchWorker(QThread):
         if not HAVE_SEARCH_LIB:
             return
         try:
-            # Tags are found by any of their names (see alias_tools).
-            searcher = BagheeraSearcher(alias_index=load_alias_index())
+            # Tags and people are found by any of their names (see
+            # alias_tools and entity_tools).
+            alias_index = load_alias_index()
+            entity_index = load_entity_index(alias_index=alias_index)
+            searcher = BagheeraSearcher(
+                alias_index=alias_index, entity_index=entity_index,
+                entity_catalog=functools.partial(
+                    load_harvest_catalog, entity_index))
             results = []
             for result in searcher.search(
                     self.query, self.main_opts, self.other_opts):

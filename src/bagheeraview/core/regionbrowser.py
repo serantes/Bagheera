@@ -47,11 +47,11 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QToolButton, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget)
 
-from bagheerasearch.tools.alias_tools import normalize_name, tag_name
-
-from .aliasui import (
+from bagheerainfo.core.aliases import normalize_name, tag_name
+from bagheerainfo.gui.aliasui import (
     AliasDelegate, alias_brush, alias_tooltip, is_real_name,
     stored_alias_index, style_alias_font)
+
 from .constants import (
     ALIAS_OF_ROLE, APP_CONFIG, DIR_ROLE, GROUP_NAME_ROLE, ITEM_TYPE_ROLE,
     MTIME_ROLE, NORMALIZED_TEXT_ROLE, PATH_ROLE, RATING_ROLE, REAL_NAME_ROLE,

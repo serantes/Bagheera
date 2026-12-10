@@ -106,7 +106,7 @@ def test_cli_passes_clauses_to_searcher(
     calls = []
 
     class FakeSearcher:
-        def __init__(self, alias_index=None):
+        def __init__(self, alias_index=None, **_kwargs):
             self.alias_index = alias_index
 
         def search(self, query, main_options, other_options):

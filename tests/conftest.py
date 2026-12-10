@@ -93,6 +93,7 @@ def _isolate_tag_information(monkeypatch, _session_tag_information_path):
     """
     from bagheeraview.core import tag_information, widgets
     from bagheerasearch.tools.alias_tools import alias_tools
+    from bagheerasearch.tools.entity_tools import entity_tools
     monkeypatch.setattr(tag_information, "TAG_INFO_DB_PATH",
                         _session_tag_information_path)
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH",
@@ -101,6 +102,9 @@ def _isolate_tag_information(monkeypatch, _session_tag_information_path):
     # opening the store of the main windows twice in this process.
     monkeypatch.setattr(alias_tools, "DEFAULT_TAG_INFO_PATH",
                         _session_tag_information_path + "-search")
+    # The names harvest of Bagheera Search and Bagheera Manager (missing).
+    monkeypatch.setattr(entity_tools, "DEFAULT_HARVEST_PATH",
+                        _session_tag_information_path + "-harvest.json")
 
 
 @pytest.fixture(autouse=True)
@@ -142,16 +146,19 @@ def ui_language(compiled_catalogs, monkeypatch):
     """Return a function that switches the applications to a language.
 
     It applies to every i18n module (bagheeraview, bagheeragui,
-    bagheerasearch and bagheeratags). The
+    bagheerasearch, bagheeratags, bagheerainfo and bagheeramanager). The
     catalogs are compiled from the po/ sources, and English is restored
     after the test.
     """
     from bagheeragui.gui import i18n as gui_i18n
+    from bagheerainfo.gui import i18n as info_i18n
+    from bagheeramanager.gui import i18n as manager_i18n
     from bagheerasearch.core import i18n as search_i18n
     from bagheeratags.gui import i18n as tags_i18n
     from bagheeraview.core import i18n as view_i18n
 
-    modules = (view_i18n, gui_i18n, search_i18n, tags_i18n)
+    modules = (view_i18n, gui_i18n, search_i18n, tags_i18n, info_i18n,
+               manager_i18n)
     for module in modules:
         monkeypatch.setattr(module, "_locale_dirs", lambda: [compiled_catalogs])
 

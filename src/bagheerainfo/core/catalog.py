@@ -1,0 +1,341 @@
+"""
+The names found in the files, grouped by entity.
+
+The *harvest* is what a reading of the metadata index found: the values of
+the person properties with the files where each one appears, the albums
+and the number of files of each tag. Reading the Baloo index takes seconds,
+so the harvest is kept in a cache (see paths.harvest_path) and read again
+only when the index changes (see bagheerasearch.tools.harvest_tools).
+
+The *catalog* joins the harvest with the stored entities (see
+entities.EntityIndex): one row per entity, with the files it appears in for
+each property, the spellings found and the tags linked to it. Bagheera
+Manager shows those rows, and Bagheera Search builds its name expansions
+from them.
+
+Classes:
+    Harvest: What a reading of the index found.
+    PersonRow, AlbumRow: An entity with its files.
+    Catalog: The rows of every entity.
+"""
+import contextlib
+import json
+import logging
+import os
+import tempfile
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from .names import MUSIC_ROLES, PERSON_ROLES, name_key, variant_keys
+
+logger = logging.getLogger(__name__)
+
+HARVEST_VERSION = 1
+
+
+@dataclass
+class AlbumOccurrence:
+    """An album as found in the files.
+
+    Attributes:
+        title (str): The album title.
+        artist (str | None): Its album artist, or the artist of all its files.
+        artist_role (str | None): The property the artist comes from
+            (AlbumArtist or Artist).
+        folder (str | None): The folder of its files, when there is no
+            artist.
+        year (str | None): The release year.
+        files (list[int]): Identifiers of its files.
+    """
+
+    title: str
+    artist: str | None = None
+    artist_role: str | None = None
+    folder: str | None = None
+    year: str | None = None
+    files: list[int] = field(default_factory=list)
+
+
+@dataclass
+class Harvest:
+    """What a reading of the metadata index found.
+
+    Attributes:
+        values (dict[str, dict[str, list[int]]]): Property to each value and
+            the identifiers of the files having it.
+        albums (list[AlbumOccurrence]): The albums.
+        tags (dict[str, int]): Number of files of each tag.
+        index_mtime (float): Modification time of the index read.
+        created (float): When it was read.
+    """
+
+    values: dict = field(default_factory=dict)
+    albums: list = field(default_factory=list)
+    tags: dict = field(default_factory=dict)
+    index_mtime: float = 0.0
+    created: float = 0.0
+
+    def to_json(self):
+        """Return the harvest as a JSON object."""
+        return {
+            "version": HARVEST_VERSION,
+            "index_mtime": self.index_mtime,
+            "created": self.created,
+            "values": self.values,
+            "albums": [album.__dict__ for album in self.albums],
+            "tags": self.tags,
+        }
+
+    @classmethod
+    def from_json(cls, data):
+        """Return the harvest of a JSON object, or None if it is not one."""
+        if not isinstance(data, dict) or data.get("version") != HARVEST_VERSION:
+            return None
+        try:
+            return cls(
+                values={str(role): {str(value): [int(item) for item in files]
+                                    for value, files in values.items()}
+                        for role, values in data.get("values", {}).items()},
+                albums=[AlbumOccurrence(**album)
+                        for album in data.get("albums", [])],
+                tags={str(tag): int(count)
+                      for tag, count in data.get("tags", {}).items()},
+                index_mtime=float(data.get("index_mtime", 0.0)),
+                created=float(data.get("created", 0.0)),
+            )
+        except (TypeError, ValueError, AttributeError):
+            logger.warning("Ignoring an unreadable names harvest")
+            return None
+
+    @classmethod
+    def load(cls, path):
+        """Read a harvest from a file; None when missing or unreadable."""
+        try:
+            with open(path, encoding="utf-8") as file:
+                return cls.from_json(json.load(file))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            logger.warning("Could not read the names harvest %s", path,
+                           exc_info=True)
+            return None
+
+    def save(self, path):
+        """Write the harvest to a file, replacing it atomically."""
+        folder = os.path.dirname(path) or "."
+        os.makedirs(folder, exist_ok=True)
+        if not self.created:
+            self.created = time.time()
+        handle, temporary = tempfile.mkstemp(dir=folder, suffix=".tmp")
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as file:
+                json.dump(self.to_json(), file, ensure_ascii=False)
+            os.replace(temporary, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(temporary)
+            raise
+
+
+@dataclass
+class PersonRow:
+    """An entity of the person properties with its files.
+
+    Attributes:
+        entity (Entity): The entity.
+        role_files (dict[str, set[int]]): Property to the files crediting the
+            entity in it.
+        spellings (dict[str, set[int]]): Each credited name found for the
+            entity to its files.
+        values (dict[str, set[str]]): Property to the values crediting the
+            entity (as found in the files).
+        tag_files (dict[str, int]): Linked tags and their number of files.
+    """
+
+    entity: object
+    role_files: dict = field(default_factory=lambda: defaultdict(set))
+    spellings: dict = field(default_factory=lambda: defaultdict(set))
+    values: dict = field(default_factory=lambda: defaultdict(set))
+    tag_files: dict = field(default_factory=dict)
+
+    def files(self, roles=None):
+        """Return the files crediting the entity in some properties."""
+        result = set()
+        for role, files in self.role_files.items():
+            if roles is None or role in roles:
+                result |= files
+        return result
+
+    def count(self, roles=None):
+        """Return how many files credit the entity in some properties."""
+        if roles is not None and len(roles) == 1:
+            return len(self.role_files.get(roles[0], ()))
+        return len(self.files(roles))
+
+    def roles(self):
+        """Return the properties with files, in PERSON_ROLES order."""
+        return [role for role in PERSON_ROLES if self.role_files.get(role)]
+
+    def spelling_counts(self):
+        """Return each spelling with its number of files, most used first."""
+        return sorted(((name, len(files))
+                       for name, files in self.spellings.items()),
+                      key=lambda item: (-item[1], item[0].casefold()))
+
+    def tag_count(self):
+        """Return the number of files of the linked tags."""
+        return sum(self.tag_files.values())
+
+
+@dataclass
+class AlbumRow:
+    """An album with its files.
+
+    Attributes:
+        entity (Entity): The album entity.
+        artist (str | None): Album artist (or artist of all its files).
+        artist_role (str | None): Property the artist comes from.
+        folder (str | None): Folder of the files, without artist.
+        year (str | None): Release year.
+        files (set[int]): Its files.
+        titles (dict[str, int]): Titles found, with their number of files.
+    """
+
+    entity: object
+    artist: str | None = None
+    artist_role: str | None = None
+    folder: str | None = None
+    year: str | None = None
+    files: set = field(default_factory=set)
+    titles: dict = field(default_factory=lambda: defaultdict(int))
+
+
+class Catalog:
+    """The rows of every entity: the harvest joined with the entities.
+
+    Attributes:
+        index (EntityIndex): The stored entities and credits.
+        harvest (Harvest | None): What the index reading found.
+        persons (dict[str, PersonRow]): Rows of the person entities by
+            entity identifier.
+        albums (dict[str, AlbumRow]): Rows of the albums by identifier.
+        ignored (dict[str, dict[str, int]]): Values crediting nobody, with
+            their number of files by property.
+    """
+
+    def __init__(self, harvest, index):
+        self.index = index
+        self.harvest = harvest
+        self.persons = {}
+        self.albums = {}
+        self.ignored = defaultdict(dict)
+        self._by_spelling = defaultdict(set)
+        self._by_variant = defaultdict(set)
+        for entity in index.entities():
+            if entity.is_album:
+                self.albums[entity.id] = AlbumRow(
+                    entity, artist=entity.artist, folder=entity.folder)
+            else:
+                self.persons[entity.id] = PersonRow(entity)
+        if harvest is not None:
+            self._add_values(harvest)
+            self._add_albums(harvest)
+        for row in self.persons.values():
+            entity = row.entity
+            if not entity.stored and row.spellings:
+                entity.name = row.spelling_counts()[0][0]
+            tags = harvest.tags if harvest is not None else {}
+            row.tag_files = {tag: tags.get(tag, 0) for tag in entity.tags}
+            for name in (*index.person_names(entity), *row.spellings):
+                self._by_spelling[name_key(name)].add(entity.id)
+                for key in variant_keys(name):
+                    self._by_variant[key].add(entity.id)
+
+    def _add_values(self, harvest):
+        for role in PERSON_ROLES:
+            for value, files in harvest.values.get(role, {}).items():
+                names = self.index.credited_names(value, role)
+                if not names:
+                    counts = self.ignored[value]
+                    counts[role] = counts.get(role, 0) + len(files)
+                    continue
+                for name in names:
+                    for entity in self.index.resolve_name(name, role):
+                        row = self.persons.get(entity.id)
+                        if row is None:
+                            row = self.persons[entity.id] = PersonRow(entity)
+                        row.role_files[role].update(files)
+                        row.spellings[name].update(files)
+                        row.values[role].add(value)
+
+    def _add_albums(self, harvest):
+        for album in harvest.albums:
+            entity = self.index.resolve_album(album.title, album.artist,
+                                              album.folder)
+            row = self.albums.get(entity.id)
+            if row is None:
+                row = self.albums[entity.id] = AlbumRow(entity)
+            row.artist = row.artist or album.artist
+            row.artist_role = row.artist_role or album.artist_role
+            row.folder = row.folder or album.folder
+            row.year = row.year or album.year
+            row.files.update(album.files)
+            row.titles[album.title] += len(album.files)
+        for row in self.albums.values():
+            if not row.entity.stored and row.titles:
+                row.entity.name = max(row.titles.items(),
+                                      key=lambda item: item[1])[0]
+
+    def person(self, entity_id):
+        """Return the row of a person entity, or None."""
+        return self.persons.get(entity_id)
+
+    def album(self, entity_id):
+        """Return the row of an album, or None."""
+        return self.albums.get(entity_id)
+
+    def _rows(self, ids, role):
+        rows = (self.persons[entity_id] for entity_id in ids
+                if entity_id in self.persons)
+        return sorted((row for row in rows if role is None
+                       or row.role_files.get(role)
+                       or (row.entity.stored and row.entity.matches_role(role)
+                           and not row.role_files)),
+                      key=lambda row: row.entity.name.casefold())
+
+    def find_persons(self, name, role=None):
+        """Return the rows with a name (stored names, tags or spellings).
+
+        Args:
+            name (str): The name.
+            role (str | None): Only rows with files in that property (or
+                stored rows without files that can be credited in it).
+
+        Returns:
+            list[PersonRow]: The rows, sorted by name.
+        """
+        return self._rows(self._by_spelling.get(name_key(name), ()), role)
+
+    def variant_matches(self, name, role=None):
+        """Return the rows sharing a loose form with a name."""
+        ids = set()
+        for key in variant_keys(name):
+            ids |= self._by_variant.get(key, set())
+        return self._rows(ids, role)
+
+    def suggestions(self, row):
+        """Return the other rows that may be the same entity as a row."""
+        ids = set()
+        names = (*row.entity.names(), *row.spellings)
+        for name in names:
+            for key in variant_keys(name):
+                ids |= self._by_variant.get(key, set())
+        ids.discard(row.entity.id)
+        return [self.persons[entity_id] for entity_id in sorted(ids)
+                if entity_id in self.persons]
+
+    def music_rows(self):
+        """Return the rows with files in a music property."""
+        return [row for row in self.persons.values()
+                if any(row.role_files.get(role) for role in MUSIC_ROLES)]
