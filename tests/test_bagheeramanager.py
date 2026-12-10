@@ -112,8 +112,6 @@ def test_selection_shows_card_and_files_only_when_visible(manager):
     assert "Appears as: Author (3)" in manager._card.summary_label.text()
     panel = manager.files_panel
     assert panel.query == 'author:"Arthur C. Clarke"'
-    # The files of the harvest are listed (the query is only shown).
-    assert panel._files == (frozenset({1, 2, 3}), ())
     # The Files tab is hidden: nothing is searched.
     assert panel._stale and not panel._workers
     panel._on_found(panel._request, ["/a/b.epub", "/a/c.epub"], False)
@@ -122,28 +120,6 @@ def test_selection_shows_card_and_files_only_when_visible(manager):
     QApplication.processEvents()
     assert isinstance(manager.info_stack.currentWidget(), SelectionPanel)
     assert panel.query == '(author:"Arthur C. Clarke") OR (author:"Gentry Lee")'
-    assert panel._files == (frozenset({1, 2, 3}), ())
-    # The files of tags are searched.
-    manager.left_tabs.setCurrentWidget(manager.tag_section)
-    QApplication.processEvents()
-    manager.tag_section.tag_widget.select_tag("People/Clarke")
-    QApplication.processEvents()
-    assert (panel.query, panel._files) == ('tags="People/Clarke"', None)
-
-
-def test_files_of_names_are_read_by_their_identifiers(monkeypatch):
-    from bagheerasearch.tools import harvest_tools
-    from bagheeramanager.gui.workers import FileSearchWorker
-    calls = []
-    monkeypatch.setattr(harvest_tools, "file_paths", lambda *args, **kwargs: (
-        calls.append((args, kwargs["limit"])) or (["/m/a.mp3"], False)))
-    worker = FileSearchWorker(7, 'artist:"◀꼬깔이"', None, 10, None,
-                              files=(frozenset({5}), ("People/X",)))
-    found = []
-    worker.found.connect(lambda *args: found.append(args))
-    worker.run()
-    assert calls == [((frozenset({5}), ("People/X",)), 10)]
-    assert found == [(7, ["/m/a.mp3"], False)]
 
 
 def test_actions_are_undone(manager):

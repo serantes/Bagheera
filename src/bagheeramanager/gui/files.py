@@ -1,9 +1,7 @@
 """
 The Files tab of Bagheera Manager: the files of the selection.
 
-The files of names are the ones of the harvest, read by their identifiers
-(the query is shown, and opened in Bagheera Search); the files of tags are
-searched. The search runs only while the tab is visible: a new selection with the tab
+The search runs only while the tab is visible: a new selection with the tab
 hidden only marks the list as out of date, and the search starts when the
 tab is shown. With the tab visible, a new selection waits a moment (several
 quick clicks search once) and drops the search still running.
@@ -63,7 +61,6 @@ class FilesPanel(QWidget):
         self._alias_index = alias_index or (lambda: None)
         self._query = ""
         self._folder = None
-        self._files = None
         self._stale = False
         self._request = 0
         self._workers = []
@@ -110,31 +107,24 @@ class FilesPanel(QWidget):
         """Return the query of the selection."""
         return self._query
 
-    def set_request(self, query, folder=None, files=None):
+    def set_request(self, query, folder=None):
         """Show the files of a query (searched when the tab is visible).
 
         Args:
             query (str): The Baloo query; empty for none.
             folder (str | None): Folder the search is limited to.
-            files (tuple[Iterable[int], Iterable[str]] | None): The
-                identifiers of the files and the tags whose files are
-                listed, instead of searching the query.
         """
         query = query or ""
-        if files is not None:
-            files = (frozenset(files[0]), tuple(files[1]))
-        if query == self._query and folder == self._folder and \
-                files == self._files and not self._stale:
+        if query == self._query and folder == self._folder and not self._stale:
             return
         self._query = query
         self._folder = folder
-        self._files = files
         self._request += 1
         self._cancel_running()
         self.list.clear()
         self.query_label.setText(self._query_text())
         self.open_search_button.setEnabled(bool(query))
-        if not self._has_request():
+        if not query:
             self._stale = False
             self.status_label.setText("")
             self.count_changed.emit(None)
@@ -145,12 +135,9 @@ class FilesPanel(QWidget):
         if self.isVisible():
             self._timer.start()
 
-    def _has_request(self):
-        return bool(self._query) or self._files is not None
-
     def refresh(self):
         """Search the current query again."""
-        if self._has_request():
+        if self._query:
             self._stale = True
             self._request += 1
             if self.isVisible():
@@ -158,8 +145,6 @@ class FilesPanel(QWidget):
 
     def _query_text(self):
         if not self._query:
-            if self._files is not None:
-                return ""
             return i18nc("@info", "Select a name to see its files.")
         if self._folder:
             return i18nc("@info %1 is a query, %2 a folder", "%1 in %2",
@@ -176,7 +161,7 @@ class FilesPanel(QWidget):
 
     @Slot()
     def _search(self):
-        if not self._stale or not self._has_request() or not self.isVisible():
+        if not self._stale or not self._query or not self.isVisible():
             return
         self._stale = False
         self._cancel_running()
@@ -187,7 +172,7 @@ class FilesPanel(QWidget):
             logger.warning("Could not read the tag aliases", exc_info=True)
             alias_index = None
         worker = FileSearchWorker(self._request, self._query, self._folder,
-                                  FILE_LIMIT, alias_index, self, self._files)
+                                  FILE_LIMIT, alias_index, self)
         worker.found.connect(self._on_found)
         worker.failed.connect(self._on_failed)
         worker.finished.connect(lambda worker=worker: self._forget(worker))

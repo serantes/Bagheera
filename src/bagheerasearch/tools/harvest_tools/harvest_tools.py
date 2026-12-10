@@ -15,7 +15,6 @@ Functions:
     baloo_index_mtime: Modification time of the Baloo index.
     harvest_is_current: Whether a harvest was read from the current index.
     harvest_baloo: Read the index.
-    file_paths: The paths of the files of a harvest (and of some tags).
 """
 import json
 import logging
@@ -194,58 +193,3 @@ def harvest_baloo(tools=None, should_stop=None):
     return Harvest(
         values={role: dict(found) for role, found in values.items() if found},
         albums=albums, tags=tags, index_mtime=mtime, created=time.time())
-
-
-def file_paths(file_ids, tags=(), tools=None, limit=None, should_stop=None):
-    """Return the paths of some files of the index and of the files of tags.
-
-    The files of a name are known by their identifiers in the harvest; they
-    are listed as they are, without looking for the name, which Baloo does
-    not always find (names with symbols, like "◀꼬깔이").
-
-    Args:
-        file_ids (Iterable[int]): Identifiers of files (as in a Harvest).
-        tags (Iterable[str]): Tags whose files are added.
-        tools (BalooTools | None): Access to the index; the default one when
-            None.
-        limit (int | None): Most paths returned.
-        should_stop (Callable[[], bool] | None): Checked every thousand
-            files; the reading stops when it returns True.
-
-    Returns:
-        tuple[list[str], bool]: The paths of the files still in the index,
-        and whether there were more than the limit.
-
-    Raises:
-        HarvestCancelled: When should_stop returned True.
-        lmdb.Error: When the index cannot be read.
-    """
-    tools = tools or BalooTools()
-    env = tools.env
-    ids = set(file_ids)
-    paths = []
-    with env.begin() as txn:
-        if tags:
-            postings = env.open_db(b"postingdb", txn=txn)
-            for tag in tags:
-                value = txn.get(_TAG_PREFIX + tag.encode("utf-8"), db=postings)
-                if value:
-                    value = bytes(value)
-                    ids.update(int.from_bytes(value[start:start + _POSTING_ITEM], "little")
-                               for start in range(0, len(value), _POSTING_ITEM))
-        idfilename = env.open_db(b"idfilename", txn=txn)
-        folders = {}
-        for count, file_id in enumerate(sorted(ids)):
-            if should_stop is not None and count % 1000 == 0 and should_stop():
-                raise HarvestCancelled()
-            value = txn.get(file_id.to_bytes(8, "little"), db=idfilename)
-            if not value or len(value) <= 8:
-                continue  # Not in the index any more.
-            folder = _folder(txn, idfilename, bytes(value[:8]), folders)
-            if folder is None:
-                continue
-            name = bytes(value[8:]).decode("utf-8", "replace")
-            paths.append(f"{folder.rstrip('/')}/{name}")
-            if limit is not None and len(paths) > limit:
-                return paths[:limit], True
-    return paths, False
