@@ -708,12 +708,13 @@ look for a text inside the value. It only differs from `=` with a single word,
 which it also finds at the start of longer words (see [Partial words need
 three characters](#partial-words-need-three-characters)).
 
-**Bagheera** also looks for the words of the names of people it knows, the
-ones Bagheera Manager lists, so `artist:"Lionel Richie"` finds the songs that
-Lionel Richie shares with other artists. Dolphin and the other programs that
-search with **Baloo** alone do not. For other names, look for each word in the
-property, and add `HAVING` to keep only the files where one of the values is
-that name, since the words may come from different names:
+**Bagheera** looks for the names of people it knows, the ones Bagheera
+Manager lists, as phrases too, by every spelling found in the files, so it
+has the same limit. A **Baloo** with this fixed finds the songs that Lionel
+Richie shares with other artists with `artist:"Lionel Richie"`. Until then,
+look for each word in the property, and add `HAVING` to keep only the files
+where one of the values is that name, since the words may come from different
+names (`artist:Lionel artist:Richie` also finds "Richie Lionel"):
 
 ```bash
 # Each word in the artists: also finds the songs with more artists.
@@ -748,7 +749,7 @@ keeps them, so write the expression there without outer quotes:
 | --- | --- | --- |
 | Leave out a tag | Not possible (`NOT` is looked for as a word) | `HAVING tags!=Work`, `HAVING NOT tags=Work` or `AND NOT SUBQUERY tags:Work` |
 | A phrase | `"a b"` or `a_b` (`'a b'` looks for the words anywhere) | `"a b"`, `'a b'` or `a_b` |
-| A name among several values of a property | Each word: `artist:Lionel artist:Richie` (the phrase misses the file) | The names it knows are also looked for by their words; others: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
+| A name among several values of a property | Each word: `artist:Lionel artist:Richie` (the phrase misses the file) | The same as **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Not equal, does not contain | Not possible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` before `OR` | Left to right: write parentheses | `HAVING` gives `AND` precedence |
 | An exact tag | Also finds longer tags | `HAVING 'tags="Person/Julia"'` |

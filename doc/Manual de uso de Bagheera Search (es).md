@@ -732,13 +732,14 @@ una sola palabra, que también encuentra al principio de palabras más largas
 (ver [Las palabras parciales necesitan tres
 caracteres](#las-palabras-parciales-necesitan-tres-caracteres)).
 
-**Bagheera** busca también las palabras de los nombres de personas que conoce,
-los que muestra Bagheera Manager, así que `artist:"Lionel Richie"` encuentra
-las canciones que Lionel Richie comparte con otros artistas. Dolphin y los
-demás programas que buscan solo con **Baloo** no las encuentran. Para otros
-nombres, busca cada palabra en la propiedad y añade `HAVING` para quedarte solo
-con los archivos en los que uno de los valores es ese nombre, porque las
-palabras pueden venir de nombres distintos:
+**Bagheera** busca también como frases los nombres de personas que conoce,
+los que muestra Bagheera Manager, con cada forma en que aparecen en los
+archivos, así que tiene el mismo límite. Un **Baloo** con esto corregido
+encuentra con `artist:"Lionel Richie"` las canciones que Lionel Richie
+comparte con otros artistas. Mientras tanto, busca cada palabra en la
+propiedad y añade `HAVING` para quedarte solo con los archivos en los que uno
+de los valores es ese nombre, porque las palabras pueden venir de nombres
+distintos (`artist:Lionel artist:Richie` encuentra también «Richie Lionel»):
 
 ```bash
 # Cada palabra en los artistas: encuentra también las canciones con más artistas.
@@ -773,7 +774,7 @@ la expresión sin comillas exteriores: `NOT tags=Trabajo`.
 | --- | --- | --- |
 | Dejar fuera una etiqueta | No es posible (`NOT` se busca como palabra) | `HAVING tags!=Trabajo`, `HAVING NOT tags=Trabajo` o `AND NOT SUBQUERY tags:Trabajo` |
 | Una frase | `"a b"` o `a_b` (`'a b'` busca las palabras en cualquier sitio) | `"a b"`, `'a b'` o `a_b` |
-| Un nombre entre varios valores de una propiedad | Cada palabra: `artist:Lionel artist:Richie` (la frase no encuentra el archivo) | Los nombres que conoce se buscan también por sus palabras; otros: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
+| Un nombre entre varios valores de una propiedad | Cada palabra: `artist:Lionel artist:Richie` (la frase no encuentra el archivo) | Lo mismo que **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Distinto, no contiene | No es posible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` antes que `OR` | De izquierda a derecha: escribe paréntesis | `HAVING` da precedencia a `AND` |
 | Una etiqueta exacta | Encuentra también etiquetas más largas | `HAVING 'tags="Person/Julia"'` |

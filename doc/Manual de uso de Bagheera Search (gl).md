@@ -727,12 +727,14 @@ soa palabra, que tamén atopa ao principio de palabras máis longas (ver [As
 palabras parciais precisan tres
 caracteres](#as-palabras-parciais-precisan-tres-caracteres)).
 
-**Bagheera** busca tamén as palabras dos nomes de persoas que coñece, os que
-amosa Bagheera Manager, así que `artist:"Lionel Richie"` atopa as cancións que
-Lionel Richie comparte con outros artistas. Dolphin e os demais programas que
-buscan só con **Baloo** non as atopan. Para outros nomes, busca cada palabra na
-propiedade e engade `HAVING` para quedar só cos ficheiros nos que un dos
-valores é ese nome, porque as palabras poden vir de nomes distintos:
+**Bagheera** busca tamén como frases os nomes de persoas que coñece, os que
+amosa Bagheera Manager, con cada forma na que aparecen nos ficheiros, así que
+ten o mesmo límite. Un **Baloo** con isto corrixido atopa con
+`artist:"Lionel Richie"` as cancións que Lionel Richie comparte con outros
+artistas. Mentres tanto, busca cada palabra na propiedade e engade `HAVING`
+para quedar só cos ficheiros nos que un dos valores é ese nome, porque as
+palabras poden vir de nomes distintos (`artist:Lionel artist:Richie` atopa
+tamén «Richie Lionel»):
 
 ```bash
 # Cada palabra nos artistas: atopa tamén as cancións con máis artistas.
@@ -767,7 +769,7 @@ exteriores: `NOT tags=Traballo`.
 | --- | --- | --- |
 | Deixar fóra unha etiqueta | Non é posible (`NOT` búscase como palabra) | `HAVING tags!=Traballo`, `HAVING NOT tags=Traballo` ou `AND NOT SUBQUERY tags:Traballo` |
 | Unha frase | `"a b"` ou `a_b` (`'a b'` busca as palabras en calquera sitio) | `"a b"`, `'a b'` ou `a_b` |
-| Un nome entre varios valores dunha propiedade | Cada palabra: `artist:Lionel artist:Richie` (a frase non atopa o ficheiro) | Os nomes que coñece búscanse tamén polas súas palabras; outros: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
+| Un nome entre varios valores dunha propiedade | Cada palabra: `artist:Lionel artist:Richie` (a frase non atopa o ficheiro) | O mesmo ca **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Distinto, non contén | Non é posible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` antes ca `OR` | De esquerda a dereita: escribe parénteses | `HAVING` dálle precedencia a `AND` |
 | Unha etiqueta exacta | Atopa tamén etiquetas máis longas | `HAVING 'tags="Person/Julia"'` |

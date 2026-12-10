@@ -185,8 +185,7 @@ def test_selection_shows_card_and_files_only_when_visible(manager):
     assert isinstance(manager.info_stack.currentWidget(), CardWidget)
     assert "Appears as: Author (3)" in manager._card.summary_label.text()
     panel = manager.files_panel
-    # Each name is looked for by its words.
-    assert panel.query == '(author:"Arthur" AND author:"C" AND author:"Clarke")'
+    assert panel.query == 'author="Arthur C. Clarke"'
     # The Files tab is hidden: nothing is searched.
     assert panel._stale and not panel._workers
     panel._on_found(panel._request, ["/a/b.epub", "/a/c.epub"], False)
@@ -194,9 +193,7 @@ def test_selection_shows_card_and_files_only_when_visible(manager):
     persons.select_entities([clarke, _id(persons, "Gentry Lee")])
     QApplication.processEvents()
     assert isinstance(manager.info_stack.currentWidget(), SelectionPanel)
-    assert panel.query == (
-        '(author:"Arthur" AND author:"C" AND author:"Clarke") OR '
-        '(author:"Gentry" AND author:"Lee")')
+    assert panel.query == '(author="Arthur C. Clarke") OR (author="Gentry Lee")'
     assert manager_app.grouped('(a:"x") AND b:"(y)"') == '((a:"x") AND b:"(y)")'
     assert manager_app.grouped('(a:"x" OR tags="P (y)")') == '(a:"x" OR tags="P (y)")'
 
@@ -210,8 +207,7 @@ def test_actions_are_undone(manager):
     assert stored.stored
     # The stored entity stays selected, with its new identifier.
     assert [item.entity_id for item in persons.selected()] == [stored.id]
-    # The alias has part of the words of the name: it finds both.
-    assert manager.files_panel.query == '(author:"Arthur" AND author:"Clarke")'
+    assert manager.files_panel.query == 'author="Arthur C. Clarke"'
     assert manager.undo_stack.count() == 1
     manager.undo_stack.undo()
     assert manager.index.entities() == []
@@ -238,7 +234,8 @@ def test_join_selected_keeps_the_chosen_name(manager, monkeypatch):
     assert "Dean Koontz 💡" not in rows
     entity = manager.index.entities()[0]
     assert entity.name == "Dean R. Koontz" and entity.aliases == ["Dean Koontz"]
-    assert manager.files_panel.query == '(author:"Dean" AND author:"Koontz")'
+    assert manager.files_panel.query == (
+        '(author="Dean R. Koontz" OR author="Dean Koontz")')
 
 
 def test_linked_tag_is_searched_and_shown(manager):
@@ -250,7 +247,7 @@ def test_linked_tag_is_searched_and_shown(manager):
     rows = {cells[0]: cells for cells in _rows(persons).values()}
     assert rows["Arthur C. Clarke"][3] == "7"
     assert manager.files_panel.query == (
-        '((author:"Arthur" AND author:"C" AND author:"Clarke") OR tags="People/Clarke")')
+        '(author="Arthur C. Clarke" OR tags="People/Clarke")')
     assert manager.index.entities_for_tag("People/Clarke") == [entity]
 
 

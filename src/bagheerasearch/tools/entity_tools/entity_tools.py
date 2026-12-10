@@ -14,17 +14,17 @@ virtual properties look in several properties at once:
 An ``album:`` term also finds the other names of the stored albums with
 that title.
 
-A name is looked for by its words, all of them in the property
-(``(author:"Arthur" AND author:"C" AND author:"Clarke")``), split as Baloo
-splits them: Baloo does not always find a name as a phrase (not in a file
-with several values of the property, nor next to symbols, as in
-"◀꼬깔이" or "A$AP Ferg").
+A name is looked for as a phrase (``author:"Arthur C. Clarke"``): its
+words together and in that order, in one value of the property. Baloo 6.32
+and later miss a phrase in a property with several values (the artists of a
+duet) unless they are patched (see the Bagheera Search manual, "A phrase is
+not found in a property with several values").
 
 The terms are short when the names harvest is available (see
 bagheerainfo.core.catalog): only the spellings found in each property are
-added, and a spelling is left out when the words of another one are part of
-its words. Without the harvest every name of the entity is looked for in
-every property.
+added, and a spelling is left out when another one is part of it (Baloo
+finds a phrase inside a longer value). Without the harvest every name of
+the entity is looked for in every property.
 
 Functions:
     load_entity_index: Read the stored entities.
@@ -80,11 +80,6 @@ _LETTERS = r"(?:[^\W_]|[\u0300-\u036f])+"
 _WORD = re.compile(_LETTERS + r"(?:(?:['’·]|(?<=\d)[.,](?=\d))" + _LETTERS + r")*")
 
 
-def _name_words(name):
-    """Return the words of a name, as written."""
-    return _WORD.findall(unicodedata.normalize("NFC", str(name)))
-
-
 def _baloo_words(text):
     """Return the words Baloo compares a text by (no case nor accents)."""
     text = unicodedata.normalize("NFKD", str(text).casefold())
@@ -92,40 +87,50 @@ def _baloo_words(text):
     return tuple(_WORD.findall(text))
 
 
-def _minimal_phrases(phrases, values=None):
-    """Return the names Baloo needs to find some values.
+def _contains(words, part):
+    """Return whether a word sequence contains another one."""
+    size = len(part)
+    if not size or size > len(words):
+        return False
+    return any(words[start:start + size] == part
+               for start in range(len(words) - size + 1))
 
-    A name finds a value that has all its words (see _term). Without
-    values, the names whose words do not include those of another one. With
-    values, the names found in some value, without those whose words include
-    another one's, plus the values no name is found in.
+
+def _minimal_phrases(phrases, values=None):
+    """Return the phrases Baloo needs to find some values.
+
+    Without values, the phrases that do not contain another one. With
+    values, the phrases found in some value, without those containing
+    another one, plus the values no phrase is found in.
 
     Args:
         phrases (Iterable[str]): Candidate names.
         values (Iterable[str] | None): Values of the files.
 
     Returns:
-        list[str]: The names, in their order (the values last).
+        list[str]: The phrases, in their order (the values last).
     """
     candidates = []
     seen = set()
     for phrase in phrases:
-        words = frozenset(_baloo_words(phrase))
+        words = _baloo_words(phrase)
         if words and words not in seen:
             seen.add(words)
             candidates.append((phrase, words))
     value_words = None
     if values is not None:
-        value_words = [(value, frozenset(_baloo_words(value)))
-                       for value in values]
+        value_words = [(value, _baloo_words(value)) for value in values]
         candidates = [(phrase, words) for phrase, words in candidates
-                      if any(words <= found for _value, found in value_words)]
+                      if any(_contains(found, words)
+                             for _value, found in value_words)]
     kept = [(phrase, words) for phrase, words in candidates
-            if not any(other < words for _phrase, other in candidates)]
+            if not any(other != words and _contains(words, other)
+                       for _phrase, other in candidates)]
     result = [phrase for phrase, _words in kept]
     if value_words is not None:
         for value, words in value_words:
-            if words and not any(other <= words for _phrase, other in kept):
+            if words and not any(_contains(words, other)
+                                 for _phrase, other in kept):
                 kept.append((value, words))
                 result.append(value)
     return result
@@ -141,22 +146,12 @@ def _quote(value):
 
 
 def _term(prop, op, name):
-    """Return the term that finds a name in a property: all its words.
-
-    Baloo does not always find a name as a phrase: not in a file with
-    several values of the property, nor when a word is next to a symbol
-    ("◀꼬깔이") or has quotes ('"Joliet" Jake Blues').
-    """
-    words = _name_words(name)
-    if not words:
-        return f"{prop}{op}{_quote(name)}"
-    if len(words) == 1:
-        return f'{prop}{op}"{words[0]}"'
-    return "(" + " AND ".join(f'{prop}{op}"{word}"' for word in words) + ")"
+    """Return the term that finds a name in a property: a phrase."""
+    return f"{prop}{op}{_quote(name)}"
 
 
 def _role_phrases(catalog, row, entity, role):
-    """Return the names whose words find an entity in a property.
+    """Return the phrases that find an entity in a property.
 
     The names of the linked tags find the entity, but are not looked for
     in the properties: the last level of "People/Clarke" would find every
@@ -188,14 +183,12 @@ def entity_terms(entity, roles, catalog=None, op=":", include_tags=False,
         list[str]: The terms, without repeating one.
     """
     row = catalog.person(entity.id) if catalog is not None else None
-    # A word written finds the same files as its term; a phrase may find
-    # fewer (see _term).
-    skipped = frozenset(_baloo_words(written)) if written else None
+    # The name written finds the same files.
+    skipped = _baloo_words(written) if written else None
     terms = []
     for role in roles:
         for phrase in _role_phrases(catalog, row, entity, role):
-            words = frozenset(_baloo_words(phrase))
-            if skipped and len(words) == 1 and words == skipped:
+            if skipped and _baloo_words(phrase) == skipped:
                 continue
             term = _term(role.lower(), op, phrase)
             if term not in terms:
@@ -216,10 +209,14 @@ def _or(terms):
 def entity_query(entity, roles, catalog=None, include_tags=False):
     """Return the Baloo query that finds the files of an entity.
 
+    The terms use "=": a name of one word is a whole word, not the start of
+    longer ones ("Blue" is not "Blues"); with several words ":" and "=" are
+    the same phrase.
+
     Returns:
         str: An OR of the terms of entity_terms; empty when there is none.
     """
-    return _or(entity_terms(entity, roles, catalog, ":", include_tags))
+    return _or(entity_terms(entity, roles, catalog, "=", include_tags))
 
 
 def album_query(row):
@@ -234,10 +231,11 @@ def album_query(row):
     """
     titles = [row.entity.name, *row.titles, *row.entity.aliases]
     phrases = _minimal_phrases(titles)
-    query = _or([_term("album", ":", title) for title in phrases])
+    # Whole words, as in entity_query.
+    query = _or([_term("album", "=", title) for title in phrases])
     if row.artist and _baloo_words(row.artist):
         prop = (row.artist_role or "AlbumArtist").lower()
-        return f"{query} AND {_term(prop, ':', row.artist)}", None
+        return f"{query} AND {_term(prop, '=', row.artist)}", None
     return query, row.folder
 
 
