@@ -429,8 +429,12 @@ class EntitySection(QWidget):
         self.view.scrollTo(index)
         return True
 
-    @Slot()
-    def _on_selection_changed(self, *_args):
+    @Slot(object, object)
+    def _on_selection_changed(self, selected, deselected):
+        # Filtering out the rows above an expanded selected one emits once
+        # per removed range with nothing changed: each would rebuild the card.
+        if selected.isEmpty() and deselected.isEmpty():
+            return
         self.selection_changed.emit()
 
     @Slot(object)
