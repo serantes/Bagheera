@@ -5,6 +5,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
+from bagheerainfo.gui import card as card_module
 from bagheeraview.core import aliasui, regionbrowser, tag_information, widgets
 from bagheeraview.core.constants import (
     ALIAS_OF_ROLE, NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE)
@@ -241,12 +242,13 @@ def test_editor_edits_aliases_and_real_name(store):
     changed = []
     editor.aliases_changed.connect(changed.append)
 
-    assert editor.aliases_edit.text() == "小鳥遊くれあ, 藤崎ことり"
+    # Aliases are separated by semicolons, as those of the entities.
+    assert editor.aliases_edit.text() == "小鳥遊くれあ; 藤崎ことり"
     assert editor.real_name_combo.currentData() == "藤崎ことり"
     assert editor.editor.wikipedia_query == "藤崎ことり"
     assert not editor._has_unsaved_changes()
 
-    editor.aliases_edit.setText("小鳥遊くれあ, 藤崎ことり, Fujisaki Kotori")
+    editor.aliases_edit.setText("小鳥遊くれあ; 藤崎ことり; Fujisaki Kotori")
     editor.real_name_combo.setCurrentIndex(editor.real_name_combo.findData("Fujisaki Kotori"))
     assert editor._has_unsaved_changes()
     editor._save_tag_info()
@@ -264,4 +266,24 @@ def test_editor_edits_aliases_and_real_name(store):
     assert names == ["Takanashi Kurea", "小鳥遊くれあ", "藤崎ことり", "Fujisaki Kotori"]
     editor._set_search_name("小鳥遊くれあ")
     assert editor.editor.wikipedia_query == "小鳥遊くれあ"
+    editor.close()
+
+
+def test_editor_rejects_aliases_separated_by_commas(store, monkeypatch):
+    QApplication.instance() or QApplication([])
+    editor = TagInformationEditor(KUREA, store)
+    warnings = []
+    monkeypatch.setattr(card_module.QMessageBox, "warning",
+                        lambda _parent, _title, text: warnings.append(text))
+
+    editor.aliases_edit.setText("小鳥遊くれあ, 藤崎ことり")
+    editor._save_tag_info()
+
+    # A tag cannot contain a comma: the message tells the separator.
+    assert warnings and "semicolons" in warnings[0]
+    assert store.get_aliases(KUREA) == ["小鳥遊くれあ", "藤崎ことり"]
+    # Nothing left to save: closing does not ask.
+    editor.aliases_edit.setText("小鳥遊くれあ; 藤崎ことり")
+    editor.real_name_combo.setCurrentIndex(editor.real_name_combo.findData("藤崎ことり"))
+    assert not editor._has_unsaved_changes()
     editor.close()

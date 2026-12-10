@@ -31,9 +31,9 @@ import unicodedata
 
 logger = logging.getLogger(__name__)
 
-#: Characters an alias cannot contain: they separate the levels of a tag
-#: and the tags of a file.
-FORBIDDEN_ALIAS_CHARACTERS = "/,"
+#: Characters an alias cannot contain: they separate the levels of a tag,
+#: the tags of a file and the aliases typed in a card.
+FORBIDDEN_ALIAS_CHARACTERS = "/,;"
 
 # Combining marks ignored when names are compared: the diacritics of the
 # Latin, Greek and Cyrillic scripts. Marks of other scripts are kept:

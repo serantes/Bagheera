@@ -243,7 +243,7 @@ selected images.
   * Renaming a tag offers **Keep the old name as an alias**. Renaming onto an
     existing tag merges both tags; when both have different information, you
     choose which one to keep or join them.
-  * **Edit tag information** shows the aliases, separated by commas, and the
+  * **Edit tag information** shows the aliases, separated by semicolons, and the
     real name above the text. The web and Wikipedia searches can use any of
     the names.
   * When naming a face, typing an alias gives its tag, and the list offers

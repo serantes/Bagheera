@@ -66,7 +66,7 @@ def alias_tooltip(alias_index, tag):
     lines = [tag]
     aliases = alias_index.aliases(tag) if alias_index else []
     if aliases:
-        lines.append(i18nc("@info:tooltip", "Aliases: %1", ", ".join(aliases)))
+        lines.append(i18nc("@info:tooltip", "Aliases: %1", "; ".join(aliases)))
     real_name = alias_index.real_name(tag) if alias_index else None
     if real_name:
         lines.append(i18nc("@info:tooltip", "Real name: %1", real_name))
@@ -161,7 +161,7 @@ def ask_alias(parent, title, label, text=""):
             if exc.reason == "empty":
                 return None
             QMessageBox.warning(parent, title, i18nc(
-                "@info", "An alias cannot contain \"/\" or \",\"."))
+                "@info", "An alias cannot contain \"/\", \",\" or \";\"."))
 
 
 def alias_display_names(alias_index, tag):

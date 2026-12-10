@@ -44,6 +44,11 @@ from bagheerainfo.core.names import clean_names
 from .md_editor import MarkdownEditorWidget
 from .i18n import i18nc
 
+#: Separator of the aliases typed in the alias field of a card, for tags
+#: and entities alike: entity names may contain commas ("Clarke, Arthur
+#: C."), and tags cannot.
+ALIAS_SEPARATOR = ";"
+
 
 class TagInfoSearchDialog(QDialog):
     """Filter and select a tag that already has information."""
@@ -148,9 +153,6 @@ class TagSubject:
         tag (str): The full tag.
     """
 
-    #: Separator of the aliases typed in the alias field.
-    alias_separator = ","
-
     def __init__(self, store, tag):
         self.store = store
         self.tag = tag
@@ -187,7 +189,8 @@ class TagSubject:
 
     def alias_error_text(self):
         """Return the message shown for an invalid alias."""
-        return i18nc("@info", "An alias cannot contain \"/\" or \",\".")
+        return i18nc("@info", "An alias cannot contain \"/\" or \",\": "
+                     "separate the aliases with semicolons.")
 
     def get_info(self):
         """Return the Markdown card, or None."""
@@ -237,10 +240,6 @@ class EntitySubject:
         store (TagInformationStore): Where the card and the entity are.
         entity (Entity): The entity.
     """
-
-    #: Entity names may contain commas ("Clarke, Arthur C."): the aliases
-    #: are separated by semicolons.
-    alias_separator = ";"
 
     def __init__(self, store, entity, summary="", extra_names=()):
         """Create the subject.
@@ -381,10 +380,7 @@ class CardWidget(QWidget):
         self.aliases_edit = QLineEdit(self._join_aliases(self._saved_aliases),
                                       alias_panel)
         self.aliases_edit.setPlaceholderText(
-            i18nc("@info:placeholder", "Other names, separated by commas")
-            if subject.alias_separator == ","
-            else i18nc("@info:placeholder",
-                       "Other names, separated by semicolons"))
+            i18nc("@info:placeholder", "Other names, separated by semicolons"))
         self.aliases_edit.setClearButtonEnabled(True)
         self.real_name_combo = QComboBox(alias_panel)
         alias_form.addRow(i18nc("@label", "Aliases:"), self.aliases_edit)
@@ -424,7 +420,7 @@ class CardWidget(QWidget):
         self.summary_label.setVisible(bool(text))
 
     def _join_aliases(self, aliases):
-        return f"{self.subject.alias_separator} ".join(aliases)
+        return f"{ALIAS_SEPARATOR} ".join(aliases)
 
     def _create_actions(self):
         self.new_action = QAction(i18nc("@action:inmenu", "New"), self)
@@ -590,7 +586,7 @@ class CardWidget(QWidget):
     def _alias_texts(self):
         """Return the aliases typed in the alias field, in order."""
         return [text.strip() for text in
-                self.aliases_edit.text().split(self.subject.alias_separator)
+                self.aliases_edit.text().split(ALIAS_SEPARATOR)
                 if text.strip()]
 
     def _current_real_name(self):

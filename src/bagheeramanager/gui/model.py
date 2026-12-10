@@ -263,7 +263,7 @@ def _entity_item(entity, names, suggestion, kinds):
         tips.append(entity.description)
     if suggestion:
         tips.append(i18nc("@info:tooltip", "Maybe the same as: %1",
-                          ", ".join(row.entity.name for row in suggestion)))
+                          "; ".join(row.entity.name for row in suggestion)))
         item.setText(f"{text} {SUGGESTION_MARK}")
     item.setToolTip("\n".join(tips))
     return item
@@ -415,7 +415,7 @@ def _tag_cells(tag_row, catalog, column_count):
         item.setData(True, SUGGESTION_ROLE)
         item.setText(f"{tag_row.tag} {SUGGESTION_MARK}")
         tips.append(i18nc("@info:tooltip", "Maybe the same as: %1",
-                          ", ".join(row.entity.name for row in found)))
+                          "; ".join(row.entity.name for row in found)))
     item.setToolTip("\n".join(tips))
     cells = [item]
     for _column in range(1, column_count - 2):

@@ -30,7 +30,8 @@ def test_clean_alias():
     with pytest.raises(AliasError) as empty:
         clean_alias("   ")
     assert empty.value.reason == "empty"
-    for alias in ("Ana/Anita", "Ana, Anita"):
+    # The separators of tag levels, of tags and of the aliases of a card.
+    for alias in ("Ana/Anita", "Ana, Anita", "Ana; Anita"):
         with pytest.raises(AliasError) as separator:
             clean_alias(alias)
         assert separator.value.reason == "separator"
