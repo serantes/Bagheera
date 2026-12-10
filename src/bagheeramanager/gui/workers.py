@@ -80,6 +80,9 @@ class HarvestWorker(QThread):
 class FileSearchWorker(QThread):
     """Search the files of a Baloo query with Bagheera Search.
 
+    The files of names are not searched: they are known by their
+    identifiers in the harvest, and only their paths are read.
+
     Signals:
         found(int, list, bool): The request number, the paths found and
             whether there were more than the limit.
@@ -90,7 +93,7 @@ class FileSearchWorker(QThread):
     failed = Signal(int, str)
 
     def __init__(self, request, query, folder, limit, alias_index,
-                 parent=None):
+                 parent=None, files=None):
         """Prepare the search.
 
         Args:
@@ -100,6 +103,9 @@ class FileSearchWorker(QThread):
             limit (int): Most paths returned.
             alias_index (AliasIndex | None): The tag aliases.
             parent (QObject | None): The parent object.
+            files (tuple[frozenset[int], tuple[str, ...]] | None): The
+                identifiers of the files and the tags whose files are
+                listed, instead of searching the query.
         """
         super().__init__(parent)
         self.request = request
@@ -107,6 +113,7 @@ class FileSearchWorker(QThread):
         self.folder = folder
         self.limit = limit
         self.alias_index = alias_index
+        self.files = files
         self._cancelled = False
 
     def cancel(self):
@@ -115,6 +122,9 @@ class FileSearchWorker(QThread):
 
     def run(self):
         """Run the query and give the paths found."""
+        if self.files is not None:
+            self._read_files()
+            return
         try:
             from bagheerasearch.core.search_lib.search import BagheeraSearcher
             searcher = BagheeraSearcher(alias_index=self.alias_index)
@@ -132,6 +142,28 @@ class FileSearchWorker(QThread):
             logger.warning("Search failed: %s", self.query, exc_info=True)
             if not self._cancelled:
                 self.failed.emit(self.request, str(error))
+
+    def _read_files(self):
+        file_ids, tags = self.files
+        try:
+            from bagheerasearch.tools.harvest_tools import (
+                HarvestCancelled, file_paths)
+        except Exception as error:  # noqa: BLE001 - reported to the user
+            logger.warning("Bagheera Search is not available", exc_info=True)
+            self.failed.emit(self.request, str(error))
+            return
+        try:
+            paths, more = file_paths(file_ids, tags, limit=self.limit,
+                                     should_stop=lambda: self._cancelled)
+        except HarvestCancelled:
+            return
+        except Exception as error:  # noqa: BLE001 - reported to the user
+            logger.warning("The files could not be read", exc_info=True)
+            if not self._cancelled:
+                self.failed.emit(self.request, str(error))
+            return
+        if not self._cancelled:
+            self.found.emit(self.request, paths, more)
 
 
 class CallWorker(QThread):

@@ -422,10 +422,11 @@ class ManagerWindow(QMainWindow):
             self.files_panel.set_request("")
             return
         queries = [self._query(item) for item in items]
+        files = self._files(items)
         if len(items) == 1:
             query, folder = queries[0]
             self._show_card(items[0], rebuild_card)
-            self.files_panel.set_request(query, folder)
+            self.files_panel.set_request(query, folder, files)
             return
         self._set_card(None)
         tags = [value for kind, value in items if kind == "tag"]
@@ -439,7 +440,28 @@ class ManagerWindow(QMainWindow):
         terms = [query for query, _folder in queries if query]
         query = terms[0] if len(terms) == 1 else " OR ".join(
             f"({term})" for term in terms)
-        self.files_panel.set_request(query)
+        self.files_panel.set_request(query, None, files)
+
+    def _files(self, items):
+        """Return the files of the selected names, as the harvest found them.
+
+        Returns:
+            tuple[set[int], list[str]] | None: The identifiers of the files
+            and the linked tags whose files are listed too; None when tags
+            are selected (their files are searched).
+        """
+        file_ids = set()
+        tags = []
+        for kind, value in items:
+            if kind == "tag":
+                return None
+            if kind.section.is_albums:
+                file_ids |= value.files
+                continue
+            file_ids |= value.files(kind.section.roles)
+            if kind.section.include_tags:
+                tags.extend(value.entity.tags)
+        return file_ids, list(dict.fromkeys(tags))
 
     def _query(self, item):
         """Return the query and folder of the files of a selected item."""
