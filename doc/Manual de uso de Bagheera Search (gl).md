@@ -20,6 +20,10 @@ bagheerasearch "termos da consulta" [opcións]
 - `--type [tipo]`: Filtra os resultados por tipo de ficheiro (por exemplo, `image`, `video`, `audio`).
 - `--id`: Amosa os ID dos documentos.
 - `--konsole`: Amosa os ficheiros co protocolo `file:/` e entre comiñas.
+- `--null` (`-0`): Remata cada resultado cun carácter nulo no canto dun salto
+  de liña e escríbeo en canto o atopa, para os programas que len os resultados,
+  como `xargs -0` ou a busca de Dolphin. Os erros e avisos van á saída de erro
+  estándar.
 - `--year [AAAA]`: Filtra os resultados polo ano en que se modificaron.
 - `--month [MM]`: Filtra os resultados polo mes en que se modificaron (require `--year`).
 - `--day [DD]`: Filtra os resultados polo día en que se modificaron (require `--year` e `--month`).

@@ -34,7 +34,7 @@ def load_config() -> dict:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError) as e:
-            print(i18nc("@info:shell", "Warning: Could not load config file: %1", e))
+            print(i18nc("@info:shell", "Warning: Could not load config file: %1", e), file=sys.stderr)
     return {}
 
 
@@ -45,7 +45,7 @@ def save_config(config: dict) -> None:
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(config, f, indent=4)
     except OSError as e:
-        print(i18nc("@info:shell", "Warning: Could not save config file: %1", e))
+        print(i18nc("@info:shell", "Warning: Could not save config file: %1", e), file=sys.stderr)
 
 
 def print_help_query() -> None:
@@ -185,6 +185,7 @@ def build_search_request(parser, args, unknown_args):
         "having": having,
         "id": getattr(args, "id", False),
         "konsole": getattr(args, "konsole", False),
+        "null": getattr(args, "null", False),
         "limit": args.limit if paginate_after_filter and args.limit is not None
         else 99999999999,
         "offset": args.offset if paginate_after_filter and args.offset is not None
@@ -214,6 +215,9 @@ def main() -> None:
     parser.add_argument("-k", "--konsole", action="store_true", help=i18nc("@info:shell", "show files using file:/ and quotes"))
     parser.add_argument("-l", "--limit", type=int, help=i18nc("@info:shell", "the maximum number of results"))
     parser.add_argument("-o", "--offset", type=int, help=i18nc("@info:shell", "offset from which to start the search"))
+    parser.add_argument("-0", "--null", action="store_true", help=i18nc(
+        "@info:shell", "end each result with a null character instead of a new line, "
+        "writing it as soon as it is found"))
     parser.add_argument("-n", "--subquery-indent", help=i18nc("@info:shell", "subquery results indent character"))
     parser.add_argument("-s", "--sort", help=i18nc("@info:shell", "sorting criteria <auto|none>"))
     parser.add_argument("-t", "--type", help=i18nc("@info:shell", "type of Baloo data to be searched"))
@@ -293,6 +297,10 @@ def main() -> None:
         show_id = other_options["id"]
         use_konsole = other_options["konsole"]
         id_fmt = i18nc("@info:shell %1 is the Baloo document ID", " [ID: %1]")
+        # With --null the reader is another program (xargs -0, the Dolphin
+        # search): each result goes to it at once, even through a pipe.
+        end = "\0" if other_options["null"] else "\n"
+        flush = other_options["null"]
         write = sys.stdout.write
 
         # Consume the library generator
@@ -302,7 +310,9 @@ def main() -> None:
             if show_id:
                 output = f"{output}{id_fmt.replace('%1', str(item['id']))}"
 
-            write(f"{output}\n")
+            write(f"{output}{end}")
+            if flush:
+                sys.stdout.flush()
             files_count += 1
 
         if other_options["verbose"]:
@@ -313,11 +323,11 @@ def main() -> None:
                 print(i18nc("@info:shell", "Total: %1 files found in %2 seconds.", files_count, format(elapsed, ".2f")))
 
     except FileNotFoundError as e:
-        print(e)
+        print(e, file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         # Capture Ctrl+C inside main for an immediate and clean exit
-        print(i18nc("@info:shell", "\nSearch canceled at user request."))
+        print(i18nc("@info:shell", "\nSearch canceled at user request."), file=sys.stderr)
         sys.exit(0)
     except BrokenPipeError:
         # Silence errors when used with 'head' or 'less' and the pipe is closed
@@ -325,7 +335,7 @@ def main() -> None:
         os.dup2(devnull, sys.stdout.fileno())
         sys.exit(1)
     except Exception as e:
-        print(i18nc("@info:shell", "Error executing search: %1", e))
+        print(i18nc("@info:shell", "Error executing search: %1", e), file=sys.stderr)
         sys.exit(1)
 
 
@@ -334,11 +344,11 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         # Backup in case the interruption occurs outside the main block of main
-        print(i18nc("@info:shell", "\nSearch canceled at user request."))
+        print(i18nc("@info:shell", "\nSearch canceled at user request."), file=sys.stderr)
         try:
             sys.exit(0)
         except SystemExit:
             os._exit(0)
     except Exception as e:
-        print(i18nc("@info:shell", "Critical error: %1", e))
+        print(i18nc("@info:shell", "Critical error: %1", e), file=sys.stderr)
         sys.exit(1)
