@@ -119,7 +119,7 @@ A lista completa de propiedades está no capítulo 7.
 - `==`: Igualdade estrita (distingue maiúsculas), dispoñible só coas opcións `having`. Na consulta de **Baloo** é o mesmo ca `=`.
 - `!=`: Distinto, dispoñible só coas opcións `having`.
 - `>` / `<`/ `>=`/ `<=`: Maior que, menor que, maior ou igual que, menor ou igual que (para valores numéricos e datas). Cunha data, **Baloo** compara co comezo dese día: `modified>2025-06-10` tamén atopa os ficheiros dese día e `modified<=2025-06-10` déixaos fóra. Usa `>=` e `<`: `modified>=2025-06-10 modified<2025-06-11` é ese día.
-- `:`: Contén ou empeza por (non distingue maiúsculas).
+- `:`: Contén ou empeza por (non distingue maiúsculas). Na consulta de **Baloo** busca palabras, non un texto dentro do valor (ver [Non se atopa unha frase nunha propiedade con varios valores](#non-se-atopa-unha-frase-nunha-propiedade-con-varios-valores)).
 - `!:`: Non contén, dispoñible só coas opcións `having`.
 
 **Exemplos:**
@@ -706,6 +706,42 @@ palabra a palabra: **Baloo** garda as súas palabras, non o texto, así que
 `usercomment:perfect_face` nin `'usercomment:"perfect face"'` atopan nada alí.
 Busca unha frase dun comentario na consulta, antes de `HAVING`.
 
+### Non se atopa unha frase nunha propiedade con varios valores
+
+Un ficheiro pode ter varios valores nunha propiedade: os autores dun libro
+escrito por dúas persoas, ou os artistas dun dúo. **Baloo** non atopa unha
+frase nesa propiedade, nin con `:` nin con `=`, nin entre comiñas nin con `_`.
+Non atopa o ficheiro por ningún dos seus valores, aínda que si cada unha das
+súas palabras: unha canción de `"Joliet" Jake Blues` e `Ray Charles` non a
+atopa nin `artist:"Joliet Jake Blues"` nin `artist:"Ray Charles"`. Así, buscar
+un autor ou un artista polo seu nome completo pode deixar fóra ficheiros só
+porque o campo ten máis nomes. As etiquetas e o texto dos ficheiros non teñen
+este problema.
+
+Con varias palabras, `:` e `=` son a mesma busca en **Baloo**: as palabras
+xuntas e nesa orde. **Baloo** garda as palabras dun valor, non o seu texto (ver
+[Buscar unha etiqueta atopa tamén as etiquetas máis longas que a
+conteñen](#buscar-unha-etiqueta-atopa-tamén-as-etiquetas-máis-longas-que-a-conteñen)),
+así que `:` non busca un texto dentro do valor. Só se diferencia de `=` cunha
+soa palabra, que tamén atopa ao principio de palabras máis longas (ver [As
+palabras parciais precisan tres
+caracteres](#as-palabras-parciais-precisan-tres-caracteres)).
+
+**Bagheera** busca tamén as palabras dos nomes de persoas que coñece, os que
+amosa Bagheera Manager, así que `artist:"Lionel Richie"` atopa as cancións que
+Lionel Richie comparte con outros artistas. Dolphin e os demais programas que
+buscan só con **Baloo** non as atopan. Para outros nomes, busca cada palabra na
+propiedade e engade `HAVING` para quedar só cos ficheiros nos que un dos
+valores é ese nome, porque as palabras poden vir de nomes distintos:
+
+```bash
+# Cada palabra nos artistas: atopa tamén as cancións con máis artistas.
+bagheerasearch artist:Lionel artist:Richie
+
+# Só os ficheiros co artista Lionel Richie, só ou con outros.
+bagheerasearch 'artist:Lionel artist:Richie HAVING artist="Lionel Richie"'
+```
+
 ### Comiñas
 
 Escribe a consulta de forma que a shell pase a expresión de `HAVING` sen as
@@ -731,6 +767,7 @@ exteriores: `NOT tags=Traballo`.
 | --- | --- | --- |
 | Deixar fóra unha etiqueta | Non é posible (`NOT` búscase como palabra) | `HAVING tags!=Traballo`, `HAVING NOT tags=Traballo` ou `AND NOT SUBQUERY tags:Traballo` |
 | Unha frase | `"a b"` ou `a_b` (`'a b'` busca as palabras en calquera sitio) | `"a b"`, `'a b'` ou `a_b` |
+| Un nome entre varios valores dunha propiedade | Cada palabra: `artist:Lionel artist:Richie` (a frase non atopa o ficheiro) | Os nomes que coñece búscanse tamén polas súas palabras; outros: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Distinto, non contén | Non é posible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` antes ca `OR` | De esquerda a dereita: escribe parénteses | `HAVING` dálle precedencia a `AND` |
 | Unha etiqueta exacta | Atopa tamén etiquetas máis longas | `HAVING 'tags="Person/Julia"'` |

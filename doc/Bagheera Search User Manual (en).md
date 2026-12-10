@@ -114,7 +114,7 @@ A full list of available properties is provided in Chapter 7.
 - `==`: Strict equality (case-sensitive), available only with `having` options. In the **Baloo** query it is the same as `=`.
 - `!=`: Not equal, available only with `having` options.
 - `>` / `<`/ `>=`/ `<=`: Greater than, less than, greater than or equal to, less than or equal to (for numeric values and dates). With a date, **Baloo** compares with the start of that day: `modified>2025-06-10` also finds the files of that day and `modified<=2025-06-10` leaves them out. Use `>=` and `<`: `modified>=2025-06-10 modified<2025-06-11` is that day.
-- `:`:  Contains or starts with (case-insensitive).
+- `:`:  Contains or starts with (case-insensitive). In the **Baloo** query it looks for words, not for a text inside the value (see [A phrase is not found in a property with several values](#a-phrase-is-not-found-in-a-property-with-several-values)).
 - `!:`: Does not contain, available only with `having` options.
 
 **Examples:**
@@ -689,6 +689,40 @@ by word: **Baloo** keeps its words, not the text, so
 `usercomment:perfect_face` nor `'usercomment:"perfect face"'` finds anything
 there. Look for a phrase of a comment in the query, before `HAVING`.
 
+### A phrase is not found in a property with several values
+
+A file can have several values in a property: the authors of a book written
+by two people, or the artists of a duet. **Baloo** does not find a phrase in
+such a property, with `:` or `=`, in quotes or with `_`. It misses the file for
+every one of its values, although it finds each of their words: a song by
+`"Joliet" Jake Blues` and `Ray Charles` is found by neither
+`artist:"Joliet Jake Blues"` nor `artist:"Ray Charles"`. So looking for an
+author or an artist by their whole name can miss files just because the field
+has more names. Tags and the text of the files are not affected.
+
+With several words, `:` and `=` are the same search in **Baloo**: the words
+together and in that order. **Baloo** keeps the words of a value, not its text
+(see [A tag search also finds the longer tags that contain
+it](#a-tag-search-also-finds-the-longer-tags-that-contain-it)), so `:` does not
+look for a text inside the value. It only differs from `=` with a single word,
+which it also finds at the start of longer words (see [Partial words need
+three characters](#partial-words-need-three-characters)).
+
+**Bagheera** also looks for the words of the names of people it knows, the
+ones Bagheera Manager lists, so `artist:"Lionel Richie"` finds the songs that
+Lionel Richie shares with other artists. Dolphin and the other programs that
+search with **Baloo** alone do not. For other names, look for each word in the
+property, and add `HAVING` to keep only the files where one of the values is
+that name, since the words may come from different names:
+
+```bash
+# Each word in the artists: also finds the songs with more artists.
+bagheerasearch artist:Lionel artist:Richie
+
+# Only the files with the artist Lionel Richie, alone or with others.
+bagheerasearch 'artist:Lionel artist:Richie HAVING artist="Lionel Richie"'
+```
+
 ### Quoting
 
 Write the query so that the shell passes the `HAVING` expression without its
@@ -714,6 +748,7 @@ keeps them, so write the expression there without outer quotes:
 | --- | --- | --- |
 | Leave out a tag | Not possible (`NOT` is looked for as a word) | `HAVING tags!=Work`, `HAVING NOT tags=Work` or `AND NOT SUBQUERY tags:Work` |
 | A phrase | `"a b"` or `a_b` (`'a b'` looks for the words anywhere) | `"a b"`, `'a b'` or `a_b` |
+| A name among several values of a property | Each word: `artist:Lionel artist:Richie` (the phrase misses the file) | The names it knows are also looked for by their words; others: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Not equal, does not contain | Not possible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` before `OR` | Left to right: write parentheses | `HAVING` gives `AND` precedence |
 | An exact tag | Also finds longer tags | `HAVING 'tags="Person/Julia"'` |
