@@ -454,3 +454,11 @@ def test_files_are_searched_as_in_bagheera_search(monkeypatch):
     assert created == [{"alias_index": "aliases", "entity_index": "index",
                         "entity_catalog": "catalog"}]
     assert found == [(3, ["/m/a.mp3"], False)]
+
+
+def test_bagheera_search_is_the_one_of_this_environment(monkeypatch):
+    import sys
+    from bagheeramanager.gui import files
+    # Another one in the PATH may be an older version.
+    monkeypatch.setattr(files.shutil, "which", lambda name: "/usr/bin/bagheeragui")
+    assert files.bagheera_search_command() == (sys.executable, ["-m", "bagheeragui"])
