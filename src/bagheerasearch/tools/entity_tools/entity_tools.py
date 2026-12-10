@@ -103,13 +103,12 @@ def _minimal_phrases(phrases, values=None):
     seen = set()
     for phrase in phrases:
         words = _baloo_words(phrase)
-        if words and words not in seen and '"' not in phrase:
+        if words and words not in seen:
             seen.add(words)
             candidates.append((phrase, words))
     value_words = None
     if values is not None:
-        value_words = [(value, _baloo_words(value)) for value in values
-                       if '"' not in value]
+        value_words = [(value, _baloo_words(value)) for value in values]
         candidates = [(phrase, words) for phrase, words in candidates
                       if any(_contains(found, words)
                              for _value, found in value_words)]
@@ -127,7 +126,26 @@ def _minimal_phrases(phrases, values=None):
 
 
 def _quote(value):
-    return f'"{value}"'
+    """Return a name in double quotes, a phrase for Baloo.
+
+    Baloo has no escapes, and a double quote is one more word separator for
+    it: the double quotes of a name are written as spaces.
+    """
+    return '"' + " ".join(str(value).replace('"', " ").split()) + '"'
+
+
+def _term(prop, op, name):
+    """Return the term that finds a name in a property.
+
+    A name is looked for as a phrase, except a name with double quotes:
+    Baloo does not always find those as phrases (not 'SOIL&"PIMP"SESSIONS'
+    as "SOIL PIMP SESSIONS", nor any artist of a file that also has
+    '"Joliet" Jake Blues'), so each of their words is looked for.
+    """
+    words = _WORD.findall(name) if '"' in name else ()
+    if len(words) < 2:
+        return f"{prop}{op}{_quote(name)}"
+    return "(" + " AND ".join(f'{prop}{op}"{word}"' for word in words) + ")"
 
 
 def _role_phrases(catalog, row, entity, role):
@@ -167,9 +185,11 @@ def entity_terms(entity, roles, catalog=None, op=":", include_tags=False,
     terms = []
     for role in roles:
         for phrase in _role_phrases(catalog, row, entity, role):
-            if skipped and _baloo_words(phrase) == skipped:
+            # The name written finds the same files, unless it has double
+            # quotes (see _term).
+            if skipped and _baloo_words(phrase) == skipped and '"' not in phrase:
                 continue
-            term = f"{role.lower()}{op}{_quote(phrase)}"
+            term = _term(role.lower(), op, phrase)
             if term not in terms:
                 terms.append(term)
     if include_tags:
@@ -206,10 +226,10 @@ def album_query(row):
     """
     titles = [row.entity.name, *row.titles, *row.entity.aliases]
     phrases = _minimal_phrases(titles)
-    query = _or([f"album:{_quote(title)}" for title in phrases])
-    if row.artist and '"' not in row.artist:
+    query = _or([_term("album", ":", title) for title in phrases])
+    if row.artist and _baloo_words(row.artist):
         prop = (row.artist_role or "AlbumArtist").lower()
-        return f"{query} AND {prop}:{_quote(row.artist)}", None
+        return f"{query} AND {_term(prop, ':', row.artist)}", None
     return query, row.folder
 
 
@@ -299,8 +319,8 @@ def expand_entity_terms(query_text, index, catalog=None):
                                      include_tags=prop == "person"):
                 if term not in terms:
                     terms.append(term)
-        if not terms and '"' not in value:
-            terms = [f"{item.lower()}{op}{_quote(value)}" for item in group]
+        if not terms and _baloo_words(value):
+            terms = [_term(item.lower(), op, value) for item in group]
         return _or(terms) or match.group(0)
 
     return _TERM_PATTERN.sub(expand, query_text)
@@ -314,7 +334,7 @@ def _expand_album(term, title, op, index):
                if name_key(name) != name_key(title)]
     if not phrases:
         return term
-    return _or([term, *(f"album{op}{_quote(name)}" for name in phrases)])
+    return _or([term, *(_term("album", op, name) for name in phrases)])
 
 
 def add_entity_names(info, index):

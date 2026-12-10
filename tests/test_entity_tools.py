@@ -76,6 +76,36 @@ def test_entity_and_album_queries():
         'album:"A Kind of Magic" AND albumartist:"Queen"', None)
 
 
+def test_names_with_double_quotes_are_looked_for():
+    harvest = Harvest(
+        values={"Artist": {'"Joliet" Jake Blues': [1, 2]},
+                "Author": {'Leopoldo Alas "Clarín"': [3],
+                           "Leopoldo Alas Clarín": [4]}},
+        albums=[AlbumOccurrence(title='BSO "Mareas Vivas"', artist='"Joliet" Jake Blues',
+                                artist_role="Artist", files=[1, 2])])
+    catalog = Catalog(harvest, EntityIndex())
+    rows = {row.entity.name: row for row in catalog.persons.values()}
+    # Baloo has no escapes and does not always find them as phrases: each
+    # word is looked for.
+    joliet = rows['"Joliet" Jake Blues'].entity
+    assert entity_query(joliet, ["Artist"], catalog) == (
+        '(artist:"Joliet" AND artist:"Jake" AND artist:"Blues")')
+    clarin = next(row for name, row in rows.items() if "Clar" in name)
+    assert entity_query(clarin.entity, ["Author"], catalog) in (
+        'author:"Leopoldo Alas Clarín"',
+        '(author:"Leopoldo" AND author:"Alas" AND author:"Clarín")')
+    album = next(iter(catalog.albums.values()))
+    assert album_query(album) == (
+        '(album:"BSO" AND album:"Mareas" AND album:"Vivas") AND '
+        '(artist:"Joliet" AND artist:"Jake" AND artist:"Blues")', None)
+    # Written without its quotes, the name is looked for by its words too.
+    assert expand_entity_terms('artist:"Joliet Jake Blues"', None, catalog) == (
+        '(artist:"Joliet Jake Blues" OR '
+        '(artist:"Joliet" AND artist:"Jake" AND artist:"Blues"))')
+    assert expand_entity_terms("musician:'\"Nobody\" Else'", None).startswith(
+        '((artist:"Nobody" AND artist:"Else") OR ')
+
+
 def test_add_entity_names_for_having():
     index = EntityIndex([_clarke()])
     info = {"author": "Arthur C. Clarke & Gentry Lee", "artist": ["Queen"]}
