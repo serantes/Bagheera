@@ -57,6 +57,51 @@ longas dos resultados acúrtanse polo centro segundo o largo da columna; a ruta
 completa segue dispoñible na axuda emerxente e é a que se usa ao abrir e ao
 exportar.
 
+### Busca de Dolphin
+
+Dolphin busca no contido dos ficheiros co script `kio-filenamesearch-grep` de
+kio-extras, en `/usr/share/kio_filenamesearch/`, que executa un programa
+externo como ripgrep. Co seguinte script no seu lugar, Dolphin busca con
+Bagheera Search: o texto da barra de busca é unha consulta de Bagheera Search,
+con `HAVING` e `SUBQUERY`, e os resultados son os ficheiros indexados do
+cartafol e os seus subcartafoles.
+
+Gárdao como `~/.local/share/kio_filenamesearch/kio-filenamesearch-grep` e faino
+executable (`chmod +x`). Esa copia ten prioridade sobre a do sistema, e as
+actualizacións de kio-extras non a sobrescriben. Bórraa para recuperar a busca
+de Dolphin como estaba.
+
+```sh
+#!/bin/sh
+# Busca de Dolphin con Bagheera Search: o texto buscado é unha consulta de
+# Bagheera Search sobre os ficheiros indexados do cartafol e os seus subcartafoles.
+set -ef
+
+case $1 in
+    --check)
+        # Sen bagheerasearch --null, Dolphin usa a súa propia busca.
+        bagheerasearch --help 2>/dev/null | grep -q -- '--null' || exit 127
+        ;;
+    --run)
+        exec bagheerasearch --null -d "$PWD" -- "$2"
+        ;;
+    *)
+        echo "Invalid argument: $1" >&2
+        exit 1
+        ;;
+esac
+```
+
+- Dolphin usa o script cando busca no contido dos ficheiros sen o indexador de
+  ficheiros.
+- Só os cartafoles que indexa Baloo teñen resultados: nos demais a busca non
+  atopa nada.
+- O script require a opción `--null` de `bagheerasearch`. Sen ela, Dolphin
+  usa a súa propia busca.
+- Dolphin comproba o texto como expresión regular antes da busca: unha
+  consulta cunha paréntese sen pechar rexéitase como "Invalid search query".
+- Dolphin amosa os erros da consulta, como unha expresión `HAVING` incorrecta.
+
 ---
 
 ## 3. Sintaxe das consultas

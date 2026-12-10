@@ -58,6 +58,52 @@ evita. Las rutas largas de los resultados se acortan por el centro según el
 ancho de la columna; la ruta completa sigue disponible en el globo informativo
 y es la que se usa al abrir y al exportar.
 
+### Búsqueda de Dolphin
+
+Dolphin busca en el contenido de los archivos con el script
+`kio-filenamesearch-grep` de kio-extras, en `/usr/share/kio_filenamesearch/`,
+que ejecuta un programa externo como ripgrep. Con el siguiente script en su
+lugar, Dolphin busca con Bagheera Search: el texto de la barra de búsqueda es
+una consulta de Bagheera Search, con `HAVING` y `SUBQUERY`, y los resultados
+son los archivos indexados de la carpeta y sus subcarpetas.
+
+Guárdalo como `~/.local/share/kio_filenamesearch/kio-filenamesearch-grep` y
+hazlo ejecutable (`chmod +x`). Esa copia tiene prioridad sobre la del sistema,
+y las actualizaciones de kio-extras no la sobrescriben. Bórrala para recuperar
+la búsqueda de Dolphin como estaba.
+
+```sh
+#!/bin/sh
+# Búsqueda de Dolphin con Bagheera Search: el texto buscado es una consulta
+# de Bagheera Search sobre los archivos indexados de la carpeta y sus subcarpetas.
+set -ef
+
+case $1 in
+    --check)
+        # Sin bagheerasearch --null, Dolphin usa su propia búsqueda.
+        bagheerasearch --help 2>/dev/null | grep -q -- '--null' || exit 127
+        ;;
+    --run)
+        exec bagheerasearch --null -d "$PWD" -- "$2"
+        ;;
+    *)
+        echo "Invalid argument: $1" >&2
+        exit 1
+        ;;
+esac
+```
+
+- Dolphin usa el script cuando busca en el contenido de los archivos sin el
+  indexador de archivos.
+- Solo las carpetas que indexa Baloo tienen resultados: en las demás la
+  búsqueda no encuentra nada.
+- El script requiere la opción `--null` de `bagheerasearch`. Sin ella, Dolphin
+  usa su propia búsqueda.
+- Dolphin comprueba el texto como expresión regular antes de la búsqueda: una
+  consulta con un paréntesis sin cerrar se rechaza como "Invalid search query".
+- Dolphin muestra los errores de la consulta, como una expresión `HAVING`
+  incorrecta.
+
 ---
 
 ## 3. Sintaxis de las consultas
