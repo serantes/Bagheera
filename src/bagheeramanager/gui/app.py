@@ -37,6 +37,7 @@ from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
 from bagheerasearch.tools.entity_tools import (
     album_query, entity_query, entity_tools)
 
+from .. import __version__
 from .commands import SnapshotCommand
 from .files import FilesPanel
 from .i18n import current_language, i18nc, i18ncp
@@ -159,7 +160,7 @@ class ManagerWindow(QMainWindow):
         self._selection_state = None
         self._restoring = False
         self.undo_stack = QUndoStack(self)
-        self.setWindowTitle(PROG_NAME)
+        self.setWindowTitle(f"{PROG_NAME} v{__version__}")
 
         self.left_tabs = QTabWidget()
         self.sections = []
