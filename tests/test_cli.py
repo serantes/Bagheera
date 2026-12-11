@@ -705,3 +705,35 @@ def test_search_errors_go_to_stderr(monkeypatch, capsys):
     assert exit_info.value.code == 1
     assert captured.out == ""
     assert "broken index" in captured.err
+
+
+@pytest.mark.parametrize(("folder", "expected"), [
+    # The root folder is no filter: Baloo found nothing in it (the
+    # Dolphin search "Everywhere").
+    ("/", None),
+    ("//", None),
+    ("/home/../", None),
+    ("/a/b/../c/", "/a/c"),
+    ("~/Music", "{home}/Music"),
+    (".", "{cwd}"),
+    ("Music/", "{cwd}/Music"),
+])
+def test_search_folder_is_absolute_and_root_is_no_filter(
+        folder, expected, tmp_path, monkeypatch):
+    import os
+    monkeypatch.chdir(tmp_path)
+    sent = []
+
+    def execute_query(self, options):
+        sent.append(options)
+        return [{"id": "1", "path": "/a"}]
+
+    searcher = _fake_searcher(monkeypatch, execute_query)
+    found = list(searcher.search("x", {"directory": folder}, {"having": None}))
+
+    assert [item["path"] for item in found] == ["/a"]
+    if expected is None:
+        assert "directory" not in sent[0]
+    else:
+        assert sent[0]["directory"] == expected.format(
+            home=os.path.expanduser("~"), cwd=str(tmp_path))
