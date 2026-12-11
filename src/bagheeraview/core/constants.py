@@ -301,7 +301,6 @@ def get_region_roots(config_key, config=None):
     return list(roots)
 
 
-
 def _region_roots(config_key, config):
     owned = set()
     for key, default in REGION_TAG_TYPES:
