@@ -547,7 +547,7 @@ _SUBQUERY_OPERATORS = {
 }
 
 
-def _combine_results(terms, joins, universe) -> set:
+def _combine_results(terms, joins, results, universe) -> set:
     """Combine the results of the subqueries as sets.
 
     AND binds before XOR, and XOR before OR. A run of terms joined by AND
@@ -556,14 +556,24 @@ def _combine_results(terms, joins, universe) -> set:
     universe is read only for a run with no term that is not complemented,
     as in "a OR NOT SUBQUERY b".
 
+    In a run, the results of a term are asked only among the files that
+    can still be in it, the candidates: in "SUBQUERY a AND SUBQUERY b
+    HAVING x", x is evaluated only on the files of b that are in a. The
+    terms that are not complemented go from the lowest cost up, as the
+    first one gives the candidates; once a run has no file, the rest of
+    its terms are not asked.
+
     Args:
-        terms: (complemented, results) of each subquery, in their order.
+        terms: (complemented, cost, key) of each subquery, in their order.
         joins: "AND", "XOR" or "OR", between each term and the next one.
-        universe: Function returning every item of the selected folders.
-            Every set of terms must be inside it.
+        results: Function(key, candidates) returning a set with the files
+            of a subquery: every one when candidates is None, or else
+            those among the candidates (and maybe others).
+        universe: The key of every file of the selected folders, which
+            holds the results of every term.
 
     Returns:
-        A new set (the sets of the terms are not changed).
+        A new set (the sets that results returns are not changed).
     """
     runs = [[terms[0]]]
     run_joins = []
@@ -576,14 +586,17 @@ def _combine_results(terms, joins, universe) -> set:
 
     values = []
     for run in runs:
-        found = sorted((results for complemented, results in run
-                        if not complemented), key=len)
-        left_out = [results for complemented, results in run if complemented]
-        if found:
-            value = found[0].intersection(*found[1:])
-            value.difference_update(*left_out)
-        else:
-            value = universe().difference(*left_out)
+        found = sorted((term for term in run if not term[0]),
+                       key=lambda term: term[1])
+        value = set(results(found[0][2] if found else universe, None))
+        for complemented, _cost, key in found[1:] + \
+                [term for term in run if term[0]]:
+            if not value:
+                break
+            if complemented:
+                value -= results(key, value)
+            else:
+                value &= results(key, value)
         values.append(value)
 
     chains = [values[0]]
@@ -1111,16 +1124,13 @@ class BagheeraSearcher:
         check_baloo_query(query_text)
         return baloo_phrases(self.expand_names(query_text))
 
-    def _found_in(self, files, having_filter, left_out) -> Iterator[Dict[str, Any]]:
-        """Yield the results of a query that are not left out and pass its
-        HAVING filter (a (predicate, needs) pair of _having_filter)."""
+    def _found_in(self, files, having_filter) -> Iterator[Dict[str, Any]]:
+        """Yield the results of a query that pass its HAVING filter (a
+        (predicate, needs) pair of _having_filter)."""
         predicate, needs = having_filter
         for item in files:
-            doc_id = item["id"]
-            if doc_id in left_out:
-                continue
             if predicate is None or predicate(
-                    self._get_item_info(item, int(doc_id, 16), needs)):
+                    self._get_item_info(item, int(item["id"], 16), needs)):
                 yield item
 
     def search_combined(
@@ -1177,7 +1187,7 @@ class BagheeraSearcher:
         folder_options["query"] = self._narrowed_query(
             self.parse_properties(parse_date(query_text)), folder_filter[0])
         folders = list(self._found_in(
-            self._execute_query(folder_options), folder_filter, ()))
+            self._execute_query(folder_options), folder_filter))
         if not folders:
             return
         # Baloo searches the subfolders of a folder too: the folders inside
@@ -1188,37 +1198,76 @@ class BagheeraSearcher:
         # selected folder are inside it, and are results).
         left_out = {item["id"] for item in folders if item["path"] in outermost}
 
-        # Hexadecimal document id -> path of every item found, in the order
-        # the searches found them (a dict per item took seven times more).
+        # Hexadecimal document id -> path of every item Baloo found, in the
+        # order it found them (a dict per item took seven times more).
         items: Dict[str, str] = {}
-        searched: Dict[tuple, set] = {}
+        # By subquery, as (query, HAVING expression): the ids Baloo found
+        # and, once every one was evaluated, those that pass the HAVING.
+        searched: Dict[tuple, list] = {}
+        complete: Dict[tuple, set] = {}
+        # Whether a file passes a HAVING expression that several subqueries
+        # share ("SUBQUERY a HAVING x OR SUBQUERY b HAVING x").
+        havings = [having or None for _operator, _query, having in subqueries]
+        verdicts = {having: {} for having in set(havings)
+                    if having and havings.count(having) > 1}
 
-        def result_set(query: str, having: Optional[str]) -> set:
-            key = (query or "", having or None)
-            found = searched.get(key)
+        def search(key: tuple) -> list:
+            ids = searched.get(key)
+            if ids is None:
+                query_options = dict(options)
+                query_options["query"] = self._narrowed_query(
+                    self.parse_properties(parse_date(key[0])),
+                    filters[key[1]][0])
+                ids = searched[key] = []
+                for folder in search_folders:
+                    query_options["directory"] = folder
+                    for item in self._execute_query(query_options):
+                        doc_id = item["id"]
+                        if doc_id not in left_out:
+                            items.setdefault(doc_id, item["path"])
+                            ids.append(doc_id)
+            return ids
+
+        def accepts(having: str, doc_id: str) -> bool:
+            known = verdicts.get(having)
+            if known is not None and doc_id in known:
+                return known[doc_id]
+            predicate, needs = filters[having]
+            verdict = bool(predicate(self._get_item_info(
+                {"path": items[doc_id], "id": doc_id}, int(doc_id, 16),
+                needs)))
+            if known is not None:
+                known[doc_id] = verdict
+            return verdict
+
+        def results(key: tuple, candidates: Optional[set]) -> set:
+            # See _combine_results: the HAVING expression is evaluated only
+            # on the candidates.
+            found = complete.get(key)
             if found is not None:
                 return found
-            having_filter = filters[key[1]]
-            query_options = dict(options)
-            query_options["query"] = self._narrowed_query(
-                self.parse_properties(parse_date(key[0])), having_filter[0])
-            found = searched[key] = set()
-            for folder in search_folders:
-                query_options["directory"] = folder
-                for item in self._found_in(self._execute_query(query_options),
-                                           having_filter, left_out):
-                    doc_id = item["id"]
-                    items.setdefault(doc_id, item["path"])
-                    found.add(doc_id)
+            having = key[1]
+            if filters[having][0] is None:
+                found = complete[key] = set(search(key))
+            elif candidates is None:
+                found = complete[key] = {doc_id for doc_id in search(key)
+                                         if accepts(having, doc_id)}
+            else:
+                found = {doc_id for doc_id in search(key)
+                         if doc_id in candidates and accepts(having, doc_id)}
             return found
 
-        terms = [(complemented, result_set(query, having))
-                 for (_join, complemented), (_operator, query, having)
-                 in zip(operators, subqueries)]
+        # Baloo searches in the order of the subqueries, whatever files
+        # their HAVING expressions read: the items keep that order. Without
+        # HAVING, or with fewer files, a subquery costs less.
+        keys = [(query or "", having or None)
+                for _operator, query, having in subqueries]
+        terms = [(complemented,
+                  (filters[key[1]][0] is not None, len(search(key))), key)
+                 for (_join, complemented), key in zip(operators, keys)]
         joins = [join for join, _complemented in operators[1:]]
         # An empty subquery without HAVING is the universe already.
-        combined = _combine_results(terms, joins,
-                                    lambda: result_set("", None))
+        combined = _combine_results(terms, joins, results, ("", None))
 
         processed = self.ids_processed
         selected = [doc_id for doc_id in items
