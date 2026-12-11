@@ -442,10 +442,11 @@ subquery type and date filters and are absent from that subquery's filtered
 results. If the main query selects no folders, the result is empty.
 `AND` and `AND NOT` have precedence over `OR EXCLUSIVE`, which has precedence
 over `OR` and `OR NOT`. Operators at the same precedence are evaluated left to
-right. Each search can have its own `HAVING`. Results retain the order of their
-first appearance in the searches; `--offset` and `--limit` apply after the set
-operations. The ordering requested by `--sort` applies separately to each search,
-not globally to the combined result.
+right. Each search can have its own `HAVING`. The folders selected by the main
+query are not results, only what they hold (a selected folder inside another one
+is). Results are sorted by modification date, newest first, as Baloo sorts a
+search; with `--sort none` they keep the order in which the searches first found
+them. `--offset` and `--limit` apply after the set operations and the sorting.
 
 **Example:** Find documents modified last week inside folders matching "Project".
 

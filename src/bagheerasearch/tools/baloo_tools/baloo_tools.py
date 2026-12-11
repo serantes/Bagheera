@@ -686,6 +686,36 @@ class BalooTools:
             return {}
         return result
 
+    def get_mtimes(self, file_ids: List[int]) -> List[int]:
+        """
+        Retrieves the modification times of files from the Baloo index:
+        Baloo sorts the results of a search by them, newest first.
+
+        All of them in one transaction: a read per file took a third of a
+        combined search with many results.
+
+        Args:
+            file_ids: The integer IDs of the files.
+
+        Returns:
+            The seconds since the epoch of each file, in the same order, or
+            0 when the index has no time for it (Baloo sorts those last
+            too).
+        """
+        try:
+            db = self._open_db(b'documenttimedb')
+            with self.env.begin(db=db) as txn:
+                get = txn.get
+                values = [get(file_id.to_bytes(8, 'little'))
+                          for file_id in file_ids]
+        except lmdb.Error as e:
+            print(f"Warning: Failed to access Baloo LMDB index: "
+                  f"{e}", file=sys.stderr)
+            return [0] * len(file_ids)
+        return [int.from_bytes(value[:4], 'little')
+                if value is not None and len(value) == 8 else 0
+                for value in values]
+
     def get_docterms(self, file_id: int) -> bytes:
         """
         Retrieves raw metadata from the Baloo index.
