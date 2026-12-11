@@ -716,6 +716,18 @@ class _QueryResults(Sequence):
             yield {"path": path, "id": file_id}
 
 
+def search_folder(folder: str) -> Optional[str]:
+    """The folder of a search as Baloo finds it, or None for the root folder.
+
+    Baloo finds nothing in a folder written with ~ (quoted in a shell, or
+    typed in a graphical interface), relative or with '..', nor in the
+    root folder, which holds every file: it is no filter at all
+    (the Dolphin search "Everywhere").
+    """
+    path = os.path.abspath(os.path.expanduser(folder))
+    return path if path.strip("/") else None
+
+
 class BagheeraSearcher:
     """Class to handle Baloo searches and interact with the C wrapper.
 
@@ -1138,11 +1150,14 @@ class BagheeraSearcher:
         """
         Main search generator. Yields file dictionaries.
         """
-        # A folder written with ~ (quoted in a shell, or typed in a
-        # graphical interface): Baloo does not expand it and found nothing.
         directory = main_options.get("directory")
-        if directory and directory.startswith("~"):
-            main_options = dict(main_options, directory=os.path.expanduser(directory))
+        if directory:
+            directory = search_folder(directory)
+            if directory:
+                main_options = dict(main_options, directory=directory)
+            else:
+                main_options = {key: value for key, value in main_options.items()
+                                if key != "directory"}
 
         # Every query Baloo will be sent, before searching: a NOT is an
         # error whatever the index holds.

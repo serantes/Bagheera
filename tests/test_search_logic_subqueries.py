@@ -134,7 +134,8 @@ class FakeIndex:
             return [self.item(path) for path in self.folders
                     if (not word or word in self.folder_words[path])
                     and rated(self.folder_rating[path])]
-        directory = options["directory"].rstrip("/")
+        # Without a folder (the root folder is none), every file.
+        directory = options.get("directory", "").rstrip("/")
         return [self.item(path) for path, info in self.files.items()
                 if path.startswith(directory + "/")
                 and (not word or word in info["words"])
