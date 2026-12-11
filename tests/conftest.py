@@ -60,19 +60,22 @@ def _release_similar_index():
 
 
 @pytest.fixture(autouse=True)
-def _isolate_baloo_times(monkeypatch):
+def _isolate_baloo_index(monkeypatch):
     """Keep combined searches from reading the user's Baloo index.
 
     They sort their results by the modification time in the index; the
     fake document ids of the tests would read the times of real files. With
     the same time for every file, the results keep the order in which the
     searches found them. Tests of the order patch get_mtimes themselves.
+    The folder of --directory is not looked for in the index either: the
+    folders are found by a query to the fake index of each test.
     """
     import importlib
     search_module = importlib.import_module(
         "bagheerasearch.core.search_lib.search")
     monkeypatch.setattr(search_module, "get_mtimes",
                         lambda file_ids: [0] * len(file_ids))
+    monkeypatch.setattr(search_module, "folder_document_id", lambda path: 0)
 
 
 @pytest.fixture(autouse=True)

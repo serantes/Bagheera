@@ -134,12 +134,13 @@ class FakeIndex:
                         "=": rating == int(v), ">": rating > int(v),
                         "<": rating < int(v)}[op] for op, v in conditions)
 
-        if options.get("type") == "folder":
-            return [self.item(path) for path in self.folders
-                    if (not word or word in self.folder_words[path])
-                    and rated(self.folder_rating[path])]
         # Without a folder (the root folder is none), every file.
         directory = options.get("directory", "").rstrip("/")
+        if options.get("type") == "folder":
+            return [self.item(path) for path in self.folders
+                    if (path == directory or path.startswith(directory + "/"))
+                    and (not word or word in self.folder_words[path])
+                    and rated(self.folder_rating[path])]
         found = []
         if not options.get("type"):
             found = [self.item(path) for path in self.folders
@@ -640,6 +641,57 @@ def test_random_searches_with_having_and_pagination(monkeypatch):
             word, {"directory": "/", "type": "image"}, options)]
         stop = None if options["limit"] is None else options["offset"] + options["limit"]
         assert found == expected[options["offset"]:stop], (word, having, options)
+
+
+# --- An empty main query in an indexed folder -----------------------------
+
+def indexed_folders(index, monkeypatch, *paths):
+    """Make folders of the fake index folders of the Baloo index."""
+    ids = {path: int(index.item(path)["id"], 16) for path in paths}
+    monkeypatch.setattr(search_module, "folder_document_id",
+                        lambda path: ids.get(path, 0))
+
+
+@pytest.mark.parametrize("text", [
+    "SUBQUERY a OR NOT SUBQUERY b", "SUBQUERY", f"NOT SUBQUERY c HAVING {KEEP}",
+])
+@pytest.mark.parametrize("main", [{}, {"type": "image"}])
+def test_an_empty_main_query_searches_the_indexed_folder_itself(
+        monkeypatch, files_are_regular, text, main):
+    """Its folder query found the folder and every folder inside it, which
+    came down to the folder itself."""
+    index = FakeIndex(random.Random(14))
+    searcher = searcher_for(index, monkeypatch)
+    main = dict(main, directory="/f3")
+    expected = combined(searcher, text, main=main)
+    assert index.queries[0]["type"] == "folder"
+
+    indexed_folders(index, monkeypatch, "/f3")
+    index.queries.clear()
+    searcher.reset_state()
+    assert combined(searcher, text, main=main) == expected
+    assert index.queries and all(query.get("type") != "folder" for query in index.queries)
+    assert all(query["directory"] == "/f3" for query in index.queries)
+    # The folder is not a result; the folder inside it is.
+    if not main.get("type") and text == "SUBQUERY":
+        assert "/f3" not in expected and "/f3/sub" in expected
+
+
+@pytest.mark.parametrize(("text", "main"), [
+    # A main query or its HAVING select some folders only.
+    ("k SUBQUERY a", {"directory": "/f3"}),
+    (f"HAVING {KEEP} SUBQUERY a", {"directory": "/f3"}),
+    # Baloo finds nothing for an empty query without a folder.
+    ("SUBQUERY a", {}),
+    # A folder that is not indexed holds the indexed ones it selects.
+    ("SUBQUERY a", {"directory": "/f2"}),
+])
+def test_the_folders_are_found_by_a_query_otherwise(monkeypatch, files_are_regular, text, main):
+    index = FakeIndex(random.Random(14))
+    searcher = searcher_for(index, monkeypatch)
+    indexed_folders(index, monkeypatch, "/f3")
+    combined(searcher, text, main=main)
+    assert index.queries[0]["type"] == "folder"
 
 
 # --- Cancelling a search -------------------------------------------------
