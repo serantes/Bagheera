@@ -536,6 +536,50 @@ def _outermost_folders(paths) -> list:
     return result
 
 
+def _inside_folders(folders) -> Callable[[str], bool]:
+    """Return a function telling whether a path is one of some folders or
+    inside one of them, as Baloo's directory option finds them.
+
+    The answer for each parent folder is kept: the results of a query
+    share few of them.
+
+    Args:
+        folders: Folder paths.
+    """
+    names = {folder.rstrip("/") for folder in folders}
+    root = "" in names
+    parents: Dict[str, bool] = {}
+
+    def inside(path: str) -> bool:
+        name = path.rstrip("/")
+        if name in names:
+            return True
+        parent = name.rpartition("/")[0]
+        known = parents.get(parent)
+        if known is None:
+            ancestor = parent
+            while ancestor and ancestor not in names:
+                ancestor = ancestor.rpartition("/")[0]
+            known = parents[parent] = root or bool(ancestor)
+        return known
+
+    return inside
+
+
+# Baloo takes about half a millisecond for each query, whatever it finds.
+# With many selected folders, a subquery is first asked once, outside
+# every folder, and the files outside the selected ones are left out.
+# That query stops after _PROBE_RESULTS_PER_FOLDER results for each
+# folder, which take Baloo a fifth of the time of a query; when it reaches
+# them, the subquery is asked folder by folder, as with fewer folders.
+# Baloo finds nothing for an empty query without a type outside a folder:
+# that one is asked in the main directory, which Baloo walks whole first
+# (10 ms for 30,000 files), and only with many more folders.
+_MANY_FOLDERS = 16
+_MANY_FOLDERS_IN_DIRECTORY = 256
+_PROBE_RESULTS_PER_FOLDER = 50
+
+
 # The operators of the SUBQUERY clauses, as (join, negated): how the results
 # join those of the preceding subquery, and whether they are complemented.
 # The join of the first subquery is ignored (see _combine_results).
@@ -1263,6 +1307,7 @@ class BagheeraSearcher:
             # another selected folder are inside it, and are results).
             left_out = {item["id"] for item in folders
                         if item["path"] in outermost}
+        inside = _inside_folders(search_folders)
 
         # Hexadecimal document id -> path of every item Baloo found, in the
         # order it found them (a dict per item took seven times more).
@@ -1277,6 +1322,37 @@ class BagheeraSearcher:
         verdicts = {having: {} for having in set(havings)
                     if having and havings.count(having) > 1}
 
+        def single_query(query_options: dict) -> Optional[dict]:
+            # The options of the one query that may find a subquery's files
+            # in every selected folder (see _MANY_FOLDERS), if it is asked.
+            count = len(search_folders)
+            if count < _MANY_FOLDERS:
+                return None
+            single = dict(query_options,
+                          limit=_PROBE_RESULTS_PER_FOLDER * count)
+            if (single.get("query") or "").strip() or single.get("type"):
+                single.pop("directory", None)
+            elif not single.get("directory") or \
+                    count < _MANY_FOLDERS_IN_DIRECTORY:
+                return None
+            return single
+
+        def found_items(query_options: dict) -> Iterator[Dict[str, str]]:
+            # What Baloo finds in the selected folders: by one query when
+            # it finds every file, or else by folder.
+            single = single_query(query_options)
+            if single is not None:
+                check()
+                found = self._execute_query(single)
+                if len(found) < single["limit"]:
+                    yield from (item for item in found
+                                if inside(item["path"]))
+                    return
+            for folder in search_folders:
+                check()
+                query_options["directory"] = folder
+                yield from self._execute_query(query_options)
+
         def search(key: tuple) -> list:
             ids = searched.get(key)
             if ids is None:
@@ -1285,14 +1361,11 @@ class BagheeraSearcher:
                     self.parse_properties(parse_date(key[0])),
                     filters[key[1]][0])
                 ids = searched[key] = []
-                for folder in search_folders:
-                    check()
-                    query_options["directory"] = folder
-                    for item in self._execute_query(query_options):
-                        doc_id = item["id"]
-                        if doc_id not in left_out:
-                            items.setdefault(doc_id, item["path"])
-                            ids.append(doc_id)
+                for item in found_items(query_options):
+                    doc_id = item["id"]
+                    if doc_id not in left_out:
+                        items.setdefault(doc_id, item["path"])
+                        ids.append(doc_id)
             return ids
 
         def accepts(having: str, doc_id: str) -> bool:

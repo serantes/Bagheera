@@ -82,16 +82,21 @@ def test_random_clauses_are_split_as_written():
 
 # --- A fake Baloo index ---------------------------------------------------
 
+FOLDERS = ["/f1", "/f2", "/f3", "/f3/sub", "/f4"]
+
+
 class FakeIndex:
     """Folders and files with words and a rating, searched like Baloo.
 
     A query is a word (a file has a set of words), "" (every file), or a
     word followed by the rating terms that HAVING sends to Baloo. Without a
-    type, the folders are found too, and a folder is inside itself.
+    type, the folders are found too, and a folder is inside itself; an
+    empty query without a type finds nothing outside a folder. A limit
+    keeps the first results.
     """
 
-    def __init__(self, rng):
-        self.folders = ["/f1", "/f2", "/f3", "/f3/sub", "/f4"]
+    def __init__(self, rng, folders=None):
+        self.folders = folders or FOLDERS
         self.files = {}
         for number in range(40):
             folder = rng.choice(self.folders)
@@ -134,23 +139,27 @@ class FakeIndex:
                         "=": rating == int(v), ">": rating > int(v),
                         "<": rating < int(v)}[op] for op, v in conditions)
 
+        if not query.strip() and not options.get("type") and \
+                not options.get("directory"):
+            return []
         # Without a folder (the root folder is none), every file.
         directory = options.get("directory", "").rstrip("/")
+        limit = options.get("limit") or None
         if options.get("type") == "folder":
             return [self.item(path) for path in self.folders
                     if (path == directory or path.startswith(directory + "/"))
                     and (not word or word in self.folder_words[path])
-                    and rated(self.folder_rating[path])]
+                    and rated(self.folder_rating[path])][:limit]
         found = []
         if not options.get("type"):
             found = [self.item(path) for path in self.folders
                      if (path == directory or path.startswith(directory + "/"))
                      and (not word or word in self.folder_words[path])
                      and rated(self.folder_rating[path])]
-        return found + [self.item(path) for path, info in self.files.items()
-                        if path.startswith(directory + "/")
-                        and (not word or word in info["words"])
-                        and rated(info["rating"])]
+        return (found + [self.item(path) for path, info in self.files.items()
+                         if path.startswith(directory + "/")
+                         and (not word or word in info["words"])
+                         and rated(info["rating"])])[:limit]
 
     def words(self, path):
         if path in self.folder_words:
@@ -300,7 +309,17 @@ def modification_times(index, rng, monkeypatch):
 def test_random_combined_searches_follow_the_model(monkeypatch, files_are_regular):
     rng = random.Random(1206)
     for case in range(400):
-        index = FakeIndex(rng)
+        # A subquery asked once for many folders, in the main directory or
+        # outside it, finds the same files, and so does one asked by folder
+        # when that query finds too many (see _MANY_FOLDERS).
+        knobs = random.Random(case)
+        monkeypatch.setattr(search_module, "_MANY_FOLDERS", knobs.choice([1, 2, 16]))
+        monkeypatch.setattr(search_module, "_MANY_FOLDERS_IN_DIRECTORY",
+                            knobs.choice([1, 3, 256]))
+        monkeypatch.setattr(search_module, "_PROBE_RESULTS_PER_FOLDER",
+                            knobs.choice([1, 4, 100]))
+        root = knobs.choice(["", "/lib"])
+        index = FakeIndex(rng, folders=[root + path for path in FOLDERS])
         searcher = searcher_for(index, monkeypatch)
         modified, read = modification_times(index, rng, monkeypatch)
         typed = rng.random() < 0.7
@@ -309,6 +328,8 @@ def test_random_combined_searches_follow_the_model(monkeypatch, files_are_regula
         if not by_date:
             main["sort"] = "none"
         main_word, main_having, subqueries = random_search(rng)
+        if root and knobs.random() < 0.7:
+            main["directory"] = root
         text = query_text(main_word, main_having, subqueries)
         query, having, parsed = parse_query_clauses(text)
         # A search that is not cancelled finds the same files.
@@ -692,6 +713,106 @@ def test_the_folders_are_found_by_a_query_otherwise(monkeypatch, files_are_regul
     indexed_folders(index, monkeypatch, "/f3")
     combined(searcher, text, main=main)
     assert index.queries[0]["type"] == "folder"
+
+
+# --- Many selected folders ------------------------------------------------
+
+def many_folders(count=20):
+    """A fake index with many folders that "k" selects, and one more
+    beside them whose name starts with the name of one of them."""
+    folders = [f"/lib/m{number}" for number in range(count)]
+    index = FakeIndex(random.Random(15), folders=[*folders, "/lib/m1extra"])
+    index.folder_words = {path: {"k"} for path in folders}
+    index.folder_words["/lib/m1extra"] = set()
+    index.files["/lib/m1extra/file99"] = {"id": format(99, "x"), "words": set("abcde"),
+                                          "rating": 3}
+    return index, folders
+
+
+def model_of(index, text, typed):
+    return model_search(index, "k", None, list(parse_query_clauses(text)[2]), typed)
+
+
+@pytest.mark.parametrize(("text", "main", "queries"), [
+    ("k SUBQUERY a", {"type": "image"}, 1),
+    ("k SUBQUERY a OR NOT SUBQUERY b HAVING rating>=3", {"type": "image"}, 3),
+    # HAVING gives Baloo a query that finds something outside a folder.
+    ("k SUBQUERY HAVING rating<2", {}, 1),
+    ("k SUBQUERY a AND NOT SUBQUERY b", {}, 2),
+    # Baloo walks the whole main directory: outside it costs less.
+    ("k SUBQUERY a", {"type": "image", "directory": "/lib"}, 1),
+])
+def test_many_folders_are_searched_by_one_query_per_subquery(
+        monkeypatch, files_are_regular, text, main, queries):
+    """A query by folder cost Baloo half a millisecond: thousands of
+    folders took seconds."""
+    index, folders = many_folders()
+    searcher = searcher_for(index, monkeypatch)
+    found = combined(searcher, text, main=main)
+    assert set(found) == model_of(index, text, typed=bool(main.get("type")))
+    assert "/lib/m1extra/file99" not in found
+    assert len(item_queries(index)) == queries
+    assert all("directory" not in query and query["limit"] == 50 * len(folders)
+               for query in item_queries(index))
+
+
+def test_a_query_that_finds_too_many_is_asked_by_folder(monkeypatch, files_are_regular):
+    index, folders = many_folders()
+    searcher = searcher_for(index, monkeypatch)
+    monkeypatch.setattr(search_module, "_PROBE_RESULTS_PER_FOLDER", 1)
+    found = combined(searcher, "k SUBQUERY")
+    assert set(found) == model_of(index, "k SUBQUERY", typed=True)
+    first, *by_folder = item_queries(index)
+    assert "directory" not in first and first["limit"] == len(folders)
+    assert [query["directory"] for query in by_folder] == folders
+    assert not any("limit" in query for query in by_folder)
+
+
+@pytest.mark.parametrize(("directory", "many", "one_query"), [
+    # Baloo finds nothing for an empty query without a type outside a folder.
+    (None, 1, False),
+    ("/lib", 20, True),
+    # Baloo walks the whole folder: worth it with more folders only.
+    ("/lib", 21, False),
+])
+def test_an_empty_query_without_a_type_is_asked_in_the_directory(
+        monkeypatch, files_are_regular, directory, many, one_query):
+    index, folders = many_folders()
+    searcher = searcher_for(index, monkeypatch)
+    monkeypatch.setattr(search_module, "_MANY_FOLDERS_IN_DIRECTORY", many)
+    main = {"directory": directory} if directory else {}
+    found = combined(searcher, "k SUBQUERY", main=main)
+    assert set(found) == model_of(index, "k SUBQUERY", typed=False)
+    queries = item_queries(index)
+    if one_query:
+        assert [(query["directory"], query["limit"]) for query in queries] == \
+            [("/lib", 50 * len(folders))]
+    else:
+        assert [query["directory"] for query in queries] == folders
+
+
+def test_a_cancelled_search_does_not_ask_the_query_of_many_folders(
+        monkeypatch, files_are_regular):
+    index, _folders = many_folders()
+    searcher = searcher_for(index, monkeypatch)
+    assert combined(searcher, "k SUBQUERY a", cancelled=lambda: len(index.queries) >= 1) == []
+    assert item_queries(index) == []
+
+
+@pytest.mark.parametrize(("folders", "path", "inside"), [
+    (["/a/b"], "/a/b", True),
+    (["/a/b"], "/a/b/c/d.jpg", True),
+    (["/a/b/"], "/a/b/c", True),
+    (["/a/b"], "/a/bc/d.jpg", False),
+    (["/a/b"], "/a", False),
+    (["/a/b", "/x"], "/x/y/z", True),
+    (["/"], "/a/b", True),
+    ([], "/a/b", False),
+])
+def test_a_path_is_inside_the_folders_that_hold_it(folders, path, inside):
+    is_inside = search_module._inside_folders(folders)
+    # A second time, with the answer kept for its parent folder.
+    assert is_inside(path) == inside and is_inside(path) == inside
 
 
 # --- Cancelling a search -------------------------------------------------
