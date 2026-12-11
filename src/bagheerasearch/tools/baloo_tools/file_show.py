@@ -26,6 +26,9 @@ _XATTR_TERMS_DB = b"docxatrrterms"
 # Baloo gives up on deeper paths: the index may be corrupted.
 _MAX_DEPTH = 512
 
+# The term of the type Folder (KFileMetaData::Type::Folder, see MIME_TYPE_MAP).
+_FOLDER_TYPE = "T9"
+
 
 # The names of the KFileMetaData properties, by number (PropertyInfo::name).
 PROPERTY_NAMES = {
@@ -332,6 +335,39 @@ def _read_property_words(show: FileShow) -> None:
             continue
         show.property_words.setdefault(int(number), []).append(term[dash + 1:])
     show.property_words = dict(sorted(show.property_words.items()))
+
+
+def folder_document_id(path: str, tools: BalooTools | None = None) -> int:
+    """Return the document id of a folder of the index, or 0.
+
+    A folder is a document when Baloo indexed it, with the type Folder: a
+    search with --type Folder finds it. A folder that Baloo does not index
+    but that holds indexed ones is in the index too (it keeps their paths),
+    without a type, and so may be an indexed root folder.
+
+    The id is the one Baloo gives to the folder (an lstat, as Baloo does
+    to search inside it) when the index has the folder by that id. Else
+    the path is looked for by its names in the index, which reads every
+    folder at each level until the one of that name: 12 ms in a folder of
+    4,700, against 0.06 ms by the id. A path through a link is not found.
+
+    Args:
+        path: The absolute path of the folder, without a final "/".
+        tools: The reader of the index; a new one by default.
+
+    Raises:
+        lmdb.Error: The index cannot be opened.
+    """
+    tools = tools or BalooTools()
+    reader = _Reader(tools)
+    file_id = file_path_to_id(path)
+    with tools.env.begin() as txn:
+        reader.txn = txn
+        if not file_id or reader.document_url(file_id) != path:
+            file_id = reader.document_id(path)
+        if file_id and _FOLDER_TYPE in reader.terms(_TERMS_DB, file_id):
+            return file_id
+    return 0
 
 
 def show_file(path: str, tools: BalooTools | None = None) -> FileShow:

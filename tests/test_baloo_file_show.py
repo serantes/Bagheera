@@ -11,10 +11,11 @@ from PySide6.QtWidgets import QApplication, QTableWidgetItem
 from bagheeragui.gui import app as gui
 from bagheeragui.gui.fileinfo import (
     FULL_TEXT_ROLE, VALUE_COLUMN, BalooInfoDialog, file_info_message, file_info_rows)
+from bagheerasearch.tools.baloo_tools import file_show
 from bagheerasearch.tools.baloo_tools.baloo_tools import BalooTools
 from bagheerasearch.tools.baloo_tools.file_show import (
-    FileShow, devid_and_inode_to_id, file_path_to_id, id_to_device, id_to_inode,
-    show_file, value_text)
+    FileShow, devid_and_inode_to_id, file_path_to_id, folder_document_id, id_to_device,
+    id_to_inode, show_file, value_text)
 
 
 @pytest.fixture
@@ -81,6 +82,50 @@ def test_values_are_written_as_balooshow_does():
     assert value_text(1.5) == "1.5"
     assert value_text(True) == "true"
     assert value_text(1983) == "1983"
+
+
+def test_a_folder_of_the_index_is_found_by_its_path(index):
+    """Only a folder that Baloo indexed as a folder is one: not the folders
+    that only hold indexed ones, nor a file. No file is read."""
+    ids = _add_path(index, "/data/photos", 8)
+    ids["data/photos"] = 8
+    _add_path(index, "/data/photos/a.jpg", 7, ids)
+    _add_path(index, "/data/root", 9, ids)
+    _put(index, b"docterms", 7, _terms("Mimage", "Mjpeg", "T4"))
+    _put(index, b"docterms", 8, _terms("Mdirectory", "Minode", "T9"))
+    # An indexed root folder may have a time and no type.
+    _put(index, b"documenttimedb", 9, (1000).to_bytes(4, "little") * 2)
+
+    assert folder_document_id("/data/photos") == 8
+    assert folder_document_id("/data/photos/a.jpg") == 0
+    assert folder_document_id("/data") == 0
+    assert folder_document_id("/data/root") == 0
+    assert folder_document_id("/data/missing") == 0
+    assert folder_document_id("/") == 0
+
+
+def test_a_folder_is_found_by_the_id_baloo_gives_it(index, tmp_path, monkeypatch):
+    """Looking for each name read every folder of each level: 12 ms in a
+    folder of 4,700 folders."""
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    file_id = file_path_to_id(str(folder))
+    _add_path(index, str(folder), file_id)
+    _put(index, b"docterms", file_id, _terms("Mdirectory", "Minode", "T9"))
+    walks = []
+    original = file_show._Reader.document_id
+    monkeypatch.setattr(file_show._Reader, "document_id",
+                        lambda self, path: walks.append(path) or original(self, path))
+    assert folder_document_id(str(folder)) == file_id
+    assert walks == []
+
+    # The index has that id for another path: the path itself decides.
+    moved = tmp_path / "moved"
+    moved.mkdir()
+    _add_path(index, "/elsewhere/moved", file_path_to_id(str(moved)))
+    _put(index, b"docterms", file_path_to_id(str(moved)), _terms("T9"))
+    assert folder_document_id(str(moved)) == 0
+    assert walks == [str(moved)]
 
 
 def test_an_indexed_file_is_read_as_balooshow_shows_it(index, tmp_path):

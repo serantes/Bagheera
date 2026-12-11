@@ -28,8 +28,10 @@ from ...tools.baloo_tools import (
     get_xattr_terms)
 from ...tools.baloo_tools.baloo_tools import (
     PROPERTIES_ID_MAP, normalize_text, property_keys)
+from ...tools.baloo_tools.file_show import folder_document_id
 from ..query_parser_lib import parse_date
 
+import lmdb
 from pyparsing import (
     one_of, infix_notation, Group, opAssoc, ParserElement,
     QuotedString, Regex, Optional as pyOptional, Forward, Suppress
@@ -609,6 +611,16 @@ def _combine_results(terms, joins, results, universe) -> set:
     for chain in chains[1:]:
         result |= chain
     return result
+
+
+def _indexed_folder_id(path: str) -> int:
+    """Return the document id of a folder of the Baloo index, or 0 when it
+    is not one (see file_show.folder_document_id) or the index cannot be
+    read: the folders are then found by a query."""
+    try:
+        return folder_document_id(path)
+    except (lmdb.Error, OSError):
+        return 0
 
 
 def _is_listed_file(path: str) -> bool:
@@ -1219,23 +1231,38 @@ class BagheeraSearcher:
         typed = bool(options.get("type")) and \
             options["type"].lower() != "folder"
 
-        folder_options = {key: value for key, value in options.items()
-                          if key not in ("year", "month", "day")}
-        folder_options["type"] = "folder"
-        folder_options["query"] = self._narrowed_query(
-            self.parse_properties(parse_date(query_text)), folder_filter[0])
-        check()
-        folders = list(self._found_in(
-            self._execute_query(folder_options), folder_filter, check))
-        if not folders:
-            return
-        # Baloo searches the subfolders of a folder too: the folders inside
-        # another selected folder would only find its files again.
-        search_folders = _outermost_folders(item["path"] for item in folders)
-        outermost = set(search_folders)
-        # Baloo finds a folder inside itself (the folders inside another
-        # selected folder are inside it, and are results).
-        left_out = {item["id"] for item in folders if item["path"] in outermost}
+        directory = options.get("directory")
+        # An empty main query selects every folder: with an indexed folder
+        # as the directory, that folder and every folder inside it, which
+        # come down to the folder itself. Its query read thousands.
+        folder_id = _indexed_folder_id(directory) if directory and \
+            not (query_text or "").strip() and \
+            not search_opts.get("having") else 0
+        if folder_id:
+            search_folders = [directory]
+            left_out = {format(folder_id, "x")}
+        else:
+            folder_options = {key: value for key, value in options.items()
+                              if key not in ("year", "month", "day")}
+            folder_options["type"] = "folder"
+            folder_options["query"] = self._narrowed_query(
+                self.parse_properties(parse_date(query_text)),
+                folder_filter[0])
+            check()
+            folders = list(self._found_in(
+                self._execute_query(folder_options), folder_filter, check))
+            if not folders:
+                return
+            # Baloo searches the subfolders of a folder too: the folders
+            # inside another selected folder would only find its files
+            # again.
+            search_folders = _outermost_folders(
+                item["path"] for item in folders)
+            outermost = set(search_folders)
+            # Baloo finds a folder inside itself (the folders inside
+            # another selected folder are inside it, and are results).
+            left_out = {item["id"] for item in folders
+                        if item["path"] in outermost}
 
         # Hexadecimal document id -> path of every item Baloo found, in the
         # order it found them (a dict per item took seven times more).
