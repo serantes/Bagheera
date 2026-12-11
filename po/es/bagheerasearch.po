@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerasearch\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-09 12:46+0100\n"
+"POT-Creation-Date: 2026-12-11 00:09+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -16,47 +16,47 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
-#: src/bagheerasearch/core/app.py:36
+#: src/bagheerasearch/core/app.py:37
 msgctxt "@info:shell"
 msgid "Warning: Could not load config file: %1"
 msgstr "Advertencia: No se pudo cargar el archivo de configuración: %1"
 
-#: src/bagheerasearch/core/app.py:47
+#: src/bagheerasearch/core/app.py:48
 msgctxt "@info:shell"
 msgid "Warning: Could not save config file: %1"
 msgstr "Advertencia: No se pudo guardar el archivo de configuración: %1"
 
-#: src/bagheerasearch/core/app.py:59
+#: src/bagheerasearch/core/app.py:60
 msgctxt "@info:shell"
 msgid "Copyright (C) %1 by %2 and, mostly, the good people at KDE"
 msgstr "Copyright (C) %1 por %2 y, mayormente, la buena gente de KDE"
 
-#: src/bagheerasearch/core/app.py:141
+#: src/bagheerasearch/core/app.py:142
 msgctxt "@info:shell"
 msgid "option %1 has been removed; use HAVING or SUBQUERY in the query"
 msgstr "la opción %1 se ha eliminado; use HAVING o SUBQUERY en la consulta"
 
-#: src/bagheerasearch/core/app.py:146
+#: src/bagheerasearch/core/app.py:147
 msgctxt "@info:shell"
 msgid "unrecognized arguments: %1"
 msgstr "argumentos no reconocidos: %1"
 
-#: src/bagheerasearch/core/app.py:157
+#: src/bagheerasearch/core/app.py:158
 msgctxt "@info:shell"
 msgid "Missing --month (required when --day is used)"
 msgstr "Falta --month (requerido cuando se usa --day)"
 
-#: src/bagheerasearch/core/app.py:159
+#: src/bagheerasearch/core/app.py:160
 msgctxt "@info:shell"
 msgid "Missing --year (required when --month is used)"
 msgstr "Falta --year (requerido cuando se usa --month)"
 
-#: src/bagheerasearch/core/app.py:206
+#: src/bagheerasearch/core/app.py:208
 msgctxt "@info:shell"
 msgid "An improved search tool for Baloo"
 msgstr "Una herramienta de búsqueda mejorada para Baloo"
 
-#: src/bagheerasearch/core/app.py:210
+#: src/bagheerasearch/core/app.py:212
 msgctxt "@info:shell"
 msgid ""
 "query [HAVING expression] [[operator] SUBQUERY query [HAVING expression]]..."
@@ -64,117 +64,126 @@ msgstr ""
 "consulta [HAVING expresión] [[operador] SUBQUERY consulta [HAVING "
 "expresión]]..."
 
-#: src/bagheerasearch/core/app.py:211
+#: src/bagheerasearch/core/app.py:213
 msgctxt "@info:shell"
 msgid "limit search to specified directory tree"
 msgstr "limitar la búsqueda al árbol de directorios especificado"
 
-#: src/bagheerasearch/core/app.py:212
+#: src/bagheerasearch/core/app.py:214
 msgctxt "@info:shell"
 msgid "show document IDs"
 msgstr "mostrar los IDs de los documentos"
 
-#: src/bagheerasearch/core/app.py:213
+#: src/bagheerasearch/core/app.py:215
 msgctxt "@info:shell"
 msgid "show files using file:/ and quotes"
 msgstr "mostrar archivos usando file:/ y comillas"
 
-#: src/bagheerasearch/core/app.py:214
+#: src/bagheerasearch/core/app.py:216
 msgctxt "@info:shell"
 msgid "the maximum number of results"
 msgstr "el número máximo de resultados"
 
-#: src/bagheerasearch/core/app.py:215
+#: src/bagheerasearch/core/app.py:217
 msgctxt "@info:shell"
 msgid "offset from which to start the search"
 msgstr "desplazamiento desde el cual iniciar la búsqueda"
 
-#: src/bagheerasearch/core/app.py:216
+#: src/bagheerasearch/core/app.py:219
+msgctxt "@info:shell"
+msgid ""
+"end each result with a null character instead of a new line, writing it as "
+"soon as it is found"
+msgstr "terminar cada resultado con un carácter nulo en lugar de un salto de línea, "
+"escribiéndolo en cuanto se encuentra"
+
+#: src/bagheerasearch/core/app.py:221
 msgctxt "@info:shell"
 msgid "subquery results indent character"
 msgstr "carácter de indentación para los resultados de la subconsulta"
 
-#: src/bagheerasearch/core/app.py:217
+#: src/bagheerasearch/core/app.py:222
 msgctxt "@info:shell"
 msgid "sorting criteria <auto|none>"
 msgstr "criterio de ordenación <auto|none>"
 
-#: src/bagheerasearch/core/app.py:218
+#: src/bagheerasearch/core/app.py:223
 msgctxt "@info:shell"
 msgid "type of Baloo data to be searched"
 msgstr "tipo de datos Baloo a buscar"
 
-#: src/bagheerasearch/core/app.py:219
+#: src/bagheerasearch/core/app.py:224
 msgctxt "@info:shell"
 msgid "Verbose mode"
 msgstr "Modo detallado"
 
-#: src/bagheerasearch/core/app.py:221
+#: src/bagheerasearch/core/app.py:226
 msgctxt "@info:shell"
-msgid "search the tags as written, without their aliases"
-msgstr "buscar las etiquetas tal como están escritas, sin sus alias"
+msgid "search the tags and names as written, without their aliases"
+msgstr ""
+"buscar las etiquetas y los nombres tal como están escritos, sin sus alias"
 
-#: src/bagheerasearch/core/app.py:223
+#: src/bagheerasearch/core/app.py:228
 msgctxt "@info:shell"
 msgid "filter by the day of modification, --month is required"
 msgstr "filtrar por el día de modificación, se requiere --month"
 
-#: src/bagheerasearch/core/app.py:224
+#: src/bagheerasearch/core/app.py:229
 msgctxt "@info:shell"
 msgid "filter by the month of modification, --year is required"
 msgstr "filtrar por el mes de modificación, se requiere --year"
 
-#: src/bagheerasearch/core/app.py:225
+#: src/bagheerasearch/core/app.py:230
 msgctxt "@info:shell"
 msgid "filter by the year of modification"
 msgstr "filtrar por el año de modificación"
 
-#: src/bagheerasearch/core/app.py:227
+#: src/bagheerasearch/core/app.py:232
 msgctxt "@info:shell"
 msgid "show query syntax help"
 msgstr "mostrar ayuda de sintaxis de consulta"
 
-#: src/bagheerasearch/core/app.py:228
+#: src/bagheerasearch/core/app.py:233
 msgctxt "@info:shell"
 msgid "show version information"
 msgstr "mostrar información de la versión"
 
-#: src/bagheerasearch/core/app.py:260
+#: src/bagheerasearch/core/app.py:274
 msgctxt "@info:shell"
 msgid "Query: '%1'"
 msgstr "Consulta: '%1'"
 
-#: src/bagheerasearch/core/app.py:263
+#: src/bagheerasearch/core/app.py:284
 msgctxt "@info:shell"
 msgid "Query with aliases: '%1'"
 msgstr "Consulta con alias: '%1'"
 
-#: src/bagheerasearch/core/app.py:264
+#: src/bagheerasearch/core/app.py:285
 msgctxt "@info:shell"
 msgid "Main Options: %1"
 msgstr "Opciones principales: %1"
 
-#: src/bagheerasearch/core/app.py:265
+#: src/bagheerasearch/core/app.py:286
 msgctxt "@info:shell"
 msgid "Other Options: %1"
 msgstr "Otras opciones: %1"
 
-#: src/bagheerasearch/core/app.py:276
+#: src/bagheerasearch/core/app.py:299
 msgctxt "@info:shell %1 is the Baloo document ID"
 msgid " [ID: %1]"
 msgstr " [ID: %1]"
 
-#: src/bagheerasearch/core/app.py:292
+#: src/bagheerasearch/core/app.py:321
 msgctxt "@info:shell"
 msgid "No results found."
 msgstr "No se encontraron resultados."
 
-#: src/bagheerasearch/core/app.py:294
+#: src/bagheerasearch/core/app.py:323
 msgctxt "@info:shell"
 msgid "Total: %1 files found in %2 seconds."
 msgstr "Total: %1 archivos encontrados en %2 segundos."
 
-#: src/bagheerasearch/core/app.py:301 src/bagheerasearch/core/app.py:318
+#: src/bagheerasearch/core/app.py:330 src/bagheerasearch/core/app.py:347
 msgctxt "@info:shell"
 msgid ""
 "\n"
@@ -183,12 +192,12 @@ msgstr ""
 "\n"
 "Búsqueda cancelada a petición del usuario."
 
-#: src/bagheerasearch/core/app.py:309
+#: src/bagheerasearch/core/app.py:338
 msgctxt "@info:shell"
 msgid "Error executing search: %1"
 msgstr "Error ejecutando la búsqueda: %1"
 
-#: src/bagheerasearch/core/app.py:324
+#: src/bagheerasearch/core/app.py:353
 msgctxt "@info:shell"
 msgid "Critical error: %1"
 msgstr "Error crítico: %1"
@@ -812,3 +821,7 @@ msgstr ""
 "\"Ciencia Ficción\".\n"
 "\n"
 "    %2 tags=Ciencia HAVING \"NOT tags=Ficción\" "
+
+#~ msgctxt "@info:shell"
+#~ msgid "search the tags as written, without their aliases"
+#~ msgstr "buscar las etiquetas tal como están escritas, sin sus alias"

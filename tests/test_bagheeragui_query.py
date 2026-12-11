@@ -564,7 +564,7 @@ def test_gui_combines_multiple_subqueries_with_operator_precedence(window, tmp_p
 
 def test_search_worker_displays_errors(window, monkeypatch):
     class BrokenSearcher:
-        def __init__(self, alias_index=None):
+        def __init__(self, alias_index=None, **_kwargs):
             self.alias_index = alias_index
 
         def search(self, *args):

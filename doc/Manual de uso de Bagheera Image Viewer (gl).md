@@ -165,7 +165,7 @@ Permite consultar e modificar as etiquetas asignadas ás imaxes seleccionadas.
   * A barra de busca atopa as etiquetas por calquera dos seus nomes, sen distinguir maiúsculas, acentos (*Kono* atopa *Kōno*) nin katakana de hiragana.
   * Menú dunha etiqueta: **Engadir alias...**, **Marcar como nome real** (se a etiqueta ten alias) e **Converter en alias de...**, que fusiona a etiqueta con outra e conserva o seu nome como alias. Menú dun alias: **Renomear alias...**, **Eliminar alias**, **Marcar como nome real** e **Usar como nome da etiqueta...**, que renomea a etiqueta ao alias e conserva o nome anterior como alias.
   * Ao renomear unha etiqueta ofrécese **Conservar o nome anterior como alias**. Renomear sobre unha etiqueta que xa existe fusiona as dúas; se ambas teñen información distinta, escóllese cal conservar ou xúntanse.
-  * **Editar a información da etiqueta** amosa os alias, separados por comas, e o nome real enriba do texto. As buscas na web e na Wikipedia poden usar calquera dos nomes.
+  * **Editar a información da etiqueta** amosa os alias, separados por punto e coma, e o nome real enriba do texto. As buscas na web e na Wikipedia poden usar calquera dos nomes.
   * Ao nomear unha cara, escribir un alias dá a súa etiqueta, e a lista ofrece *alias → nome*. A lapela **Rexións** e Bagheera Search tamén atopan as etiquetas polos seus alias.
   * Nas buscas, os alias dunha etiqueta valen tamén para as súas subetiquetas: se `Travel/Xapón` ten o alias `Nihon`, `tags=Nihon` atopa as imaxes coa etiqueta `Travel/Xapón/Kyoto`. Un alias substitúe un nome completo, non un nivel dunha ruta: `tags:"Travel/Nihon/Kyoto"` non as atopa.
 

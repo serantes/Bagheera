@@ -20,6 +20,10 @@ bagheerasearch "términos de la consulta" [opciones]
 - `--type [tipo]`: Filtra los resultados por tipo de archivo (por ejemplo, `image`, `video`, `audio`).
 - `--id`: Muestra los ID de los documentos.
 - `--konsole`: Muestra los archivos con el protocolo `file:/` y entre comillas.
+- `--null` (`-0`): Termina cada resultado con un carácter nulo en lugar de un
+  salto de línea y lo escribe en cuanto lo encuentra, para los programas que
+  leen los resultados, como `xargs -0` o la búsqueda de Dolphin. Los errores y
+  avisos van a la salida de error estándar.
 - `--year [AAAA]`: Filtra los resultados por el año en que se modificaron.
 - `--month [MM]`: Filtra los resultados por el mes en que se modificaron (requiere `--year`).
 - `--day [DD]`: Filtra los resultados por el día en que se modificaron (requiere `--year` y `--month`).
@@ -53,6 +57,52 @@ mostrar los resultados, solo para las filas visibles; ocultar los iconos las
 evita. Las rutas largas de los resultados se acortan por el centro según el
 ancho de la columna; la ruta completa sigue disponible en el globo informativo
 y es la que se usa al abrir y al exportar.
+
+### Búsqueda de Dolphin
+
+Dolphin busca en el contenido de los archivos con el script
+`kio-filenamesearch-grep` de kio-extras, en `/usr/share/kio_filenamesearch/`,
+que ejecuta un programa externo como ripgrep. Con el siguiente script en su
+lugar, Dolphin busca con Bagheera Search: el texto de la barra de búsqueda es
+una consulta de Bagheera Search, con `HAVING` y `SUBQUERY`, y los resultados
+son los archivos indexados de la carpeta y sus subcarpetas.
+
+Guárdalo como `~/.local/share/kio_filenamesearch/kio-filenamesearch-grep` y
+hazlo ejecutable (`chmod +x`). Esa copia tiene prioridad sobre la del sistema,
+y las actualizaciones de kio-extras no la sobrescriben. Bórrala para recuperar
+la búsqueda de Dolphin como estaba.
+
+```sh
+#!/bin/sh
+# Búsqueda de Dolphin con Bagheera Search: el texto buscado es una consulta
+# de Bagheera Search sobre los archivos indexados de la carpeta y sus subcarpetas.
+set -ef
+
+case $1 in
+    --check)
+        # Sin bagheerasearch --null, Dolphin usa su propia búsqueda.
+        bagheerasearch --help 2>/dev/null | grep -q -- '--null' || exit 127
+        ;;
+    --run)
+        exec bagheerasearch --null -d "$PWD" -- "$2"
+        ;;
+    *)
+        echo "Invalid argument: $1" >&2
+        exit 1
+        ;;
+esac
+```
+
+- Dolphin usa el script cuando busca en el contenido de los archivos sin el
+  indexador de archivos.
+- Solo las carpetas que indexa Baloo tienen resultados: en las demás la
+  búsqueda no encuentra nada.
+- El script requiere la opción `--null` de `bagheerasearch`. Sin ella, Dolphin
+  usa su propia búsqueda.
+- Dolphin comprueba el texto como expresión regular antes de la búsqueda: una
+  consulta con un paréntesis sin cerrar se rechaza como "Invalid search query".
+- Dolphin muestra los errores de la consulta, como una expresión `HAVING`
+  incorrecta.
 
 ---
 
@@ -120,7 +170,7 @@ La lista completa de propiedades está en el capítulo 7.
 - `==`: Igualdad estricta (distingue mayúsculas), disponible solo con las opciones `having`. En la consulta de **Baloo** es lo mismo que `=`.
 - `!=`: Distinto, disponible solo con las opciones `having`.
 - `>` / `<`/ `>=`/ `<=`: Mayor que, menor que, mayor o igual que, menor o igual que (para valores numéricos y fechas). Con una fecha, **Baloo** compara con el comienzo de ese día: `modified>2025-06-10` también encuentra los archivos de ese día y `modified<=2025-06-10` los deja fuera. Usa `>=` y `<`: `modified>=2025-06-10 modified<2025-06-11` es ese día.
-- `:`: Contiene o empieza por (no distingue mayúsculas).
+- `:`: Contiene o empieza por (no distingue mayúsculas). En la consulta de **Baloo** busca palabras, no un texto dentro del valor (ver [No se encuentra una frase en una propiedad con varios valores](#no-se-encuentra-una-frase-en-una-propiedad-con-varios-valores)).
 - `!:`: No contiene, disponible solo con las opciones `having`.
 
 **Ejemplos:**
@@ -711,6 +761,44 @@ texto, así que `HAVING 'usercomment=perfect usercomment=face'` funciona, pero
 ni `usercomment:perfect_face` ni `'usercomment:"perfect face"'` encuentran nada
 allí. Busca una frase de un comentario en la consulta, antes de `HAVING`.
 
+### No se encuentra una frase en una propiedad con varios valores
+
+Un archivo puede tener varios valores en una propiedad: los autores de un libro
+escrito por dos personas, o los artistas de un dúo. Desde la versión 6.32,
+**Baloo** no encuentra una frase en esa propiedad, ni con `:` ni con `=`, ni entre comillas ni con `_`. No
+encuentra el archivo por ninguno de sus valores, aunque sí cada una de sus
+palabras: una canción de `"Joliet" Jake Blues` y `Ray Charles` no la encuentra
+ni `artist:"Joliet Jake Blues"` ni `artist:"Ray Charles"`. Así, buscar un autor
+o un artista por su nombre completo puede dejar fuera archivos solo porque el
+campo tiene más nombres. Las etiquetas y el texto de los archivos no tienen
+este problema.
+
+Con varias palabras, `:` y `=` son la misma búsqueda en **Baloo**: las palabras
+juntas y en ese orden. **Baloo** guarda las palabras de un valor, no su texto
+(ver [Buscar una etiqueta encuentra también las etiquetas más largas que la
+contienen](#buscar-una-etiqueta-encuentra-también-las-etiquetas-más-largas-que-la-contienen)),
+así que `:` no busca un texto dentro del valor. Solo se diferencia de `=` con
+una sola palabra, que también encuentra al principio de palabras más largas
+(ver [Las palabras parciales necesitan tres
+caracteres](#las-palabras-parciales-necesitan-tres-caracteres)).
+
+**Bagheera** busca también como frases los nombres de personas que conoce,
+los que muestra Bagheera Manager, con cada forma en que aparecen en los
+archivos, así que tiene el mismo límite. Un **Baloo** con esto corregido
+encuentra con `artist:"Lionel Richie"` las canciones que Lionel Richie
+comparte con otros artistas. Mientras tanto, busca cada palabra en la
+propiedad y añade `HAVING` para quedarte solo con los archivos en los que uno
+de los valores es ese nombre, porque las palabras pueden venir de nombres
+distintos (`artist:Lionel artist:Richie` encuentra también «Richie Lionel»):
+
+```bash
+# Cada palabra en los artistas: encuentra también las canciones con más artistas.
+bagheerasearch artist:Lionel artist:Richie
+
+# Solo los archivos con el artista Lionel Richie, solo o con otros.
+bagheerasearch 'artist:Lionel artist:Richie HAVING artist="Lionel Richie"'
+```
+
 ### Comillas
 
 Escribe la consulta de forma que la shell pase la expresión de `HAVING` sin sus
@@ -736,6 +824,7 @@ la expresión sin comillas exteriores: `NOT tags=Trabajo`.
 | --- | --- | --- |
 | Dejar fuera una etiqueta | No es posible (`NOT` se busca como palabra) | `HAVING tags!=Trabajo`, `HAVING NOT tags=Trabajo` o `AND NOT SUBQUERY tags:Trabajo` |
 | Una frase | `"a b"` o `a_b` (`'a b'` busca las palabras en cualquier sitio) | `"a b"`, `'a b'` o `a_b` |
+| Un nombre entre varios valores de una propiedad | Cada palabra: `artist:Lionel artist:Richie` (la frase no encuentra el archivo) | Lo mismo que **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Distinto, no contiene | No es posible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` antes que `OR` | De izquierda a derecha: escribe paréntesis | `HAVING` da precedencia a `AND` |
 | Una etiqueta exacta | Encuentra también etiquetas más largas | `HAVING 'tags="Person/Julia"'` |

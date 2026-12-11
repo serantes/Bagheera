@@ -1,0 +1,26 @@
+[Desktop Entry]
+Categories=Qt;KDE;Utility;
+Comment[en_US]=Manage the people, groups, albums and tags of your files
+Comment=Manage the people, groups, albums and tags of your files
+Comment[es_ES]=Gestiona las personas, grupos, álbumes y etiquetas de tus archivos
+Comment[gl_ES]=Xestiona as persoas, grupos, álbums e etiquetas dos teus ficheiros
+Exec=bagheeramanager
+GenericName[en_US]=Names Manager
+GenericName=Names Manager
+GenericName[es_ES]=Gestor de nombres
+GenericName[gl_ES]=Xestor de nomes
+Icon=bagheeramanager
+MimeType=
+Name[en_US]=Bagheera Manager
+Name=Bagheera Manager
+Name[es_ES]=Gestor Bagheera
+Name[gl_ES]=Xestor Bagheera
+NoDisplay=false
+Path=
+StartupNotify=true
+StartupWMClass=bagheeramanager
+Terminal=false
+TerminalOptions=
+Type=Application
+X-KDE-SubstituteUID=false
+X-KDE-Username=

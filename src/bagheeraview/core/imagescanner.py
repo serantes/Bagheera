@@ -57,7 +57,7 @@ from .constants import (
 from .i18n import i18nc
 
 from .imageviewer import ImageViewer
-from .aliasui import stored_alias_index
+from bagheerainfo.gui.aliasui import stored_alias_index
 from .metadatamanager import load_common_metadata
 from .utils import (
     call_abandonable, check_paths, linger, start_abandonable, stop_thread,

@@ -6,7 +6,8 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import md_editor, wikipedia_summary
-from bagheeraview.core.i18n import i18nc
+# The editor and the Wikipedia selector translate with the bagheerainfo domain.
+from bagheerainfo.gui.i18n import i18nc
 
 
 @pytest.fixture

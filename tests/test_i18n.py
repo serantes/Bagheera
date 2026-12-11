@@ -11,7 +11,8 @@ from bagheeraview.core.i18n import i18n as i18n_text, i18nc, i18ncp, i18np
 
 REPO = Path(__file__).resolve().parent.parent
 LANGUAGES = ("es", "gl")
-DOMAINS = ("bagheeraview", "bagheeragui", "bagheerasearch", "bagheeratags")
+DOMAINS = ("bagheeraview", "bagheeragui", "bagheerasearch", "bagheeratags",
+           "bagheerainfo", "bagheeramanager")
 XGETTEXT_KEYWORDS = ["-ki18n:1", "-ki18nc:1c,2", "-ki18np:1,2", "-ki18ncp:1c,2,3",
                      "-kkli18n:1", "-kkli18nc:1c,2", "-kkli18np:1,2", "-kkli18ncp:1c,2,3"]
 

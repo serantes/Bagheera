@@ -106,7 +106,7 @@ def test_cli_passes_clauses_to_searcher(
     calls = []
 
     class FakeSearcher:
-        def __init__(self, alias_index=None):
+        def __init__(self, alias_index=None, **_kwargs):
             self.alias_index = alias_index
 
         def search(self, query, main_options, other_options):
@@ -584,8 +584,8 @@ def test_cli_reports_having_syntax_errors(monkeypatch, capsys):
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code == 1
-    out = capsys.readouterr().out
-    assert "HAVING" in out and "/a" not in out
+    captured = capsys.readouterr()
+    assert "HAVING" in captured.err and captured.out == ""
 
 
 def test_combined_having_is_compiled_once(monkeypatch, indexed_files_are_regular):
@@ -661,3 +661,79 @@ def test_invalid_raw_wrapper_results(raw):
         return ctypes.addressof(buffer)
     with pytest.raises(RuntimeError, match="Baloo wrapper"):
         BagheeraSearcher._execute_raw_query(raw_query, b"{}")
+
+
+def fake_searcher_module(results=(), error=None):
+    """A search_lib whose searcher yields these paths or raises this error."""
+    class FakeSearcher:
+        def __init__(self, **_kwargs):
+            pass
+
+        def search(self, query, main_options, other_options):
+            if error:
+                raise error
+            return iter({"path": path, "id": 1} for path in results)
+
+    module = ModuleType("bagheerasearch.core.search_lib")
+    module.BagheeraSearcher = FakeSearcher
+    return module
+
+
+@pytest.mark.parametrize(("option", "end"), [(None, "\n"), ("--null", "\0"), ("-0", "\0")])
+def test_null_option_ends_each_result_with_a_null(option, end, monkeypatch, capsys):
+    paths = ["/a/one.jpg", "/a/two words.jpg"]
+    monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib",
+                        fake_searcher_module(paths))
+    monkeypatch.setattr(sys, "argv", ["bagheerasearch", *([option] if option else []), "query"])
+    main()
+
+    captured = capsys.readouterr()
+    assert captured.out == "".join(path + end for path in paths)
+    assert captured.err == ""
+
+
+def test_search_errors_go_to_stderr(monkeypatch, capsys):
+    # Programs that read the results (the Dolphin search) take every line
+    # of the output for a path: the error must not be one of them.
+    monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib",
+                        fake_searcher_module(error=RuntimeError("broken index")))
+    monkeypatch.setattr(sys, "argv", ["bagheerasearch", "--null", "query"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 1
+    assert captured.out == ""
+    assert "broken index" in captured.err
+
+
+@pytest.mark.parametrize(("folder", "expected"), [
+    # The root folder is no filter: Baloo found nothing in it (the
+    # Dolphin search "Everywhere").
+    ("/", None),
+    ("//", None),
+    ("/home/../", None),
+    ("/a/b/../c/", "/a/c"),
+    ("~/Music", "{home}/Music"),
+    (".", "{cwd}"),
+    ("Music/", "{cwd}/Music"),
+])
+def test_search_folder_is_absolute_and_root_is_no_filter(
+        folder, expected, tmp_path, monkeypatch):
+    import os
+    monkeypatch.chdir(tmp_path)
+    sent = []
+
+    def execute_query(self, options):
+        sent.append(options)
+        return [{"id": "1", "path": "/a"}]
+
+    searcher = _fake_searcher(monkeypatch, execute_query)
+    found = list(searcher.search("x", {"directory": folder}, {"having": None}))
+
+    assert [item["path"] for item in found] == ["/a"]
+    if expected is None:
+        assert "directory" not in sent[0]
+    else:
+        assert sent[0]["directory"] == expected.format(
+            home=os.path.expanduser("~"), cwd=str(tmp_path))

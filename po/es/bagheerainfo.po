@@ -1,0 +1,478 @@
+# Spanish translation of bagheerainfo.
+# Copyright (C) 2026 Ignacio Serantes
+# This file is distributed under the same license as the Bagheera package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: bagheerainfo\n"
+"Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
+"POT-Creation-Date: 2026-12-10 18:04+0100\n"
+"PO-Revision-Date: 2026-12-10 12:00+0100\n"
+"Last-Translator: Ignacio Serantes\n"
+"Language-Team: Spanish\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+
+#: src/bagheerainfo/gui/aliasui.py:69
+msgctxt "@info:tooltip"
+msgid "Aliases: %1"
+msgstr "Alias: %1"
+
+#: src/bagheerainfo/gui/aliasui.py:72
+msgctxt "@info:tooltip"
+msgid "Real name: %1"
+msgstr "Nombre real: %1"
+
+#: src/bagheerainfo/gui/aliasui.py:164
+msgctxt "@info"
+msgid "An alias cannot contain \"/\", \",\" or \";\"."
+msgstr "Un alias no puede contener \"/\", \",\" ni \";\"."
+
+#: src/bagheerainfo/gui/card.py:59 src/bagheerainfo/gui/card.py:736
+msgctxt "@title:window"
+msgid "Find"
+msgstr "Buscar"
+
+#: src/bagheerainfo/gui/card.py:63
+msgctxt "@label"
+msgid "Select a tag with information"
+msgstr "Selecciona un tag con información"
+
+#: src/bagheerainfo/gui/card.py:65
+msgctxt "@info:placeholder"
+msgid "Filter tags..."
+msgstr "Filtrar tags..."
+
+#: src/bagheerainfo/gui/card.py:76
+msgctxt "@label"
+msgid "Select"
+msgstr "Seleccionar"
+
+#: src/bagheerainfo/gui/card.py:79 src/bagheerainfo/gui/card.py:138
+#: src/bagheerainfo/gui/card.py:744 src/bagheerainfo/gui/card.py:819
+#: src/bagheerainfo/gui/md_editor.py:894
+msgctxt "@label"
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/bagheerainfo/gui/card.py:122 src/bagheerainfo/gui/card.py:662
+msgctxt "@title:window"
+msgid "Save as template"
+msgstr "Guardar como plantilla"
+
+#: src/bagheerainfo/gui/card.py:124
+msgctxt "@label"
+msgid "Template name:"
+msgstr "Nombre de la plantilla:"
+
+#: src/bagheerainfo/gui/card.py:135 src/bagheerainfo/gui/card.py:739
+#: src/bagheerainfo/gui/card.py:813
+msgctxt "@label"
+msgid "Save"
+msgstr "Guardar"
+
+#: src/bagheerainfo/gui/card.py:172
+msgctxt "@title:window"
+msgid "Tag Information - %1"
+msgstr "Información de la etiqueta - %1"
+
+#: src/bagheerainfo/gui/card.py:192
+msgctxt "@info"
+msgid ""
+"An alias cannot contain \"/\" or \",\": separate the aliases with semicolons."
+msgstr ""
+"Un alias no puede contener \"/\" ni \",\": separa los alias con punto y coma."
+
+#: src/bagheerainfo/gui/card.py:221
+msgctxt "@info"
+msgid "Delete information associated with '%1'?"
+msgstr "¿Borrar la información asociada a '%1'?"
+
+#: src/bagheerainfo/gui/card.py:271
+msgctxt "@title:window"
+msgid "Information - %1"
+msgstr "Información - %1"
+
+#: src/bagheerainfo/gui/card.py:290
+msgctxt "@info"
+msgid "The aliases could not be saved."
+msgstr "No se pudieron guardar los alias."
+
+#: src/bagheerainfo/gui/card.py:318
+msgctxt "@info"
+msgid "Delete the information of '%1'?"
+msgstr "¿Borrar la información de «%1»?"
+
+#: src/bagheerainfo/gui/card.py:383
+msgctxt "@info:placeholder"
+msgid "Other names, separated by semicolons"
+msgstr "Otros nombres, separados por punto y coma"
+
+#: src/bagheerainfo/gui/card.py:386
+msgctxt "@label"
+msgid "Aliases:"
+msgstr "Alias:"
+
+#: src/bagheerainfo/gui/card.py:387
+msgctxt "@label"
+msgid "Real name:"
+msgstr "Nombre real:"
+
+#: src/bagheerainfo/gui/card.py:426
+msgctxt "@action:inmenu"
+msgid "New"
+msgstr "Nuevo"
+
+#: src/bagheerainfo/gui/card.py:435
+msgctxt "@action:inmenu"
+msgid "Save"
+msgstr "Guardar"
+
+#: src/bagheerainfo/gui/card.py:444
+msgctxt "@action:inmenu"
+msgid "Save as template"
+msgstr "Guardar como plantilla"
+
+#: src/bagheerainfo/gui/card.py:449
+msgctxt "@action:inmenu"
+msgid "Delete"
+msgstr "Eliminar"
+
+#: src/bagheerainfo/gui/card.py:458
+msgctxt "@action:inmenu"
+msgid "Find"
+msgstr "Buscar"
+
+#: src/bagheerainfo/gui/card.py:466
+msgctxt "@action:inmenu"
+msgid "Edit"
+msgstr "Editar"
+
+#: src/bagheerainfo/gui/card.py:470
+msgctxt "@info:tooltip"
+msgid "Edit"
+msgstr "Editar"
+
+#: src/bagheerainfo/gui/card.py:479
+msgctxt "@action:inmenu"
+msgid "Web Search"
+msgstr "Buscar en la web"
+
+#: src/bagheerainfo/gui/card.py:518
+msgctxt "@action:inmenu"
+msgid "No templates available"
+msgstr "No hay plantillas disponibles"
+
+#: src/bagheerainfo/gui/card.py:522
+msgctxt "@action:inmenu"
+msgid "Delete template"
+msgstr "Borrar plantilla"
+
+#: src/bagheerainfo/gui/card.py:532
+msgctxt "@info:tooltip"
+msgid "New"
+msgstr "Nuevo"
+
+#: src/bagheerainfo/gui/card.py:533
+msgctxt "@info:tooltip"
+msgid "Save"
+msgstr "Guardar"
+
+#: src/bagheerainfo/gui/card.py:534
+msgctxt "@info:tooltip"
+msgid "Delete"
+msgstr "Borrar"
+
+#: src/bagheerainfo/gui/card.py:535
+msgctxt "@info:tooltip"
+msgid "Find"
+msgstr "Buscar"
+
+#: src/bagheerainfo/gui/card.py:536
+msgctxt "@info:tooltip"
+msgid "Web Search"
+msgstr "Buscar en la web"
+
+#: src/bagheerainfo/gui/card.py:557
+msgctxt "@title:menu"
+msgid "Search For"
+msgstr "Buscar por"
+
+#: src/bagheerainfo/gui/card.py:566
+msgctxt "@title:menu"
+msgid "Search Engine"
+msgstr "Buscador"
+
+#: src/bagheerainfo/gui/card.py:604
+msgctxt "@item:inlistbox real name"
+msgid "Not marked"
+msgstr "Sin marcar"
+
+#: src/bagheerainfo/gui/card.py:628
+msgctxt "@title:window"
+msgid "Aliases"
+msgstr "Alias"
+
+#: src/bagheerainfo/gui/card.py:663
+msgctxt "@info"
+msgid "Enter a template name."
+msgstr "Introduce un nombre para la plantilla."
+
+#: src/bagheerainfo/gui/card.py:668
+msgctxt "@label"
+msgid "Save as template"
+msgstr "Guardar como plantilla"
+
+#: src/bagheerainfo/gui/card.py:669
+msgctxt "@info"
+msgid "Overwrite the existing template '%1'?"
+msgstr "¿Sobrescribir la plantilla existente '%1'?"
+
+#: src/bagheerainfo/gui/card.py:680
+msgctxt "@label"
+msgid "Delete"
+msgstr "Borrar"
+
+#: src/bagheerainfo/gui/card.py:694
+msgctxt "@label"
+msgid "Delete template"
+msgstr "Borrar plantilla"
+
+#: src/bagheerainfo/gui/card.py:695
+msgctxt "@info"
+msgid "Delete template '%1'?"
+msgstr "¿Borrar la plantilla '%1'?"
+
+#: src/bagheerainfo/gui/card.py:717
+msgctxt "@label"
+msgid "Find"
+msgstr "Buscar"
+
+#: src/bagheerainfo/gui/card.py:718
+msgctxt "@info"
+msgid "Replace the information currently associated with '%1'?"
+msgstr "¿Sustituir la información asociada actualmente a '%1'?"
+
+#: src/bagheerainfo/gui/card.py:737
+msgctxt "@label"
+msgid "There are unsaved changes. Save them before changing the association?"
+msgstr "Hay cambios sin guardar. ¿Guardarlos antes de cambiar la asociación?"
+
+#: src/bagheerainfo/gui/card.py:742 src/bagheerainfo/gui/card.py:816
+msgctxt "@label"
+msgid "Discard"
+msgstr "Descartar"
+
+#: src/bagheerainfo/gui/card.py:770
+msgctxt "@info"
+msgid "Could not open the web browser."
+msgstr "No se pudo abrir el navegador web."
+
+#: src/bagheerainfo/gui/card.py:770 src/bagheerainfo/gui/card.py:787
+#: src/bagheerainfo/gui/md_editor.py:953
+msgctxt "@title:window"
+msgid "Error"
+msgstr "Error"
+
+#: src/bagheerainfo/gui/card.py:779
+msgctxt "@label"
+msgid "Yes"
+msgstr "Sí"
+
+#: src/bagheerainfo/gui/card.py:781
+msgctxt "@label"
+msgid "No"
+msgstr "No"
+
+#: src/bagheerainfo/gui/card.py:811
+msgctxt "@info"
+msgid "The tag information has unsaved changes. Save before closing?"
+msgstr ""
+"La información del tag tiene cambios sin guardar. ¿Guardarlos antes de "
+"cerrar?"
+
+#: src/bagheerainfo/gui/md_editor.py:532
+msgctxt "@title:window"
+msgid "Local File Detected"
+msgstr "Archivo local detectado"
+
+#: src/bagheerainfo/gui/md_editor.py:533
+msgctxt "@info"
+msgid ""
+"Accessing file path:\n"
+"%1"
+msgstr ""
+"Accediendo a la ruta del archivo:\n"
+"%1"
+
+#: src/bagheerainfo/gui/md_editor.py:640
+msgctxt "@info:status"
+msgid "Could not load Wikipedia image: %1"
+msgstr "No se pudo cargar la imagen de Wikipedia: %1"
+
+#: src/bagheerainfo/gui/md_editor.py:671
+msgctxt "@info:tooltip"
+msgid "Save the document (Ctrl+S)"
+msgstr "Guardar el documento (Ctrl+S)"
+
+#: src/bagheerainfo/gui/md_editor.py:682 src/bagheerainfo/gui/md_editor.py:861
+msgctxt "@info:tooltip"
+msgid "Switch to Edit Mode (plain text)"
+msgstr "Cambiar al modo de edición (texto sin formato)"
+
+#: src/bagheerainfo/gui/md_editor.py:696
+msgctxt "@info:tooltip"
+msgid "Search Wikipedia for the current tag"
+msgstr "Buscar en Wikipedia la etiqueta actual"
+
+#: src/bagheerainfo/gui/md_editor.py:855
+msgctxt "@info:tooltip"
+msgid "Switch to View Mode (rendered Markdown)"
+msgstr "Cambiar al modo de vista (Markdown representado)"
+
+#: src/bagheerainfo/gui/md_editor.py:857
+msgctxt "@info:status"
+msgid "Edit mode activated (Plain text)"
+msgstr "Modo de edición activado (texto sin formato)"
+
+#: src/bagheerainfo/gui/md_editor.py:863
+msgctxt "@info:status"
+msgid "View mode activated (Rendered Markdown)"
+msgstr "Modo de vista activado (Markdown representado)"
+
+#: src/bagheerainfo/gui/md_editor.py:886
+msgctxt "@info"
+msgid ""
+"The editor already contains text. What would you like to do with the "
+"Wikipedia content?"
+msgstr ""
+"El editor ya contiene texto. ¿Qué deseas hacer con el contenido de Wikipedia?"
+
+#: src/bagheerainfo/gui/md_editor.py:888
+msgctxt "@label"
+msgid "Overwrite"
+msgstr "Sobrescribir"
+
+#: src/bagheerainfo/gui/md_editor.py:891
+msgctxt "@label"
+msgid "Append"
+msgstr "Añadir"
+
+#: src/bagheerainfo/gui/md_editor.py:924
+msgctxt "@title:window"
+msgid "Template Error"
+msgstr "Error de plantilla"
+
+#: src/bagheerainfo/gui/md_editor.py:925
+msgctxt "@info"
+msgid ""
+"Could not read the template file:\n"
+"%1"
+msgstr ""
+"No se pudo leer el archivo de plantilla:\n"
+"%1"
+
+#: src/bagheerainfo/gui/md_editor.py:954
+msgctxt "@info"
+msgid ""
+"Could not read the file:\n"
+"%1"
+msgstr ""
+"No se pudo leer el archivo:\n"
+"%1"
+
+#: src/bagheerainfo/gui/md_editor.py:960
+msgctxt "@info:status"
+msgid "File loaded: %1"
+msgstr "Archivo cargado: %1"
+
+#: src/bagheerainfo/gui/md_editor.py:997
+msgctxt "@title:window"
+msgid "Save Error"
+msgstr "Error al guardar"
+
+#: src/bagheerainfo/gui/md_editor.py:998
+msgctxt "@info"
+msgid ""
+"Could not write to the file:\n"
+"%1"
+msgstr ""
+"No se pudo escribir en el archivo:\n"
+"%1"
+
+#: src/bagheerainfo/gui/md_editor.py:1005
+msgctxt "@info:status"
+msgid "Changes saved to: %1"
+msgstr "Cambios guardados en: %1"
+
+#: src/bagheerainfo/gui/md_editor.py:1162
+msgctxt "@title:window"
+msgid "Unsaved Changes"
+msgstr "Cambios sin guardar"
+
+#: src/bagheerainfo/gui/md_editor.py:1163
+msgctxt "@info"
+msgid ""
+"The document has unsaved changes.\n"
+"Do you want to save them before closing?"
+msgstr ""
+"El documento tiene cambios sin guardar.\n"
+"¿Quieres guardarlos antes de cerrar?"
+
+#: src/bagheerainfo/gui/md_editor.py:1193
+msgctxt "@title:window"
+msgid "Dual-Mode Markdown Editor (View / Edit)"
+msgstr "Editor de Markdown de doble modo (vista / edición)"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:479
+msgctxt "@title:window"
+msgid "Wikipedia Article Selector"
+msgstr "Selector de artículos de Wikipedia"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:508
+msgctxt "@info:placeholder"
+msgid "Enter search query..."
+msgstr "Introduce la búsqueda..."
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:515
+msgctxt "@info:placeholder"
+msgid "Languages (e.g., en,es,gl,ja,ko,zh)"
+msgstr "Idiomas (p. ej., en,es,gl,ja,ko,zh)"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:520
+msgctxt "@action:button"
+msgid "Search"
+msgstr "Buscar"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:533
+msgctxt "@title:column"
+msgid "Language"
+msgstr "Idioma"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:534
+msgctxt "@title:column"
+msgid "Title"
+msgstr "Título"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:555
+msgctxt "@action:button"
+msgid "Accept"
+msgstr "Aceptar"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:560
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:599
+msgctxt "@label"
+msgid "Searching…"
+msgstr "Buscando…"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:672
+msgctxt "@info:status"
+msgid "Error loading article summary: %1"
+msgstr "Error al cargar el resumen del artículo: %1"

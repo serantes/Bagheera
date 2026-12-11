@@ -5,6 +5,7 @@ Bagheera Search Tool - CLI Client
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -33,7 +34,7 @@ def load_config() -> dict:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError) as e:
-            print(i18nc("@info:shell", "Warning: Could not load config file: %1", e))
+            print(i18nc("@info:shell", "Warning: Could not load config file: %1", e), file=sys.stderr)
     return {}
 
 
@@ -44,7 +45,7 @@ def save_config(config: dict) -> None:
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(config, f, indent=4)
     except OSError as e:
-        print(i18nc("@info:shell", "Warning: Could not save config file: %1", e))
+        print(i18nc("@info:shell", "Warning: Could not save config file: %1", e), file=sys.stderr)
 
 
 def print_help_query() -> None:
@@ -184,6 +185,7 @@ def build_search_request(parser, args, unknown_args):
         "having": having,
         "id": getattr(args, "id", False),
         "konsole": getattr(args, "konsole", False),
+        "null": getattr(args, "null", False),
         "limit": args.limit if paginate_after_filter and args.limit is not None
         else 99999999999,
         "offset": args.offset if paginate_after_filter and args.offset is not None
@@ -213,12 +215,15 @@ def main() -> None:
     parser.add_argument("-k", "--konsole", action="store_true", help=i18nc("@info:shell", "show files using file:/ and quotes"))
     parser.add_argument("-l", "--limit", type=int, help=i18nc("@info:shell", "the maximum number of results"))
     parser.add_argument("-o", "--offset", type=int, help=i18nc("@info:shell", "offset from which to start the search"))
+    parser.add_argument("-0", "--null", action="store_true", help=i18nc(
+        "@info:shell", "end each result with a null character instead of a new line, "
+        "writing it as soon as it is found"))
     parser.add_argument("-n", "--subquery-indent", help=i18nc("@info:shell", "subquery results indent character"))
     parser.add_argument("-s", "--sort", help=i18nc("@info:shell", "sorting criteria <auto|none>"))
     parser.add_argument("-t", "--type", help=i18nc("@info:shell", "type of Baloo data to be searched"))
     parser.add_argument("-v", "--verbose", action="store_true", help=i18nc("@info:shell", "Verbose mode"))
     parser.add_argument("--no-aliases", action="store_true",
-                        help=i18nc("@info:shell", "search the tags as written, without their aliases"))
+                        help=i18nc("@info:shell", "search the tags and names as written, without their aliases"))
 
     parser.add_argument("--day", type=int, help=i18nc("@info:shell", "filter by the day of modification, --month is required"))
     parser.add_argument("--month", type=int, help=i18nc("@info:shell", "filter by the month of modification, --year is required"))
@@ -251,14 +256,30 @@ def main() -> None:
     # elif "last_sort_order" in user_config:
     #     args.sort = user_config["last_sort_order"]
 
-    # Tags are found by any of their names (see alias_tools).
+    # Tags and people are found by any of their names (see alias_tools and
+    # entity_tools). The names harvest is read only for a query with person
+    # terms.
     from ..tools.alias_tools import expand_tag_aliases, load_alias_index
-    alias_index = None if args.no_aliases else load_alias_index()
+    from ..tools.entity_tools import (
+        expand_entity_terms, load_entity_index, load_harvest_catalog,
+        mentions_entities)
+    start_time = time.time()
+    alias_index = entity_index = entity_catalog = None
+    if not args.no_aliases:
+        alias_index = load_alias_index()
+        entity_index = load_entity_index(alias_index=alias_index)
+        entity_catalog = functools.partial(load_harvest_catalog, entity_index)
 
     if other_options["verbose"]:
-        start_time = time.time()
         print(i18nc("@info:shell", "Query: '%1'", query_text))
-        expanded_query = expand_tag_aliases(query_text, alias_index)
+        expanded_query = query_text
+        if mentions_entities(query_text):
+            if callable(entity_catalog):
+                # Read once, for the searcher too.
+                entity_catalog = entity_catalog()
+            expanded_query = expand_entity_terms(
+                query_text, entity_index, entity_catalog)
+        expanded_query = expand_tag_aliases(expanded_query, alias_index)
         if expanded_query != query_text:
             print(i18nc("@info:shell", "Query with aliases: '%1'", expanded_query))
         print(i18nc("@info:shell", "Main Options: %1", main_options))
@@ -267,13 +288,19 @@ def main() -> None:
 
     try:
         from .search_lib import BagheeraSearcher
-        searcher = BagheeraSearcher(alias_index=alias_index)
+        searcher = BagheeraSearcher(
+            alias_index=alias_index, entity_index=entity_index,
+            entity_catalog=entity_catalog)
         files_count = 0
 
         # Pre-cache constant flags and formatting strings for the loop
         show_id = other_options["id"]
         use_konsole = other_options["konsole"]
         id_fmt = i18nc("@info:shell %1 is the Baloo document ID", " [ID: %1]")
+        # With --null the reader is another program (xargs -0, the Dolphin
+        # search): each result goes to it at once, even through a pipe.
+        end = "\0" if other_options["null"] else "\n"
+        flush = other_options["null"]
         write = sys.stdout.write
 
         # Consume the library generator
@@ -283,7 +310,9 @@ def main() -> None:
             if show_id:
                 output = f"{output}{id_fmt.replace('%1', str(item['id']))}"
 
-            write(f"{output}\n")
+            write(f"{output}{end}")
+            if flush:
+                sys.stdout.flush()
             files_count += 1
 
         if other_options["verbose"]:
@@ -294,11 +323,11 @@ def main() -> None:
                 print(i18nc("@info:shell", "Total: %1 files found in %2 seconds.", files_count, format(elapsed, ".2f")))
 
     except FileNotFoundError as e:
-        print(e)
+        print(e, file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         # Capture Ctrl+C inside main for an immediate and clean exit
-        print(i18nc("@info:shell", "\nSearch canceled at user request."))
+        print(i18nc("@info:shell", "\nSearch canceled at user request."), file=sys.stderr)
         sys.exit(0)
     except BrokenPipeError:
         # Silence errors when used with 'head' or 'less' and the pipe is closed
@@ -306,7 +335,7 @@ def main() -> None:
         os.dup2(devnull, sys.stdout.fileno())
         sys.exit(1)
     except Exception as e:
-        print(i18nc("@info:shell", "Error executing search: %1", e))
+        print(i18nc("@info:shell", "Error executing search: %1", e), file=sys.stderr)
         sys.exit(1)
 
 
@@ -315,11 +344,11 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         # Backup in case the interruption occurs outside the main block of main
-        print(i18nc("@info:shell", "\nSearch canceled at user request."))
+        print(i18nc("@info:shell", "\nSearch canceled at user request."), file=sys.stderr)
         try:
             sys.exit(0)
         except SystemExit:
             os._exit(0)
     except Exception as e:
-        print(i18nc("@info:shell", "Critical error: %1", e))
+        print(i18nc("@info:shell", "Critical error: %1", e), file=sys.stderr)
         sys.exit(1)

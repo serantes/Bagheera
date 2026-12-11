@@ -20,6 +20,10 @@ bagheerasearch "your query terms" [options]
 - `--type [type]`: Filters results by file type (e.g., `image`, `video`, `audio`).
 - `--id`: Displays document IDs.
 - `--konsole`: Displays files using the `file:/` protocol and quotes.
+- `--null` (`-0`): Ends each result with a null character instead of a new
+  line and writes it as soon as it is found, for programs that read the
+  results, such as `xargs -0` or the Dolphin search. Errors and warnings go
+  to the standard error output.
 - `--year [YYYY]`: Filters results by the year they were modified.
 - `--month [MM]`: Filters results by the month they were modified (requires `--year`).
 - `--day [DD]`: Filters results by the day they were modified (requires `--year` and `--month`).
@@ -49,6 +53,51 @@ deleting its history. Thumbnails are generated after the results are shown,
 only for the rows on screen; hiding icons skips them. Long result paths are
 shortened in the middle according to the column width; the full path remains
 available in the tooltip and is used for opening and exporting.
+
+### Dolphin search
+
+Dolphin searches the contents of the files with the script
+`kio-filenamesearch-grep` of kio-extras, in `/usr/share/kio_filenamesearch/`,
+which runs an external program such as ripgrep. With the following script in
+its place, Dolphin searches with Bagheera Search: the text of the search bar
+is a query of Bagheera Search, with `HAVING` and `SUBQUERY`, and the results
+are the indexed files of the folder and its subfolders.
+
+Save it as `~/.local/share/kio_filenamesearch/kio-filenamesearch-grep` and make
+it executable (`chmod +x`). That copy takes precedence over the one of the
+system, and the updates of kio-extras do not overwrite it. Delete it to get the
+Dolphin search back as it was.
+
+```sh
+#!/bin/sh
+# Dolphin search with Bagheera Search: the text searched is a query of
+# Bagheera Search over the indexed files of the folder and its subfolders.
+set -ef
+
+case $1 in
+    --check)
+        # Without bagheerasearch --null, Dolphin uses its own search.
+        bagheerasearch --help 2>/dev/null | grep -q -- '--null' || exit 127
+        ;;
+    --run)
+        exec bagheerasearch --null -d "$PWD" -- "$2"
+        ;;
+    *)
+        echo "Invalid argument: $1" >&2
+        exit 1
+        ;;
+esac
+```
+
+- Dolphin uses the script when it searches the contents of the files without
+  the file indexer.
+- Only the folders that Baloo indexes have results: in the others the search
+  finds nothing.
+- The script requires the `--null` option of `bagheerasearch`. Without it,
+  Dolphin uses its own search.
+- Dolphin checks the text as a regular expression before the search: a query
+  with a parenthesis that is not closed is rejected as "Invalid search query".
+- Dolphin shows the errors of the query, such as a wrong `HAVING` expression.
 
 ---
 
@@ -114,7 +163,7 @@ A full list of available properties is provided in Chapter 7.
 - `==`: Strict equality (case-sensitive), available only with `having` options. In the **Baloo** query it is the same as `=`.
 - `!=`: Not equal, available only with `having` options.
 - `>` / `<`/ `>=`/ `<=`: Greater than, less than, greater than or equal to, less than or equal to (for numeric values and dates). With a date, **Baloo** compares with the start of that day: `modified>2025-06-10` also finds the files of that day and `modified<=2025-06-10` leaves them out. Use `>=` and `<`: `modified>=2025-06-10 modified<2025-06-11` is that day.
-- `:`:  Contains or starts with (case-insensitive).
+- `:`:  Contains or starts with (case-insensitive). In the **Baloo** query it looks for words, not for a text inside the value (see [A phrase is not found in a property with several values](#a-phrase-is-not-found-in-a-property-with-several-values)).
 - `!:`: Does not contain, available only with `having` options.
 
 **Examples:**
@@ -689,6 +738,41 @@ by word: **Baloo** keeps its words, not the text, so
 `usercomment:perfect_face` nor `'usercomment:"perfect face"'` finds anything
 there. Look for a phrase of a comment in the query, before `HAVING`.
 
+### A phrase is not found in a property with several values
+
+A file can have several values in a property: the authors of a book written
+by two people, or the artists of a duet. Since version 6.32, **Baloo** does
+not find a phrase in such a property, with `:` or `=`, in quotes or with `_`. It misses the file for
+every one of its values, although it finds each of their words: a song by
+`"Joliet" Jake Blues` and `Ray Charles` is found by neither
+`artist:"Joliet Jake Blues"` nor `artist:"Ray Charles"`. So looking for an
+author or an artist by their whole name can miss files just because the field
+has more names. Tags and the text of the files are not affected.
+
+With several words, `:` and `=` are the same search in **Baloo**: the words
+together and in that order. **Baloo** keeps the words of a value, not its text
+(see [A tag search also finds the longer tags that contain
+it](#a-tag-search-also-finds-the-longer-tags-that-contain-it)), so `:` does not
+look for a text inside the value. It only differs from `=` with a single word,
+which it also finds at the start of longer words (see [Partial words need
+three characters](#partial-words-need-three-characters)).
+
+**Bagheera** looks for the names of people it knows, the ones Bagheera
+Manager lists, as phrases too, by every spelling found in the files, so it
+has the same limit. A **Baloo** with this fixed finds the songs that Lionel
+Richie shares with other artists with `artist:"Lionel Richie"`. Until then,
+look for each word in the property, and add `HAVING` to keep only the files
+where one of the values is that name, since the words may come from different
+names (`artist:Lionel artist:Richie` also finds "Richie Lionel"):
+
+```bash
+# Each word in the artists: also finds the songs with more artists.
+bagheerasearch artist:Lionel artist:Richie
+
+# Only the files with the artist Lionel Richie, alone or with others.
+bagheerasearch 'artist:Lionel artist:Richie HAVING artist="Lionel Richie"'
+```
+
 ### Quoting
 
 Write the query so that the shell passes the `HAVING` expression without its
@@ -714,6 +798,7 @@ keeps them, so write the expression there without outer quotes:
 | --- | --- | --- |
 | Leave out a tag | Not possible (`NOT` is looked for as a word) | `HAVING tags!=Work`, `HAVING NOT tags=Work` or `AND NOT SUBQUERY tags:Work` |
 | A phrase | `"a b"` or `a_b` (`'a b'` looks for the words anywhere) | `"a b"`, `'a b'` or `a_b` |
+| A name among several values of a property | Each word: `artist:Lionel artist:Richie` (the phrase misses the file) | The same as **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Not equal, does not contain | Not possible | `HAVING title!=x`, `HAVING title!:x` |
 | `AND` before `OR` | Left to right: write parentheses | `HAVING` gives `AND` precedence |
 | An exact tag | Also finds longer tags | `HAVING 'tags="Person/Julia"'` |

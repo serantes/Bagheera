@@ -10,7 +10,8 @@ and the tools of the suite use the same folders.
 The application constants are computed when they are imported, so the
 options must be read before the application is imported: this module only
 uses the standard library (and the Qt-free translation helpers), and
-bagheeraview.cli reads them here first.
+bagheeraview.cli reads them here first. The folders themselves are computed
+by bagheerainfo.core.paths, shared by every application of the suite.
 
 Functions:
     config_dir: Folder of the configuration file.
@@ -21,75 +22,17 @@ Functions:
 """
 import os
 
+from bagheerainfo.core.paths import (  # noqa: F401 - part of this module's API
+    CONFIG_DIR_ENV, DATA_DIR_ENV, ORGANIZATION_DIR, PROG_ID, _normalize,
+    config_dir, data_dir, default_config_dir, default_data_dir, models_dir)
+
 from .core.i18n import i18nc
-
-PROG_ID = "bagheeraview"
-ORGANIZATION_DIR = "iserantes"
-
-CONFIG_DIR_ENV = "BAGHEERA_CONFIG_DIR"
-DATA_DIR_ENV = "BAGHEERA_DATA_DIR"
 
 # Command line option of each environment variable.
 DIR_OPTIONS = {
     "--config-dir": CONFIG_DIR_ENV,
     "--data-dir": DATA_DIR_ENV,
 }
-
-_LEGACY_DATA_HOME = "~/.local/share"
-
-
-def _normalize(path):
-    return os.path.abspath(os.path.expanduser(path))
-
-
-def _xdg_home(variable, default):
-    """Return an XDG base folder; relative values are invalid and ignored."""
-    value = os.environ.get(variable, "")
-    return value if os.path.isabs(value) else os.path.expanduser(default)
-
-
-def _override(variable):
-    value = os.environ.get(variable, "").strip()
-    return _normalize(value) if value else None
-
-
-def default_config_dir():
-    """Return the configuration folder used when no other one is chosen."""
-    return os.path.join(_xdg_home("XDG_CONFIG_HOME", "~/.config"),
-                        ORGANIZATION_DIR, PROG_ID)
-
-
-def default_data_dir():
-    """Return the data folder used when no other one is chosen."""
-    xdg = os.path.join(_xdg_home("XDG_DATA_HOME", _LEGACY_DATA_HOME),
-                       ORGANIZATION_DIR, PROG_ID)
-    # Up to version 1.3.2 the data were kept in ~/.local/share whatever
-    # XDG_DATA_HOME said: keep using them until the XDG folder exists, so
-    # the caches are not built again and nothing seems lost.
-    legacy = os.path.join(os.path.expanduser(_LEGACY_DATA_HOME),
-                          ORGANIZATION_DIR, PROG_ID)
-    if xdg != legacy and not os.path.isdir(xdg) and os.path.isdir(legacy):
-        return legacy
-    return xdg
-
-
-def config_dir():
-    """Return the folder of the configuration file."""
-    return _override(CONFIG_DIR_ENV) or default_config_dir()
-
-
-def data_dir():
-    """Return the folder of the caches and the data of the application."""
-    return _override(DATA_DIR_ENV) or default_data_dir()
-
-
-def models_dir():
-    """Return the folder of the downloaded detection models.
-
-    The models do not depend on the images or the settings, so every data
-    folder shares those of the default one instead of downloading them again.
-    """
-    return default_data_dir()
 
 
 def _requires_folder(option):

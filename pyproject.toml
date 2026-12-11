@@ -63,6 +63,8 @@ zip-safe = false
 "bagheeragui" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 "bagheeraview" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 "bagheeratags" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
+"bagheerainfo" = ["locale/*/LC_MESSAGES/*.mo"]
+"bagheeramanager" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 
 # Components of the suite. All of them are installed by default; to install
 # only some, list them in BAGHEERA_COMPONENTS (the components they require
@@ -72,7 +74,15 @@ zip-safe = false
 #
 # Each component gives its packages (subpackages included), scripts,
 # dependencies and data files; setup.py joins those of the chosen ones.
+# Tag information, aliases and entities (people, groups, albums), shared by
+# the other components. Its gui package needs PySide6 and is only used by
+# the components that require it.
+[tool.bagheera.components.info]
+packages = ["bagheerainfo"]
+dependencies = ["lmdb"]
+
 [tool.bagheera.components.search]
+requires = ["info"]
 packages = ["bagheerasearch"]
 dependencies = ["lmdb", "pyparsing"]
 scripts = { bagheerasearch = "bagheerasearch.core.app:main" }
@@ -126,3 +136,15 @@ scripts = { bagheeratags = "bagheeratags.gui.main:main" }
 # Dolphin's context menu: Actions > Edit Tags with Bagheera.
 "share/kio/servicemenus" = ["data/servicemenus/bagheeratags.desktop"]
 "share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeratags.svg"]
+
+# Bagheera Manager uses the tag tree of the viewer (aliases, rename) and
+# opens the files of a name in Bagheera Search GUI.
+[tool.bagheera.components.manager]
+requires = ["view", "gui"]
+packages = ["bagheeramanager"]
+dependencies = ["PySide6"]
+scripts = { bagheeramanager = "bagheeramanager.gui.main:main" }
+
+[tool.bagheera.components.manager.data-files]
+"share/applications" = ["data/bagheeramanager.desktop"]
+"share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeramanager.svg"]

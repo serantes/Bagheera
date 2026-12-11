@@ -20,6 +20,9 @@ from stat import S_ISDIR
 from typing import Dict, Any, Iterator, Optional, Union
 
 from ...tools.alias_tools import expand_tag_aliases
+from ...tools.entity_tools import (
+    ROLE_BY_LOWER, add_entity_names, expand_entity_terms, mentions_entities)
+from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
     BalooTools, get_dates, get_mime_type, get_properties, get_xattr_terms)
 from ...tools.baloo_tools.baloo_tools import (
@@ -357,8 +360,13 @@ class EvaluateExpression:
             # of a property it does not know as its name.
             return _with_baloo_terms(
                 lambda data: literal(data.get(l_key)), terms)
-        # An unquoted value may name another property of the file.
+        # An unquoted value may name another property of the file, but not
+        # a virtual one: tags=Person is a tag, whatever the expression
+        # compares elsewhere (see add_entity_names).
         r_key = str(r_val).lower()
+        if r_key in ROLE_GROUPS:
+            return _with_baloo_terms(
+                lambda data: literal(data.get(l_key)), terms)
         # Comparators by the value of that property ('width>height' would
         # build one per file). By type too: 1 and 1.0 are the same key, but
         # not the same text.
@@ -574,8 +582,14 @@ def _having_filter(having):
     # Splitting the user comment words is most of the cost of reading the
     # xattr terms: done only when the expression may use them.
     needs['usercomment'] = 'usercomment' in words
-    # Only the properties and dates the expression names are read.
-    needs['properties'] = property_keys(words)
+    # Only the properties and dates the expression names are read; person
+    # and musician name every property they look in (see add_entity_names).
+    names = set(words)
+    for group, roles in ROLE_GROUPS.items():
+        if group in words:
+            names.update(role.lower() for role in roles)
+    needs['properties'] = property_keys(names)
+    needs['entities'] = not names.isdisjoint(ROLE_BY_LOWER)
     needs['changed'] = 'changed' in words
     needs['modified'] = 'modified' in words
     return predicate, needs
@@ -702,6 +716,18 @@ class _QueryResults(Sequence):
             yield {"path": path, "id": file_id}
 
 
+def search_folder(folder: str) -> Optional[str]:
+    """The folder of a search as Baloo finds it, or None for the root folder.
+
+    Baloo finds nothing in a folder written with ~ (quoted in a shell, or
+    typed in a graphical interface), relative or with '..', nor in the
+    root folder, which holds every file: it is no filter at all
+    (the Dolphin search "Everywhere").
+    """
+    path = os.path.abspath(os.path.expanduser(folder))
+    return path if path.strip("/") else None
+
+
 class BagheeraSearcher:
     """Class to handle Baloo searches and interact with the C wrapper.
 
@@ -709,21 +735,36 @@ class BagheeraSearcher:
     whose value is an alias also look for the tags with that alias (see
     expand_tag_aliases), and HAVING clauses see the aliases of the tags of
     each file (see with_alias_tags).
+
+    With an entity index, a person is found by any of their names: person
+    property terms also look for the other names of the entity, and HAVING
+    clauses see them as values of the property (see entity_tools). The
+    person and musician terms look in several properties at once.
     """
 
     def __init__(self, lib_path: Optional[Union[str, Path]] = None,
-                 alias_index=None) -> None:
+                 alias_index=None, entity_index=None,
+                 entity_catalog=None) -> None:
         """Load the Baloo wrapper.
 
         Args:
             lib_path: Path of the wrapper library; searched for when None.
             alias_index: The aliases (see alias_tools.AliasIndex and
                 load_alias_index), or None to search the tags as written.
+            entity_index: The stored entities (see
+                entity_tools.load_entity_catalog), or None to search the
+                names as written.
+            entity_catalog: The names harvest joined with the entities
+                (it makes the expanded terms shorter), or a function
+                returning it, called the first time a query has a person
+                term (reading the harvest takes a moment).
         """
         # Baloo document ids (hexadecimal texts, as Baloo writes them) of
         # the files already seen.
         self.ids_processed: set[str] = set()
         self.alias_index = alias_index
+        self.entity_index = entity_index
+        self.entity_catalog = entity_catalog
         # Tags of a file with the alias terms (see with_alias_tags), by tags.
         self._alias_tags = {}
         # Words of the aliases, normalized (see _narrowed_query).
@@ -918,6 +959,8 @@ class BagheeraSearcher:
         if needs.get('dates'):
             info.update(get_dates(file_id, needs.get('changed', True),
                                   needs.get('modified', True)))
+        if needs.get('entities'):
+            add_entity_names(info, self.entity_index)
         return info
 
     def search_subquery(
@@ -950,18 +993,40 @@ class BagheeraSearcher:
             if page.accept():
                 yield item
 
+    def _entity_catalog(self):
+        """Return the entity catalog, read the first time it is needed."""
+        catalog = self.entity_catalog
+        if callable(catalog):
+            try:
+                catalog = catalog()
+            except Exception:  # noqa: BLE001 - the names work without it
+                logger.warning("Could not read the names harvest",
+                               exc_info=True)
+                catalog = None
+            self.entity_catalog = catalog
+        return catalog
+
+    def expand_names(self, query_text: Optional[str]) -> Optional[str]:
+        """Return a query with its person and tags terms expanded (see
+        expand_entity_terms and expand_tag_aliases)."""
+        if mentions_entities(query_text):
+            query_text = expand_entity_terms(
+                query_text, self.entity_index, self._entity_catalog())
+        return expand_tag_aliases(query_text, self.alias_index)
+
     def parse_properties(self, query_text: str) -> str:
         """
         Parses the query text to identify and handle properties.
         Returns a modified query string suitable for Baloo.
 
         Every query sent to Baloo goes through here (main query, folders and
-        subqueries). Tags terms that name an alias also look for the tags
-        with that alias (see expand_tag_aliases), and quoted texts are
-        phrases whatever the quotes (see baloo_phrases).
+        subqueries). Person terms also look for the other names of their
+        entities (see expand_entity_terms), tags terms that name an alias
+        also look for the tags with that alias (see expand_tag_aliases), and
+        quoted texts are phrases whatever the quotes (see baloo_phrases).
         """
         check_baloo_query(query_text)
-        return baloo_phrases(expand_tag_aliases(query_text, self.alias_index))
+        return baloo_phrases(self.expand_names(query_text))
 
     def search_combined(
         self,
@@ -1085,11 +1150,14 @@ class BagheeraSearcher:
         """
         Main search generator. Yields file dictionaries.
         """
-        # A folder written with ~ (quoted in a shell, or typed in a
-        # graphical interface): Baloo does not expand it and found nothing.
         directory = main_options.get("directory")
-        if directory and directory.startswith("~"):
-            main_options = dict(main_options, directory=os.path.expanduser(directory))
+        if directory:
+            directory = search_folder(directory)
+            if directory:
+                main_options = dict(main_options, directory=directory)
+            else:
+                main_options = {key: value for key, value in main_options.items()
+                                if key != "directory"}
 
         # Every query Baloo will be sent, before searching: a NOT is an
         # error whatever the index holds.

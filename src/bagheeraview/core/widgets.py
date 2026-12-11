@@ -37,14 +37,15 @@ from PySide6.QtCore import (
     QModelIndex
 )
 
-from bagheerasearch.tools.alias_tools import (
-    AliasIndex, normalize_name, tag_name)
-from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
-
-from .aliasui import (
+from bagheerainfo.core.aliases import AliasIndex, normalize_name, tag_name
+from bagheerainfo.core.store import get_tag_information_store
+from bagheerainfo.gui.aliasui import (
     AliasDelegate, NormalizedFilterProxyModel, alias_brush,
     alias_display_names, alias_tooltip, ask_alias, is_real_name,
     stored_alias_index, style_alias_font)
+from bagheerainfo.gui.card import TagInformationEditor
+from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
+
 from .metadatamanager import XattrManager
 from .xmpmanager import XmpManager
 try:
@@ -61,8 +62,6 @@ from .constants import (
 )
 from .imagelibrary import visible_tag_filters
 from .i18n import i18nc, i18ncp
-from .tag_information import get_tag_information_store
-from .tag_information_editor import TagInformationEditor
 
 
 logger = logging.getLogger(__name__)
@@ -324,6 +323,12 @@ class TagTreeView(QTreeView):
     # quick tags: their menu entries are hidden, and the partial rename
     # acts on the selected files instead of the viewed ones.
     standalone = False
+    # Browsing the tags without files (Bagheera Manager): there is no
+    # partial rename either.
+    browse = False
+    # Function adding entries to the menu of a tag: called with the menu
+    # and the proxy index of the tag (see TagEditWidget, browse mode).
+    menu_extender = None
 
     def mousePressEvent(self, event):
         """Handles mouse press events to implement Ctrl+Click toggling.
@@ -401,10 +406,12 @@ class TagTreeView(QTreeView):
 
                 rename_all_action = menu.addAction(
                     QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Rename tag in all files"))
-                rename_viewed_action = menu.addAction(
-                    QIcon.fromTheme("edit-rename"),
-                    i18nc("@action:inmenu", "Rename tag in selected files only") if self.standalone
-                    else i18nc("@action:inmenu", "Rename tag in viewed files only"))
+                rename_viewed_action = None
+                if not self.browse:
+                    rename_viewed_action = menu.addAction(
+                        QIcon.fromTheme("edit-rename"),
+                        i18nc("@action:inmenu", "Rename tag in selected files only") if self.standalone
+                        else i18nc("@action:inmenu", "Rename tag in viewed files only"))
 
                 menu.addSeparator()
                 add_alias_action = menu.addAction(
@@ -423,6 +430,10 @@ class TagTreeView(QTreeView):
                 menu.addSeparator()
                 tag_info_action = menu.addAction(
                     QIcon.fromTheme("tag-edit"), i18nc("@action:inmenu", "Edit tag information"))
+                if self.menu_extender is not None:
+                    menu.addSeparator()
+                    # Its entries do their work through their own signals.
+                    self.menu_extender(menu, index)
 
                 action = menu.exec(event.globalPos())
                 if action is None:
@@ -853,16 +864,27 @@ class TagRenameDialog(QDialog):
 class TagEditWidget(QWidget):
     """A widget for editing tags associated with one or more files.
 
+    In browse mode (Bagheera Manager) there are no files: the tree has no
+    check boxes, no USED TAGS branch and no Apply button, and the tag
+    information is shown by the window (tag_activated) instead of a dialog.
+
     Signals:
         tags_updated(dict): The changes were saved; maps each edited file
             to its sorted list of tags.
         tags_renamed(): A tag was renamed, possibly in files that are not
             being edited.
+        current_tag_changed(str): The current tag of the tree changed (the
+            tag of an alias for an alias; empty for none).
+        tag_activated(str): The information of a tag was asked for, in
+            browse mode.
     """
     tags_updated = Signal(dict)
     tags_renamed = Signal()
+    current_tag_changed = Signal(str)
+    tag_activated = Signal(str)
 
-    def __init__(self, main_win=None, parent=None, standalone=False):
+    def __init__(self, main_win=None, parent=None, standalone=False,
+                 browse=False):
         """Initializes the tag editing widget and its UI components.
 
         Args:
@@ -870,9 +892,13 @@ class TagEditWidget(QWidget):
             parent (QWidget | None): The parent widget.
             standalone (bool): Used outside the viewer (Bagheera Tags): the
                 tree hides the actions that need the viewer.
+            browse (bool): Browse the tags without files (Bagheera
+                Manager); implies standalone.
         """
         super().__init__(parent)
         self.main_win = main_win
+        self.browse = browse
+        standalone = standalone or browse
         self.standalone = standalone
         self.file_paths = []  # Paths of the files being edited
         self.initial_states = {}
@@ -923,6 +949,7 @@ class TagEditWidget(QWidget):
 
         self.tree_view = TagTreeView()
         self.tree_view.standalone = standalone
+        self.tree_view.browse = browse
         self.tree_view.setModel(self.proxy_model)
         self.tree_view.setItemDelegate(AliasDelegate(self.tree_view))
         self.tree_view.setHeaderHidden(True)
@@ -935,6 +962,8 @@ class TagEditWidget(QWidget):
         # Apply button
         self.btn_apply = QPushButton(i18nc("@action:button", "Apply Changes"))
         layout.addWidget(self.btn_apply)
+        if browse:
+            self.btn_apply.hide()
 
         self.load_available_tags()
         self._migrate_legacy_tag_information()
@@ -962,6 +991,38 @@ class TagEditWidget(QWidget):
         self.tree_view.rename_alias_requested.connect(self.on_rename_alias_requested)
         self.tree_view.delete_alias_requested.connect(self.on_delete_alias_requested)
         self.tree_view.alias_as_tag_name_requested.connect(self.on_alias_as_tag_name_requested)
+        self.tree_view.selectionModel().currentChanged.connect(
+            self._on_current_changed)
+
+    @Slot(object, object)
+    def _on_current_changed(self, current, _previous):
+        tag = self._get_tag_path_from_proxy_index(current) \
+            if current.isValid() else ""
+        self.current_tag_changed.emit(tag or "")
+
+    def current_tag(self):
+        """Return the tag of the current item of the tree, or ""."""
+        index = self.tree_view.currentIndex()
+        if not index.isValid():
+            return ""
+        return self._get_tag_path_from_proxy_index(index) or ""
+
+    def select_tag(self, tag):
+        """Make a tag the current item of the tree (under ALL TAGS).
+
+        Returns:
+            bool: Whether the tag is in the tree.
+        """
+        node = next((node for node in self.item_mapping.get(tag, ()) if node),
+                    None)
+        if node is None:
+            return False
+        index = self.proxy_model.mapFromSource(node.index())
+        if not index.isValid():
+            return False
+        self.tree_view.setCurrentIndex(index)
+        self.tree_view.scrollTo(index)
+        return True
 
     def set_files_data(self, files_data, keep_pending=False):
         """Sets the files whose tags are to be edited.
@@ -1147,7 +1208,10 @@ class TagEditWidget(QWidget):
                 self.root_all.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
 
                 # self.source_model.insertRow(self.root_favs, 0)
-                self.source_model.appendRow(self.root_favs)
+                if not self.browse:
+                    # Without files no tag is used: the branch is kept out
+                    # of the tree.
+                    self.source_model.appendRow(self.root_favs)
                 self.source_model.appendRow(self.root_all)
 
                 tag_counts = {}
@@ -1265,7 +1329,9 @@ class TagEditWidget(QWidget):
                 # Create new node if it doesn't exist
                 node = QStandardItem(part)
                 node.setData(normalize_name(part), NORMALIZED_TEXT_ROLE)
-                node.setCheckable(True)  # All nodes are checkable, but only the final node's state is relevant.
+                # All nodes are checkable, but only the final node's state is
+                # relevant; none is in browse mode.
+                node.setCheckable(not self.browse)
                 if c_path == full_path:
                     # This is the final node in the path, make it checkable
                     node.setCheckState(Qt.Checked if checked else Qt.Unchecked)
@@ -1310,8 +1376,9 @@ class TagEditWidget(QWidget):
                 child.setData(normalize_name(alias), NORMALIZED_TEXT_ROLE)
                 child.setData(True if is_real_name(self.alias_index, tag, alias) else None,
                               REAL_NAME_ROLE)
-                child.setCheckable(True)
-                child.setCheckState(node.checkState())
+                child.setCheckable(not self.browse)
+                if not self.browse:
+                    child.setCheckState(node.checkState())
                 child.setFont(style_alias_font(child.font()))
                 child.setForeground(alias_brush())
                 child.setToolTip(alias_tooltip(self.alias_index, tag))
@@ -1333,6 +1400,10 @@ class TagEditWidget(QWidget):
                     child.setCheckState(state)
         finally:
             self._is_updating = was_updating
+
+    def refresh_aliases(self):
+        """Reload the aliases of every tag (changed by another window)."""
+        self._refresh_aliases()
 
     def _refresh_aliases(self, tags=None):
         """Reload the aliases and show them again under their tags.
@@ -1702,6 +1773,9 @@ class TagEditWidget(QWidget):
         tag = self._get_tag_path_from_proxy_index(proxy_index)
         if not tag:
             return
+        if self.browse:
+            self.tag_activated.emit(tag)
+            return
 
         dialog = TagInformationEditor(
             tag, self.tag_info_store, parent=self
@@ -1731,7 +1805,7 @@ class TagEditWidget(QWidget):
     def on_tag_info_double_clicked(self, proxy_index):
         """Opens the tag information editor when an existing file is available."""
         tag = self._get_tag_path_from_proxy_index(proxy_index)
-        if tag and self.tag_info_store.has_info(tag):
+        if tag and (self.browse or self.tag_info_store.has_info(tag)):
             self.on_tag_info_requested(proxy_index)
 
     def _get_tag_path_from_proxy_index(self, proxy_index):
