@@ -41,6 +41,7 @@ except ImportError:
 
 try:
     from bagheerasearch.tools.baloo_tools.baloo_tools import BalooTools
+    from .fileinfo import BalooInfoDialog
     HAVE_BALOO_TOOLS = True
 except ImportError:
     HAVE_BALOO_TOOLS = False
@@ -995,6 +996,12 @@ class BagheeraSearchWindow(QMainWindow):
         open_loc_action = menu.addAction(i18nc("@action:inmenu", "Open location"))
         open_loc_action.triggered.connect(lambda: self._open_location(path))
 
+        if HAVE_BALOO_TOOLS:
+            info_action = menu.addAction(
+                QIcon.fromTheme("documentinfo", QIcon.fromTheme("dialog-information")),
+                i18nc("@action:inmenu", "Baloo Information…"))
+            info_action.triggered.connect(lambda: self._show_baloo_info(path))
+
         menu.addSeparator()
 
         # Clipboard Submenu
@@ -1013,6 +1020,12 @@ class BagheeraSearchWindow(QMainWindow):
             lambda: cb.setText(QUrl.fromLocalFile(path).toString()))
 
         menu.exec(self.results_table.viewport().mapToGlobal(pos))
+
+    def _show_baloo_info(self, path):
+        """Show what the Baloo index knows about a file, as balooshow -x."""
+        dialog = BalooInfoDialog(path, self)
+        dialog.show()
+        return dialog
 
     def _open_location(self, path):
         """Open the location of the file or directory.

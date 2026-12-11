@@ -54,6 +54,12 @@ only for the rows on screen; hiding icons skips them. Long result paths are
 shortened in the middle according to the column width; the full path remains
 available in the tooltip and is used for opening and exporting.
 
+**Baloo Information…** in the context menu of a result shows what the Baloo
+index knows about the file, the same as `balooshow -x`: its document ID, device
+and inode, its dates and MIME type, the cached properties and the terms that are
+searched. Each value takes one line of the grid; select a row to read the whole
+value below it. Ctrl+C copies the selected rows and **Copy All** the whole grid.
+
 ### Dolphin search
 
 Dolphin searches the contents of the files with the script
