@@ -66,6 +66,24 @@ def test_the_scanner_reports_argument_errors(scanner):
     assert scanner.errors and "--month" in scanner.errors[0]
 
 
+def test_a_stopped_scanner_stops_its_search(scanner, monkeypatch):
+    """A search with SUBQUERY searches every folder before its first
+    result: the scanner stopped only after all of them."""
+    queries = []
+
+    def execute_query(self, options):
+        queries.append(options["query"])
+        if options.get("type") == "folder":
+            return [{"id": str(number), "path": f"/photos{number}"} for number in (1, 2, 3)]
+        scanner._is_running = False
+        return [{"id": "a" + options["directory"][-1], "path": options["directory"] + "/a.jpg"}]
+
+    monkeypatch.setattr(search_module.BagheeraSearcher, "_execute_query", execute_query)
+    ImageScanner._search(scanner, "main SUBQUERY a")
+    assert queries == ["main", "a"]
+    assert scanner.all_files == [] and scanner.errors == []
+
+
 def test_the_error_is_shown_on_screen(qapp):
     window = QWidget()
     try:

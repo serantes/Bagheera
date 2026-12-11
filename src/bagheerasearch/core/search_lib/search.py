@@ -17,7 +17,7 @@ from operator import eq, ge, gt, le, lt, ne
 from os import stat as stat_path
 from pathlib import Path
 from stat import S_ISDIR
-from typing import Dict, Any, Iterator, Optional, Union
+from typing import Any, Callable, Dict, Iterator, Optional, Union
 
 from ...tools.alias_tools import expand_tag_aliases
 from ...tools.entity_tools import (
@@ -629,6 +629,10 @@ def _is_listed_file(path: str) -> bool:
         return True
 
 
+class _SearchCancelled(Exception):
+    """The search was cancelled (see BagheeraSearcher.search_combined)."""
+
+
 class _Pagination:
     """Offset and limit applied to the files that pass the filters.
 
@@ -1065,9 +1069,11 @@ class BagheeraSearcher:
         options: Dict[str, Any],
         page: _Pagination,
         having_evaluator: Any,
-        having_sources: Dict[str, bool]
+        having_sources: Dict[str, bool],
+        cancelled: Optional[Callable[[], bool]] = None,
     ) -> Iterator[Dict[str, Any]]:
-        """Executes a subquery search yielded item by item."""
+        """Executes a subquery search yielded item by item (it stops when
+        cancelled returns True; see search)."""
         options["query"] = self._narrowed_query(query_text, having_evaluator)
         files = self._execute_query(options)
 
@@ -1075,7 +1081,7 @@ class BagheeraSearcher:
         processed = self.ids_processed
 
         for item in files:
-            if page.done():
+            if page.done() or (cancelled is not None and cancelled()):
                 break
 
             doc_id = item["id"]
@@ -1124,13 +1130,17 @@ class BagheeraSearcher:
         check_baloo_query(query_text)
         return baloo_phrases(self.expand_names(query_text))
 
-    def _found_in(self, files, having_filter) -> Iterator[Dict[str, Any]]:
+    def _found_in(self, files, having_filter, check) -> Iterator[Dict[str, Any]]:
         """Yield the results of a query that pass its HAVING filter (a
-        (predicate, needs) pair of _having_filter)."""
+        (predicate, needs) pair of _having_filter), calling check before
+        each evaluation."""
         predicate, needs = having_filter
         for item in files:
-            if predicate is None or predicate(
-                    self._get_item_info(item, int(item["id"], 16), needs)):
+            if predicate is None:
+                yield item
+                continue
+            check()
+            if predicate(self._get_item_info(item, int(item["id"], 16), needs)):
                 yield item
 
     def search_combined(
@@ -1150,10 +1160,38 @@ class BagheeraSearcher:
         the order in which the searches first found them when the sort
         option is "none"; offset and limit apply after that.
 
+        The results are known only once every subquery was searched: a
+        "cancelled" function in search_opts (see search) is called before
+        each query and each HAVING evaluation, and the search ends without
+        results once it returns True.
+
         Raises:
             ValueError: An operator is unknown or a HAVING expression has a
                 syntax error, whatever the index holds.
         """
+        try:
+            yield from self._search_combined(
+                query_text, main_options, search_opts)
+        except _SearchCancelled:
+            return
+
+    def _search_combined(
+        self,
+        query_text: str,
+        main_options: Dict[str, Any],
+        search_opts: Dict[str, Any],
+    ) -> Iterator[Dict[str, Any]]:
+        """See search_combined.
+
+        Raises:
+            _SearchCancelled: The "cancelled" function returned True.
+        """
+        cancelled = search_opts.get("cancelled")
+
+        def check():
+            if cancelled is not None and cancelled():
+                raise _SearchCancelled
+
         subqueries = search_opts["subqueries"]
         # The errors before the first query: they do not depend on what
         # the index holds.
@@ -1186,8 +1224,9 @@ class BagheeraSearcher:
         folder_options["type"] = "folder"
         folder_options["query"] = self._narrowed_query(
             self.parse_properties(parse_date(query_text)), folder_filter[0])
+        check()
         folders = list(self._found_in(
-            self._execute_query(folder_options), folder_filter))
+            self._execute_query(folder_options), folder_filter, check))
         if not folders:
             return
         # Baloo searches the subfolders of a folder too: the folders inside
@@ -1220,6 +1259,7 @@ class BagheeraSearcher:
                     filters[key[1]][0])
                 ids = searched[key] = []
                 for folder in search_folders:
+                    check()
                     query_options["directory"] = folder
                     for item in self._execute_query(query_options):
                         doc_id = item["id"]
@@ -1232,6 +1272,7 @@ class BagheeraSearcher:
             known = verdicts.get(having)
             if known is not None and doc_id in known:
                 return known[doc_id]
+            check()
             predicate, needs = filters[having]
             verdict = bool(predicate(self._get_item_info(
                 {"path": items[doc_id], "id": doc_id}, int(doc_id, 16),
@@ -1296,6 +1337,13 @@ class BagheeraSearcher:
     ) -> Iterator[Dict[str, Any]]:
         """
         Main search generator. Yields file dictionaries.
+
+        A graphical interface can stop a search with a function in
+        search_opts["cancelled"] that returns True once the user cancels
+        it: the search ends at the next query to Baloo or the next file
+        it reads, without more results. Between the results the caller
+        can stop reading them, but a search with HAVING or SUBQUERY may
+        read many files before the first one.
         """
         directory = main_options.get("directory")
         if directory:
@@ -1349,8 +1397,9 @@ class BagheeraSearcher:
         # them out of the Baloo query options.
         page = _Pagination(search_opts)
         processed = self.ids_processed
+        cancelled = search_opts.get("cancelled")
         for item in files:
-            if page.done():
+            if page.done() or (cancelled is not None and cancelled()):
                 break
 
             doc_id = item["id"]
@@ -1365,7 +1414,8 @@ class BagheeraSearcher:
                 options["directory"] = item["path"]
                 yield from self.search_subquery(
                     query_text, options, page,
-                    subquery_having_evaluator, subquery_having_sources)
+                    subquery_having_evaluator, subquery_having_sources,
+                    cancelled)
             elif page.accept():
                 yield item
 

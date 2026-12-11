@@ -222,8 +222,11 @@ class SearchWorker(QThread):
                 entity_catalog=functools.partial(
                     load_harvest_catalog, entity_index))
             results = []
-            for result in searcher.search(
-                    self.query, self.main_opts, self.other_opts):
+            # The search stops at its next query or file once cancelled: a
+            # search with HAVING or SUBQUERY reads many before the first
+            # result. A copy: the window keeps other_opts for the pages.
+            options = dict(self.other_opts, cancelled=lambda: self._cancelled)
+            for result in searcher.search(self.query, self.main_opts, options):
                 if self._cancelled:
                     return
                 results.append(result)
