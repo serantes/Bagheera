@@ -58,6 +58,13 @@ evita. Las rutas largas de los resultados se acortan por el centro según el
 ancho de la columna; la ruta completa sigue disponible en el globo informativo
 y es la que se usa al abrir y al exportar.
 
+**Información de Baloo…**, en el menú contextual de un resultado, muestra lo que
+el índice de Baloo sabe del archivo, lo mismo que `balooshow -x`: su ID de
+documento, dispositivo e inodo, sus fechas y tipo MIME, las propiedades guardadas
+y los términos por los que se busca. Cada valor ocupa una línea de la tabla;
+selecciona una fila para leer el valor completo debajo. Ctrl+C copia las filas
+seleccionadas y **Copiar todo**, la tabla entera.
+
 ### Búsqueda de Dolphin
 
 Dolphin busca en el contenido de los archivos con el script

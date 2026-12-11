@@ -57,6 +57,13 @@ longas dos resultados acúrtanse polo centro segundo o largo da columna; a ruta
 completa segue dispoñible na axuda emerxente e é a que se usa ao abrir e ao
 exportar.
 
+**Información de Baloo…**, no menú contextual dun resultado, amosa o que o
+índice de Baloo sabe do ficheiro, o mesmo que `balooshow -x`: o seu ID de
+documento, dispositivo e inodo, as súas datas e tipo MIME, as propiedades
+gardadas e os termos polos que se busca. Cada valor ocupa unha liña da táboa;
+selecciona unha fila para ler o valor completo debaixo. Ctrl+C copia as filas
+seleccionadas e **Copiar todo**, a táboa enteira.
+
 ### Busca de Dolphin
 
 Dolphin busca no contido dos ficheiros co script `kio-filenamesearch-grep` de
