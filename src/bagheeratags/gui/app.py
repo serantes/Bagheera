@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from bagheeraview.core.widgets import TagEditWidget
 from bagheeraview.paths import CONFIG_DIR_ENV, config_dir
 
+from .. import __version__
 from .filelist import (
     CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, read_tags)
 from .i18n import i18nc, i18ncp
@@ -177,7 +178,7 @@ class TagManagerWindow(QMainWindow):
         super().__init__()
         self.settings = settings if settings is not None else QSettings(
             settings_path(), QSettings.IniFormat)
-        self.setWindowTitle(PROG_NAME)
+        self.setWindowTitle(f"{PROG_NAME} v{__version__}")
 
         self.files_model = FileListModel(self)
         self.tag_widget = TagEditWidget(standalone=True)

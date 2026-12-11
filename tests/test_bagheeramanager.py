@@ -91,6 +91,11 @@ def _id(section, text):
                 if cells[0].startswith(text))
 
 
+def test_window_title_shows_the_version(manager):
+    from bagheeramanager import __version__
+    assert manager.windowTitle() == f"Bagheera Manager v{__version__}"
+
+
 def test_sections_show_the_names_of_the_harvest(manager):
     persons, authors, musicians, albums = manager.sections
     rows = _rows(persons)

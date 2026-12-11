@@ -273,6 +273,11 @@ def test_without_files(window):
     assert win.apply()
 
 
+def test_window_title_shows_the_version(window):
+    from bagheeratags import __version__
+    assert window([]).windowTitle() == f"Bagheera Tags v{__version__}"
+
+
 def test_partial_rename_uses_the_edited_files(window, files):
     win = window()
     win.files_model.set_checked([win.files_model.paths().index(files["A.jpg"])], False)
