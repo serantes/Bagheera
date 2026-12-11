@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        1.5.0
+Version:        2.0.0~beta1
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -165,7 +165,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{python3_sitearch}/bagheeratags*
 %{python3_sitearch}/bagheerainfo*
 %{python3_sitearch}/bagheeramanager*
-%{python3_sitearch}/bagheera_suite-%{version}*-info/
+%{python3_sitearch}/bagheera_suite-*-info/
 %dir %{_libdir}/bagheera
 %{vendordir}
 %{_datadir}/applications/bagheeraview.desktop

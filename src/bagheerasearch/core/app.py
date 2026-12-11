@@ -19,7 +19,7 @@ from .i18n import i18nc
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Search Tool"
 PROG_ID = "bagheerasearch"
-PROG_VERSION = "1.5.0"
+PROG_VERSION = "2.0.0-beta1"
 PROG_BY = "Ignacio Serantes"
 PROG_DATE = "2026-12-10"
 

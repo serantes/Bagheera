@@ -7,7 +7,7 @@ tags to people and keep an information card for each of them.
 """
 
 __appname__ = "BagheeraManager"
-__version__ = "1.5.0"
+__version__ = "2.0.0-beta1"
 __author__ = "Ignacio Serantes"
 __email__ = "kde@aynoa.net"
 __license__ = "GPLv3"
