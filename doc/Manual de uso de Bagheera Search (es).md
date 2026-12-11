@@ -455,10 +455,13 @@ resultados filtrados de esa subconsulta. Si la consulta principal no selecciona
 ninguna carpeta, el resultado está vacío. `AND` y `AND NOT` tienen precedencia
 sobre `OR EXCLUSIVE`, que tiene precedencia sobre `OR` y `OR NOT`. Los
 operadores con la misma precedencia se evalúan de izquierda a derecha. Cada
-búsqueda puede tener su propio `HAVING`. Los resultados conservan el orden en
-que aparecen por primera vez en las búsquedas; `--offset` y `--limit` se
-aplican después de las operaciones de conjuntos. La ordenación pedida con
-`--sort` se aplica a cada búsqueda por separado, no al resultado combinado.
+búsqueda puede tener su propio `HAVING`. Las carpetas que selecciona la
+consulta principal no son resultados, solo lo que contienen (una carpeta
+seleccionada dentro de otra sí lo es). Los resultados se ordenan por fecha de
+modificación, de la más reciente a la más antigua, como ordena Baloo una
+búsqueda; con `--sort none` conservan el orden en que las búsquedas los
+encuentran por primera vez. `--offset` y `--limit` se aplican después de las
+operaciones de conjuntos y de la ordenación.
 
 **Ejemplo:** Buscar documentos modificados la semana pasada dentro de carpetas que coinciden con "Proyecto".
 

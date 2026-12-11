@@ -24,7 +24,8 @@ from ...tools.entity_tools import (
     ROLE_BY_LOWER, add_entity_names, expand_entity_terms, mentions_entities)
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
-    BalooTools, get_dates, get_mime_type, get_properties, get_xattr_terms)
+    BalooTools, get_dates, get_mime_type, get_mtimes, get_properties,
+    get_xattr_terms)
 from ...tools.baloo_tools.baloo_tools import (
     PROPERTIES_ID_MAP, normalize_text, property_keys)
 from ..query_parser_lib import parse_date
@@ -516,21 +517,103 @@ def _outermost_folders(paths) -> list:
         The outermost folders, in their order, without repeating one.
     """
     paths = list(dict.fromkeys(paths))
-    selected = set(paths)
+    # Without the final "/" ("/" is ""): rpartition takes a third of the
+    # time of os.path.dirname with thousands of folders.
+    selected = {path.rstrip("/") for path in paths}
+    root = "" in selected
     result = []
     for path in paths:
-        parent = os.path.dirname(path.rstrip("/"))
-        while parent:
-            if parent in selected or parent + "/" in selected:
-                break
-            next_parent = os.path.dirname(parent)
-            if next_parent == parent:
-                parent = ""
-                break
-            parent = next_parent
+        name = path.rstrip("/")
+        if root and name:
+            continue
+        parent = name.rpartition("/")[0]
+        while parent and parent not in selected:
+            parent = parent.rpartition("/")[0]
         if not parent:
             result.append(path)
     return result
+
+
+# The operators of the SUBQUERY clauses, as (join, negated): how the results
+# join those of the preceding subquery, and whether they are complemented.
+# The join of the first subquery is ignored (see _combine_results).
+_SUBQUERY_OPERATORS = {
+    "AND": ("AND", False),
+    "AND NOT": ("AND", True),
+    "NOT": ("AND", True),
+    "OR": ("OR", False),
+    "OR NOT": ("OR", True),
+    "OR EXCLUSIVE": ("XOR", False),
+}
+
+
+def _combine_results(terms, joins, universe) -> set:
+    """Combine the results of the subqueries as sets.
+
+    AND binds before XOR, and XOR before OR. A run of terms joined by AND
+    is the intersection of its terms that are not complemented minus the
+    union of those that are: "NOT SUBQUERY a AND SUBQUERY b" is b - a. The
+    universe is read only for a run with no term that is not complemented,
+    as in "a OR NOT SUBQUERY b".
+
+    Args:
+        terms: (complemented, results) of each subquery, in their order.
+        joins: "AND", "XOR" or "OR", between each term and the next one.
+        universe: Function returning every item of the selected folders.
+            Every set of terms must be inside it.
+
+    Returns:
+        A new set (the sets of the terms are not changed).
+    """
+    runs = [[terms[0]]]
+    run_joins = []
+    for join, term in zip(joins, terms[1:]):
+        if join == "AND":
+            runs[-1].append(term)
+        else:
+            runs.append([term])
+            run_joins.append(join)
+
+    values = []
+    for run in runs:
+        found = sorted((results for complemented, results in run
+                        if not complemented), key=len)
+        left_out = [results for complemented, results in run if complemented]
+        if found:
+            value = found[0].intersection(*found[1:])
+            value.difference_update(*left_out)
+        else:
+            value = universe().difference(*left_out)
+        values.append(value)
+
+    chains = [values[0]]
+    for join, value in zip(run_joins, values[1:]):
+        if join == "XOR":
+            chains[-1] ^= value
+        else:
+            chains.append(value)
+    result = chains[0]
+    for chain in chains[1:]:
+        result |= chain
+    return result
+
+
+def _is_listed_file(path: str) -> bool:
+    """Whether a result of a typed search is still there and is not a
+    directory: Baloo may index a directory as a file of that type.
+
+    A path that cannot be checked (no permission, a mount that fails) is
+    kept, as Baloo found it with that type: one such path used to stop the
+    whole search.
+    """
+    try:
+        return not S_ISDIR(stat_path(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        logger.debug("Indexed file no longer exists: %s", path)
+        return False
+    except OSError as error:
+        logger.debug("Could not check the indexed file %s: %s", path, error)
+        return True
 
 
 class _Pagination:
@@ -1028,118 +1111,133 @@ class BagheeraSearcher:
         check_baloo_query(query_text)
         return baloo_phrases(self.expand_names(query_text))
 
+    def _found_in(self, files, having_filter, left_out) -> Iterator[Dict[str, Any]]:
+        """Yield the results of a query that are not left out and pass its
+        HAVING filter (a (predicate, needs) pair of _having_filter)."""
+        predicate, needs = having_filter
+        for item in files:
+            doc_id = item["id"]
+            if doc_id in left_out:
+                continue
+            if predicate is None or predicate(
+                    self._get_item_info(item, int(doc_id, 16), needs)):
+                yield item
+
     def search_combined(
         self,
         query_text: str,
         main_options: Dict[str, Any],
         search_opts: Dict[str, Any],
     ) -> Iterator[Dict[str, Any]]:
-        """Combine subquery results from folders selected by the main query."""
-        options = dict(main_options)
-        options.pop("limit", None)
-        options.pop("offset", None)
-        items: Dict[str, Dict[str, Any]] = {}
+        """Combine the results of the subqueries inside the folders that the
+        main query selects.
 
-        def filter_results(files: list, having_filter) -> Iterator[Dict[str, Any]]:
-            predicate, needs = having_filter
-            for item in files:
-                file_id = int(item["id"], 16)
-                if not predicate or predicate(self._get_item_info(item, file_id, needs)):
-                    yield item
+        The main query, filtered by its HAVING, selects folders; each
+        subquery searches inside them, and their results are combined as
+        sets (see _combine_results). The selected folders are not results:
+        Baloo finds a folder inside itself. The results are sorted by
+        modification date, newest first, as Baloo sorts a search, or keep
+        the order in which the searches first found them when the sort
+        option is "none"; offset and limit apply after that.
 
-        folder_options = dict(options)
-        for date_filter in ("year", "month", "day"):
-            folder_options.pop(date_filter, None)
+        Raises:
+            ValueError: An operator is unknown or a HAVING expression has a
+                syntax error, whatever the index holds.
+        """
+        subqueries = search_opts["subqueries"]
+        # The errors before the first query: they do not depend on what
+        # the index holds.
+        operators = []
+        for operator, _query, _having in subqueries:
+            if operator not in _SUBQUERY_OPERATORS:
+                raise ValueError(f"Unknown subquery operator: {operator}")
+            operators.append(_SUBQUERY_OPERATORS[operator])
+        folder_filter = _having_filter(search_opts.get("having"))
+        filters = {None: (None, {})}
+        for _operator, _query, having in subqueries:
+            if (having or None) not in filters:
+                filters[having or None] = _having_filter(having)
+
+        offset = max(0, search_opts.get("offset") or 0)
+        limit = search_opts.get("limit")
+        if limit is not None and limit <= 0:
+            return
+
+        options = {key: value for key, value in main_options.items()
+                   if key not in ("limit", "offset")}
+        by_date = options.get("sort") != "none"
+        # The order is decided here: Baloo sorting each query is wasted.
+        options["sort"] = "none"
+        typed = bool(options.get("type")) and \
+            options["type"].lower() != "folder"
+
+        folder_options = {key: value for key, value in options.items()
+                          if key not in ("year", "month", "day")}
         folder_options["type"] = "folder"
-        folder_filter = _having_filter(search_opts["having"])
         folder_options["query"] = self._narrowed_query(
             self.parse_properties(parse_date(query_text)), folder_filter[0])
-        folders = list(filter_results(self._execute_query(folder_options),
-                                      folder_filter))
+        folders = list(self._found_in(
+            self._execute_query(folder_options), folder_filter, ()))
         if not folders:
             return
         # Baloo searches the subfolders of a folder too: the folders inside
         # another selected folder would only find its files again.
         search_folders = _outermost_folders(item["path"] for item in folders)
-        filters = [_having_filter(having)
-                   for _operator, _query, having in search_opts["subqueries"]]
+        outermost = set(search_folders)
+        # Baloo finds a folder inside itself (the folders inside another
+        # selected folder are inside it, and are results).
+        left_out = {item["id"] for item in folders if item["path"] in outermost}
 
-        def result_set(query: str, having_filter) -> set:
+        # Hexadecimal document id -> path of every item found, in the order
+        # the searches found them (a dict per item took seven times more).
+        items: Dict[str, str] = {}
+        searched: Dict[tuple, set] = {}
+
+        def result_set(query: str, having: Optional[str]) -> set:
+            key = (query or "", having or None)
+            found = searched.get(key)
+            if found is not None:
+                return found
+            having_filter = filters[key[1]]
             query_options = dict(options)
             query_options["query"] = self._narrowed_query(
-                self.parse_properties(parse_date(query)), having_filter[0])
-            result = set()
+                self.parse_properties(parse_date(key[0])), having_filter[0])
+            found = searched[key] = set()
             for folder in search_folders:
                 query_options["directory"] = folder
-                files = self._execute_query(query_options)
-                if options.get("type") and options["type"].lower() != "folder":
-                    filtered = []
-                    for item in files:
-                        try:
-                            if not S_ISDIR(stat_path(item["path"]).st_mode):
-                                filtered.append(item)
-                        except FileNotFoundError:
-                            logger.debug("Indexed file no longer exists: %s", item["path"])
-                    files = filtered
-                for item in filter_results(files, having_filter):
+                for item in self._found_in(self._execute_query(query_options),
+                                           having_filter, left_out):
                     doc_id = item["id"]
-                    items.setdefault(doc_id, item)
-                    result.add(doc_id)
-            return result
+                    items.setdefault(doc_id, item["path"])
+                    found.add(doc_id)
+            return found
 
-        results = []
-        operators = []
-        needs_universe = False
-        first_operator = None
-        for index, (operator, query, _having) in enumerate(search_opts["subqueries"]):
-            if operator not in ("AND", "AND NOT", "OR", "OR NOT", "OR EXCLUSIVE", "NOT"):
-                raise ValueError(f"Unknown subquery operator: {operator}")
-            if index == 0:
-                first_operator = operator
-            else:
-                if operator == "NOT":
-                    operator = "AND NOT"
-                operators.append(operator)
-            results.append(result_set(query, filters[index]))
-            needs_universe = needs_universe or operator == "OR NOT" or (
-                index == 0 and operator in ("NOT", "AND NOT"))
+        terms = [(complemented, result_set(query, having))
+                 for (_join, complemented), (_operator, query, having)
+                 in zip(operators, subqueries)]
+        joins = [join for join, _complemented in operators[1:]]
+        # An empty subquery without HAVING is the universe already.
+        combined = _combine_results(terms, joins,
+                                    lambda: result_set("", None))
 
-        universe = result_set("", (None, {})) if needs_universe else set()
-        if first_operator in ("NOT", "AND NOT", "OR NOT"):
-            results[0] = universe - results[0]
-        for i, operator in enumerate(operators):
-            if operator == "OR NOT":
-                results[i + 1] = universe - results[i + 1]
-                operators[i] = "OR"
-
-        for level in ("AND", "OR EXCLUSIVE", "OR"):
-            i = 0
-            while i < len(operators):
-                operator = operators[i]
-                if operator != level and not (level == "AND" and operator == "AND NOT"):
-                    i += 1
-                    continue
-                if operator == "AND NOT":
-                    combined = results[i] - results[i + 1]
-                elif level == "AND":
-                    combined = results[i] & results[i + 1]
-                elif level == "OR EXCLUSIVE":
-                    combined = results[i] ^ results[i + 1]
-                else:
-                    combined = results[i] | results[i + 1]
-                results[i:i + 2] = [combined]
-                operators.pop(i)
-
-        selected = (
-            (doc_id, item) for doc_id, item in items.items()
-            if doc_id in results[0] and doc_id not in self.ids_processed
-        )
-        offset = search_opts.get("offset") or 0
-        limit = search_opts.get("limit")
-        stop = None if limit is None else offset + max(0, limit)
-        for doc_id, item in itertools.islice(selected, offset, stop):
-            self.ids_processed.add(doc_id)
-            yield item
+        processed = self.ids_processed
+        selected = [doc_id for doc_id in items
+                    if doc_id in combined and doc_id not in processed]
+        if by_date:
+            times = dict(zip(selected, get_mtimes(
+                [int(doc_id, 16) for doc_id in selected])))
+            # The same time keeps the order of the searches (a stable sort).
+            selected.sort(key=times.__getitem__, reverse=True)
+        # A path is checked only when it would be shown: a stat of every
+        # item found took long on slow mounts. It is the same as checking
+        # every set, as an item in no set is never a result.
+        if typed:
+            selected = (doc_id for doc_id in selected
+                        if _is_listed_file(items[doc_id]))
+        stop = None if limit is None else offset + limit
+        for doc_id in itertools.islice(selected, offset, stop):
+            processed.add(doc_id)
+            yield {"path": items[doc_id], "id": doc_id}
 
     def search(
         self,

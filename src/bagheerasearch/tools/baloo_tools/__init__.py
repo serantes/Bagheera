@@ -19,6 +19,11 @@ def get_dates(file_id: int, changed: bool = True, modified: bool = True) -> dict
     return _get_tools().get_dates(file_id, changed, modified)
 
 
+def get_mtimes(file_ids: list) -> list:
+    """Simplified interface for the library."""
+    return _get_tools().get_mtimes(file_ids)
+
+
 def get_docterms(file_id: int) -> str:
     """Simplified interface for the library."""
     return _get_tools().get_docterms(file_id)

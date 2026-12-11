@@ -5,7 +5,9 @@ the reference model combines the result sets as the help documents it:
 
 - The main query selects folders; its HAVING filters those folders.
 - Each SUBQUERY searches inside the selected folders (and their
-  subfolders); its HAVING filters what it finds.
+  subfolders); its HAVING filters what it finds. The selected folders are
+  not results, though Baloo finds a folder inside itself; a selected
+  folder inside another one is.
 - The first SUBQUERY starts the result: its AND or OR is ignored, NOT
   (AND NOT, OR NOT) complements it.
 - AND intersects, AND NOT (or NOT) subtracts, OR unions, OR NOT unions with
@@ -13,8 +15,9 @@ the reference model combines the result sets as the help documents it:
 - The complement is relative to every file in the selected folders.
 - AND and AND NOT take precedence over OR EXCLUSIVE, which takes precedence
   over OR and OR NOT; operators of the same level go left to right.
-- Limit and offset apply after combining the results, and every file is
-  returned once.
+- The results are sorted by modification time, newest first, unless the
+  sort option is "none". Limit and offset apply after combining and
+  sorting the results, and every file is returned once.
 - Repeated HAVING clauses of a search are joined with AND, each one as a
   whole: "HAVING a OR b HAVING c" is "(a OR b) AND c".
 - Baloo has no NOT: a query sent to Baloo with NOT is an error.
@@ -83,7 +86,8 @@ class FakeIndex:
     """Folders and files with words and a rating, searched like Baloo.
 
     A query is a word (a file has a set of words), "" (every file), or a
-    word followed by the rating terms that HAVING sends to Baloo.
+    word followed by the rating terms that HAVING sends to Baloo. Without a
+    type, the folders are found too, and a folder is inside itself.
     """
 
     def __init__(self, rng):
@@ -136,10 +140,26 @@ class FakeIndex:
                     and rated(self.folder_rating[path])]
         # Without a folder (the root folder is none), every file.
         directory = options.get("directory", "").rstrip("/")
-        return [self.item(path) for path, info in self.files.items()
-                if path.startswith(directory + "/")
-                and (not word or word in info["words"])
-                and rated(info["rating"])]
+        found = []
+        if not options.get("type"):
+            found = [self.item(path) for path in self.folders
+                     if (path == directory or path.startswith(directory + "/"))
+                     and (not word or word in self.folder_words[path])
+                     and rated(self.folder_rating[path])]
+        return found + [self.item(path) for path, info in self.files.items()
+                        if path.startswith(directory + "/")
+                        and (not word or word in info["words"])
+                        and rated(info["rating"])]
+
+    def words(self, path):
+        if path in self.folder_words:
+            return self.folder_words[path]
+        return self.files[path]["words"]
+
+    def path_rating(self, path):
+        if path in self.folder_rating:
+            return self.folder_rating[path]
+        return self.files[path]["rating"]
 
 
 @pytest.fixture
@@ -177,8 +197,12 @@ def model_having(having, rating):
     }[having]
 
 
-def model_search(index, main_word, main_having, subqueries):
-    """The documented result of a combined search, as a set of paths."""
+def model_search(index, main_word, main_having, subqueries, typed=True):
+    """The documented result of a combined search, as a set of paths.
+
+    With typed, the subqueries look for files (a type other than folder);
+    without it, for the folders too.
+    """
     folders = [path for path in index.folders
                if main_word in index.folder_words[path]
                and model_having(main_having, index.folder_rating[path])]
@@ -187,13 +211,15 @@ def model_search(index, main_word, main_having, subqueries):
         return any(path.startswith(folder + "/") for folder in folders)
 
     universe = {path for path in index.files if inside(path)}
+    if not typed:
+        universe |= {path for path in index.folders if inside(path)}
     if not folders:
         return set()
 
     def result(query, having):
         return {path for path in universe
-                if (not query or query in index.files[path]["words"])
-                and model_having(having, index.files[path]["rating"])}
+                if (not query or query in index.words(path))
+                and model_having(having, index.path_rating(path))}
 
     # NOT complements the results of its own subquery ("A OR NOT B AND C"
     # is "A OR ((NOT B) AND C)"); the first AND or OR is ignored.
@@ -260,25 +286,46 @@ def query_text(main_word, main_having, subqueries):
     return text
 
 
+def modification_times(index, rng, monkeypatch):
+    """Give every file and folder a different modification time."""
+    ids = [int(index.item(path)["id"], 16) for path in [*index.folders, *index.files]]
+    times = dict(zip(ids, rng.sample(range(10 ** 6), len(ids))))
+    read = []
+    monkeypatch.setattr(search_module, "get_mtimes", lambda file_ids: [
+        read.append(file_id) or times[file_id] for file_id in file_ids])
+    return lambda path: times[int(index.item(path)["id"], 16)], read
+
+
 def test_random_combined_searches_follow_the_model(monkeypatch, files_are_regular):
     rng = random.Random(1206)
     for case in range(400):
         index = FakeIndex(rng)
         searcher = searcher_for(index, monkeypatch)
+        modified, read = modification_times(index, rng, monkeypatch)
+        typed = rng.random() < 0.7
+        main = {"type": "image"} if typed else {}
+        by_date = rng.random() < 0.7
+        if not by_date:
+            main["sort"] = "none"
         main_word, main_having, subqueries = random_search(rng)
         text = query_text(main_word, main_having, subqueries)
         query, having, parsed = parse_query_clauses(text)
         options = {"having": having, "subqueries": parsed, "type": None}
-        found = [item["path"] for item in searcher.search(query, {"type": "image"}, options)]
+        found = [item["path"] for item in searcher.search(query, main, options)]
 
         assert len(found) == len(set(found)), text
-        assert set(found) == model_search(index, main_word, main_having, subqueries), text
+        expected = model_search(index, main_word, main_having, subqueries, typed)
+        assert set(found) == expected, text
+        if by_date:
+            assert found == sorted(expected, key=modified, reverse=True), text
+        else:
+            assert not read, text
 
         # Limit and offset take a slice of the same results.
         offset, limit = rng.randint(0, 5), rng.randint(0, 6)
         searcher.reset_state()
         paged = [item["path"] for item in searcher.search(
-            query, {"type": "image"}, dict(options, offset=offset, limit=limit))]
+            query, main, dict(options, offset=offset, limit=limit))]
         assert paged == found[offset:offset + limit], text
 
 
@@ -310,6 +357,173 @@ def test_the_operator_of_the_first_subquery(monkeypatch, files_are_regular, oper
         assert found == model_search(index, "k", None, subqueries), text
 
 
+# --- The work of a combined search ----------------------------------------
+
+@pytest.mark.parametrize(("paths", "expected"), [
+    (["/a", "/a/b", "/ab", "/a b/c", "/a b"], ["/a", "/ab", "/a b"]),
+    (["/a/b/c", "/x/y", "/a"], ["/x/y", "/a"]),
+    (["/a/", "/a/b", "/c/d/", "/c/d/e/"], ["/a/", "/c/d/"]),
+    (["/a", "/b", "/a"], ["/a", "/b"]),
+    (["/a", "/", "/b/c"], ["/"]),
+    ([], []),
+])
+def test_the_outermost_folders_keep_their_order(paths, expected):
+    assert search_module._outermost_folders(paths) == expected
+
+
+def combined(searcher, text, main=None, **search_opts):
+    query, having, subqueries = parse_query_clauses(text)
+    options = {"having": having, "subqueries": subqueries, **search_opts}
+    return [item["path"] for item in searcher.search(
+        query, {"type": "image"} if main is None else main, options)]
+
+
+def item_queries(index):
+    """The queries of the subqueries (not the one selecting folders)."""
+    return [query for query in index.queries if query.get("type") != "folder"]
+
+
+@pytest.mark.parametrize(("text", "subqueries"), [
+    ("zzz SUBQUERY a HAVING rating>>3", None),
+    ("k SUBQUERY a HAVING rating>>3", None),
+    ("zzz HAVING rating>>3 SUBQUERY a", None),
+    ("zzz", [Subquery("AND", "a", None), Subquery("XOR", "b", None)]),
+    ("k", [Subquery("AND", "a", None), Subquery("XOR", "b", None)]),
+])
+def test_errors_come_before_any_query(monkeypatch, text, subqueries):
+    """A wrong HAVING or operator was an error only when the main query
+    found folders, and after searching them."""
+    index = FakeIndex(random.Random(3))
+    searcher = searcher_for(index, monkeypatch)
+    query, having, parsed = parse_query_clauses(text)
+    with pytest.raises(ValueError):
+        list(searcher.search(query, {"type": "image"},
+                             {"having": having, "subqueries": subqueries or parsed}))
+    assert index.queries == []
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_no_results_asked_is_no_query(monkeypatch, limit):
+    index = FakeIndex(random.Random(4))
+    searcher = searcher_for(index, monkeypatch)
+    assert combined(searcher, "k SUBQUERY a OR NOT SUBQUERY b", limit=limit) == []
+    assert index.queries == []
+
+
+def test_a_negative_offset_is_no_offset(monkeypatch, files_are_regular):
+    index = FakeIndex(random.Random(5))
+    searcher = searcher_for(index, monkeypatch)
+    every = combined(searcher, "k SUBQUERY")
+    assert every
+    searcher.reset_state()
+    assert combined(searcher, "k SUBQUERY", offset=-1, limit=3) == every[:3]
+
+
+def test_the_options_of_a_library_caller_need_no_having(monkeypatch, files_are_regular):
+    index = FakeIndex(random.Random(6))
+    searcher = searcher_for(index, monkeypatch)
+    found = [item["path"] for item in searcher.search(
+        "k", {"type": "image"}, {"subqueries": [Subquery("AND", "a", None)]})]
+    assert set(found) == model_search(index, "k", None, [("AND", "a", None)])
+
+
+@pytest.mark.parametrize(("text", "universe"), [
+    ("k NOT SUBQUERY a AND SUBQUERY b", False),
+    ("k SUBQUERY a AND NOT SUBQUERY b", False),
+    ("k SUBQUERY a OR NOT SUBQUERY b AND SUBQUERY c", False),
+    ("k NOT SUBQUERY a", True),
+    ("k SUBQUERY a OR NOT SUBQUERY b", True),
+    ("k NOT SUBQUERY a AND NOT SUBQUERY b", True),
+])
+def test_the_universe_is_read_only_when_needed(monkeypatch, files_are_regular, text, universe):
+    """A complement joined with AND to other results is a difference:
+    "NOT SUBQUERY a AND SUBQUERY b" is b - a, without reading every file."""
+    index = FakeIndex(random.Random(7))
+    searcher = searcher_for(index, monkeypatch)
+    _query, _having, parsed = parse_query_clauses(text)
+    found = combined(searcher, text)
+    assert set(found) == model_search(
+        index, "k", None, [(operator, query, having) for operator, query, having in parsed])
+    assert any(query["query"] == "" for query in item_queries(index)) == universe
+
+
+def test_each_subquery_is_searched_once(monkeypatch, files_are_regular):
+    """An empty subquery without HAVING is the universe already."""
+    index = FakeIndex(random.Random(8))
+    searcher = searcher_for(index, monkeypatch)
+    combined(searcher, "k SUBQUERY a OR SUBQUERY a AND NOT SUBQUERY OR NOT SUBQUERY b")
+    folders = {query["directory"] for query in item_queries(index)}
+    searched = [query["query"] for query in item_queries(index)]
+    assert sorted(searched) == sorted(["a", "", "b"] * len(folders))
+
+
+def test_baloo_does_not_sort_the_queries(monkeypatch, files_are_regular):
+    """The results are sorted once, at the end."""
+    index = FakeIndex(random.Random(9))
+    searcher = searcher_for(index, monkeypatch)
+    combined(searcher, "k SUBQUERY a OR NOT SUBQUERY b", main={"type": "image", "sort": "auto"})
+    assert index.queries and all(query["sort"] == "none" for query in index.queries)
+
+
+@pytest.mark.parametrize(("words", "results", "not_results"), [
+    # /f3 holds /f3/sub: /f3/sub is inside it.
+    ({"/f3": {"k"}, "/f3/sub": {"k"}}, {"/f3/sub"}, {"/f3"}),
+    ({"/f3/sub": {"k"}}, set(), {"/f3", "/f3/sub"}),
+    ({"/f3": {"k"}}, {"/f3/sub"}, {"/f3"}),
+])
+def test_the_selected_folders_are_not_results(monkeypatch, words, results, not_results):
+    """Baloo finds a folder inside itself: an empty subquery without a type
+    found the folders that the main query selected."""
+    index = FakeIndex(random.Random(10))
+    index.folder_words = {path: words.get(path, set()) for path in index.folders}
+    searcher = searcher_for(index, monkeypatch)
+    for text in ("k SUBQUERY", "k NOT SUBQUERY zzz", "k SUBQUERY zzz OR NOT SUBQUERY zzz"):
+        searcher.reset_state()
+        found = set(combined(searcher, text, main={}))
+        assert results <= found, text
+        assert not found & not_results, text
+        assert found == model_search(index, "k", None, [
+            (operator, query, having)
+            for operator, query, having in parse_query_clauses(text)[2]], typed=False)
+
+
+def test_only_the_results_shown_are_checked(monkeypatch):
+    """A stat of every file found took long on slow mounts."""
+    index = FakeIndex(random.Random(11))
+    searcher = searcher_for(index, monkeypatch)
+    file_stat = os.stat(__file__)
+    checked = []
+    monkeypatch.setattr(search_module, "stat_path",
+                        lambda path: checked.append(path) or file_stat)
+    found = combined(searcher, "k SUBQUERY OR NOT SUBQUERY a", offset=2, limit=3)
+    assert len(found) == 3
+    assert len(checked) == 5
+
+
+def test_a_path_that_cannot_be_checked_is_kept(monkeypatch, files_are_regular):
+    """A file without permission stopped the whole search; a file that is
+    gone and a directory are not results."""
+    index = FakeIndex(random.Random(12))
+    searcher = searcher_for(index, monkeypatch)
+    every = combined(searcher, "k SUBQUERY", main={"type": "image", "sort": "none"})
+    assert len(every) >= 4
+    file_stat = os.stat(__file__)
+    folder_stat = os.stat(os.path.dirname(__file__))
+    errors = {every[0]: PermissionError(13, "Permission denied"),
+              every[1]: OSError(116, "Stale file handle"),
+              every[2]: FileNotFoundError(2, "No such file or directory"),
+              every[3]: NotADirectoryError(20, "Not a directory")}
+
+    def stat(path):
+        if path in errors:
+            raise errors[path]
+        return folder_stat if path == every[-1] else file_stat
+    monkeypatch.setattr(search_module, "stat_path", stat)
+    searcher.reset_state()
+    found = combined(searcher, "k SUBQUERY", main={"type": "image", "sort": "none"})
+    assert found == every[:2] + every[4:-1]
+
+
 # --- A search without SUBQUERY --------------------------------------------
 
 def test_random_searches_with_having_and_pagination(monkeypatch):
@@ -326,7 +540,7 @@ def test_random_searches_with_having_and_pagination(monkeypatch):
         options = {"having": having_clause, "offset": rng.randint(0, 5),
                    "limit": rng.choice([None, 0, 1, 3, 100])}
         found = [item["path"] for item in searcher.search(
-            word, {"directory": "/"}, options)]
+            word, {"directory": "/", "type": "image"}, options)]
         stop = None if options["limit"] is None else options["offset"] + options["limit"]
         assert found == expected[options["offset"]:stop], (word, having, options)
 

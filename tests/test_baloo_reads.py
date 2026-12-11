@@ -102,6 +102,16 @@ def test_dates_are_read_only_when_asked(index):
     assert tools.get_dates(1, modified=False) == {"changed": both["changed"]}
 
 
+def test_the_modification_time_is_read_as_baloo_sorts_by_it(index):
+    _put(index, b"documenttimedb", 1,
+         (86400 * 400).to_bytes(4, "little") + (86400 * 10).to_bytes(4, "little"))
+    _put(index, b"documenttimedb", 2, b"short")
+    tools = BalooTools()
+    # Without a time, a file goes last, as Baloo sorts it.
+    assert tools.get_mtimes([3, 1, 2, 1]) == [0, 86400 * 400, 0, 86400 * 400]
+    assert tools.get_mtimes([]) == []
+
+
 def test_having_reads_the_properties_it_names():
     _predicate, needs = _having_filter("width>height OR album:'x'")
     assert dict(needs["properties"]) == {

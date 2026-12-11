@@ -453,10 +453,12 @@ filtrados desa subconsulta. Se a consulta principal non selecciona ningún
 cartafol, o resultado está baleiro. `AND` e `AND NOT` teñen precedencia sobre
 `OR EXCLUSIVE`, que ten precedencia sobre `OR` e `OR NOT`. Os operadores coa
 mesma precedencia avalíanse de esquerda a dereita. Cada busca pode ter o seu
-propio `HAVING`. Os resultados conservan a orde na que aparecen por primeira
-vez nas buscas; `--offset` e `--limit` aplícanse despois das operacións de
-conxuntos. A ordenación pedida con `--sort` aplícase a cada busca por separado,
-non ao resultado combinado.
+propio `HAVING`. Os cartafoles que selecciona a consulta principal non son
+resultados, só o que conteñen (un cartafol seleccionado dentro doutro si o é).
+Os resultados ordénanse por data de modificación, do máis recente ao máis
+antigo, como ordena Baloo unha busca; con `--sort none` conservan a orde na que
+as buscas os atopan por primeira vez. `--offset` e `--limit` aplícanse despois
+das operacións de conxuntos e da ordenación.
 
 **Exemplo:** Buscar documentos modificados a semana pasada dentro de cartafoles que coinciden con "Proxecto".
 
