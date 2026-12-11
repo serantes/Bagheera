@@ -310,7 +310,9 @@ def test_random_combined_searches_follow_the_model(monkeypatch, files_are_regula
         main_word, main_having, subqueries = random_search(rng)
         text = query_text(main_word, main_having, subqueries)
         query, having, parsed = parse_query_clauses(text)
-        options = {"having": having, "subqueries": parsed, "type": None}
+        # A search that is not cancelled finds the same files.
+        options = {"having": having, "subqueries": parsed, "type": None,
+                   "cancelled": lambda: False}
         found = [item["path"] for item in searcher.search(query, main, options)]
 
         assert len(found) == len(set(found)), text
@@ -638,6 +640,54 @@ def test_random_searches_with_having_and_pagination(monkeypatch):
             word, {"directory": "/", "type": "image"}, options)]
         stop = None if options["limit"] is None else options["offset"] + options["limit"]
         assert found == expected[options["offset"]:stop], (word, having, options)
+
+
+# --- Cancelling a search -------------------------------------------------
+
+def test_a_cancelled_combined_search_sends_no_more_queries(monkeypatch, files_are_regular):
+    """The results of SUBQUERY are known only after every query: a search
+    cancelled in the graphical interface went on until the end."""
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    found = combined(searcher, "k SUBQUERY a OR NOT SUBQUERY b",
+                     cancelled=lambda: len(index.queries) >= 2)
+    assert found == []
+    assert len(index.queries) == 2
+
+
+@pytest.mark.parametrize("text", [
+    f"k SUBQUERY a HAVING {KEEP} OR SUBQUERY b",
+    f"k HAVING {KEEP} SUBQUERY a",
+])
+def test_a_cancelled_combined_search_reads_no_more_files(monkeypatch, files_are_regular, text):
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    evaluated = evaluations(index, monkeypatch)
+    assert combined(searcher, text, cancelled=lambda: len(evaluated) >= 3) == []
+    assert len(evaluated) == 3
+
+
+def test_a_cancelled_search_without_subqueries_reads_no_more_files(monkeypatch):
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    evaluated = evaluations(index, monkeypatch)
+    query, having, _subqueries = parse_query_clauses(f"a HAVING {KEEP}")
+    list(searcher.search(query, {"type": "image"}, {
+        "having": having, "cancelled": lambda: len(evaluated) >= 3}))
+    assert len(evaluated) == 3
+
+
+def test_a_cancelled_legacy_subquery_search_stops(monkeypatch):
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    options = {"subquery": "", "type": "image"}
+    every = list(searcher.search("k", {"type": "folder"}, options))
+    assert len(index.queries) > 2 and every
+    index.queries.clear()
+    searcher.reset_state()
+    found = list(searcher.search("k", {"type": "folder"}, dict(
+        options, cancelled=lambda: len(index.queries) >= 2)))
+    assert found == [] and len(index.queries) == 2
 
 
 # --- NOT in the queries sent to Baloo -------------------------------------

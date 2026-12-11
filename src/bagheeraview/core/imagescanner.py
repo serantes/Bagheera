@@ -3499,6 +3499,9 @@ class ImageScanner(QThread):
                 # LMDB environment open and LMDB does not allow opening it
                 # twice in a process, so the aliases come from the store.
                 searcher = BagheeraSearcher(alias_index=stored_alias_index())
+                # Stopped at its next query or file: a search with HAVING or
+                # SUBQUERY reads many before the first result.
+                other_options["cancelled"] = lambda: not self._is_running
                 for item in searcher.search(query_text, main_options, other_options):
                     if not self._is_running:
                         break

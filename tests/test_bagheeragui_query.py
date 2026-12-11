@@ -647,6 +647,37 @@ def _shows_thumbnail(table, row):
     return not image.isNull() and image.pixelColor(4, 4).name() == RED
 
 
+def test_a_cancelled_search_worker_stops_the_search(window, monkeypatch):
+    """A search with SUBQUERY searches every folder before its first
+    result: the worker stopped only after all of them."""
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    queries = []
+
+    def execute_query(self, options):
+        queries.append(options["query"])
+        if options.get("type") == "folder":
+            return [{"id": str(number), "path": f"/folder{number}"} for number in (1, 2, 3)]
+        worker.cancel()
+        return [{"id": "a" + options["directory"][-1], "path": options["directory"] + "/a.jpg"}]
+
+    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
+    monkeypatch.setattr(BagheeraSearcher, "_execute_query", execute_query)
+    monkeypatch.setattr(gui, "HAVE_SEARCH_LIB", True)
+    monkeypatch.setattr(gui, "HAVE_BALOO_TOOLS", False)
+    monkeypatch.setattr(gui, "load_alias_index", lambda: None, raising=False)
+    monkeypatch.setattr(gui, "load_entity_index", lambda **kwargs: None, raising=False)
+    options = {"having": None, "subqueries": [("AND", "a", None)]}
+    worker = gui.SearchWorker("main", {}, options)
+    found = []
+    worker.results_found.connect(found.append)
+    worker.run()
+    assert queries == ["main", "a"]
+    assert found == []
+    # The window keeps its options for the next pages.
+    assert options == {"having": None, "subqueries": [("AND", "a", None)]}
+
+
 def test_search_worker_shows_the_results_without_decoding_thumbnails(
         window, monkeypatch, tmp_path):
     paths = _images(tmp_path, 3)
