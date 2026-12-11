@@ -524,6 +524,101 @@ def test_a_path_that_cannot_be_checked_is_kept(monkeypatch, files_are_regular):
     assert found == every[:2] + every[4:-1]
 
 
+# --- HAVING only where it can change the result ---------------------------
+
+# Not narrowed: Baloo returns every file of the word, and HAVING reads each.
+KEEP = "rating!=4"
+ALSO = "NOT rating=0"
+
+
+def evaluations(index, monkeypatch):
+    """Record the paths of the files whose data HAVING reads."""
+    evaluated = []
+
+    def item_info(self, item, file_id, needs):
+        evaluated.append(item["path"])
+        return {"rating": index.rating(file_id), "path": item["path"]}
+    monkeypatch.setattr(BagheeraSearcher, "_get_item_info", item_info)
+    return evaluated
+
+
+def files_with(index, word, having=None):
+    """The files of a word inside the folders of "k" that pass a HAVING."""
+    folders = [path for path in index.folders if "k" in index.folder_words[path]]
+    return {path for path, info in index.files.items()
+            if any(path.startswith(folder + "/") for folder in folders)
+            and word in info["words"] and model_having(having, info["rating"])}
+
+
+def test_having_reads_only_the_files_left_by_the_other_subqueries(
+        monkeypatch, files_are_regular):
+    """In "SUBQUERY a AND SUBQUERY b HAVING x", x is evaluated only on the
+    files of b that are in a."""
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    evaluated = evaluations(index, monkeypatch)
+    found = combined(searcher, f"k SUBQUERY a AND SUBQUERY b HAVING {KEEP}")
+    assert set(found) == files_with(index, "a") & files_with(index, "b", KEEP)
+    assert sorted(evaluated) == sorted(files_with(index, "a") & files_with(index, "b"))
+    assert len(evaluated) < len(files_with(index, "b"))
+
+
+def test_a_subquery_without_having_gives_the_candidates(monkeypatch, files_are_regular):
+    """The order of the subqueries does not matter: "SUBQUERY a HAVING x AND
+    SUBQUERY b" evaluates x only on the files of a that are in b."""
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    evaluated = evaluations(index, monkeypatch)
+    found = combined(searcher, f"k SUBQUERY a HAVING {KEEP} AND SUBQUERY b")
+    assert set(found) == files_with(index, "a", KEEP) & files_with(index, "b")
+    assert sorted(evaluated) == sorted(files_with(index, "a") & files_with(index, "b"))
+
+
+def test_a_subtracted_having_reads_only_the_files_left(monkeypatch, files_are_regular):
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    evaluated = evaluations(index, monkeypatch)
+    found = combined(searcher, f"k SUBQUERY a HAVING {KEEP} AND NOT SUBQUERY b HAVING {ALSO}")
+    left = files_with(index, "a", KEEP)
+    assert set(found) == left - files_with(index, "b", ALSO)
+    assert sorted(evaluated) == sorted(
+        list(files_with(index, "a")) + list(left & files_with(index, "b")))
+
+
+def test_a_shared_having_reads_each_file_once(monkeypatch, files_are_regular):
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    evaluated = evaluations(index, monkeypatch)
+    found = combined(searcher, f"k SUBQUERY a HAVING {KEEP} OR SUBQUERY b HAVING {KEEP}")
+    assert set(found) == files_with(index, "a", KEEP) | files_with(index, "b", KEEP)
+    assert sorted(evaluated) == sorted(files_with(index, "a") | files_with(index, "b"))
+
+
+def test_an_empty_run_reads_no_file(monkeypatch, files_are_regular):
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    evaluated = evaluations(index, monkeypatch)
+    assert combined(searcher, f"k SUBQUERY zzz AND SUBQUERY a HAVING {KEEP} "
+                              f"AND NOT SUBQUERY b HAVING {ALSO}") == []
+    assert evaluated == []
+
+
+def test_baloo_searches_in_the_order_of_the_subqueries(monkeypatch, files_are_regular):
+    """Whatever files HAVING reads first, the results keep the order in which
+    Baloo found them, with --sort none."""
+    index = FakeIndex(random.Random(13))
+    searcher = searcher_for(index, monkeypatch)
+    text = f"k NOT SUBQUERY a AND SUBQUERY b HAVING {KEEP} OR NOT SUBQUERY c"
+    found = combined(searcher, text, main={"type": "image", "sort": "none"})
+    queries = item_queries(index)
+    folders = list(dict.fromkeys(query["directory"] for query in queries))
+    assert [query["query"] for query in queries] == [
+        word for word in ["a", "b", "c", ""] for _folder in folders]
+    first_found = list(dict.fromkeys(
+        item["path"] for query in queries for item in index.execute(query)))
+    assert found == [path for path in first_found if path in set(found)]
+
+
 # --- A search without SUBQUERY --------------------------------------------
 
 def test_random_searches_with_having_and_pagination(monkeypatch):
