@@ -11,7 +11,10 @@ from bagheerasearch.core.i18n import i18nc
 
 
 class HelpDialog(QDialog):
+    """Window with the query syntax of Bagheera Search."""
+
     def __init__(self):
+        """Create the window with the help in the current language."""
         super().__init__()
         self.setWindowTitle(i18nc("@title", "Search help"))
         self.resize(900, 650)
@@ -28,7 +31,9 @@ class HelpDialog(QDialog):
 
 
 def main():
+    """Show the help until its window is closed."""
     app = QApplication(sys.argv)
+    app.setApplicationName("Bagheera Search")
     dialog = HelpDialog()
     dialog.exec()
 

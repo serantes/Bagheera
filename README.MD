@@ -51,7 +51,8 @@ Ensure you have at least Python 3.13, the necessary PySide6, LMDB, and Exiv2
 dependencies, and the KDE development headers for Baloo installed on your
 system. For the best integration, install at least PySide6 via your system
 package manager. For better results, install all required libraries from your
-Linux distribution's repositories if they are available.
+Linux distribution's repositories if they are available, in particular
+`dbus-python` and PyGObject, which pip would have to compile.
 
 ```bash
 # Clone the repository
@@ -75,6 +76,13 @@ Ensure you have at least Python 3.13, the necessary PySide6, LMDB, and Exiv2
 dependencies, and the KDE development headers for Baloo installed on your
 system.
 
+The complete suite includes the [KRunner plugin](#krunner), which needs
+`dbus-python` and PyGObject. Install them from your distribution's
+repositories (in openSUSE, `python313-dbus-python` and `python313-gobject`):
+otherwise pip has to compile them, which needs a C compiler and the D-Bus,
+GLib and GObject Introspection development files. To do without them, leave
+`runner` out of `BAGHEERA_COMPONENTS` (see below).
+
 ### System-Wide Installation
 
 ```bash
@@ -90,9 +98,11 @@ bagheeratags photo1.jpg photo2.jpg
 ```
 
 The suite can also be installed in parts: `BAGHEERA_COMPONENTS` lists the
-components to install (`search`, `gui`, `view`, `tags`, `manager`, `runner`), and the ones they
-need are added. For example, `BAGHEERA_COMPONENTS=tags pip install .`
-installs Bagheera Tags with the viewer and Bagheera Search, which it uses.
+components to install (`info`, `search`, `gui`, `view`, `tags`, `manager`,
+`runner`), and the ones they need are added. For example,
+`BAGHEERA_COMPONENTS=tags pip install .` installs Bagheera Tags with the
+viewer and Bagheera Search, which it uses.
+
 ### User Installation
 
 ```bash
@@ -144,8 +154,8 @@ Reinstall with `--full-search dolphin` to change it back. Only the selected
 application is offered.
 
 Run that command using the installed environment, and keep it available.
-Installation stops any running Bagheera runner service automatically. Restart
-KRunner and enable Bagheera in its settings.
+Installation stops any running Bagheera runner service automatically, even if
+it is busy with a search. Restart KRunner and enable Bagheera in its settings.
 The system package installs the D-Bus service and runner metadata directly.
 If an older runner was installed in the user's data directory, its files
 take precedence over the system package; run the new `bagheera-runner
@@ -168,10 +178,23 @@ query, configure Dolphin's content-search helper as described in the
 [Search manual](doc/Bagheera%20Search%20User%20Manual%20(en).md#dolphin-search).
 Without that helper Dolphin uses its normal content search, which does not
 understand Bagheera syntax. Dolphin also checks the query as a regular
-expression before searching. `recently used` and `modified today`, `modified yesterday`,
-`modified two days ago`, `modified current week/month/year` and `modified
-last week/month/year` retain the old runner's shortcuts. `modified` opens
-the timeline shortcuts; `modified 2026-12-10` searches a particular day.
+expression before searching. A query with an error, such as an unfinished
+`HAVING`, shows the error as a result.
+
+The old runner's shortcuts remain, in lowercase or with a capital letter:
+
+- `recently used` opens the recently used files and locations.
+- `modified` opens the timeline, and `modified 2026-12-10` searches a day.
+- `modified today`, `modified yesterday` and `modified two days ago`.
+- `modified current week/month/year` and `modified last week/month/year`.
+- `modified` followed by any other date of Bagheera Search, such as
+  `modified last 2 weeks` or `modified 3 days ago`.
+
+A shortcut is the whole query. To combine a date with other terms, or to
+write it in Spanish or Galician, use uppercase, as in Bagheera Search:
+`type:Image MODIFIED LAST 2 WEEKS`. Anything else after `modified` is an
+ordinary search: `modified photos` looks for both words.
+
 The library still uses the Baloo index; it does not call the Baloo runner.
 The old runner's `folder:` and `resolution:` shortcuts and its optional
 `~/.config/bagheera/aliases` CSV file remain supported. These shortcuts

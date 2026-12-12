@@ -110,7 +110,10 @@ BuildRequires:  update-desktop-files
 # Owns /usr/share/icons/hicolor/*/apps, where the icons go
 BuildRequires:  hicolor-icon-theme
 Requires:       hicolor-icon-theme
+# kde-open, with which the KRunner plugin opens the results
 Requires:       kde-cli-tools6
+# Opens the full searches of the KRunner plugin by default
+Recommends:     dolphin
 
 %description
 Bagheera Suite is an advanced collection of tools including a search tool

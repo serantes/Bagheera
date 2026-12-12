@@ -99,6 +99,15 @@ Version 2.0.0
   aliases and names that the other components share, which is added when they
   need it.
 - Galician and Spanish translations of Bagheera Manager.
+- New KRunner plugin: Plasma's KRunner searches with Bagheera Search, with
+  HAVING, SUBQUERY, dates and the aliases of tags and people, and opens the
+  full search in Dolphin or in Bagheera GUI. "search help" shows its help,
+  and the shortcuts of the old runner remain. It has to be enabled in the
+  settings of KRunner; outside the system package, "bagheera-runner
+  --install" registers it first.
+- The KRunner plugin is the new component "runner" of BAGHEERA_COMPONENTS (it
+  requires "gui"). It needs dbus-python and PyGObject, now required to
+  install the complete suite.
 
 Version 1.5.0
 =============

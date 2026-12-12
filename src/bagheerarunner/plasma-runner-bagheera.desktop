@@ -15,5 +15,5 @@ X-Plasma-Request-Actions-Once=true
 X-Plasma-Runner-Min-Letter-Count=3
 X-Plasma-Runner-Unique-Results=false
 X-Plasma-Runner-Weak-Results=true
-X-Plasma-Runner-Syntaxes=search help;recently used;modified :q:;:q:
-X-Plasma-Runner-Syntax-Descriptions=Show Bagheera search help;Open recently used files;Find modified files;Search using Bagheera syntax
+X-Plasma-Runner-Syntaxes=search help,recently used,modified :q:,:q:
+X-Plasma-Runner-Syntax-Descriptions=Show Bagheera search help,Open recently used files,Find modified files,Search using Bagheera syntax

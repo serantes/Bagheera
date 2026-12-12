@@ -60,11 +60,22 @@ def test_search_recreates_indices_and_bounds_results(service, tmp_path):
     assert searcher.search.call_args.args[1] == {"limit": 11}
 
 
-def test_search_errors_are_propagated(service):
+def test_query_errors_are_shown_as_a_result(service, monkeypatch):
     instance, searcher, _ = service
     searcher.search.side_effect = ValueError("invalid query")
-    with pytest.raises(ValueError, match="invalid query"):
-        instance.Match("test HAVING (")
+    (match,) = instance.Match("test HAVING (")
+    assert match[:2] == ("", "invalid query")
+    popen = Mock()
+    monkeypatch.setattr(runner.subprocess, "Popen", popen)
+    instance.Run(match[0], "")
+    popen.assert_not_called()
+
+
+def test_other_errors_are_propagated(service):
+    instance, searcher, _ = service
+    searcher.search.side_effect = RuntimeError("no index")
+    with pytest.raises(RuntimeError, match="no index"):
+        instance.Match("test")
 
 
 def test_having_limit_is_applied_after_real_library_filter(monkeypatch, tmp_path):
@@ -134,6 +145,50 @@ def test_recent_and_timeline_shortcuts(service, monkeypatch):
     assert query == "modified=2026-12-11"
     assert runner._timeline("modified >2026-12-10", date.today()) == (
         [], "modified >2026-12-10")
+
+
+@pytest.mark.parametrize(("query", "search"), [
+    ("modified current week", "MODIFIED THIS WEEK"),
+    ("modified this week", "MODIFIED THIS WEEK"),
+    ("modified last  2 weeks", "MODIFIED LAST 2 WEEKS"),
+    ("Modified 3 days ago", "MODIFIED 3 DAYS AGO"),
+])
+def test_lowercase_dates_are_searched(query, search):
+    assert runner._timeline(query, date(2026, 12, 12)) == ([], search)
+
+
+@pytest.mark.parametrize("query", [
+    "modified photos", "modified last", "modified today Photos",
+    "MODIFIED TODAY", "MODIFIED LAST 2 WEEKS"])
+def test_other_modified_queries_are_ordinary_searches(service, tmp_path, query):
+    instance, searcher, _ = service
+    searcher.search.return_value = [{"path": str(tmp_path / "test")}]
+    matches = instance.Match(query)
+    assert searcher.search.call_args.args[0] == query
+    assert matches[0][0].startswith(runner.DOLPHIN)
+
+
+def test_date_out_of_range_is_an_error_result(service):
+    (match,) = service[0].Match("modified last 99999 years")
+    assert match[0] == ""
+
+
+def test_shortcuts_ignore_case(service):
+    instance, _, _ = service
+    assert instance.Match("Search Help Types") == instance.Match("search help types")
+    assert instance.Match("Recently used")[0][0] == "recentlyused:/"
+    assert instance.Match("Modified")[0][0] == "timeline:/"
+
+
+def test_desktop_file_lists_use_commas():
+    # KRunner splits them at commas; semicolons made a single syntax.
+    text = runner.files("bagheerarunner").joinpath(
+        "plasma-runner-bagheera.desktop").read_text(encoding="utf-8")
+    values = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+    syntaxes = values["X-Plasma-Runner-Syntaxes"].split(",")
+    descriptions = values["X-Plasma-Runner-Syntax-Descriptions"].split(",")
+    assert len(syntaxes) == len(descriptions) == 4
+    assert not any(";" in text for text in syntaxes + descriptions)
 
 
 def test_open_result_and_full_search(service, monkeypatch, tmp_path):
@@ -269,3 +324,29 @@ app.Quit(dbus_interface=SERVICE)
     env = os.environ.copy()
     subprocess.run(["dbus-run-session", "--", sys.executable, "-c", script],
                    env=env, check=True, timeout=30, capture_output=True, text=True)
+
+
+@pytest.mark.skipif(not shutil.which("dbus-run-session"), reason="D-Bus unavailable")
+def test_install_terminates_a_service_that_does_not_answer(tmp_path):
+    script = """
+import subprocess, sys, time
+import dbus
+from bagheerarunner import runner
+busy = subprocess.Popen([sys.executable, '-c', '''
+import time
+import dbus
+import dbus.service
+name = dbus.service.BusName("org.kde.runners.bagheera", dbus.SessionBus())
+time.sleep(60)
+'''])
+bus = dbus.SessionBus()
+while not bus.name_has_owner(runner.SERVICE):
+    assert busy.poll() is None
+    time.sleep(0.05)
+runner.install()
+assert busy.wait(5) == -15
+assert not bus.name_has_owner(runner.SERVICE)
+"""
+    env = dict(os.environ, XDG_DATA_HOME=str(tmp_path))
+    subprocess.run(["dbus-run-session", "--", sys.executable, "-c", script],
+                   env=env, check=True, timeout=40, capture_output=True, text=True)
