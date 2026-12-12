@@ -1,0 +1,402 @@
+# Manual de uso de Bagheera Manager
+
+## 1. Introdución
+
+**Bagheera Manager** amosa as persoas, grupos e álbums que aparecen nos metadatos
+dos teus ficheiros (os autores dos libros, os compositores da música…), e as túas
+etiquetas. Con el podes:
+
+* Ver quen aparece nos teus ficheiros, en cantos e cales son.
+* Unir as formas de escribir a unha mesma persoa, como *H. G. Wells* e
+  *Wells, H. G.*
+* Dar a un nome outros nomes (alias), un tipo, unha ficha e ligazóns.
+* Vincular unha persoa coa súa etiqueta, para atopar xuntos os seus libros e as
+  súas fotos.
+
+**Bagheera Search** aproveita o que fas aquí: `author:"Julio Verne"` atopa os
+libros de *Jules Verne* en canto o primeiro nome é un alias do segundo.
+
+**Os teus ficheiros non se modifican.** Bagheera garda á parte os alias, os
+vínculos e as fichas. A única excepción é renomear unha etiqueta, que escribe a
+etiqueta nova nos ficheiros.
+
+Os nomes saen do índice de **Baloo**, así que un ficheiro só aparece cando
+**Baloo** o indexou e ten metadatos.
+
+---
+
+## 2. Como abrir Bagheera Manager
+
+Abre **Xestor Bagheera** dende o menú de aplicacións, ou dende a liña de ordes:
+
+```bash
+bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read]
+```
+
+* `--config-dir DIR`: o cartafol de configuración de Bagheera, cando Bagheera
+  Image Viewer usa outro (a súa propia opción `--config-dir`).
+* `--data-dir DIR`: o cartafol de datos de Bagheera, onde se gardan os nomes, os
+  alias e as fichas, cando Bagheera Image Viewer usa outro.
+* `--no-read`: non le os nomes dos ficheiros ao iniciar.
+* `--version`: amosa a versión e remata.
+
+A primeira vez lense os nomes de todo o índice, o que pode tardar varios segundos
+nunha biblioteca grande. Mentres tanto podes usar a xanela. O resultado gárdase, e
+as seguintes veces só se volve ler o índice se cambiou. Para lelo en calquera
+momento, preme **F5** ou escolle **Ficheiro > Volver ler os nomes dos
+ficheiros**.
+
+---
+
+## 3. A xanela
+
+![Bagheera Manager - Lapela Persoas](BagheeraManager%20-%20persons%20(gl).png)
+
+Á esquerda están os nomes, en cinco lapelas. Á dereita, o que se sabe do nome
+seleccionado: a súa **Información** e os seus **Ficheiros**.
+
+Na captura, *Jules Verne* é o autor de 34 ficheiros, e outros 4 teñen a etiqueta
+`People/Writers/Jules Verne`, que está vinculada a el: 38 en total.
+
+### 3.1. As lapelas
+
+| Lapela | Que amosa | Columnas |
+| --- | --- | --- |
+| **Persoas** | Todas as persoas, fagan o que fagan, coas súas etiquetas vinculadas | Como autor, Como músico, Etiquetados, Total de ficheiros |
+| **Autores** | Os autores | Unha por cada clase de ficheiro (audio, documentos, vídeos…), Ficheiros |
+| **Músicos** | Artistas, compositores, letristas, directores… | Unha por cada propiedade atopada, Ficheiros |
+| **Álbums** | Os álbums | Artista do álbum, Ano, Pistas |
+| **Etiquetas** | A árbore de etiquetas (ver [Lapela Etiquetas](#8-lapela-etiquetas)) | |
+
+* Unha persoa é a mesma en todas as lapelas: un alias engadido en **Autores** vale
+  tamén en **Músicos** e en **Persoas**.
+* En **Total de ficheiros**, cada ficheiro cóntase unha soa vez, aínda que a persoa
+  sexa a súa autora e ademais teña a súa etiqueta.
+* Dous álbums co mesmo título e distinto artista son dous álbums. Se non hai
+  artista, distíngueos o cartafol dos seus ficheiros, e o seu nome aparece
+  atenuado no lugar do artista.
+* Fai clic no título dunha columna para ordenar por ela. Fai clic dereito nos
+  títulos para amosar ou agochar columnas.
+
+### 3.2. Os nomes que hai debaixo dun nome
+
+Desprega un nome para ver os seus outros nomes:
+
+* **↪ en cursiva atenuada**: un alias, ou un nome tomado de Wikidata.
+* **Letra normal, cun número**: outra forma de escribilo atopada nos ficheiros.
+* **Unha ruta como `People/Writers/Jules Verne`**: unha etiqueta vinculada.
+
+**★** marca o nome real. Un nome subliñado ten ficha. **💡** marca un nome que
+quizais sexa o mesmo ca outro (ver [Unir nomes](#5-unir-nomes)).
+
+### 3.3. Atopar un nome
+
+* **Filtrar…** amosa os nomes que conteñen o texto. Busca en todos os nomes de cada
+  persoa e non distingue maiúsculas nin acentos.
+* **A lista de tipos**, en **Persoas**, escolle que se amosa. Ao principio é
+  **Persoas e sen tipo**, que deixa fóra os grupos e as organizacións: por iso a
+  captura di *13 de 15 nomes*. **Etiquetas de persoas sen vincular** amosa
+  etiquetas no lugar de nomes (ver
+  [Persoas e etiquetas](#7-persoas-e-etiquetas)).
+* **💡** amosa só os nomes que quizais sexan o mesmo ca outro.
+
+---
+
+## 4. Información e ficheiros
+
+### 4.1. Lapela Información
+
+Comeza cun resumo: o nome, o nome real se é outro, o tipo, onde aparece, as súas
+etiquetas vinculadas e as súas ligazóns á Wikipedia, a Wikidata e a outros sitios.
+Debaixo están:
+
+* **Alias**: os outros nomes, separados por punto e coma.
+* **Nome real**: cal dos nomes é o real.
+* **A ficha**: un texto libre en Markdown, co que queiras escribir.
+
+Os botóns de arriba son os da información das etiquetas en Bagheera Image Viewer:
+
+* **Novo**: baleira a ficha, ou comézaa a partir dun modelo.
+* **Gardar** (Ctrl+S): garda a ficha, os alias e o nome real. O seu menú garda o
+  texto como modelo.
+* **Borrar**: borra a ficha. O seu menú borra modelos.
+* **Buscar**: usa a ficha dunha etiqueta que xa a ten.
+* **Editar** (o lapis): cambia entre ler a ficha e escribila.
+* **Buscar na web**: busca o nome na web; o seu menú escolle o buscador e cal dos
+  nomes se busca.
+* **Wikipedia**: busca na Wikipedia e copia o resumo dun artigo na ficha.
+
+Se seleccionas outro nome sen gardar, Bagheera Manager pregunta que facer cos
+cambios.
+
+### 4.2. Lapela Ficheiros
+
+![Bagheera Manager - Lapela Ficheiros](BagheeraManager%20-%20files%20(gl).png)
+
+Amosa os ficheiros do nome seleccionado **segundo a lapela da esquerda**. Na
+captura, **Músicos** amosa os 27 ficheiros compostos por *Richard Wagner*. O libro
+que escribiu está en **Autores**, e **Persoas** amósaos todos.
+
+* A busca comeza ao abrir esta lapela. A liña de arriba é a consulta, que podes
+  copiar para usala en Bagheera Search.
+* **Abrir en Bagheera Search** abre a mesma busca na xanela de Bagheera Search,
+  onde podes engadir máis condicións.
+* Fai dobre clic nun ficheiro para abrilo.
+* O menú contextual ten **Abrir**, **Abrir o cartafol contedor**, **Información de
+  Baloo…** (o que o índice sabe do ficheiro, cun botón para volver indexalo) e
+  **Copiar ruta**.
+* Amosa 5000 ficheiros como máximo.
+
+Selecciona varios nomes, con Ctrl ou Maiús, para ver os ficheiros de calquera
+deles.
+
+---
+
+## 5. Unir nomes
+
+Os ficheiros veñen de moitos sitios, e a mesma persoa pode estar escrita de varias
+formas. Os nomes que só se diferencian en maiúsculas, acentos ou letras como *ł* e
+*l* xa son un só. Os demais únelos ti.
+
+![Bagheera Manager - Nomes que quizais sexan o mesmo](BagheeraManager%20-%20suggestions%20(gl).png)
+
+1. Preme **💡** para ver só os nomes que quizais sexan o mesmo ca outro: invertidos
+   (*Wells, H. G.*), ou con iniciais e sen elas. Pasa o rato por enriba dun nome
+   para ver a cal se parece.
+2. Selecciona os nomes con Ctrl+clic.
+3. Preme **Unir como a mesma entidade…**, á dereita ou no menú contextual.
+4. Escolle o nome que se conserva. Os demais pasan a ser alias seus.
+
+![Bagheera Manager - Escoller o nome](BagheeraManager%20-%20join%20(gl).png)
+
+As suxestións son só suxestións: non se une nada sen ti. Tamén podes unir nomes que
+non se suxiren, por exemplo un pseudónimo.
+
+Para unir un só nome con outro, usa **É alias de…** no seu menú contextual e
+escolle o outro na lista.
+
+Os álbums non se poden unir.
+
+---
+
+## 6. Outras accións sobre un nome
+
+Fai clic dereito nun nome:
+
+* **Engadir alias…**: engade outro nome.
+* **Tipo**: persoa, grupo, organización ou sen tipo. Os grupos e as organizacións
+  non se amosan ao principio en **Persoas**.
+* **Vincular etiqueta…** e **Desvincular etiqueta**: ver
+  [Persoas e etiquetas](#7-persoas-e-etiquetas).
+* **Partir créditos…**: ver máis abaixo.
+* **Identificar en Wikidata…**: ver máis abaixo.
+* **Esquecer alias e vínculos…**: borra todo o que Bagheera garda dese nome, despois
+  de preguntar. Os nomes atopados nos ficheiros volven aparecer por separado.
+
+No menú dun alias ou doutra forma de escribilo, debaixo dun nome, están ademais:
+
+* **Usar como nome**: pasa a ser o nome principal, e o anterior un alias.
+* **Marcar como nome real**: márcao con **★**.
+* **Quitar alias**: só para os alias que engadiches ti.
+
+Estes cambios gárdanse ao momento e pódense desfacer con **Ctrl+Z** (ver
+[Desfacer, exportar e importar](#9-desfacer-exportar-e-importar)).
+
+### 6.1. Partir créditos
+
+Un mesmo valor pode acreditar a varias persoas. Bagheera Manager párteo só nos
+casos habituais:
+
+* **Autores**: por ` & ` e `;`. *Jacob Grimm & Wilhelm Grimm* son dúas persoas.
+* **Músicos**: por `;`, *feat.*, *ft.* e *featuring*. O ` & ` non se parte, porque
+  adoita formar parte do nome dun grupo.
+
+Cando o resultado non é correcto, usa **Partir créditos…**: escolle o valor, escribe
+os nomes separados por punto e coma e acepta. **Ignorar** fai que o valor non
+acredite a ninguén, como xa pasa con *Varios artistas*, e **Predeterminado** volve á
+partición automática. O valor non cambia nos ficheiros.
+
+### 6.2. Identificar un nome en Wikidata
+
+![Bagheera Manager - Identificar en Wikidata](BagheeraManager%20-%20wikidata%20(gl).png)
+
+**Identificar en Wikidata…** busca o nome en [Wikidata](https://www.wikidata.org) e
+amosa o que atopa. Escolle o correcto, coa axuda da súa descrición ou de **Abrir no
+navegador**, e acepta. Bagheera engade ao nome:
+
+* Os seus outros nomes, que Bagheera Search tamén usa.
+* O seu tipo, se non tiña, e unha descrición breve.
+* As súas ligazóns: Wikipedia, Wikidata e outros sitios.
+
+Os teus alias e a túa ficha non cambian.
+
+**Privacidade:** necesita conexión a Internet. O nome envíase a Wikidata en canto se
+abre o diálogo, e despois o elemento que escollas. Non se envía nada sobre os teus
+ficheiros.
+
+---
+
+## 7. Persoas e etiquetas
+
+Moitas persoas só aparecen en etiquetas: a familia e as amizades das túas fotos.
+Outras aparecen nos dous sitios, como un escritor cuxo retrato etiquetaches. Cando
+unha etiqueta está **vinculada** a unha persoa:
+
+* Ao buscar a persoa con `person:` en Bagheera Search atópanse tamén os ficheiros
+  coa etiqueta.
+* As dúas comparten a ficha.
+* Os alias da etiqueta son tamén nomes da persoa.
+
+### 7.1. Vincular unha etiqueta
+
+* Dende a persoa: **Vincular etiqueta…** no menú contextual.
+* Dende a etiqueta, na lapela **Etiquetas**: **Vincular a persoa…**.
+
+Se a etiqueta e a persoa teñen fichas distintas, escolles cal se conserva, ou unes
+as dúas.
+
+### 7.2. Crear persoas dende etiquetas
+
+![Bagheera Manager - Crear persoas dende etiquetas](BagheeraManager%20-%20create%20persons%20(gl).png)
+
+Para crear moitas á vez, escolle **Etiquetas de persoas sen vincular** na lista de
+tipos de **Persoas**, selecciona as etiquetas e preme **Crear persoas para as
+etiquetas…**. Ou ben, na lapela **Etiquetas**, fai clic dereito nunha etiqueta como
+`People/Family` e escolle **Crear persoas para as subetiquetas…**.
+
+O diálogo di que se fará con cada etiqueta:
+
+* **Persoa nova**: aínda ninguén ten ese nome.
+* **Vincular a…**: xa hai alguén que se chama así, e a etiqueta vincúlase a esa
+  persoa.
+* **Varias persoas chámanse…**: non se pode marcar. Vincula esa etiqueta á man.
+
+Desmarca as que non queiras e preme **Crear**.
+
+As etiquetas de persoas son as que están dentro das **Etiquetas de persoa** da
+configuración de Bagheera Image Viewer (lapela **Rexións**), e dentro das habituais,
+como `People` ou `Person`. Só o último nivel é unha persoa: en `People/Family/Ana`,
+éo *Ana*.
+
+### 7.3. Crear unha persoa á man
+
+**Editar > Nova persoa…** (Ctrl+N), ou o botón cunha persoa e un `+`, crea unha
+persoa que aínda non está en ningún ficheiro.
+
+Non se poden distinguir dúas persoas diferentes co mesmo nome: se o nome xa existe,
+Bagheera Manager ofrece amosar esa persoa.
+
+---
+
+## 8. Lapela Etiquetas
+
+É a árbore de etiquetas de Bagheera Image Viewer e de Bagheera Tags, sen caixas:
+selecciona unha etiqueta para ver a súa información e os seus ficheiros.
+
+Fai clic dereito nunha etiqueta para:
+
+* **Renomear etiqueta en todos os ficheiros**: escribe o nome novo en **todos os
+  ficheiros** que teñen a etiqueta.
+* **Converter en alias de…**: une a etiqueta con outra, cuxo nome se escribe nos
+  ficheiros, e conserva o nome antigo como alias.
+* **Engadir alias…** e **Marcar como nome real**: non cambian os ficheiros.
+* **Editar a información da etiqueta**: abre a súa ficha na lapela **Información**.
+* **Crear persoa desde a etiqueta**, **Crear persoas para as subetiquetas…** e
+  **Vincular a persoa…**: ver [Persoas e etiquetas](#7-persoas-e-etiquetas).
+* **Desvincular de…** e **Amosar…**, cando está vinculada a alguén.
+
+**Renomear cambia os teus ficheiros, e Desfacer non o desfai.** Ademais das dúas
+primeiras accións, tamén renomea **Usar como nome da etiqueta…**, no menú dun alias.
+
+O [manual de Bagheera Tags](Manual%20de%20uso%20de%20Bagheera%20Tags%20(gl).md#36-alias)
+explica os alias das etiquetas.
+
+---
+
+## 9. Desfacer, exportar e importar
+
+* **Editar > Desfacer** (Ctrl+Z) e **Refacer** (Ctrl+Maiús+Z) actúan sobre os cambios
+  feitos nos nomes dende que se abriu a xanela.
+* **Isto non se pode desfacer**, e ademais baleira a lista de cambios por desfacer:
+  gardar unha ficha, renomear unha etiqueta, e unir, vincular ou esquecer nomes
+  cando iso afecta ás súas fichas. A lista tamén se baleira cando outra aplicación
+  de Bagheera cambia os nomes.
+* **Ficheiro > Exportar nomes…** escribe os nomes, alias, vínculos e créditos
+  partidos nun ficheiro JSON, como copia de seguranza ou para levalos a outro
+  ordenador. **As fichas non se inclúen.**
+* **Ficheiro > Importar nomes…** engade aos teus os nomes dun deses ficheiros. Un
+  nome que vén da mesma exportación substitúese.
+
+---
+
+## 10. Buscar os nomes en Bagheera Search
+
+```bash
+# Por calquera dos nomes da persoa.
+bagheerasearch 'author:"Julio Verne"'
+
+# En calquera propiedade de música: artista, compositor, director…
+bagheerasearch 'musician:"Richard Wagner"'
+
+# Como autor, como músico ou nas etiquetas vinculadas.
+bagheerasearch 'person:"Jules Verne"'
+
+# O nome tal como está escrito, sen os seus alias.
+bagheerasearch --no-aliases 'author:"Julio Verne"'
+```
+
+Funcionan igual na xanela de Bagheera Search e en KRunner.
+
+---
+
+## 11. Configuración
+
+Bagheera Manager non ten opcións propias:
+
+* **Idioma**: o escollido en Bagheera Image Viewer, ou o do sistema. A variable de
+  contorna `BAGHEERA_LANG` escolle outro (`en`, `es` ou `gl`).
+* **Xanela**: o seu tamaño e as súas columnas gárdanse en
+  `~/.config/iserantes/bagheeramanager/bagheeramanagerrc`, ou en
+  `bagheeramanagerrc` dentro do cartafol de `--config-dir` se se indica.
+
+---
+
+## 12. Atallos de teclado
+
+| Tecla | Acción |
+| --- | --- |
+| F5 | Volve ler os nomes dos ficheiros. |
+| Ctrl+N | Crea unha persoa. |
+| Ctrl+S | Garda a ficha, os alias e o nome real. |
+| Ctrl+Z | Desfai o último cambio dos nomes. |
+| Ctrl+Maiús+Z | Refaino. |
+| Ctrl+Q | Sae. |
+| Ctrl+clic, Maiús+clic | Selecciona varios nomes. |
+
+---
+
+## 13. Solución de problemas
+
+### Non hai nomes, ou falta algún
+
+Os nomes saen do índice de **Baloo**. Comproba que **Baloo** está activado e rematou
+de indexar (`balooctl6 status`), e preme **F5**. Se falta un ficheiro, comproba que os
+seus metadatos teñen o nome: **Información de Baloo…** amosa o que o índice sabe del.
+
+Un grupo ou unha organización non se amosa ao principio en **Persoas**: escolle
+**Todos** na lista de tipos.
+
+### A lapela Ficheiros amosa menos ficheiros ca o número do nome
+
+**Baloo** 6.32 e posteriores non atopan unha frase nunha propiedade con varios
+valores, como os artistas dun dúo. Eses ficheiros cóntanse, pero a busca non os
+atopa. O
+[manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20(gl).md#non-se-atopa-unha-frase-nunha-propiedade-con-varios-valores)
+explica como buscalos.
+
+Os ficheiros modificados despois de ler os nomes tamén causan diferenzas: preme
+**F5**.
+
+### Non se puido ler Wikidata
+
+Comproba a conexión a Internet e téntao de novo. Todo o demais funciona sen ela.
