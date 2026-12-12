@@ -65,6 +65,8 @@ Requires:       python313-Pillow
 Requires:       python313-psutil
 Requires:       python313-pyparsing
 Requires:       python313-pyside6
+Requires:       python313-dbus-python
+Requires:       python313-gobject
 Requires:       python313-requests
 Requires:       python313-watchdog
 
@@ -108,6 +110,7 @@ BuildRequires:  update-desktop-files
 # Owns /usr/share/icons/hicolor/*/apps, where the icons go
 BuildRequires:  hicolor-icon-theme
 Requires:       hicolor-icon-theme
+Requires:       kde-cli-tools6
 
 %description
 Bagheera Suite is an advanced collection of tools including a search tool
@@ -159,12 +162,14 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_bindir}/bagheeraview
 %{_bindir}/bagheeratags
 %{_bindir}/bagheeramanager
+%{_bindir}/bagheera-runner
 %{python3_sitearch}/bagheerasearch*
 %{python3_sitearch}/bagheeraview*
 %{python3_sitearch}/bagheeragui*
 %{python3_sitearch}/bagheeratags*
 %{python3_sitearch}/bagheerainfo*
 %{python3_sitearch}/bagheeramanager*
+%{python3_sitearch}/bagheerarunner*
 %{python3_sitearch}/bagheera_suite-*-info/
 %dir %{_libdir}/bagheera
 %{vendordir}
@@ -173,6 +178,8 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/applications/bagheeragui.desktop
 %{_datadir}/applications/bagheeratags.desktop
 %{_datadir}/applications/bagheeramanager.desktop
+%{_datadir}/krunner/dbusplugins/plasma-runner-bagheera.desktop
+%{_datadir}/dbus-1/services/org.kde.runners.bagheera.service
 # Shared with the other applications that add Dolphin service menus
 %dir %{_datadir}/kio
 %dir %{_datadir}/kio/servicemenus

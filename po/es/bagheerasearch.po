@@ -818,6 +818,98 @@ msgstr ""
 "\n"
 "    %2 tags=Ciencia HAVING \"NOT tags=Ficción\" "
 
+msgctxt "@title"
+msgid "Search help"
+msgstr "Ayuda de búsqueda"
+
+msgctxt "@info"
+msgid "For all properties, use search help full."
+msgstr "Para ver todas las propiedades, use search help full."
+
+msgctxt "@info"
+msgid "HAVING filters results: NOT, !=, !:, case-sensitive == and comparisons like width>height. Without a property, a word matches the path."
+msgstr "HAVING filtra resultados: NOT, !=, !:, == distingue mayúsculas y comparaciones como width>height. Sin propiedad, una palabra se busca en la ruta."
+
+msgctxt "@info"
+msgid "SUBQUERY searches inside matching folders. AND, OR, AND NOT and OR EXCLUSIVE combine subqueries; HAVING can filter each search."
+msgstr "SUBQUERY busca en las carpetas encontradas. AND, OR, AND NOT y OR EXCLUSIVE combinan subconsultas; HAVING puede filtrar cada búsqueda."
+
+msgctxt "@info"
+msgid "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. Tag aliases and person and musician names are expanded."
+msgstr "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS o MODIFICADO HACE 3 MESES. Se expanden los alias de etiquetas y los nombres de personas y músicos."
+
+msgctxt "@info"
+msgid "The old folder and resolution properties and aliases from ~/.config/bagheera/aliases are supported. Use search help full for complete details."
+msgstr "Se admiten las antiguas propiedades folder y resolution y los alias de ~/.config/bagheera/aliases. Use search help full para más detalles."
+
+msgctxt "@info"
+msgid "Search with Bagheera: use HAVING for exclusions and SUBQUERY to combine searches inside folders. Dates, tag aliases and person names are supported."
+msgstr "Busque con Bagheera: use HAVING para exclusiones y SUBQUERY para combinar búsquedas en carpetas. Se admiten fechas, alias de etiquetas y nombres de personas."
+
+msgctxt "@info"
+msgid "Show search examples"
+msgstr "Mostrar ejemplos de búsqueda"
+
+msgctxt "@info"
+msgid "Show supported types and properties"
+msgstr "Mostrar tipos y propiedades admitidos"
+
+msgctxt "@info"
+msgid "Show complete Bagheera Search help"
+msgstr "Mostrar la ayuda completa de Bagheera Search"
+
+msgctxt "@title"
+msgid "Recently used"
+msgstr "Usados recientemente"
+
+msgctxt "@item"
+msgid "Recently used files and locations"
+msgstr "Archivos y ubicaciones usados recientemente"
+
+msgctxt "@item"
+msgid "Recently used files"
+msgstr "Archivos usados recientemente"
+
+msgctxt "@item"
+msgid "Recently used locations"
+msgstr "Ubicaciones usadas recientemente"
+
+msgctxt "@title"
+msgid "Modified"
+msgstr "Modificado"
+
+msgctxt "@item"
+msgid "Modified files calendar"
+msgstr "Calendario de archivos modificados"
+
+msgctxt "@title"
+msgid "Folders"
+msgstr "Carpetas"
+
+msgctxt "@title"
+msgid "Files"
+msgstr "Archivos"
+
+msgctxt "@item"
+msgid "Open full search in Bagheera"
+msgstr "Abrir búsqueda completa en Bagheera"
+
+msgctxt "@item"
+msgid "Open full search in Dolphin"
+msgstr "Abrir búsqueda completa en Dolphin"
+
+msgctxt "@title"
+msgid "Search for"
+msgstr "Buscar"
+
+msgctxt "@action"
+msgid "Open containing folder"
+msgstr "Abrir carpeta contenedora"
+
+msgctxt "@action"
+msgid "Show in KRunner"
+msgstr "Mostrar en KRunner"
+
 #~ msgctxt "@info:shell"
 #~ msgid "subquery results indent character"
 #~ msgstr "carácter de indentación para los resultados de la subconsulta"

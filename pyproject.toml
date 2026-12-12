@@ -65,6 +65,7 @@ zip-safe = false
 "bagheeratags" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
 "bagheerainfo" = ["locale/*/LC_MESSAGES/*.mo"]
 "bagheeramanager" = ["assets/*", "locale/*/LC_MESSAGES/*.mo"]
+"bagheerarunner" = ["plasma-runner-bagheera.desktop"]
 
 # Components of the suite. All of them are installed by default; to install
 # only some, list them in BAGHEERA_COMPONENTS (the components they require
@@ -148,3 +149,13 @@ scripts = { bagheeramanager = "bagheeramanager.gui.main:main" }
 [tool.bagheera.components.manager.data-files]
 "share/applications" = ["data/bagheeramanager.desktop"]
 "share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeramanager.svg"]
+
+[tool.bagheera.components.runner]
+requires = ["gui"]
+packages = ["bagheerarunner"]
+dependencies = ["dbus-python", "PyGObject"]
+scripts = { bagheera-runner = "bagheerarunner.runner:main" }
+
+[tool.bagheera.components.runner.data-files]
+"share/krunner/dbusplugins" = ["src/bagheerarunner/plasma-runner-bagheera.desktop"]
+"share/dbus-1/services" = ["data/org.kde.runners.bagheera.service"]

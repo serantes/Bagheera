@@ -8,6 +8,6 @@ cd "$(dirname "$0")" || exit 1
 $XGETTEXT -L Python $(find src/bagheeraview -name '*.py' | sort) -o "$podir/bagheeraview.pot"
 $XGETTEXT -L Python $(find src/bagheeragui -name '*.py' | sort) -o "$podir/bagheeragui.pot"
 $XGETTEXT -L Python $(find src/bagheeratags -name '*.py' | sort) -o "$podir/bagheeratags.pot"
-$XGETTEXT -L Python $(find src/bagheerasearch -name '*.py' | sort) -o "$podir/bagheerasearch.pot"
+$XGETTEXT -L Python $(find src/bagheerasearch src/bagheerarunner -name '*.py' | sort) -o "$podir/bagheerasearch.pot"
 $XGETTEXT -L Python $(find src/bagheerainfo -name '*.py' | sort) -o "$podir/bagheerainfo.pot"
 $XGETTEXT -L Python $(find src/bagheeramanager -name '*.py' | sort) -o "$podir/bagheeramanager.pot"
