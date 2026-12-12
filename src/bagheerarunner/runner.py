@@ -6,6 +6,7 @@ import csv
 import functools
 import os
 import re
+import signal
 from datetime import date, timedelta
 from importlib.resources import files
 from itertools import islice
@@ -22,6 +23,7 @@ from gi.repository import Gio, GLib
 
 from bagheerasearch.core.app import parse_query_clauses
 from bagheerasearch.core.i18n import i18nc
+from bagheerasearch.core.query_parser_lib import parse_date
 from bagheerasearch.core.search_lib import BagheeraSearcher
 from bagheerasearch.tools.alias_tools import load_alias_index
 from bagheerasearch.tools.entity_tools import load_entity_index, load_harvest_catalog
@@ -39,10 +41,17 @@ HELP_WINDOW = "bagheera-help:/"
 _COMMON_PROPERTIES = "filename, mimetype, modified, rating, tags, userComment"
 _TYPE_PROPERTIES = {
     "archive": "",
-    "audio": "Album, AlbumArtist, Artist, BitRate, Channels, Comment, Composer, Duration, Genre, Lyricist, ReleaseYear, SampleRate, TrackNumber",
-    "document": "Author, Copyright, CreationDate, Generator, Keywords, Language, LineCount, PageCount, Publisher, Subject, Title, WordCount",
+    "audio": (
+        "Album, AlbumArtist, Artist, BitRate, Channels, Comment, Composer, Duration, "
+        "Genre, Lyricist, ReleaseYear, SampleRate, TrackNumber"),
+    "document": (
+        "Author, Copyright, CreationDate, Generator, Keywords, Language, LineCount, "
+        "PageCount, Publisher, Subject, Title, WordCount"),
     "folder": "",
-    "image": "Width, Height, ImageDateTime, ImageMake, ImageModel, ImageOrientation, PhotoDateTimeOriginal, PhotoFNumber, PhotoExposureTime, PhotoFocalLength, PhotoGpsLatitude, PhotoGpsLongitude, PhotoISOSpeedRatings",
+    "image": (
+        "Width, Height, ImageDateTime, ImageMake, ImageModel, ImageOrientation, "
+        "PhotoDateTimeOriginal, PhotoFNumber, PhotoExposureTime, PhotoFocalLength, "
+        "PhotoGpsLatitude, PhotoGpsLongitude, PhotoISOSpeedRatings"),
     "presentation": "Author, Copyright, CreationDate, Generator, Keywords, Language, PageCount, Title, WordCount",
     "spreadsheet": "Author, Copyright, CreationDate, Generator, Keywords, Language, PageCount, Title, WordCount",
     "text": "",
@@ -145,10 +154,14 @@ def _help_matches(query):
         return [_match("", text, "help-contents", category, kind=50, multiline=True)]
     if query == HELP + " bagheera":
         topics = [
-            i18nc("@info", "HAVING filters results: NOT, !=, !:, case-sensitive == and comparisons like width>height. Without a property, a word matches the path."),
-            i18nc("@info", "SUBQUERY searches inside matching folders. AND, OR, AND NOT and OR EXCLUSIVE combine subqueries; HAVING can filter each search."),
-            i18nc("@info", "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. Tag aliases and person and musician names are expanded."),
-            i18nc("@info", "The old folder and resolution properties and aliases from ~/.config/bagheera/aliases are supported. Use search help full for complete details."),
+            i18nc("@info", "HAVING filters results: NOT, !=, !:, case-sensitive == and comparisons "
+                  "like width>height. Without a property, a word matches the path."),
+            i18nc("@info", "SUBQUERY searches inside matching folders. AND, OR, AND NOT and OR EXCLUSIVE "
+                  "combine subqueries; HAVING can filter each search."),
+            i18nc("@info", "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. "
+                  "Tag aliases and person and musician names are expanded."),
+            i18nc("@info", "The old folder and resolution properties and aliases from ~/.config/bagheera/aliases "
+                  "are supported. Use search help full for complete details."),
         ]
         return [_match("", text, "help-contents", category, kind=50, multiline=True)
                 for text in topics]
@@ -182,39 +195,66 @@ def _recent_matches():
     ]
 
 
+# What parse_date makes of a whole date expression, such as MODIFIED TODAY.
+_DATE_CLAUSE = re.compile(r"modified=\S+|\(modified[^()]*\)")
+
+
 def _timeline(query, today):
-    """Return timeline links and the corresponding Bagheera query, if any."""
+    """Return the results of a lowercase "modified" shortcut.
+
+    Args:
+        query (str): The query, whose first word is "modified".
+        today (date): The current day.
+
+    Returns:
+        tuple[list, str | None] | None: The timeline links and the
+        Bagheera query to search, if any; None when the query is not a
+        shortcut but an ordinary search, such as "modified photos".
+    """
     category = i18nc("@title", "Modified")
-    suffix = query[len("modified"):].strip()
+    suffix = " ".join(query[len("modified"):].lower().split())
     days = {"today": 0, "yesterday": 1, "two days ago": 2}
-    periods = {
-        "current week": "THIS WEEK", "current month": "THIS MONTH",
-        "current year": "THIS YEAR", "last week": "LAST WEEK",
-        "last month": "LAST MONTH", "last year": "LAST YEAR",
-    }
-    if suffix in periods:
-        return [], "MODIFIED " + periods[suffix]
+
+    def link(day):
+        return _link(f"timeline:/{day:%Y-%m}/{day.isoformat()}/",
+                     day.isoformat(), "view-calendar", category)
+
+    if not suffix:
+        links = [_link("timeline:/", i18nc("@item", "Modified files calendar"),
+                       "view-calendar", category)]
+        links += [link(today - timedelta(days=offset)) for offset in range(3)]
+        return links, None
+    if suffix[0] in "<>":
+        return [], query
     if suffix in days:
         day = today - timedelta(days=days[suffix])
     else:
-        value = suffix.lstrip(":=").strip()
         try:
-            day = date.fromisoformat(value)
+            day = date.fromisoformat(suffix.lstrip(":=").strip())
         except ValueError:
-            if suffix and suffix[0] in "<>":
-                return [], query
-            links = [_link("timeline:/", i18nc("@item", "Modified files calendar"),
-                           "view-calendar", category)]
-            for offset in range(3):
-                day = today - timedelta(days=offset)
-                uri = f"timeline:/{day:%Y-%m}/{day.isoformat()}/"
-                links.append(_link(uri, day.isoformat(), "view-calendar", category))
-            return links, None
-    uri = f"timeline:/{day:%Y-%m}/{day.isoformat()}/"
-    return [_link(uri, day.isoformat(), "view-calendar", category)], f"modified={day.isoformat()}"
+            # The dates of Bagheera Search are written in uppercase, and the
+            # old runner said "current week" instead of "this week".
+            search = "MODIFIED " + re.sub(r"^current\b", "this", suffix).upper()
+            if _DATE_CLAUSE.fullmatch(parse_date(search)):
+                return [], search
+            return None
+    return [link(day)], f"modified={day.isoformat()}"
+
+
+def _error_match(error):
+    """Return a result, which opens nothing, with the error of a query."""
+    return _match("", str(error), "dialog-error", i18nc("@title", "Search error"),
+                  kind=50, multiline=True)
 
 
 class Runner(dbus.service.Object):
+    """The D-Bus object that KRunner asks for results.
+
+    Args:
+        full_search (str): The application that opens the full searches,
+            "dolphin" or "bagheeragui".
+    """
+
     SUPPORTS_MULTIPLE_OBJECT_PATHS = True
 
     def __init__(self, full_search="dolphin"):
@@ -256,17 +296,31 @@ class Runner(dbus.service.Object):
 
     @dbus.service.method(INTERFACE, in_signature="s", out_signature="a(sssida{sv})")
     def Match(self, query):
+        """Return the results of a query; a wrong query gives its error."""
         query = str(query).strip()
         if not query:
             return []
-        if query == HELP or query.startswith(HELP + " "):
-            return _help_matches(query)
-        if query == "recently used":
+        try:
+            return self._matches(query)
+        except ValueError as error:
+            # KRunner asks while the query is being written: an unfinished
+            # HAVING is not a failure of the service.
+            return [_error_match(error)]
+
+    def _matches(self, query):
+        shortcut = " ".join(query.lower().split())
+        if shortcut == HELP or shortcut.startswith(HELP + " "):
+            return _help_matches(shortcut)
+        if shortcut == "recently used":
             links = _recent_matches()
             return links + self._search("MODIFIED TODAY", MAX_RESULTS - len(links))
-        if query == "modified" or query.startswith("modified "):
-            links, search = _timeline(query, date.today())
-            return links + (self._search(search, MAX_RESULTS - len(links)) if search else [])
+        # In uppercase it is the syntax of Bagheera Search, not a shortcut.
+        if shortcut.split()[0] == "modified" and not query.startswith("MODIFIED "):
+            timeline = _timeline(query, date.today())
+            if timeline is not None:
+                links, search = timeline
+                return links + (self._search(search, MAX_RESULTS - len(links))
+                                if search else [])
         query = _legacy_properties(_legacy_aliases(query))
         results = self._search(query, MAX_RESULTS - 1)
         if not results:
@@ -279,7 +333,7 @@ class Runner(dbus.service.Object):
                 "search": query,
                 "checkContent": "yes",
                 "url": "file:///",
-                "title": f"Files containing “{query}”",
+                "title": i18nc("@title:window", "Files containing “%1”", query),
             }, quote_via=quote)
             label = i18nc("@item", "Open full search in Dolphin")
         link = _match(target, label,
@@ -289,6 +343,7 @@ class Runner(dbus.service.Object):
 
     @dbus.service.method(INTERFACE, out_signature="a(sss)")
     def Actions(self):
+        """Return the actions of the results: id, text and icon."""
         return [
             ("openFolder", i18nc("@action", "Open containing folder"), "document-open-folder"),
             ("showKRunner", i18nc("@action", "Show in KRunner"), "krunner"),
@@ -296,6 +351,12 @@ class Runner(dbus.service.Object):
 
     @dbus.service.method(INTERFACE, in_signature="ss")
     def Run(self, data, action_id):
+        """Open a result, or run one of its actions.
+
+        Args:
+            data (str): The identifier given by Match.
+            action_id (str): The action (see Actions); empty to open it.
+        """
         data, action_id = str(data), str(action_id)
         if not data:
             return
@@ -327,6 +388,7 @@ class Runner(dbus.service.Object):
 
     @dbus.service.method(SERVICE, in_signature="", out_signature="")
     def Quit(self):
+        """Stop the service; D-Bus starts it again when it is needed."""
         self.loop.quit()
 
 
@@ -338,8 +400,25 @@ def _registration_paths():
             data_home / "dbus-1/services/org.kde.runners.bagheera.service")
 
 
+def _wait_until_gone(bus, owner, seconds=5):
+    """Return whether a D-Bus connection closes before a time limit."""
+    deadline = time.monotonic() + seconds
+    while bus.name_has_owner(owner):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def _stop_running_service():
-    """Stop the current owner without activating an inactive service."""
+    """Stop the current owner without activating an inactive service.
+
+    A service that does not answer, because it is busy with a long search,
+    is terminated: it only reads, so nothing is lost.
+
+    Raises:
+        TimeoutError: If the service is still running.
+    """
     bus = dbus.SessionBus()
     try:
         owner = bus.get_name_owner(SERVICE)
@@ -347,13 +426,22 @@ def _stop_running_service():
         if error.get_dbus_name() == "org.freedesktop.DBus.Error.NameHasNoOwner":
             return
         raise
-    app = bus.get_object(owner, "/App", introspect=False)
-    app.Quit(dbus_interface=SERVICE, timeout=5)
-    deadline = time.monotonic() + 5
-    while bus.name_has_owner(owner):
-        if time.monotonic() >= deadline:
-            raise TimeoutError("Bagheera runner did not stop after Quit")
-        time.sleep(0.05)
+    try:
+        app = bus.get_object(owner, "/App", introspect=False)
+        app.Quit(dbus_interface=SERVICE, timeout=5)
+        if _wait_until_gone(bus, owner):
+            return
+    except dbus.DBusException:
+        pass
+    try:
+        pid = bus.call_blocking(
+            dbus.BUS_DAEMON_NAME, dbus.BUS_DAEMON_PATH, dbus.BUS_DAEMON_IFACE,
+            "GetConnectionUnixProcessID", "s", (owner,))
+        os.kill(int(pid), signal.SIGTERM)
+    except (dbus.DBusException, ProcessLookupError):
+        pass  # It has just stopped.
+    if not _wait_until_gone(bus, owner):
+        raise TimeoutError("Bagheera runner did not stop")
 
 
 def install(full_search="dolphin"):
@@ -402,6 +490,7 @@ def uninstall():
 
 
 def main():
+    """Run the service, or register it for the current user."""
     parser = argparse.ArgumentParser(description="Bagheera KRunner service")
     registration = parser.add_mutually_exclusive_group()
     registration.add_argument("--install", action="store_true",

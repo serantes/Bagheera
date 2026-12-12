@@ -894,6 +894,14 @@ msgctxt "@item"
 msgid "Open full search in Bagheera"
 msgstr "Abrir búsqueda completa en Bagheera"
 
+msgctxt "@title:window"
+msgid "Files containing “%1”"
+msgstr "Ficheros que contienen “%1”"
+
+msgctxt "@title"
+msgid "Search error"
+msgstr "Error de búsqueda"
+
 msgctxt "@item"
 msgid "Open full search in Dolphin"
 msgstr "Abrir búsqueda completa en Dolphin"
