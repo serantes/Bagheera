@@ -312,10 +312,10 @@ def _person_columns(section, rows, kind_counts=None):
     """
     if section.key == "persons":
         return [(i18nc("@title:column", "Name"), None),
-                (i18nc("@title:column", "Authors"), AUTHOR_ROLES),
-                (i18nc("@title:column", "Musicians"), MUSIC_ROLES),
-                (i18nc("@title:column", "Tags"), "tags"),
-                (i18nc("@title:column", "Files"), PERSON_ROLES)]
+                (i18nc("@title:column files with the person as author", "As author"), AUTHOR_ROLES),
+                (i18nc("@title:column files with the person as musician", "As musician"), MUSIC_ROLES),
+                (i18nc("@title:column files with a tag of the person", "Tagged"), "tags"),
+                (i18nc("@title:column", "Total files"), PERSON_ROLES)]
     columns = [(i18nc("@title:column", "Name"), None)]
     if len(section.roles) > 1:
         used = [role for role in section.roles
@@ -420,8 +420,8 @@ def _tag_cells(tag_row, catalog, column_count):
     cells = [item]
     for _column in range(1, column_count - 2):
         cells.append(_count_item(0))
-    cells.append(_count_item(tag_row.count))  # Tags
-    cells.append(_count_item(tag_row.count))  # Files
+    cells.append(_count_item(tag_row.count))  # Tagged
+    cells.append(_count_item(tag_row.count))  # Total files
     return cells
 
 

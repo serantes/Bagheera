@@ -24,6 +24,11 @@ from PySide6.QtWidgets import (
 from .i18n import i18nc, i18ncp
 from .workers import FileSearchWorker
 
+try:
+    from bagheeragui.gui.fileinfo import BalooInfoDialog
+except ImportError:  # Without Bagheera Search GUI, or the lmdb module.
+    BalooInfoDialog = None
+
 logger = logging.getLogger(__name__)
 
 #: Delay before searching after the selection changes.
@@ -267,6 +272,14 @@ class FilesPanel(QWidget):
                                      i18nc("@action:inmenu", "Open"))
         folder_action = menu.addAction(QIcon.fromTheme("folder-open"),
                                        i18nc("@action:inmenu", "Open Containing Folder"))
+        info_action = None
+        if BalooInfoDialog is not None:
+            info_action = menu.addAction(
+                QIcon.fromTheme("documentinfo", QIcon.fromTheme("dialog-information")),
+                i18nc("@action:inmenu", "Baloo Information…"))
+            # The information of one file, as in Bagheera Search GUI.
+            info_action.setEnabled(len(paths) == 1)
+        menu.addSeparator()
         copy_action = menu.addAction(QIcon.fromTheme("edit-copy"),
                                      i18nc("@action:inmenu", "Copy Path"))
         action = menu.exec(self.list.viewport().mapToGlobal(position))
@@ -277,6 +290,18 @@ class FilesPanel(QWidget):
             self._open_paths(list(folders))
         elif action is copy_action:
             QGuiApplication.clipboard().setText("\n".join(paths))
+        elif action is not None and action is info_action:
+            self.show_baloo_info(paths[0])
+
+    def show_baloo_info(self, path):
+        """Show what the Baloo index knows about a file.
+
+        Returns:
+            BalooInfoDialog: The window, which can index the file again.
+        """
+        dialog = BalooInfoDialog(path, self.window())
+        dialog.show()
+        return dialog
 
     @Slot()
     def open_in_bagheera_search(self):
