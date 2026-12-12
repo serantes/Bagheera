@@ -40,7 +40,7 @@ entre subconsultas. Por exemplo:
 Unha `SUBQUERY` baleira busca o contido dos cartafoles seleccionados; un
 `HAVING` baleiro ignórase. Con subconsultas, `--type`, `--year`, `--month` e
 `--day` filtran só os elementos atopados dentro deses cartafoles.
-Consulta o [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20%28galego%29.md)
+Consulta o [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20(gl).md)
 para coñecer a sintaxe completa e a precedencia dos operadores. Estas
 cláusulas requiren o motor Bagheera; o motor Baloo externo usa a súa propia
 sintaxe de busca. A vista ordena os resultados pola súa conta, así que Baloo
@@ -83,7 +83,7 @@ comiñas adicionais:
   `(a OR b) AND c`), mentres que `HAVING` dálle prioridade a `AND`. Escribe
   parénteses cando os mestures.
 
-O [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20%28galego%29.md#10-limitacións-de-baloo-e-como-superalas)
+O [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20(gl).md#11-limitacións-de-baloo-e-como-superalas)
 explica cada limitación de Baloo con máis exemplos.
 
 ### 2.2. Grella de miniaturas

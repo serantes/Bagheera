@@ -37,44 +37,6 @@ de las carpetas seleccionadas.
 
 Para ver más opciones, consulta la ayuda de la CLI (`--help`).
 
-### BagheeraGui
-
-La interfaz gráfica acepta las cláusulas `HAVING` y varias `SUBQUERY` en la
-barra de búsqueda. Usa sus controles, y no las opciones de la línea de
-comandos, para el directorio, el tipo, el límite, el desplazamiento y los demás
-filtros. El campo HAVING avanzado añade un filtro a la consulta principal. Los
-controles opcionales de subconsulta permiten añadir o quitar varias
-subconsultas, que se añaden en el orden en que se muestran después de las de la
-barra de búsqueda. Cada una tiene su propio operador y su propio filtro HAVING.
-Una subconsulta activa con la consulta vacía busca todos los elementos de las
-carpetas seleccionadas. Al desactivar los controles se conserva su contenido
-para usarlo más tarde. La ayuda de sintaxis de la barra de búsqueda describe los
-operadores.
-
-Los iconos de borrar eliminan el texto actual o devuelven una lista a su valor
-por defecto sin borrar su historial. Las miniaturas se generan después de
-mostrar los resultados, solo para las filas visibles; ocultar los iconos las
-evita. Las rutas largas de los resultados se acortan por el centro según el
-ancho de la columna; la ruta completa sigue disponible en el globo informativo
-y es la que se usa al abrir y al exportar.
-
-**Información de Baloo…**, en el menú contextual de un resultado, muestra lo que
-el índice de Baloo sabe del archivo, lo mismo que `balooshow -x`: su ID de
-documento, dispositivo e inodo, sus fechas y tipo MIME, las propiedades guardadas
-y los términos por los que se busca. Cada valor ocupa una línea de la tabla;
-selecciona una fila para leer el valor completo debajo. Ctrl+C copia las filas
-seleccionadas y **Copiar todo**, la tabla entera.
-
-**Reindexar**, en la misma ventana, hace que Baloo vuelva a leer el archivo y
-reemplace toda la información que tiene de él, como harían `balooctl clear` y
-`balooctl index`, pero sin sacar el archivo del índice mientras tanto. Tarda
-alrededor de un segundo, o unos pocos más si el archivo se modificó o se reindexó
-en los últimos dos minutos. Baloo tiene que estar en marcha e indexar la carpeta
-del archivo, y el archivo tiene que ser tuyo. Su contenido y su fecha de
-modificación no cambian; su fecha de cambio (`changed`) pasa a ser la actual.
-Bagheera Manager tiene la misma ventana en el menú contextual de su pestaña
-Archivos.
-
 ### Búsqueda de Dolphin
 
 Dolphin busca en el contenido de los archivos con el script
@@ -123,7 +85,143 @@ esac
 
 ---
 
-## 3. Sintaxis de las consultas
+## 3. Interfaz gráfica
+
+**Bagheera Search GUI** hace las mismas búsquedas en una ventana. Abre **Buscador
+Bagheera** desde el menú de aplicaciones, o ejecuta `bagheeragui`.
+
+![Bagheera Search GUI - Una búsqueda](BagheeraGui%20-%20search%20(es).png)
+
+La captura muestra las fotos apaisadas de la carpeta `Viajes` con la etiqueta
+`Portugal`, con una valoración de 8 o más (4 estrellas) y modificadas este año. El
+texto va en la barra de búsqueda, y lo demás se elige con los controles.
+
+### Buscar
+
+1. Escribe la consulta en la barra de búsqueda. Admite toda la
+   [sintaxis de las consultas](#4-sintaxis-de-las-consultas), con `HAVING` y
+   `SUBQUERY`. Mientras escribes, sugiere propiedades y búsquedas anteriores.
+2. Elige los filtros que necesites. Todos son opcionales.
+3. Pulsa **Intro** o **Buscar**. Mientras busca, el botón pasa a ser **Cancelar**.
+
+| Control | Qué hace |
+| --- | --- |
+| **Directorio** | Busca solo en esa carpeta y en las que contiene. El botón **...** la elige. |
+| **Tipo** | Muestra un solo tipo de archivo. Para los tipos que no están en la lista, escribe `type:` en la consulta. |
+| **Orden** | **Automático** muestra primero los últimos archivos modificados. **Ninguno** conserva el orden en que se encuentran. |
+| **Ocultar iconos** | Oculta las miniaturas, que entonces no se leen. |
+| **Having** | Añade un filtro a la consulta principal (ver [Having](#9-having)). Escríbelo sin comillas exteriores: `NOT tags=Trabajo`. |
+| **Máx Resultados** | Cuántos resultados tiene cada página. Con 0 se muestran todos. |
+| **Desplazamiento** | Cuántos resultados se saltan. Las flechas de al lado van a la página anterior y a la siguiente. |
+| **Año**, **Mes**, **Día** | Muestran solo los archivos modificados entonces. El mes necesita un año, y el día un mes. |
+
+Las opciones de la línea de comandos, como `--type image`, no se pueden escribir en
+la barra de búsqueda: usa los controles.
+
+En **Orden**, las opciones **Modificado**, **Nombre de archivo** y **Tamaño** dan por
+ahora el mismo orden que **Automático**. Para ordenar los resultados por nombre, haz
+clic en el título de la columna **Ruta**: ordena los resultados de la página, y
+también los de las búsquedas siguientes.
+
+Los botones que hay junto a los campos:
+
+* **Ayuda de sintaxis**: muestra ejemplos de lo que se puede escribir ahí.
+* **Borrar valor**: vacía el campo, o devuelve una lista a su primera opción.
+* **Limpiar historial** (la escoba): olvida los valores anteriores de ese campo,
+  después de preguntar. Cada campo guarda los últimos 25.
+* **Limpiar**, junto a **Buscar**: vacía todos los campos y los resultados. No borra
+  los historiales.
+
+Al cerrar la ventana, sus campos se guardan para la próxima vez.
+
+### Subconsultas en la ventana
+
+![Bagheera Search GUI - Subconsultas](BagheeraGui%20-%20subqueries%20(es).png)
+
+Una [subconsulta](#10-subconsultas) busca dentro de las carpetas que encuentra la
+consulta principal. Puedes escribirla en la barra de búsqueda o usar los controles:
+
+1. Escribe en la barra de búsqueda lo que deben cumplir las **carpetas**.
+2. Marca **Activar Subconsulta**.
+3. Escribe en **Subconsulta** lo que deben cumplir los **archivos** que contienen. Si
+   está vacía, se encuentran todos.
+4. Pulsa **+ Añadir subconsulta** para combinarla con otra, y elige su **Operador**.
+   El botón **-** la quita.
+
+La captura busca en las carpetas llamadas `Portugal` las imágenes con la etiqueta
+`Atardecer` y una valoración de 8 o más, y quita (**AND NOT**) las que tienen la
+etiqueta `Familia`, que está en la segunda subconsulta. En la barra de búsqueda sería:
+
+```text
+filename:Portugal SUBQUERY tags:Atardecer HAVING rating>=8 AND NOT SUBQUERY tags:Familia
+```
+
+* Cada subconsulta tiene su propio **Having**. El de arriba, en **Avanzado**, es el de
+  la consulta principal.
+* Los filtros de tipo y de fecha se aplican a los archivos, no a las carpetas.
+* Las subconsultas de los controles se añaden después de las de la barra de búsqueda,
+  en el orden en que se ven.
+* Al desmarcar **Activar Subconsulta** no se borran.
+
+### Resultados
+
+* Haz **doble clic** en un resultado para abrirlo.
+* Las **rutas largas** se acortan por el centro. Pasa el ratón por encima de una para
+  leerla entera.
+* La línea de abajo dice qué resultados se muestran, o por qué falló la búsqueda.
+* El último botón de la barra de búsqueda (**Exportar a CSV**) guarda en un archivo la
+  ruta y el tipo de los resultados de la página.
+
+El menú contextual de un resultado tiene:
+
+* **Abrir**: con la aplicación predeterminada o con otra.
+* **Abrir ubicación**: muestra el archivo en su carpeta, en Dolphin.
+* **Información de Baloo…**: ver más abajo.
+* **Portapapeles**: copia la ruta del archivo, la de su carpeta o su URL.
+
+### Información de Baloo
+
+![Bagheera Search GUI - Información de Baloo](BagheeraGui%20-%20baloo%20information%20(es).png)
+
+**Información de Baloo…** muestra lo que el índice de **Baloo** sabe del archivo, lo
+mismo que `balooshow -x`. Sirve para averiguar por qué no se encuentra un archivo: lo
+que no está aquí no se puede buscar.
+
+* **Nombre interno** es el nombre de la propiedad en las consultas, como `width`.
+* **Propiedades guardadas** son sus metadatos, e **Información interna**, más abajo,
+  los términos por los que se encuentra: su nombre, sus etiquetas y su texto.
+* Selecciona una fila para leer debajo su valor completo.
+* **Ctrl+C** copia las filas seleccionadas, y **Copiar todo** la tabla entera.
+
+**Reindexar** hace que Baloo vuelva a leer el archivo y reemplace toda su información,
+como harían `balooctl clear` y `balooctl index`, pero sin sacar el archivo del índice
+mientras tanto. Úsalo cuando la información sea antigua o esté incompleta.
+
+* Tarda alrededor de un segundo, o unos pocos más si el archivo se modificó o se
+  reindexó en los últimos dos minutos.
+* Baloo tiene que estar en marcha e indexar la carpeta, y el archivo tiene que ser
+  tuyo.
+* El contenido del archivo y su fecha de modificación no cambian. Su fecha de cambio
+  (`changed`) pasa a ser la actual.
+
+Bagheera Manager tiene la misma ventana en el menú contextual de su pestaña
+**Archivos**.
+
+### Atajos de teclado
+
+| Tecla | Acción |
+| --- | --- |
+| Intro | Busca, desde la barra de búsqueda. |
+| Ctrl+F | Va a la barra de búsqueda. |
+| Ctrl+Inicio | Vuelve a la primera página de resultados. |
+
+### Configuración
+
+El idioma es el del sistema. La variable de entorno `BAGHEERA_LANG` elige otro (`en`,
+`es` o `gl`). Los campos y los historiales se guardan en
+`~/.config/iserantes/bagheeragui/bagheeraguirc`.
+
+## 4. Sintaxis de las consultas
 
 **Bagheera** Search admite la completa sintaxis de consultas de Baloo para buscar palabras clave. Además, las opciones `having` admiten una sintaxis aún más avanzada para filtrar con precisión.
 
@@ -159,7 +257,7 @@ Combina varios criterios con operadores lógicos en mayúsculas:
 
 **Baloo** evalúa `AND` y `OR` de izquierda a derecha, sin precedencia:
 `a OR b AND c` es `(a OR b) AND c`. `HAVING`, en cambio, sigue la precedencia
-habitual (ver [Having](#8-having)); usa paréntesis en caso de duda.
+habitual (ver [Having](#9-having)); usa paréntesis en caso de duda.
 
 **Ejemplo:** `bagheerasearch 'type:Image AND modified>=2025-01-01 AND (tags:vacaciones OR tags:verano) HAVING NOT (tags:trabajo OR tags:oficina)'`
 
@@ -198,7 +296,7 @@ La lista completa de propiedades está en el capítulo 7.
 
 ---
 
-## 4. Análisis avanzado de fechas
+## 5. Análisis avanzado de fechas
 
 Una de las características más destacadas de **Bagheera** es su **analizador de fechas en lenguaje natural**, que permite filtrar archivos por su fecha de modificación con expresiones legibles.
 
@@ -232,7 +330,7 @@ Las palabras numéricas solo son números dentro de una expresión: `One Directi
 
 ---
 
-## 5. Gestión de etiquetas
+## 6. Gestión de etiquetas
 
 **Bagheera** trata las etiquetas con gran precisión, incluidas las etiquetas jerárquicas que se usan a menudo en KDE/Dolphin.
 
@@ -277,7 +375,7 @@ cualquiera de sus nombres:
 
 ---
 
-## 6. Tipos admitidos
+## 7. Tipos admitidos
 
 Se admiten los siguientes tipos, para usarlos en la opción `--type` o en la propiedad `type`:
 
@@ -293,7 +391,7 @@ Se admiten los siguientes tipos, para usarlos en la opción `--type` o en la pro
 
 ---
 
-## 7. Propiedades de búsqueda admitidas
+## 8. Propiedades de búsqueda admitidas
 
 Las propiedades se agrupan por tipo de archivo para consultarlas más fácilmente.
 
@@ -327,7 +425,7 @@ Las propiedades se agrupan por tipo de archivo para consultarlas más fácilment
 
 - Author
 - Copyright
-- CreationDate (Una fecha y hora, como `2024-04-02T10:30:00`. Nota: `=`, `==` y `:` con un día no encuentran nada; usa `>=` y `<`, como `creationdate>=2024-04-02 creationdate<2024-04-03`, o `:` con un año: `creationdate:2024`. Para las opciones `having`, consulta la observación **Fechas** en [Having](#8-having)).
+- CreationDate (Una fecha y hora, como `2024-04-02T10:30:00`. Nota: `=`, `==` y `:` con un día no encuentran nada; usa `>=` y `<`, como `creationdate>=2024-04-02 creationdate<2024-04-03`, o `:` con un año: `creationdate:2024`. Para las opciones `having`, consulta la observación **Fechas** en [Having](#9-having)).
 - Generator
 - Keywords
 - Language
@@ -347,7 +445,7 @@ Las propiedades se agrupan por tipo de archivo para consultarlas más fácilment
 
 ### Imágenes
 
-- ImageDateTime (Una fecha y hora, como `2024-04-02T10:30:00+02:00`. Nota: `=`, `==` y `:` con un día no encuentran nada; usa `>=` y `<`, como `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, o `:` con un año: `imagedatetime:2024`. Para las opciones `having`, consulta la observación **Fechas** en [Having](#8-having)).
+- ImageDateTime (Una fecha y hora, como `2024-04-02T10:30:00+02:00`. Nota: `=`, `==` y `:` con un día no encuentran nada; usa `>=` y `<`, como `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, o `:` con un año: `imagedatetime:2024`. Para las opciones `having`, consulta la observación **Fechas** en [Having](#9-having)).
 - ImageMake
 - ImageModel
 - ImageOrientation
@@ -410,7 +508,7 @@ Las siguientes propiedades no están documentadas, pero están disponibles en el
 
 ---
 
-## 8. Having
+## 9. Having
 
 La cláusula `HAVING` permite filtrar los resultados que devuelve **Baloo**. Admite la sintaxis estándar de **Baloo** más el operador `NOT`. Una palabra sin propiedad se busca en la ruta del archivo: `HAVING "NOT pdf"` descarta los archivos cuya ruta contiene `pdf`. Pon entre comillas o escapa los operadores de la shell como `>`, `>=`, `<` o `<=`.
 
@@ -440,7 +538,7 @@ Además, puedes usar:
 
 ---
 
-## 9. Subconsultas
+## 10. Subconsultas
 
 La consulta principal selecciona carpetas; cada `SUBQUERY` busca dentro de esas
 carpetas. El directorio global restringe la consulta principal, mientras que
@@ -481,7 +579,7 @@ bagheerasearch --type Document Proyecto AND SUBQUERY "MODIFICADO LA SEMANA PASAD
 
 ---
 
-## 10. Limitaciones de Baloo y cómo superarlas
+## 11. Limitaciones de Baloo y cómo superarlas
 
 **Bagheera Search** envía la consulta a **Baloo** y después trabaja con lo que
 **Baloo** devuelve. Algunas búsquedas no se pueden escribir con la sintaxis de
@@ -497,10 +595,10 @@ Cómo trabajan juntas las dos partes:
   posible: un tipo, una carpeta (`--directory`), una etiqueta o una fecha.
 - `HAVING` lee el índice de cada archivo que devolvió **Baloo** y conserva los
   que cumplen la expresión. Tiene su propia sintaxis, más rica (ver
-  [Having](#8-having)).
+  [Having](#9-having)).
 - `SUBQUERY` lanza búsquedas independientes de **Baloo** dentro de las carpetas
   que selecciona la consulta principal y combina sus resultados como conjuntos
-  (ver [Subconsultas](#9-subconsultas)).
+  (ver [Subconsultas](#10-subconsultas)).
 
 ### No hay NOT
 
@@ -705,7 +803,7 @@ bagheerasearch tags:nasa HAVING tags==NASA
 **Baloo** solo entiende fechas fijas. **Bagheera** convierte las expresiones de
 fecha en los intervalos de fechas que entiende **Baloo**, en la consulta, en
 `HAVING` y en las subconsultas (ver
-[Análisis avanzado de fechas](#4-análisis-avanzado-de-fechas)):
+[Análisis avanzado de fechas](#5-análisis-avanzado-de-fechas)):
 
 ```bash
 bagheerasearch type:Image MODIFIED LAST WEEK
@@ -866,7 +964,7 @@ que `HAVING rating>=4` es tan rápido como el término de **Baloo**.
 
 ---
 
-## 11. Ejemplos
+## 12. Ejemplos
 
 Estos son algunos ejemplos prácticos de cómo usar **Bagheera Search**:
 
@@ -895,7 +993,7 @@ bagheerasearch tags=Ciencia HAVING "NOT tags=Ficción"
 
 ---
 
-## 12. Solución de problemas
+## 13. Solución de problemas
 
 ### Resultados incorrectos o que faltan
 

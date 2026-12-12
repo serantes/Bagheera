@@ -100,6 +100,8 @@ Version 2.0.0
   need it.
 - Galician and Spanish translations of Bagheera Manager, and its user manual
   in the three languages.
+- The manuals of Bagheera Search have a new section on Bagheera Search GUI,
+  with screenshots.
 - New KRunner plugin: Plasma's KRunner searches with Bagheera Search, with
   HAVING, SUBQUERY, dates and the aliases of tags and people, and opens the
   full search in Dolphin or in Bagheera GUI. "search help" shows its help,

@@ -36,39 +36,6 @@ subqueries, they apply only to the items found inside the selected folders.
 
 For more options, please consult the CLI help (`--help`).
 
-### BagheeraGui
-
-The graphical interface accepts `HAVING` and multiple `SUBQUERY` clauses in
-the search bar. Use its controls rather than command-line options for the
-directory, type, limit, offset and other filters. The advanced HAVING field
-adds a filter to the main query. The optional subquery controls can add or
-remove multiple subqueries, appended in their displayed order after those in
-the search bar. Each has its own operator and HAVING filter. An active
-subquery with an empty query searches all items in the selected folders.
-Deactivating the controls preserves their contents for later use. The search
-bar's syntax help describes the operators.
-
-Clear icons erase the current text or reset a list to its default without
-deleting its history. Thumbnails are generated after the results are shown,
-only for the rows on screen; hiding icons skips them. Long result paths are
-shortened in the middle according to the column width; the full path remains
-available in the tooltip and is used for opening and exporting.
-
-**Baloo Information…** in the context menu of a result shows what the Baloo
-index knows about the file, the same as `balooshow -x`: its document ID, device
-and inode, its dates and MIME type, the cached properties and the terms that are
-searched. Each value takes one line of the grid; select a row to read the whole
-value below it. Ctrl+C copies the selected rows and **Copy All** the whole grid.
-
-**Reindex**, in the same window, makes Baloo read the file again and replace all
-the information it has about it, as `balooctl clear` and `balooctl index` would,
-but without taking the file out of the index meanwhile. It takes about a second,
-or a few more if the file was modified or reindexed in the last two minutes.
-Baloo has to be running and has to index the folder of the file, and the file has
-to be yours. Its content and its modification date stay the same; its change date
-(`changed`) becomes the current one. Bagheera Manager has the same window in the
-context menu of its Files tab.
-
 ### Dolphin search
 
 Dolphin searches the contents of the files with the script
@@ -116,7 +83,140 @@ esac
 
 ---
 
-## 3. Query Syntax
+## 3. Graphical Interface
+
+**Bagheera Search GUI** makes the same searches in a window. Open **Bagheera
+Search** from the application menu, or run `bagheeragui`.
+
+![Bagheera Search GUI - A search](BagheeraGui%20-%20search%20(en).png)
+
+The screenshot shows the landscape photos of the `Travel` folder with the tag
+`Portugal`, rated 8 or more (4 stars) and modified this year. The text goes in
+the search bar, and the rest is chosen with the controls.
+
+### Searching
+
+1. Write the query in the search bar. It accepts the whole
+   [query syntax](#4-query-syntax), with `HAVING` and `SUBQUERY`. While you
+   write, it suggests properties and previous searches.
+2. Choose the filters you need. All of them are optional.
+3. Press **Enter** or **Search**. While it searches, the button becomes
+   **Cancel**.
+
+| Control | What it does |
+| --- | --- |
+| **Directory** | Searches only in that folder and those inside it. The **...** button chooses it. |
+| **Type** | Shows only one type of file. For the types not in the list, write `type:` in the query. |
+| **Order** | **Auto** shows the last modified files first. **None** keeps the order in which they are found. |
+| **Hide Icons** | Hides the thumbnails, which are then not read. |
+| **Having** | Adds a filter to the main query (see [Having](#9-having)). Write it without outer quotes: `NOT tags=Work`. |
+| **Max Results** | How many results each page has. With 0, all of them are shown. |
+| **Offset** | How many results are skipped. The arrows next to it go to the previous and next pages. |
+| **Year**, **Month**, **Day** | Show only the files modified then. The month needs a year, and the day a month. |
+
+The command line options, such as `--type image`, cannot be written in the search
+bar: use the controls.
+
+In **Order**, **Modified**, **Filename** and **Size** currently give the same order
+as **Auto**. To sort the results by name, click the title of the **Path** column:
+it sorts the results of the page, and the next searches too.
+
+The buttons next to the fields:
+
+* **Syntax Help**: shows examples of what can be written there.
+* **Clear value**: empties the field, or returns a list to its first option.
+* **Clear History** (the broom): forgets the previous values of that field, after
+  asking. Each field keeps the last 25.
+* **Clear**, next to **Search**: empties all the fields and the results. It does
+  not delete the histories.
+
+When you close the window, its fields are kept for the next time.
+
+### Subqueries
+
+![Bagheera Search GUI - Subqueries](BagheeraGui%20-%20subqueries%20(en).png)
+
+A [subquery](#10-subqueries) searches inside the folders found by the main query.
+You can write it in the search bar or use the controls:
+
+1. Write in the search bar what the **folders** have to match.
+2. Check **Activate Subquery**.
+3. Write in **Subquery** what the **files** inside them have to match. If it is
+   empty, all the files are found.
+4. Press **+ Add subquery** to combine it with another one, and choose its
+   **Operator**. The **-** button removes it.
+
+The screenshot looks in the folders named `Portugal` for the images with the tag
+`Sunset` rated 8 or more, and takes out (**AND NOT**) those with the tag `Family`,
+which is in the second subquery. In the search bar it would be:
+
+```text
+filename:Portugal SUBQUERY tags:Sunset HAVING rating>=8 AND NOT SUBQUERY tags:Family
+```
+
+* Each subquery has its own **Having**. The one above, in **Advanced**, is for the
+  main query.
+* The type and date filters apply to the files, not to the folders.
+* The subqueries of the controls are added after those in the search bar, in the
+  order shown.
+* Unchecking **Activate Subquery** does not delete them.
+
+### Results
+
+* **Double-click** a result to open it.
+* **Long paths** are shortened in the middle. Hover over one to read it whole.
+* The line at the bottom says which results are shown, or why the search failed.
+* The last button of the search bar (**Export to CSV**) saves the path and the type
+  of the results of the page to a file.
+
+The context menu of a result has:
+
+* **Open**: with the default application or with another one.
+* **Open location**: shows the file in its folder, in Dolphin.
+* **Baloo Information…**: see below.
+* **Clipboard**: copies the path of the file, that of its folder or its URL.
+
+### Baloo Information
+
+![Bagheera Search GUI - Baloo Information](BagheeraGui%20-%20baloo%20information%20(en).png)
+
+**Baloo Information…** shows what the **Baloo** index knows about the file, the same
+as `balooshow -x`. It is useful to find out why a file is not found: what is not
+here cannot be searched for.
+
+* **Internal name** is the name of the property in the queries, such as `width`.
+* **Cached properties** are its metadata, and **Internal information**, further down,
+  the terms by which it is found: its name, its tags and its text.
+* Select a row to read its whole value below.
+* **Ctrl+C** copies the selected rows, and **Copy All** the whole table.
+
+**Reindex** makes Baloo read the file again and replace all its information, as
+`balooctl clear` and `balooctl index` would, but without taking the file out of the
+index meanwhile. Use it when the information is old or incomplete.
+
+* It takes about a second, or a few more if the file was modified or reindexed in
+  the last two minutes.
+* Baloo has to be running and has to index the folder, and the file has to be yours.
+* The content of the file and its modification date stay the same. Its change date
+  (`changed`) becomes the current one.
+
+Bagheera Manager has the same window in the context menu of its **Files** tab.
+
+### Keyboard Shortcuts
+
+| Key | Action |
+| --- | --- |
+| Enter | Searches, from the search bar. |
+| Ctrl+F | Goes to the search bar. |
+| Ctrl+Home | Goes back to the first page of results. |
+
+### Settings
+
+The language is that of the system. The `BAGHEERA_LANG` environment variable chooses
+another one (`en`, `es` or `gl`). The fields and the histories are kept in
+`~/.config/iserantes/bagheeragui/bagheeraguirc`.
+
+## 4. Query Syntax
 
 **Bagheera** Search supports Baloo's rich query syntax for keyword matching. Additionally, the `having` options support an even more advanced syntax for fine-grained filtering.
 
@@ -150,7 +250,7 @@ Combine multiple criteria using uppercase logical operators:
 
 **Baloo** evaluates `AND` and `OR` from left to right, without precedence:
 `a OR b AND c` is `(a OR b) AND c`. `HAVING` follows the usual precedence
-instead (see [Having](#8-having)); use parentheses when in doubt.
+instead (see [Having](#9-having)); use parentheses when in doubt.
 
 **Example:** `bagheerasearch 'type:Image AND modified>=2025-01-01 AND (tags:vacaciones OR tags:summer) HAVING NOT (tags:work OR tags:trabajo)'`
 
@@ -189,7 +289,7 @@ A full list of available properties is provided in Chapter 7.
 
 ---
 
-## 4. Advanced Date Parsing
+## 5. Advanced Date Parsing
 
 One of **Bagheera's** standout features is its **English Natural Language Date Parser**, which allows you to filter files by their modification date using human-readable strings.
 
@@ -223,7 +323,7 @@ Number words are numbers only inside an expression: `One Direction MODIFIED TODA
 
 ---
 
-## 5. Tag Management
+## 6. Tag Management
 
 **Bagheera** handles tags with high precision, including the hierarchical tags often used in KDE/Dolphin.
 
@@ -265,7 +365,7 @@ and common names of a place (Kinkaku-ji and Rokuon-ji), synonyms...
 
 ---
 
-## 6. Supported types
+## 7. Supported types
 
 The following types, to use in `--type` option or `type` property, are supported:
 
@@ -281,7 +381,7 @@ The following types, to use in `--type` option or `type` property, are supported
 
 ---
 
-## 7. Supported searchable properties
+## 8. Supported searchable properties
 
 Properties are grouped by file type for easier reference.
 
@@ -315,7 +415,7 @@ Properties are grouped by file type for easier reference.
 
 - Author
 - Copyright
-- CreationDate (A date and time, like `2024-04-02T10:30:00`. Note: `=`, `==` and `:` with a day find nothing; use `>=` and `<`, like `creationdate>=2024-04-02 creationdate<2024-04-03`, or `:` with a year: `creationdate:2024`. For `having` options, see the **Dates** remark in [Having](#8-having)).
+- CreationDate (A date and time, like `2024-04-02T10:30:00`. Note: `=`, `==` and `:` with a day find nothing; use `>=` and `<`, like `creationdate>=2024-04-02 creationdate<2024-04-03`, or `:` with a year: `creationdate:2024`. For `having` options, see the **Dates** remark in [Having](#9-having)).
 - Generator
 - Keywords
 - Language
@@ -335,7 +435,7 @@ Properties are grouped by file type for easier reference.
 
 ### Images
 
-- ImageDateTime (A date and time, like `2024-04-02T10:30:00+02:00`. Note: `=`, `==` and `:` with a day find nothing; use `>=` and `<`, like `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, or `:` with a year: `imagedatetime:2024`. For `having` options, see the **Dates** remark in [Having](#8-having)).
+- ImageDateTime (A date and time, like `2024-04-02T10:30:00+02:00`. Note: `=`, `==` and `:` with a day find nothing; use `>=` and `<`, like `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, or `:` with a year: `imagedatetime:2024`. For `having` options, see the **Dates** remark in [Having](#9-having)).
 - ImageMake
 - ImageModel
 - ImageOrientation
@@ -398,7 +498,7 @@ The following properties are undocumented but available in the source code. They
 
 ---
 
-## 8. Having
+## 9. Having
 
 The `HAVING` clause allows you to filter the results returned by **Baloo**. It supports the standard **Baloo** syntax plus the `NOT` operator. A word without a property is looked for in the file path: `HAVING "NOT pdf"` drops the files whose path contains `pdf`. Quote or escape shell operators like `>`, `>=`, `<` or `<=`.
 
@@ -428,7 +528,7 @@ Additionally, you can use:
 
 ---
 
-## 9. Subqueries
+## 10. Subqueries
 
 The main query selects folders; each `SUBQUERY` searches inside those folders.
 The global directory restricts the main query, while `--type`, `--year`,
@@ -465,7 +565,7 @@ bagheerasearch --type Document Project AND SUBQUERY "MODIFIED LAST WEEK"
 
 ---
 
-## 10. Baloo limitations and how to overcome them
+## 11. Baloo limitations and how to overcome them
 
 **Bagheera Search** sends the query to **Baloo** and then works on what
 **Baloo** returns. Some searches cannot be written in the **Baloo** syntax at
@@ -481,10 +581,10 @@ How the two parts work together:
   can: a type, a folder (`--directory`), a tag or a date.
 - `HAVING` reads the index of every file **Baloo** returned and keeps the ones
   that match the expression. It has its own, richer syntax (see
-  [Having](#8-having)).
+  [Having](#9-having)).
 - `SUBQUERY` runs independent **Baloo** searches inside the folders that the
   main query selects, and combines their results as sets (see
-  [Subqueries](#9-subqueries)).
+  [Subqueries](#10-subqueries)).
 
 ### There is no NOT
 
@@ -681,7 +781,7 @@ bagheerasearch tags:nasa HAVING tags==NASA
 
 **Baloo** only understands fixed dates. **Bagheera** turns date expressions
 into the date ranges **Baloo** understands, in the query, in `HAVING` and in
-subqueries (see [Advanced Date Parsing](#4-advanced-date-parsing)):
+subqueries (see [Advanced Date Parsing](#5-advanced-date-parsing)):
 
 ```bash
 bagheerasearch type:Image MODIFIED LAST WEEK
@@ -835,7 +935,7 @@ joined by `AND`), so `HAVING rating>=4` is as fast as the **Baloo** term.
 
 ---
 
-## 11. Examples
+## 12. Examples
 
 Here are some practical examples of how to use **Bagheera Search** effectively:
 
@@ -864,7 +964,7 @@ bagheerasearch tags=Science HAVING "NOT tags=Fiction"
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 ### Incorrect or missing results
 
