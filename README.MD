@@ -156,6 +156,8 @@ application is offered.
 Run that command using the installed environment, and keep it available.
 Installation stops any running Bagheera runner service automatically, even if
 it is busy with a search. Restart KRunner and enable Bagheera in its settings.
+The service stops after two minutes without use, to free its memory, and
+D-Bus starts it again with the next search.
 The system package installs the D-Bus service and runner metadata directly.
 If an older runner was installed in the user's data directory, its files
 take precedence over the system package; run the new `bagheera-runner

@@ -350,3 +350,36 @@ assert not bus.name_has_owner(runner.SERVICE)
     env = dict(os.environ, XDG_DATA_HOME=str(tmp_path))
     subprocess.run(["dbus-run-session", "--", sys.executable, "-c", script],
                    env=env, check=True, timeout=40, capture_output=True, text=True)
+
+
+@pytest.mark.skipif(not shutil.which("dbus-run-session"), reason="D-Bus unavailable")
+def test_idle_service_stops_and_starts_again(tmp_path):
+    script = """
+import subprocess, sys, time
+import dbus
+from bagheerarunner.runner import SERVICE
+bus = dbus.SessionBus()
+
+def start():
+    process = subprocess.Popen([sys.executable, '-c',
+        'import sys; from bagheerarunner import runner;'
+        'runner.IDLE_SECONDS = 2; sys.argv = ["runner"]; runner.main()'])
+    while not bus.name_has_owner(SERVICE):
+        assert process.poll() is None
+        time.sleep(0.05)
+    return process
+
+for _ in range(2):
+    process = start()
+    iface = dbus.Interface(bus.get_object(SERVICE, '/runner'), 'org.kde.krunner1')
+    # Each call starts the idle time again: 3 s of use in all.
+    for _ in range(6):
+        assert iface.Match('search help')
+        time.sleep(0.5)
+    assert process.poll() is None
+    assert process.wait(10) == 0
+    assert not bus.name_has_owner(SERVICE)
+"""
+    env = dict(os.environ, XDG_DATA_HOME=str(tmp_path))
+    subprocess.run(["dbus-run-session", "--", sys.executable, "-c", script],
+                   env=env, check=True, timeout=60, capture_output=True, text=True)
