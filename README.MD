@@ -1,12 +1,19 @@
 # Bagheera
 
-Bagheera is a suite of tools designed to improve the KDE Baloo experience. The
-developed and planned tools are:
+Bagheera is a suite of tools designed to improve the KDE Baloo experience:
 
-- **Search tool**
-- **Image viewer**
-- **Tag manager**
-- **Runner**
+- **[Bagheera Search](#search-tool)** (`bagheerasearch`): search tool for the
+  command line, and library.
+- **[Bagheera Search GUI](#bagheera-search-gui)** (`bagheeragui`): the same
+  searches in a window.
+- **[Bagheera Image Viewer](#bagheeraview)** (`bagheeraview`): image viewer and
+  organizer.
+- **[Bagheera Tags](#bagheeratags)** (`bagheeratags`): tag editor for the files
+  selected in Dolphin or given on the command line.
+- **[Bagheera Manager](#bagheera-manager)** (`bagheeramanager`): the people,
+  groups, albums and tags of the indexed files.
+- **[KRunner plugin](#krunner)** (`bagheera-runner`): Bagheera searches in
+  Plasma's KRunner.
 
 ## 🛠 Technical Stack
 
@@ -64,12 +71,15 @@ source venv/bin/activate
 # Install the package with all dependencies
 pip install ".[all]"
 # Run applications
-python -m bagheerasearch
+python -m bagheerasearch Pink Floyd
+python -m bagheeragui
 python -m bagheeraview
 python -m bagheeratags photo1.jpg photo2.jpg
+python -m bagheeramanager
 # Run tests
 python -m pytest
 ```
+
 ## 📥 Installation (Production)
 
 Ensure you have at least Python 3.13, the necessary PySide6, LMDB, and Exiv2
@@ -92,9 +102,11 @@ cd "$HOME/.local/share/bagheera"
 # Install system-wide
 pip install "bagheera-suite[full] @ git+https://github.com/serantes/Bagheera.git"
 # Run the applications
-bagheerasearch
+bagheerasearch Pink Floyd
+bagheeragui
 bagheeraview
 bagheeratags photo1.jpg photo2.jpg
+bagheeramanager
 ```
 
 The suite can also be installed in parts: `BAGHEERA_COMPONENTS` lists the
@@ -117,8 +129,11 @@ pip install "bagheera-suite[full] @ git+https://github.com/serantes/Bagheera.git
 # Deactivate venv
 deactivate
 # Run the applications using the absolute venv paths
-"$HOME/.local/share/bagheera/venv/bin/bagheerasearch"
+"$HOME/.local/share/bagheera/venv/bin/bagheerasearch" Pink Floyd
+"$HOME/.local/share/bagheera/venv/bin/bagheeragui"
 "$HOME/.local/share/bagheera/venv/bin/bagheeraview"
+"$HOME/.local/share/bagheera/venv/bin/bagheeratags" photo1.jpg photo2.jpg
+"$HOME/.local/share/bagheera/venv/bin/bagheeramanager"
 ```
 
 ## 📖 Documentation
@@ -131,77 +146,10 @@ The user manuals are in the [doc](doc/) folder:
 | Bagheera Search | [User Manual](doc/Bagheera%20Search%20User%20Manual%20(en).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(es).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Search%20(gl).md) |
 | Bagheera Tags | [User Manual](doc/Bagheera%20Tags%20User%20Manual%20(en).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(es).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(gl).md) |
 
+The manual of Bagheera Search also covers Bagheera Search GUI. Bagheera Manager
+has no manual yet; [its section](#bagheera-manager) describes it.
+
 `bagheerasearch --help-query` shows the query syntax in the terminal.
-
-### KRunner
-
-Bagheera includes a Plasma 6 D-Bus runner. Install the suite or select
-`BAGHEERA_COMPONENTS=runner`; this also installs Search and Search GUI.
-The runner needs the distribution's Python D-Bus and GObject bindings
-(`dbus-python` and PyGObject), and `kde-open`. For a virtual environment,
-create it with `--system-site-packages` so those bindings are available.
-
-For a user or virtual-environment installation, register the interpreter
-and runner with:
-
-```bash
-bagheera-runner --install
-```
-
-The full-search result opens Dolphin by default. To use Bagheera Search GUI
-instead, install with `bagheera-runner --install --full-search bagheeragui`.
-Reinstall with `--full-search dolphin` to change it back. Only the selected
-application is offered.
-
-Run that command using the installed environment, and keep it available.
-Installation stops any running Bagheera runner service automatically, even if
-it is busy with a search. Restart KRunner and enable Bagheera in its settings.
-The service stops after two minutes without use, to free its memory, and
-D-Bus starts it again with the next search.
-The system package installs the D-Bus service and runner metadata directly.
-If an older runner was installed in the user's data directory, its files
-take precedence over the system package; run the new `bagheera-runner
---install` to replace that user registration.
-
-To remove the user registration, run `bagheera-runner --uninstall`, stop the
-running service with `qdbus6 org.kde.runners.bagheera /App
-org.kde.runners.bagheera.Quit`, and restart KRunner. This does not remove the
-Python package or a system-wide runner installation.
-
-Type `search help` for help, `search help examples` for examples, or
-`search help types` to browse properties by type. Select `search help full`
-to open the complete Search syntax reference in a read-only window. Searches
-support Bagheera's `HAVING`, `SUBQUERY`, natural-language dates and
-configured tag and person aliases. Results include an option to open the
-complete search in the selected application, plus an action to open a result's
-containing folder. KRunner shows 15 rows at most, shared with the other plugins
-that find something; the complete search has no such limit. Dolphin receives the query through `filenamesearch:`,
-searching file contents from the root folder. To interpret it as a Bagheera
-query, configure Dolphin's content-search helper as described in the
-[Search manual](doc/Bagheera%20Search%20User%20Manual%20(en).md#dolphin-search).
-Without that helper Dolphin uses its normal content search, which does not
-understand Bagheera syntax. Dolphin also checks the query as a regular
-expression before searching. A query with an error, such as an unfinished
-`HAVING`, shows the error as a result.
-
-The old runner's shortcuts remain, in lowercase or with a capital letter:
-
-- `recently used` opens the recently used files and locations.
-- `modified` opens the timeline, and `modified 2026-12-10` searches a day.
-- `modified today`, `modified yesterday` and `modified two days ago`.
-- `modified current week/month/year` and `modified last week/month/year`.
-- `modified` followed by any other date of Bagheera Search, such as
-  `modified last 2 weeks` or `modified 3 days ago`.
-
-A shortcut is the whole query. To combine a date with other terms, or to
-write it in Spanish or Galician, use uppercase, as in Bagheera Search:
-`type:Image MODIFIED LAST 2 WEEKS`. Anything else after `modified` is an
-ordinary search: `modified photos` looks for both words.
-
-The library still uses the Baloo index; it does not call the Baloo runner.
-The old runner's `folder:` and `resolution:` shortcuts and its optional
-`~/.config/bagheera/aliases` CSV file remain supported. These shortcuts
-are expanded before a search is opened in the selected application.
 
 ## 🤝 Contributing
 
@@ -223,15 +171,20 @@ Qt 6 development headers to compile the C++ wrapper.
 - KDE Frameworks 6 (Baloo, KFileMetaData, KCoreAddons)
 - Qt 6 Core
 - `pkg-config` and `g++` (for compilation)
+- `msgfmt`, from gettext (compiles the translations)
+- CMake and Extra CMake Modules (only for the
+  [manual compilation](#manual-compilation-development) of the wrapper)
+- ExifTool (optional, to rotate and flip JPEG files in the viewer)
+- `kde-open` (for the KRunner plugin)
 
 ### Python Dependencies
 
-- `PySide6`
 - `lmdb`
 - `pyparsing`
-- `psutil`
-- `watchdog`
-- `imagehash`
+- `PySide6` (all the applications except the command line search)
+- `geopy`, `imagehash`, `Pillow`, `psutil`, `requests` and `watchdog` (Bagheera
+  Image Viewer, and Bagheera Tags and Bagheera Manager, which use it)
+- `dbus-python` and `PyGObject` (KRunner plugin)
 
 ### Optional Python Dependencies
 
@@ -250,8 +203,13 @@ development libraries and tools installed:
 #### openSUSE
 
 ```bash
-zypper install kf6-baloo-devel kf6-kcoreaddons-devel python313-pyside6 pkgconf gcc
+zypper install kf6-baloo-devel kf6-kfilemetadata-devel kf6-kcoreaddons-devel \
+    qt6-base-devel gcc-c++ pkgconf gettext-tools \
+    python313-pyside6 python313-dbus-python python313-gobject
 ```
+
+The manual compilation of the wrapper also needs `cmake` and
+`kf6-extra-cmake-modules`.
 
 ### PySide6 Must Match the Installed Qt
 
@@ -280,6 +238,7 @@ Error during bagheerasearch library call: .../PySide6/Qt/lib/libQt6Core.so.6: ve
 If you need a PyPI PySide6 meanwhile, choose the "Baloo" file search engine
 in Settings > Scanner: it runs `baloosearch` in its own process, but does
 not support the Bagheera query syntax (`HAVING` clauses, tag aliases).
+
 ### Manual Compilation (Development)
 
 If you need to compile the Baloo wrapper manually due to compilation issues or
@@ -290,17 +249,18 @@ cd "src/bagheerasearch/tools/baloo_wrapper/"
 mkdir -p build && cd build
 cmake .. && make
 ```
+
 ### Running Tests
 
-To run the unit tests, ensure you have all dependencies and `pytest` installed.
-It is recommended to install the package in editable mode so that dependencies
-are resolved automatically:
+To run the unit tests, install the package in editable mode from the cloned
+repository, with its dependencies and `pytest`:
 
 ```bash
 source venv/bin/activate
-pip install "bagheera-suite[test] @ git+https://github.com/serantes/Bagheera.git"
+pip install -e ".[test]"
 python -m pytest
 ```
+
 ## Search Tool
 
 **Bagheera Search Tool** is a high-performance CLI client and library designed to
@@ -312,18 +272,21 @@ extraction.
 ### 🚀 Key Features
 
 - **Natural Language Queries**: Search for modified files using intuitive
-  expressions like `MODIFIED TODAY`, `MODIFIED LAST 2 WEEKS`, or *`MODIFIED 3
-  MONTHS AGO`\*, also in Galician and Spanish (`MODIFICADO HOXE`,
+  expressions like `MODIFIED TODAY`, `MODIFIED LAST 2 WEEKS`, or
+  `MODIFIED 3 MONTHS AGO`, also in Galician and Spanish (`MODIFICADO HOXE`,
   `MODIFICADO HACE 3 MESES`).
 - **Subquery Search**: Combine searches within selected folders using set operations.
 - **Advanced Filtering**: Use `HAVING` before or after `SUBQUERY` with the
-  additional logical operator `NOT`, comparison operators like \*not equal* `!=`
-  , *does not contain* `!:`, *case-sensitive equal* `==`, and
+  additional logical operator `NOT`, comparison operators like *not equal* `!=`,
+  *does not contain* `!:`, *case-sensitive equal* `==`, and
   property-to-property comparisons like `width > height`.
-- **Metadata Integration**: Direct access to file *tags* and *metadata* via **
-  Baloo's LMDB index**.
-- **CLI & Library**: Use it as a standalone command-line tool or integrate the `
-  BagheeraSearcher` class into your own Python projects.
+- **Names and Aliases**: Tags are found by any of their aliases, and people,
+  groups and albums by any of the names they have in
+  [Bagheera Manager](#bagheera-manager).
+- **Metadata Integration**: Direct access to file *tags* and *metadata* via
+  **Baloo's LMDB index**.
+- **CLI & Library**: Use it as a standalone command-line tool or integrate the
+  `BagheeraSearcher` class into your own Python projects.
 
 ### Usage
 
@@ -333,12 +296,14 @@ extraction.
 # Fetch all files containing the terms 'Pink' and 'Floyd'.
 bagheerasearch Pink Floyd
 ```
+
 #### Natural Language Dates
 
 ```bash
 # Fetch all files modified yesterday.
 bagheerasearch MODIFIED YESTERDAY
 ```
+
 #### Advanced Filtering
 
 Exclude specific types or tags using complex logic:
@@ -351,6 +316,7 @@ bagheerasearch report HAVING "NOT (pdf OR tags:Draft)"
 In `HAVING`, a word without a property is looked for in the file path, `!=`
 and `!:` on tags hold when no tag matches (`tags!=Draft` is `NOT tags=Draft`),
 and a quoted value is always a text, never the name of another property.
+
 #### Subquery Search
 
 Combine searches inside the folders selected by the main query.
@@ -359,6 +325,7 @@ Combine searches inside the folders selected by the main query.
 # Fetch presentations matching Baloo or Bagheera within folders matching KDE.
 bagheerasearch --directory '~/Documents' KDE SUBQUERY Baloo OR SUBQUERY Bagheera --type Presentation
 ```
+
 ### Query Syntax
 
 Use `query [HAVING expression] [[operator] SUBQUERY [query] [HAVING expression]]...`.
@@ -401,18 +368,34 @@ expressions.
 
 #### Supported File Types
 
-Use the `\--type` flag or `type:` property: `Archive`, `Audio`, `Document`, `
-Folder`, `Image`, `Presentation`, `Spreadsheet`, `Text`, `Video`.
+Use the `--type` flag or `type:` property: `Archive`, `Audio`, `Document`,
+`Folder`, `Image`, `Presentation`, `Spreadsheet`, `Text`, `Video`.
 
 #### Common Properties
 
-These are some common properties available to use in queries (run `\--help-query`
+These are some common properties available to use in queries (run `--help-query`
 for the full list):
 
 - **Common**: `filename`, `mimetype`, `modified`, `rating`, `tags`
 - **Audio**: `Artist`, `Album`, `Duration`, `Genre`
 - **Document**: `Author`, `PageCount`, `Title`
 - **Media**: `Width`, `Height`, `ImageMake`, `PhotoFlash`
+
+Bagheera adds two properties that look in several at once:
+
+- `musician:` looks in every music property: artist, album artist, composer,
+  lyricist, performer, ensemble, arranger and conductor.
+- `person:` looks in those, in the author and in the tags linked to the person
+  in Bagheera Manager. In `HAVING` it leaves out the linked tags.
+
+These two, `author:`, `artist:`, `composer:` and the other properties of people,
+and `album:` find a name by any of its other names in Bagheera Manager.
+`--no-aliases` searches the names as written.
+
+Baloo 6.32 and later do not find a phrase in a property with several values,
+such as the artists of a duet, which also affects these names. The
+[Search manual](doc/Bagheera%20Search%20User%20Manual%20(en).md#a-phrase-is-not-found-in-a-property-with-several-values)
+explains how to find those files.
 
 ### BagheeraSearch Command Help
 
@@ -452,6 +435,7 @@ The full query syntax help is available by running:
 ```bash
     bagheerasearch --help-query
 ```
+
 ### 🌐 Internationalization (i18n)
 
 BagheeraSearch messages and its query syntax help are available in
@@ -459,6 +443,22 @@ BagheeraSearch messages and its query syntax help are available in
 clauses and operators of the query syntax (`HAVING`, `SUBQUERY`, `AND`...)
 are always written in English; the date expressions can also be written in
 Galician and Spanish (`MODIFICADO HOY`, `MODIFICADO HAI 3 DÍAS`).
+
+## Bagheera Search GUI
+
+**Bagheera Search GUI** (`bagheeragui`) runs the searches of Bagheera Search in
+a window. The search bar accepts the whole query syntax, with `HAVING` and
+`SUBQUERY`, and there are controls for the folder, the type, the order, the
+dates, the limits and any number of subqueries.
+
+- **Results:** a list with thumbnails, generated only for the rows on screen,
+  which can be exported to a CSV file.
+- **Baloo Information…**, in the context menu of a result, shows what the Baloo
+  index knows about the file, as `balooshow -x` does: its document ID, dates,
+  MIME type, properties and terms.
+- **Reindex**, in that window, makes Baloo read the file again and replace all
+  its information. Baloo has to be running and to index the folder. The file is
+  not modified, but its change date (`changed`) is updated.
 
 ## BagheeraView
 
@@ -474,8 +474,8 @@ abandoning classic folder-based navigation.
   in **Baloo**—such as **subquery search** and **results exclusion**—provided
   that the **BagheeraSearch** library is available.
 - **Versatile Thumbnail Grid:** A fluid and responsive browser for large
-  collections, offering **Flat View**, multiple **Date View** modes, **Rating View**
-  , and **Folder View** modes.
+  collections, offering **Flat View**, multiple **Date View** modes, **Rating View**,
+  and **Folder View** modes.
   File rotation and flipping are limited to verified single-frame JPEG and
   PNG, BMP and TIFF images of up to 8 bits per channel; RAW and other uncertain
   formats are left untouched. Files with multiple hard links are also protected.
@@ -498,8 +498,8 @@ abandoning classic folder-based navigation.
 - **People & Face Management:** A system to automatically detect and identify
   individuals in photos using facial recognition embeddings, including face
   tagging tools and person profile management.
-- **Smart State Persistence:** The application remembers your workflow. Your **
-  last used search**, **last used sort order**, and **view settings** are
+- **Smart State Persistence:** The application remembers your workflow. Your
+  **last used search**, **last used sort order**, and **view settings** are
   automatically saved and restored upon startup. When started directly with an
   image, the Information tab, flat view and ascending name order are selected
   instead.
@@ -583,6 +583,103 @@ install -Dm755 data/servicemenus/bagheeratags.desktop \
 It uses the viewer's configuration and data (language, tag filters, tag
 information and aliases), also with `--config-dir` and `--data-dir`, and
 is translated into Galician and Spanish like the other applications.
+
+## Bagheera Manager
+
+**Bagheera Manager** (`bagheeramanager`) shows the people, groups and albums
+found in the metadata of the files indexed by Baloo, and the tags. The files are
+not modified, except when a tag is renamed.
+
+- **Lists:** the Persons, Authors, Musicians, Albums and Tags tabs list the
+  names with their numbers of files. Each name has an information card and the
+  list of its files, which can be opened in Bagheera Search GUI. The names are
+  read in the background, again only when the index has changed (or with F5).
+- **Names:** join the spellings of a name, with a suggestion of those that may
+  be the same, add aliases, set its kind (person, group or organization), link
+  tags to it and split a value that credits several names. Bagheera Search
+  finds the files by any of those names.
+- **Persons from tags:** create persons by hand, from a tag or from all the
+  subtags of a tag. A filter shows the person tags linked to nobody.
+- **Wikidata:** identify a name to add its other names, its kind and its links.
+  Only the name looked for or the item chosen is sent.
+- **Undo, export and import:** the changes to the names can be undone, and the
+  names exported to a JSON file and imported from it.
+
+It uses the viewer's configuration and data (language, tag information and
+aliases), also with `--config-dir` and `--data-dir`. `--no-read` does not read
+the names at start. It is translated into Galician and Spanish.
+
+## KRunner
+
+Bagheera includes a Plasma 6 D-Bus runner. Install the suite or select
+`BAGHEERA_COMPONENTS=runner`; this also installs Search and Search GUI.
+The runner needs the distribution's Python D-Bus and GObject bindings
+(`dbus-python` and PyGObject), and `kde-open`. For a virtual environment,
+create it with `--system-site-packages` so those bindings are available.
+
+For a user or virtual-environment installation, register the interpreter
+and runner with:
+
+```bash
+bagheera-runner --install
+```
+
+The full-search result opens Dolphin by default. To use Bagheera Search GUI
+instead, install with `bagheera-runner --install --full-search bagheeragui`.
+Reinstall with `--full-search dolphin` to change it back. Only the selected
+application is offered.
+
+Run that command using the installed environment, and keep it available.
+Installation stops any running Bagheera runner service automatically, even if
+it is busy with a search. Restart KRunner and enable Bagheera in its settings.
+The service stops after two minutes without use, to free its memory, and
+D-Bus starts it again with the next search.
+The system package installs the D-Bus service and runner metadata directly.
+If an older runner was installed in the user's data directory, its files
+take precedence over the system package; run the new `bagheera-runner
+--install` to replace that user registration.
+
+To remove the user registration, run `bagheera-runner --uninstall`, stop the
+running service with `qdbus6 org.kde.runners.bagheera /App
+org.kde.runners.bagheera.Quit`, and restart KRunner. This does not remove the
+Python package or a system-wide runner installation.
+
+Type `search help` for help, `search help examples` for examples, or
+`search help types` to browse properties by type. Select `search help full`
+to open the complete Search syntax reference in a read-only window. Searches
+support Bagheera's `HAVING`, `SUBQUERY`, natural-language dates and
+configured tag and person aliases. Results include an option to open the
+complete search in the selected application, plus an action to open a result's
+containing folder. KRunner shows 15 rows at most, shared with the other plugins
+that find something; the complete search has no such limit.
+
+Dolphin receives the query through `filenamesearch:`, searching file contents
+from the root folder. To interpret it as a Bagheera query, configure Dolphin's
+content-search helper as described in the
+[Search manual](doc/Bagheera%20Search%20User%20Manual%20(en).md#dolphin-search).
+Without that helper Dolphin uses its normal content search, which does not
+understand Bagheera syntax. Dolphin also checks the query as a regular
+expression before searching. A query with an error, such as an unfinished
+`HAVING`, shows the error as a result.
+
+The old runner's shortcuts remain, in lowercase or with a capital letter:
+
+- `recently used` opens the recently used files and locations.
+- `modified` opens the timeline, and `modified 2026-12-10` searches a day.
+- `modified today`, `modified yesterday` and `modified two days ago`.
+- `modified current week/month/year` and `modified last week/month/year`.
+- `modified` followed by any other date of Bagheera Search, such as
+  `modified last 2 weeks` or `modified 3 days ago`.
+
+A shortcut is the whole query. To combine a date with other terms, or to
+write it in Spanish or Galician, use uppercase, as in Bagheera Search:
+`type:Image MODIFIED LAST 2 WEEKS`. Anything else after `modified` is an
+ordinary search: `modified photos` looks for both words.
+
+The library still uses the Baloo index; it does not call the Baloo runner.
+The old runner's `folder:` and `resolution:` shortcuts and its optional
+`~/.config/bagheera/aliases` CSV file remain supported. These shortcuts
+are expanded before a search is opened in the selected application.
 
 - - -
 *Bagheera uses Baloo's documentation as a reference but extends it with custom
