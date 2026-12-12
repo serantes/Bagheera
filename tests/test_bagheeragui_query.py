@@ -77,7 +77,6 @@ def test_query_bar_and_advanced_fields_combine_using_new_syntax(window, searches
         ("OR EXCLUSIVE", "bird", "rating=7"),
     ]
     assert (other["limit"], other["offset"]) == (5, 2)
-    assert other["subquery"] is None
     assert window.config["query_history"][0].startswith("album HAVING")
 
 

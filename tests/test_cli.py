@@ -98,7 +98,7 @@ def test_query_clauses(text, expected):
          {"having": None, "subqueries": [("AND", "", 'tags="SUBQUERY"')]}),
         (["--type", "image", "main", "HAVING"],
          "main", {"type": "image"},
-         {"having": None, "subquery": None, "subquery_having": None}),
+         {"having": None}),
     ],
 )
 def test_cli_passes_clauses_to_searcher(
@@ -125,11 +125,12 @@ def test_cli_passes_clauses_to_searcher(
     assert main_options == expected_main
     for key, value in expected_other.items():
         assert other_options[key] == value
+    assert ("subqueries" in other_options) == ("subqueries" in expected_other)
 
 
 @pytest.mark.parametrize("option", [
     "--having", "--subquery", "--subquery-having",
-    "--subquery=foo", "-e", "-q", "-x",
+    "--subquery=foo", "--subquery-indent", "-e", "-n", "-q", "-x",
 ])
 def test_removed_options_are_rejected(option, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["bagheerasearch", "main", option, "value"])
@@ -436,39 +437,6 @@ def test_date_filters_target_results_not_selected_folders(
         assert result_query["directory"] == "/folder"
 
 
-@pytest.mark.parametrize("subquery", ["child", ""])
-def test_legacy_library_subquery_still_searches_inside_folders(monkeypatch, subquery):
-    from bagheerasearch.core.search_lib.search import BagheeraSearcher
-
-    queries = []
-
-    def execute_query(self, options):
-        queries.append(dict(options))
-        if options["type"] == "folder":
-            return [{"id": "1", "path": "/folder"}]
-        return [{"id": "2", "path": "/folder/file"}]
-
-    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
-    monkeypatch.setattr(BagheeraSearcher, "_execute_query", execute_query)
-    searcher = BagheeraSearcher()
-    options = {
-        "having": None, "subquery": subquery, "subquery_having": None,
-        "limit": 10, "offset": 0, "type": "image",
-    }
-
-    main_options = {"type": "folder", "year": 2025, "month": 7, "day": 14}
-    assert list(searcher.search("main", main_options, options)) == [
-        {"id": "2", "path": "/folder/file"}
-    ]
-    assert not any(key in queries[0] for key in ("year", "month", "day"))
-    assert {key: queries[1][key] for key in ("year", "month", "day")} == {
-        "year": 2025, "month": 7, "day": 14,
-    }
-    assert main_options["year"] == 2025
-    assert queries[1]["directory"] == "/folder"
-    assert queries[1]["query"] == subquery
-
-
 @pytest.mark.parametrize("response", [None, b"", b"not-json", b"{}", b"\xff"])
 def test_invalid_baloo_response_is_not_an_empty_search(response):
     from types import SimpleNamespace
@@ -545,7 +513,7 @@ def _fake_searcher(monkeypatch, execute_query):
     return BagheeraSearcher()
 
 
-def test_legacy_subquery_offset_counts_the_whole_search(monkeypatch):
+def test_subquery_offset_counts_the_whole_search(monkeypatch, indexed_files_are_regular):
     """The offset used to skip the first files of each folder."""
     def execute_query(self, options):
         if options["type"] == "folder":
@@ -556,12 +524,15 @@ def test_legacy_subquery_offset_counts_the_whole_search(monkeypatch):
                 for index in (1, 2)]
 
     searcher = _fake_searcher(monkeypatch, execute_query)
-    options = {"having": None, "subquery": "x", "subquery_having": None,
-               "limit": 2, "offset": 1, "type": "image"}
-    found = [item["path"] for item in searcher.search("main", {"type": "folder"}, options)]
+    options = {"having": None, "subqueries": [("AND", "x", None)],
+               "limit": 2, "offset": 1}
+    main_options = {"type": "image", "year": 2025}
+    found = [item["path"] for item in searcher.search("main", main_options, options)]
     assert found == ["/one/2", "/two/1"]
     # The caller's options are left as they were.
-    assert options["limit"] == 2 and options["offset"] == 1
+    assert options == {"having": None, "subqueries": [("AND", "x", None)],
+                       "limit": 2, "offset": 1}
+    assert main_options == {"type": "image", "year": 2025}
 
 
 def test_search_without_limit_returns_every_file(monkeypatch):
