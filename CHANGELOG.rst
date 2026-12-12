@@ -57,7 +57,13 @@ Version 2.0.0
   with Bagheera Search.
 - Bagheera GUI: "Baloo Information..." in the context menu of a result shows
   what the Baloo index knows about the file, as balooshow -x does: its
-  document ID, dates, MIME type, properties and terms.
+  document ID, dates, MIME type, properties and terms. Bagheera Manager has it
+  too, in the list of files of a name.
+- The Reindex button of that window makes Baloo read the file again and
+  replace all its information. It does the same as "balooctl clear" and
+  "balooctl index", but the file stays in the index meanwhile. Baloo has to
+  be running and to index the folder. The file is not modified, but its
+  change date ("changed") is updated.
 - Searches with SUBQUERY are much faster when the main query selects many
   folders: each subquery is asked once instead of once per folder. In a
   library of 4,000 folders, searches that took from 2 to 5 s take from 0.03
@@ -79,6 +85,11 @@ Version 2.0.0
 - A search in the root folder (--directory /) finds every indexed file, and
   --directory accepts relative folders and folders with "..". Before, these
   searches found nothing.
+- The applications keep reading the Baloo index when it grows while they are
+  open. Before, they could stop showing the properties, dates and tags of the
+  files until they were started again.
+- The tags can be read with a light theme in the tag trees of Bagheera Image
+  Viewer and Bagheera Tags: their names were always white.
 - The aliases of a tag are separated with semicolons instead of commas in the
   tag information, as those of people, and cannot contain a semicolon.
 - Bagheera Tags shows its version in the title of the window, as the other
