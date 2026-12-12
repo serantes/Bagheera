@@ -104,7 +104,8 @@ Version 2.0.0
   full search in Dolphin or in Bagheera GUI. "search help" shows its help,
   and the shortcuts of the old runner remain. It has to be enabled in the
   settings of KRunner; outside the system package, "bagheera-runner
-  --install" registers it first.
+  --install" registers it first. Its service stops after two minutes without
+  use, to free its memory, and starts again with the next search.
 - The KRunner plugin is the new component "runner" of BAGHEERA_COMPONENTS (it
   requires "gui"). It needs dbus-python and PyGObject, now required to
   install the complete suite.

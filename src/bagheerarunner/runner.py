@@ -32,6 +32,9 @@ from bagheerasearch.tools.entity_tools import load_entity_index, load_harvest_ca
 SERVICE = "org.kde.runners.bagheera"
 INTERFACE = "org.kde.krunner1"
 MAX_RESULTS = 12
+# The service stops after this time without calls, so that it uses no memory
+# while KRunner is not used; D-Bus starts it again with the next call.
+IDLE_SECONDS = 120
 HELP = "search help"
 KRUNNER = "krunner:/"
 GUI = "bagheera-search:/"
@@ -256,12 +259,40 @@ class Runner(dbus.service.Object):
     """
 
     SUPPORTS_MULTIPLE_OBJECT_PATHS = True
+    # The main loop that the idle time stops, once run() has started it.
+    loop = None
+    _idle_source = None
 
     def __init__(self, full_search="dolphin"):
-        bus = dbus.service.BusName(SERVICE, dbus.SessionBus())
-        super().__init__(bus, "/runner")
-        self.add_to_connection(bus.get_bus(), "/App")
+        self._bus_name = dbus.service.BusName(SERVICE, dbus.SessionBus())
+        super().__init__(self._bus_name, "/runner")
+        self.add_to_connection(self._bus_name.get_bus(), "/App")
         self.full_search = full_search
+
+    def run(self):
+        """Attend the calls until Quit or the idle time."""
+        self.loop = GLib.MainLoop()
+        self._restart_idle_time()
+        self.loop.run()
+
+    def _restart_idle_time(self):
+        if self.loop is None:
+            return
+        if self._idle_source is not None:
+            GLib.source_remove(self._idle_source)
+        self._idle_source = GLib.timeout_add_seconds(IDLE_SECONDS, self._stop_idle)
+
+    def _stop_idle(self):
+        """Give up the name and stop, after answering the calls on their way.
+
+        Without the name, a new call starts another service instead of being
+        lost in this one.
+        """
+        self._idle_source = None
+        loop, self.loop = self.loop, None
+        self._bus_name.get_bus().release_name(SERVICE)
+        GLib.timeout_add(500, loop.quit)
+        return GLib.SOURCE_REMOVE
 
     def _search(self, query, limit):
         if not limit:
@@ -306,6 +337,9 @@ class Runner(dbus.service.Object):
             # KRunner asks while the query is being written: an unfinished
             # HAVING is not a failure of the service.
             return [_error_match(error)]
+        finally:
+            # A long search does not count as idle time.
+            self._restart_idle_time()
 
     def _matches(self, query):
         shortcut = " ".join(query.lower().split())
@@ -344,6 +378,7 @@ class Runner(dbus.service.Object):
     @dbus.service.method(INTERFACE, out_signature="a(sss)")
     def Actions(self):
         """Return the actions of the results: id, text and icon."""
+        self._restart_idle_time()
         return [
             ("openFolder", i18nc("@action", "Open containing folder"), "document-open-folder"),
             ("showKRunner", i18nc("@action", "Show in KRunner"), "krunner"),
@@ -357,6 +392,7 @@ class Runner(dbus.service.Object):
             data (str): The identifier given by Match.
             action_id (str): The action (see Actions); empty to open it.
         """
+        self._restart_idle_time()
         data, action_id = str(data), str(action_id)
         if not data:
             return
@@ -389,7 +425,8 @@ class Runner(dbus.service.Object):
     @dbus.service.method(SERVICE, in_signature="", out_signature="")
     def Quit(self):
         """Stop the service; D-Bus starts it again when it is needed."""
-        self.loop.quit()
+        if self.loop is not None:  # Otherwise it is already stopping.
+            self.loop.quit()
 
 
 def _registration_paths():
@@ -509,9 +546,7 @@ def main():
         uninstall()
         return
     DBusGMainLoop(set_as_default=True)
-    runner = Runner(args.full_search or "dolphin")
-    runner.loop = GLib.MainLoop()
-    runner.loop.run()
+    Runner(args.full_search or "dolphin").run()
 
 
 if __name__ == "__main__":
