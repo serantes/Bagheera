@@ -193,8 +193,9 @@ def unlinked_person_tags(catalog, tags, roots, alias_index=None):
     Returns:
         list[TagRow]: The leaf tags below the roots not linked to an entity.
     """
-    counts = catalog.harvest.tags if catalog.harvest is not None else {}
-    return [TagRow(tag, tag_person_name(tag, alias_index), counts.get(tag, 0))
+    files = catalog.harvest.tags if catalog.harvest is not None else {}
+    return [TagRow(tag, tag_person_name(tag, alias_index),
+                   len(files.get(tag, ())))
             for tag in leaf_tags(tags, roots)
             if not catalog.index.entities_for_tag(tag)]
 
@@ -285,8 +286,9 @@ def _children(entity, row, columns, include_tags):
                 rows.append(_name_row(entity.id, name, "spelling", columns,
                                       count, real=real == name))
         if include_tags:
-            for tag, count in sorted(row.tag_files.items()):
-                rows.append(_name_row(entity.id, tag, "tag", columns, count))
+            for tag, files in sorted(row.tag_files.items()):
+                rows.append(_name_row(entity.id, tag, "tag", columns,
+                                      len(files)))
     return rows
 
 
@@ -308,14 +310,15 @@ def kind_column_title(kind):
 def _person_columns(section, rows, kind_counts=None):
     """Return the columns of a person section: title and property group.
 
-    A column of a kind of file has ("kind", kind) as its group.
+    A column of a kind of file has ("kind", kind) as its group. "tags" is
+    the files of the linked tags, and "total" those and the credited ones.
     """
     if section.key == "persons":
         return [(i18nc("@title:column", "Name"), None),
                 (i18nc("@title:column files with the person as author", "As author"), AUTHOR_ROLES),
                 (i18nc("@title:column files with the person as musician", "As musician"), MUSIC_ROLES),
                 (i18nc("@title:column files with a tag of the person", "Tagged"), "tags"),
-                (i18nc("@title:column", "Total files"), PERSON_ROLES)]
+                (i18nc("@title:column", "Total files"), "total")]
     columns = [(i18nc("@title:column", "Name"), None)]
     if len(section.roles) > 1:
         used = [role for role in section.roles
@@ -374,6 +377,7 @@ def build_model(catalog, section, parent=None, tag_rows=()):
     _largest_first(model, range(1, len(columns)))
     root = model.invisibleRootItem()
     titles = {role: role_title(role) for role in PERSON_ROLES}
+    tagged_title = i18nc("@title:column files with a tag of the person", "Tagged")
     kinds = {kind: kind_title(kind)
              for kind in ("", "person", "group", "organization")}
     for row in rows:
@@ -387,8 +391,14 @@ def build_model(catalog, section, parent=None, tag_rows=()):
                 cells.append(_count_item(kind_counts[entity.id][roles[1]]))
             elif roles == "tags":
                 cells.append(_count_item(row.tag_count(), "\n".join(
-                    f"{tag}: {count}" for tag, count in
+                    f"{tag}: {len(files)}" for tag, files in
                     sorted(row.tag_files.items()))))
+            elif roles == "total":
+                tips = [_role_tooltip(row, PERSON_ROLES, titles)]
+                if row.tag_files:
+                    tips.append(f"{tagged_title}: {row.tag_count()}")
+                cells.append(_count_item(row.total_count(),
+                                         "\n".join(filter(None, tips))))
             else:
                 cells.append(_count_item(row.count(list(roles)),
                                          _role_tooltip(row, roles, titles)))

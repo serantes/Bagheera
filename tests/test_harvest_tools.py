@@ -55,12 +55,12 @@ def test_harvest_reads_the_kinds_of_the_files(tools):
     harvest = harvest_baloo(tools)
     assert harvest.values == {"Author": {"Arthur C. Clarke": [1, 2, 4]},
                               "Artist": {"Queen": [3]}}
-    assert harvest.tags == {"People/Clarke": 2}
+    assert harvest.tags == {"People/Clarke": [1, 2]}
     # Only the files of the names.
     assert harvest.kinds == {"video": [3], "audio": [2, 3], "document": [1]}
     assert Harvest.from_json(harvest.to_json()) == harvest
     # A harvest of an older version is read again.
-    assert Harvest.from_json(dict(harvest.to_json(), version=1)) is None
+    assert Harvest.from_json(dict(harvest.to_json(), version=2)) is None
     # A file of several kinds counts as the first one (video).
     catalog = Catalog(harvest, EntityIndex())
     assert catalog.kind_counts([1, 2, 3, 4]) == {

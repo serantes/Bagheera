@@ -506,8 +506,8 @@ class ManagerWindow(QMainWindow):
                     "@info %1 is a list of properties with their numbers of files",
                     "Appears as: %1", roles)))
             if row.tag_files:
-                tags = ", ".join(f"{tag} ({count})"
-                                 for tag, count in sorted(row.tag_files.items()))
+                tags = ", ".join(f"{tag} ({len(files)})"
+                                 for tag, files in sorted(row.tag_files.items()))
                 parts.append(html.escape(i18nc(
                     "@info %1 is a list of tags with their numbers of files",
                     "Linked tags: %1", tags)))
@@ -1027,7 +1027,7 @@ class ManagerWindow(QMainWindow):
             when cancelled or failed.
         """
         title = i18nc("@title:window", "Create Persons from Tags")
-        counts = self.harvest.tags if self.harvest is not None else {}
+        tag_files = self.harvest.tags if self.harvest is not None else {}
         candidates = []
         for tag in tags:
             if self.index.entities_for_tag(tag):
@@ -1035,7 +1035,8 @@ class ManagerWindow(QMainWindow):
             name = tag_person_name(tag, self.alias_index)
             matches = tuple((row.entity.id, row.entity.name, row.count(PERSON_ROLES))
                             for row in self.catalog.find_persons(name))
-            candidates.append(TagCandidate(tag, name, counts.get(tag, 0), matches))
+            candidates.append(TagCandidate(
+                tag, name, len(tag_files.get(tag, ())), matches))
         if not candidates:
             QMessageBox.information(self, title, i18nc(
                 "@info", "These tags are already linked to someone."))

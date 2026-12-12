@@ -38,7 +38,8 @@ def _harvest():
         },
         albums=[AlbumOccurrence(title="A Kind of Magic", artist="Queen",
                                 artist_role="AlbumArtist", files=[10, 11])],
-        tags={"People/Clarke": 7},
+        # Two files of Clarke as author, and five only tagged.
+        tags={"People/Clarke": [1, 2, 20, 21, 22, 23, 24]},
         # File 7 is an audiobook; 8 is neither a document nor an audio.
         kinds={"document": [1, 2, 3, 4, 5, 6], "audio": [7, 10, 11, 12]})
 
@@ -288,7 +289,8 @@ def test_linked_tag_is_searched_and_shown(manager):
     entity = manager.index.entities()[0]
     assert entity.tags == ["People/Clarke"]
     rows = {cells[0]: cells for cells in _rows(persons).values()}
-    assert rows["Arthur C. Clarke"][3] == "7"
+    # 3 files as author and 7 tagged, 2 of them the same.
+    assert rows["Arthur C. Clarke"][1:] == ["3", "–", "7", "8"]
     assert manager.files_panel.query == (
         '(author="Arthur C. Clarke" OR tags="People/Clarke")')
     assert manager.index.entities_for_tag("People/Clarke") == [entity]
@@ -409,6 +411,20 @@ def _menu_texts(manager, tag):
     return [action.text() for action in menu.actions()]
 
 
+def test_files_with_several_tags_of_a_person_are_counted_once(manager):
+    persons = manager.sections[0]
+    # Queen has the audios 10 and 11; 40 is a photo with both tags.
+    manager.harvest.tags.update({"People/Queen": [40], "Bands/Queen": [11, 40]})
+    queen = manager._entity(_id(persons, "Queen"))
+    manager.link_tag(queen, "People/Queen")
+    rows = {cells[0]: cells for cells in _rows(persons).values()}
+    assert rows["Queen"][1:] == ["–", "2", "1", "3"]
+    queen = manager._entity(_id(persons, "Queen"))
+    manager.link_tag(queen, "Bands/Queen")
+    rows = {cells[0]: cells for cells in _rows(persons).values()}
+    assert rows["Queen"][1:] == ["–", "2", "2", "3"]
+
+
 def test_person_created_from_a_tag(manager):
     tag = "People/Clarke"
     manager.store.set_aliases(tag, ["Arthur Charles Clarke"],
@@ -420,7 +436,7 @@ def test_person_created_from_a_tag(manager):
     assert (stored.name, stored.kind, stored.tags) == (
         "Arthur Charles Clarke", "person", [tag])
     rows = {cells[0]: cells for cells in _rows(manager.sections[0]).values()}
-    assert rows["Arthur Charles Clarke"][1:] == ["–", "–", "7", "–"]
+    assert rows["Arthur Charles Clarke"][1:] == ["–", "–", "7", "7"]
     texts = _menu_texts(manager, tag)
     assert "Create Person from Tag" not in texts
     assert "Show 'Arthur Charles Clarke'" in texts
@@ -474,8 +490,8 @@ def test_leaf_tags_and_person_tag_roots(monkeypatch):
 
 
 def test_unlinked_person_tags_are_listed_and_gone_through(manager):
-    persons = _show_tags(manager, {"People/Family": 1, "People/Family/John Doe": 2,
-                                   "People/Gentry Lee": 1})
+    persons = _show_tags(manager, {"People/Family": [30], "People/Family/John Doe": [31, 32],
+                                   "People/Gentry Lee": [33]})
     rows = _tag_rows(persons)
     # Leaf tags below the person roots; the one named like a person is marked.
     assert list(rows) == ["People/Clarke", "People/Family/John Doe", "People/Gentry Lee"]
@@ -502,8 +518,8 @@ def test_persons_created_for_the_subtags(manager, monkeypatch):
         smith = manager_app.implicit_person("Smith")
         manager.store.save_entity(smith)
     manager.harvest.tags.update({
-        "People/Family/John Doe": 2, "People/Work/John Doe": 1,
-        "People/Family/Gentry Lee": 1, "People/Smith": 1})
+        "People/Family/John Doe": [31, 32], "People/Work/John Doe": [33],
+        "People/Family/Gentry Lee": [34], "People/Smith": [35]})
     manager.reload()
     assert "Create Persons for the Subtags…" in _menu_texts(manager, "People")
     assert "Create Persons for the Subtags…" not in _menu_texts(manager, "People/Clarke")
