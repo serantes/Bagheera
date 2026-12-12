@@ -191,7 +191,8 @@ class EntitySection(QWidget):
                 (Persons only).
         """
         self.catalog = catalog
-        self.tag_rows = tuple(tag_rows)
+        # The other sections do not show them, nor count them.
+        self.tag_rows = tuple(tag_rows) if self.section.key == "persons" else ()
         self._dirty = True
         if self.isVisible():
             self.refresh()
@@ -233,9 +234,9 @@ class EntitySection(QWidget):
             if titles != self._titles() or (
                     state is not None and not header.restoreState(state)):
                 state = None
-            if state is None:
-                self._default_columns()
-            elif first:
+            # The saved state also has the modes of an older version.
+            self._set_resize_modes()
+            if state is not None and first:
                 sort_title = self._title(header.sortIndicatorSection())
                 sort_order = header.sortIndicatorOrder()
             sort_column = self._column(sort_title)
@@ -249,11 +250,15 @@ class EntitySection(QWidget):
         if selected and [item.key for item in self.selected()] != selected:
             self.selection_changed.emit()
 
-    def _default_columns(self):
+    def _set_resize_modes(self):
+        """Share the width among the columns of names; fit the others."""
         header = self.view.header()
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
-        for column in range(1, self.proxy.columnCount()):
-            header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
+        # In Albums, the album and its artist.
+        names = 2 if self.section.is_albums else 1
+        for column in range(self.proxy.columnCount()):
+            header.setSectionResizeMode(
+                column, QHeaderView.Stretch if column < names
+                else QHeaderView.ResizeToContents)
 
     def _default_sort(self):
         """Return the first sort: by title for albums, else most files first."""

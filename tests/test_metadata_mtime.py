@@ -88,7 +88,7 @@ def test_metadata_writes_preserve_original_file_timestamps(tmp_path, monkeypatch
             IptcKey=lambda key: key,
             XmpKey=lambda key: key))
     monkeypatch.setattr(metadatamanager, "HAVE_EXIV2", True)
-    monkeypatch.setattr(metadatamanager, "notify_baloo", lambda _path: None)
+    monkeypatch.setattr(metadatamanager, "warn_without_baloo", lambda: None)
     monkeypatch.setattr(
         metadatamanager, "mark_app_modified", lambda _path: None)
 
@@ -117,7 +117,7 @@ def test_removing_xattr_only_ignores_missing_attribute(
     path.touch()
     monkeypatch.setattr(os, "removexattr", lambda *_: (
         (_ for _ in ()).throw(OSError(error_number, "removal failed"))))
-    monkeypatch.setattr(metadatamanager, "notify_baloo", lambda *_: None)
+    monkeypatch.setattr(metadatamanager, "warn_without_baloo", lambda: None)
     monkeypatch.setattr(metadatamanager, "mark_app_modified", lambda *_: None)
 
     if succeeds:
@@ -205,8 +205,8 @@ def test_clear_gps_propagates_failures_without_notifying_success(
     monkeypatch.setattr(metadatamanager, "HAVE_EXIV2", True)
     monkeypatch.setattr(metadatamanager, "exiv2", SimpleNamespace(
         ImageFactory=SimpleNamespace(open=lambda _: image), ExifKey=lambda key: key))
-    monkeypatch.setattr(metadatamanager, "notify_baloo",
-                        lambda _path: notified.append("baloo"))
+    monkeypatch.setattr(metadatamanager, "warn_without_baloo",
+                        lambda: notified.append("baloo"))
     monkeypatch.setattr(metadatamanager, "mark_app_modified",
                         lambda _path: notified.append("modified"))
 
@@ -262,7 +262,7 @@ def test_exiv2_write_failure_only_damages_staged_copy(
     monkeypatch.setattr(metadatamanager, "_is_jpeg_segment_too_large", lambda _: False)
     monkeypatch.setattr(xmpmanager, "_is_jpeg_segment_too_large", lambda _: False)
     for module in (metadatamanager, xmpmanager):
-        monkeypatch.setattr(module, "notify_baloo", lambda *_: notified.append("baloo"))
+        monkeypatch.setattr(module, "warn_without_baloo", lambda: notified.append("baloo"))
         monkeypatch.setattr(module, "mark_app_modified", lambda *_: notified.append("modified"))
     monkeypatch.setattr(metadatamanager.tempfile, "tempdir", str(tmp_path))
 
@@ -394,9 +394,9 @@ def test_real_metadata_writes_preserve_hardlinks_and_attributes(tmp_path, monkey
     timestamp = 1_700_000_000_123_456_789
     os.utime(path, ns=(timestamp, timestamp))
     initial = path.stat()
-    monkeypatch.setattr(metadatamanager, "notify_baloo", lambda *_: None)
+    monkeypatch.setattr(metadatamanager, "warn_without_baloo", lambda: None)
     monkeypatch.setattr(metadatamanager, "mark_app_modified", lambda *_: None)
-    monkeypatch.setattr(xmpmanager, "notify_baloo", lambda *_: None)
+    monkeypatch.setattr(xmpmanager, "warn_without_baloo", lambda: None)
     monkeypatch.setattr(xmpmanager, "mark_app_modified", lambda *_: None)
 
     metadatamanager.MetadataManager.write_metadata(
@@ -450,7 +450,7 @@ def test_saving_edited_metadata_only_rewrites_changed_keys(tmp_path, monkeypatch
     exif["Exif.Image.Artist"] = "Artist"
     exif["Exif.Image.Software"] = ""
     image.writeMetadata()
-    monkeypatch.setattr(metadatamanager, "notify_baloo", lambda *_: None)
+    monkeypatch.setattr(metadatamanager, "warn_without_baloo", lambda: None)
     monkeypatch.setattr(metadatamanager, "mark_app_modified", lambda *_: None)
     manager = metadatamanager.MetadataManager
     before = _real_metadata(path)

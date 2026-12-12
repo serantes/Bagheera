@@ -864,8 +864,9 @@ class TagEditWidget(QWidget):
     """A widget for editing tags associated with one or more files.
 
     In browse mode (Bagheera Manager) there are no files: the tree has no
-    check boxes, no USED TAGS branch and no Apply button, and the tag
-    information is shown by the window (tag_activated) instead of a dialog.
+    check boxes, no USED TAGS branch and no buttons to add a tag or to
+    apply the changes, and the tag information is shown by the window
+    (tag_activated) instead of a dialog.
 
     Signals:
         tags_updated(dict): The changes were saved; maps each edited file
@@ -962,6 +963,7 @@ class TagEditWidget(QWidget):
         self.btn_apply = QPushButton(i18nc("@action:button", "Apply Changes"))
         layout.addWidget(self.btn_apply)
         if browse:
+            self.btn_add_tag.hide()
             self.btn_apply.hide()
 
         self.load_available_tags()
@@ -1278,8 +1280,7 @@ class TagEditWidget(QWidget):
                         if font.italic():
                             font.setItalic(False)
                             node_all.setFont(font)
-                        if node_all.foreground().color().name() != "#ffffff":
-                            node_all.setForeground(QColor("#ffffff"))
+                        self._set_changed_color(node_all, False)
 
                 # Iterate only active tags to check/italicize.
                 # Also ensure discovered tags are in available_tags for autocomplete.
@@ -1332,8 +1333,10 @@ class TagEditWidget(QWidget):
                 # relevant; none is in browse mode.
                 node.setCheckable(not self.browse)
                 if c_path == full_path:
-                    # This is the final node in the path, make it checkable
-                    node.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+                    # This is the final node in the path, make it checkable.
+                    # A check state alone already shows a check box.
+                    if not self.browse:
+                        node.setCheckState(Qt.Checked if checked else Qt.Unchecked)
                     self._style_node(node, full_path, checked, italic)
                     if full_path not in self.item_mapping:
                         self.item_mapping[full_path] = [None, None]
@@ -1348,7 +1351,8 @@ class TagEditWidget(QWidget):
                 # Node already exists, update it
                 curr = found
                 if c_path == full_path:
-                    curr.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+                    if not self.browse:
+                        curr.setCheckState(Qt.Checked if checked else Qt.Unchecked)
                     self._style_node(curr, full_path, checked, italic)
                     self._set_alias_children_state(curr, curr.checkState())
 
@@ -1427,9 +1431,18 @@ class TagEditWidget(QWidget):
         font.setItalic(italic if path not in self.forced_sync_tags else False)
         font.setUnderline(self.tag_info_store.has_info(path))
         node.setFont(font)
-        # Highlight manually changed tags
-        color = "#569cd6" if path in self.manually_changed else "#ffffff"
-        node.setForeground(QColor(color))
+        self._set_changed_color(node, path in self.manually_changed)
+
+    @staticmethod
+    def _set_changed_color(node, changed):
+        """Highlight a manually changed tag; the others have no color of
+        their own, so the view paints them with the text color of the theme.
+        """
+        if changed:
+            node.setForeground(QColor("#569cd6"))
+        elif node.data(Qt.ForegroundRole) is not None:
+            # Only if there is one: setting no color always emits itemChanged.
+            node.setData(None, Qt.ForegroundRole)
 
     def _refresh_tag_info_style(self, tag):
         """Refresh the underlining on displayed copies of a tag."""
@@ -1975,17 +1988,20 @@ class TagEditWidget(QWidget):
         if handling_search:
             self.tree_view.collapseAll()
 
-        # Safety check to ensure model is populated
-        if self.source_model.rowCount() < 2:
+        # Safety check to ensure model is populated. "All Tags" is the last
+        # root; in browse mode there is no "Used Tags".
+        all_row = 0 if self.browse else 1
+        if self.source_model.rowCount() <= all_row:
             return
 
         # Map source roots to proxy indices to expand correctly even when
         # the "Used Tags" root is filtered out or hidden.
-        fav_idx = self.proxy_model.mapFromSource(self.source_model.index(0, 0))
-        if fav_idx.isValid():
-            self._expand_recursive(fav_idx)
+        if not self.browse:
+            fav_idx = self.proxy_model.mapFromSource(self.source_model.index(0, 0))
+            if fav_idx.isValid():
+                self._expand_recursive(fav_idx)
 
-        all_idx = self.proxy_model.mapFromSource(self.source_model.index(1, 0))
+        all_idx = self.proxy_model.mapFromSource(self.source_model.index(all_row, 0))
         if all_idx.isValid():
             # Expand only the top level of the "All Tags" section
             self.tree_view.expand(all_idx)

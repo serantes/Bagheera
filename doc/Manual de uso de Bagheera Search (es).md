@@ -65,6 +65,16 @@ y los términos por los que se busca. Cada valor ocupa una línea de la tabla;
 selecciona una fila para leer el valor completo debajo. Ctrl+C copia las filas
 seleccionadas y **Copiar todo**, la tabla entera.
 
+**Reindexar**, en la misma ventana, hace que Baloo vuelva a leer el archivo y
+reemplace toda la información que tiene de él, como harían `balooctl clear` y
+`balooctl index`, pero sin sacar el archivo del índice mientras tanto. Tarda
+alrededor de un segundo, o unos pocos más si el archivo se modificó o se reindexó
+en los últimos dos minutos. Baloo tiene que estar en marcha e indexar la carpeta
+del archivo, y el archivo tiene que ser tuyo. Su contenido y su fecha de
+modificación no cambian; su fecha de cambio (`changed`) pasa a ser la actual.
+Bagheera Manager tiene la misma ventana en el menú contextual de su pestaña
+Archivos.
+
 ### Búsqueda de Dolphin
 
 Dolphin busca en el contenido de los archivos con el script

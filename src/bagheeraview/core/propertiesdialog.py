@@ -30,7 +30,7 @@ from .constants import (
 from .i18n import i18nc
 from .utils import stop_thread
 from .metadatamanager import (
-    MetadataManager, HAVE_EXIV2, XattrManager, mark_app_modified, notify_baloo
+    MetadataManager, HAVE_EXIV2, XattrManager, mark_app_modified, warn_without_baloo
 )
 
 
@@ -464,7 +464,7 @@ class PropertiesDialog(QDialog):
             return
 
         mark_app_modified(self.path)
-        notify_baloo(self.path)
+        warn_without_baloo()
         modified_datetime = QFileInfo(self.path).lastModified()
         self.modified_date_label.setText(
             QLocale.system().toString(modified_datetime, QLocale.ShortFormat))

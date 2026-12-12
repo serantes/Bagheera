@@ -7,12 +7,13 @@ import json
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QHeaderView, QMenu
 
 from bagheerainfo.core import store as store_module
 from bagheerainfo.core.catalog import AlbumOccurrence, Catalog, Harvest
 from bagheerainfo.gui.card import CardWidget
 from bagheeramanager.gui import app as manager_app
+from bagheeramanager.gui import files as manager_files
 from bagheeramanager.gui.app import ManagerWindow, SelectionPanel
 from bagheeramanager.gui.model import ENTITY_ROLE, TAG_ROLE, leaf_tags
 from bagheeramanager.gui.pickers import PersonsFromTagsDialog, person_tag_roots
@@ -105,6 +106,7 @@ def test_sections_show_the_names_of_the_harvest(manager):
     assert by_name["Gentry Lee"] == ["1", "–", "–", "1"]
     assert by_name["Stanislaw Lem"] == ["2", "–", "–", "2"]
     assert by_name["Freddie Mercury"] == ["–", "2", "–", "2"]
+    assert _headers(persons) == ["Name", "As author", "As musician", "Tagged", "Total files"]
     # Possible duplicates are marked.
     assert "Dean Koontz 💡" in by_name
     persons.suggestions_button.setChecked(True)
@@ -179,6 +181,42 @@ def test_counts_are_sorted_largest_first_and_columns_kept(manager):
     assert _headers(other) == [
         "Name", "Audio", "Documents", "Videos", "Files"]
     assert header.sortIndicatorSection() == 4
+    other.deleteLater()
+
+
+def test_names_are_counted_without_the_tags_of_other_sections(manager):
+    """The person tags linked to nobody are rows of Persons only."""
+    assert manager.person_tags
+    counts = {}
+    for section in manager.sections:
+        manager.left_tabs.setCurrentWidget(section)
+        QApplication.processEvents()
+        section.refresh()
+        counts[section.section.key] = section.count_label.text()
+    assert counts == {"persons": "7 of 7 names", "authors": "5 of 5 names",
+                      "musicians": "2 of 2 names", "albums": "1 of 1 names"}
+
+
+def test_album_artist_shares_the_width_with_the_album(manager):
+    albums = manager.sections[3]
+    manager.left_tabs.setCurrentWidget(albums)
+    QApplication.processEvents()
+    albums.refresh()
+    header = albums.view.header()
+    modes = [QHeaderView.Stretch, QHeaderView.Stretch,
+             QHeaderView.ResizeToContents, QHeaderView.ResizeToContents]
+    assert [header.sectionResizeMode(column) for column in range(4)] == modes
+    assert abs(header.sectionSize(0) - header.sectionSize(1)) <= 1
+    # The columns saved by an older version keep the rest of their state.
+    header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+    header.setSectionHidden(2, True)
+    albums.save_state()
+    other = type(albums)(albums.section, manager.settings)
+    other.set_catalog(manager.catalog)
+    other.refresh()
+    header = other.view.header()
+    assert [header.sectionResizeMode(column) for column in range(4)] == modes
+    assert header.isSectionHidden(2)
     other.deleteLater()
 
 
@@ -267,6 +305,25 @@ def test_tags_are_browsed_without_files(manager):
         "📂 ALL TAGS"]
     node = tag_widget.item_mapping["People/Clarke"][0]
     assert not node.isCheckable()
+    # Not a check box either: a state is enough to show one.
+    assert node.data(Qt.CheckStateRole) is None
+    assert tag_widget.btn_add_tag.isHidden()
+
+    def expanded():
+        proxy, view = tag_widget.proxy_model, tag_widget.tree_view
+        root = proxy.index(0, 0)
+        return view.isExpanded(root), [
+            view.isExpanded(proxy.index(row, 0, root)) for row in range(proxy.rowCount(root))]
+
+    # The first level of tags is always shown.
+    assert expanded() == (True, [False, False])
+    tag_widget.search_bar.setText("clarke")
+    assert expanded() == (True, [True])
+    tag_widget.search_bar.clear()
+    assert expanded() == (True, [False, False])
+    tag_widget.tree_view.collapseAll()
+    manager.tag_section.refresh()
+    assert expanded() == (True, [False, False])
     assert tag_widget.select_tag("People/Clarke")
     QApplication.processEvents()
     assert manager.files_panel.query == 'tags="People/Clarke"'
@@ -565,3 +622,43 @@ def test_filtering_rows_away_keeps_the_card_of_the_selection(manager):
     persons._apply_filter()
     QApplication.processEvents()
     assert emitted and manager._card is None
+
+
+def test_baloo_information_of_a_file(manager, monkeypatch):
+    """The entry of Bagheera Search GUI, with its window."""
+    panel = manager.files_panel
+    panel._on_found(panel._request, ["/a/b.epub", "/a/c.epub"], False)
+    menus = []
+
+    class Menu(QMenu):
+        def exec(self, *args):
+            action = next(action for action in self.actions()
+                          if action.text() == "Baloo Information…")
+            menus.append(action.isEnabled())
+            return action if action.isEnabled() else None
+
+    opened = []
+
+    class Dialog:
+        def __init__(self, path, parent):
+            opened.append((path, parent))
+
+        def show(self):
+            opened.append("shown")
+
+    monkeypatch.setattr(manager_files, "QMenu", Menu)
+    monkeypatch.setattr(manager_files, "BalooInfoDialog", Dialog)
+    position = panel.list.visualItemRect(panel.list.topLevelItem(0)).center()
+    panel.list.selectAll()
+    panel._on_context_menu(position)
+    assert menus == [False] and opened == []
+    panel.list.clearSelection()
+    item = panel.list.topLevelItem(0)
+    item.setSelected(True)
+    panel._on_context_menu(position)
+    assert menus == [False, True]
+    assert opened == [(item.data(0, Qt.UserRole), manager), "shown"]
+    # Without Bagheera Search GUI the menu does not have it.
+    monkeypatch.setattr(manager_files, "BalooInfoDialog", None)
+    with pytest.raises(StopIteration):
+        panel._on_context_menu(position)

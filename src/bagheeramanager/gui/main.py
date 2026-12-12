@@ -63,8 +63,15 @@ def main():
     # the language chosen in the viewer, used here too.
     from bagheeraview.core.constants import APP_CONFIG
     from bagheeraview.core.i18n import SYSTEM_LANGUAGE
-    set_language(os.getenv("BAGHEERA_LANG")
-                 or APP_CONFIG.get("language", SYSTEM_LANGUAGE))
+    language = (os.getenv("BAGHEERA_LANG")
+                or APP_CONFIG.get("language", SYSTEM_LANGUAGE))
+    set_language(language)
+    try:
+        # Its window with the Baloo information of a file is used here.
+        from bagheeragui.gui.i18n import set_language as set_gui_language
+        set_gui_language(language)
+    except ImportError:
+        pass
 
     from .app import ManagerWindow
 

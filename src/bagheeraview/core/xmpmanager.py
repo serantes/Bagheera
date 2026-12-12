@@ -24,7 +24,7 @@ import re
 import logging
 import weakref
 from .metadatamanager import (
-    notify_baloo, mark_app_modified, _is_jpeg_segment_too_large,
+    warn_without_baloo, mark_app_modified, _is_jpeg_segment_too_large,
     _staged_metadata_write)
 from .i18n import i18nc
 try:
@@ -232,7 +232,7 @@ class XmpManager:
 
                 img.writeMetadata()
 
-            notify_baloo(path)
+            warn_without_baloo()
             mark_app_modified(path)
             _notify_regions_saved(path, regions)
             return True
