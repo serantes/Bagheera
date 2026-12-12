@@ -1,0 +1,429 @@
+"""D-Bus runner for Plasma, backed by Bagheera Search."""
+
+import argparse
+import configparser
+import csv
+import functools
+import os
+import re
+from datetime import date, timedelta
+from importlib.resources import files
+from itertools import islice
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.parse import quote, unquote, urlencode
+
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import Gio, GLib
+
+from bagheerasearch.core.app import parse_query_clauses
+from bagheerasearch.core.i18n import i18nc
+from bagheerasearch.core.search_lib import BagheeraSearcher
+from bagheerasearch.tools.alias_tools import load_alias_index
+from bagheerasearch.tools.entity_tools import load_entity_index, load_harvest_catalog
+
+
+SERVICE = "org.kde.runners.bagheera"
+INTERFACE = "org.kde.krunner1"
+MAX_RESULTS = 12
+HELP = "search help"
+KRUNNER = "krunner:/"
+GUI = "bagheera-search:/"
+DOLPHIN = "filenamesearch:?"
+HELP_WINDOW = "bagheera-help:/"
+
+_COMMON_PROPERTIES = "filename, mimetype, modified, rating, tags, userComment"
+_TYPE_PROPERTIES = {
+    "archive": "",
+    "audio": "Album, AlbumArtist, Artist, BitRate, Channels, Comment, Composer, Duration, Genre, Lyricist, ReleaseYear, SampleRate, TrackNumber",
+    "document": "Author, Copyright, CreationDate, Generator, Keywords, Language, LineCount, PageCount, Publisher, Subject, Title, WordCount",
+    "folder": "",
+    "image": "Width, Height, ImageDateTime, ImageMake, ImageModel, ImageOrientation, PhotoDateTimeOriginal, PhotoFNumber, PhotoExposureTime, PhotoFocalLength, PhotoGpsLatitude, PhotoGpsLongitude, PhotoISOSpeedRatings",
+    "presentation": "Author, Copyright, CreationDate, Generator, Keywords, Language, PageCount, Title, WordCount",
+    "spreadsheet": "Author, Copyright, CreationDate, Generator, Keywords, Language, PageCount, Title, WordCount",
+    "text": "",
+    "video": "AspectRatio, FrameRate, Height, Width",
+    "special": "person, musician, folder, resolution",
+}
+
+# Quoted text must be consumed first, so property-like words in values are
+# never expanded as terms.
+_LEGACY_TERMS = re.compile(
+    r"""(?P<quoted>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|"""
+    r"""(?<![^\s(])(?P<prop>folder|resolution)\s*(?P<op>==|>=|<=|=|:|>|<)\s*"""
+    r"""(?P<value>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s()]+)""", re.IGNORECASE)
+
+
+def _legacy_properties(query):
+    def expand(match):
+        if match.group("prop") is None:
+            return match.group(0)
+        prop, op, value = (match.group("prop").lower(), match.group("op"),
+                           match.group("value"))
+        if prop == "folder" and op in (":", "="):
+            return f"(type:folder AND filename{op}{value})"
+        dimensions = re.fullmatch(r"(\d+)[xX](\d+)", value.strip("\"'"))
+        if prop == "resolution" and dimensions:
+            return f"(width{op}{dimensions[1]} AND height{op}{dimensions[2]})"
+        return match.group(0)
+
+    return _LEGACY_TERMS.sub(expand, query)
+
+
+def _legacy_aliases(query):
+    path = Path.home() / ".config/bagheera/aliases"
+    if not path.exists():
+        return query
+    aliases = {}
+    with path.open(newline="", encoding="utf-8") as source:
+        for line, row in enumerate(csv.reader(source), 1):
+            if not row:
+                continue
+            if len(row) != 2 or not row[0].strip():
+                raise ValueError(f"Invalid alias at {path}:{line}")
+            aliases[row[0].strip().strip("\"'")] = row[1].strip().strip("\"'")
+    token = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s():=<>!]+|[():=<>!]|\s+""")
+    parts = token.findall(query)
+    for index, part in enumerate(parts):
+        if part.isspace() or part in "():=<>!" or part in (
+                "AND", "OR", "NOT", "HAVING", "SUBQUERY", "EXCLUSIVE"):
+            continue
+        following = next((p for p in parts[index + 1:] if not p.isspace()), "")
+        if following in (":", "=", "<", ">", "!"):
+            continue
+        value = aliases.get(part.strip("\"'"))
+        if value is not None:
+            if '"' in value:
+                raise ValueError(f'Alias value in {path} contains a double quote')
+            parts[index] = f'"{value}"'
+    return "".join(parts)
+
+
+def _match(data, text, icon, category, subtext="", *, kind=30, relevance=0.8,
+           actions="", multiline=False, urls=()):
+    return (data, text, icon, kind, relevance, {
+        "category": category, "subtext": subtext, "actions": actions,
+        "multiline": multiline, "urls": dbus.Array(urls, signature="s"),
+    })
+
+
+def _help_matches(query):
+    category = i18nc("@title", "Search help")
+    if query == HELP + " examples":
+        examples = (
+            'type:Image MODIFIED LAST 2 WEEKS',
+            'report HAVING NOT tags:Draft',
+            'type:Image HAVING width>height',
+            'KDE SUBQUERY Baloo OR SUBQUERY Bagheera',
+            'person:"Ada Lovelace"',
+            'modified today',
+            'recently used',
+        )
+        return [_match(KRUNNER + quote(example, safe=""), example,
+                       "help-contents", category, kind=70, actions="showKRunner")
+                for example in examples]
+    if query == HELP + " full":
+        return [_match(HELP_WINDOW,
+                       i18nc("@info", "Show complete Bagheera Search help"),
+                       "help-contents", category, kind=70)]
+    if query in (HELP + " type", HELP + " types"):
+        return [_match(KRUNNER + quote(HELP + " type " + name, safe=""),
+                       name.title(), "help-contents", category, kind=70,
+                       actions="showKRunner") for name in _TYPE_PROPERTIES]
+    if query.startswith(HELP + " type "):
+        name = query[len(HELP + " type "):].lower()
+        if name not in _TYPE_PROPERTIES:
+            return _help_matches(HELP + " types")
+        text = f"{name.title()}: {_COMMON_PROPERTIES}"
+        if _TYPE_PROPERTIES[name]:
+            text += "\n" + _TYPE_PROPERTIES[name]
+        text += "\n" + i18nc("@info", "For all properties, use search help full.")
+        return [_match("", text, "help-contents", category, kind=50, multiline=True)]
+    if query == HELP + " bagheera":
+        topics = [
+            i18nc("@info", "HAVING filters results: NOT, !=, !:, case-sensitive == and comparisons like width>height. Without a property, a word matches the path."),
+            i18nc("@info", "SUBQUERY searches inside matching folders. AND, OR, AND NOT and OR EXCLUSIVE combine subqueries; HAVING can filter each search."),
+            i18nc("@info", "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. Tag aliases and person and musician names are expanded."),
+            i18nc("@info", "The old folder and resolution properties and aliases from ~/.config/bagheera/aliases are supported. Use search help full for complete details."),
+        ]
+        return [_match("", text, "help-contents", category, kind=50, multiline=True)
+                for text in topics]
+    entries = [
+        (i18nc("@info", "Search with Bagheera: use HAVING for exclusions and "
+               "SUBQUERY to combine searches inside folders. Dates, tag aliases "
+               "and person names are supported."),
+         HELP + " bagheera"),
+        (i18nc("@info", "Show search examples"), HELP + " examples"),
+        (i18nc("@info", "Show supported types and properties"), HELP + " types"),
+    ]
+    matches = [_match(KRUNNER + quote(command, safe=""), text, "help-contents",
+                      category, kind=70, actions="showKRunner")
+               for text, command in entries]
+    return matches + _help_matches(HELP + " full")
+
+
+def _link(uri, text, icon, category):
+    return _match(uri, text, icon, category, kind=70, urls=[uri])
+
+
+def _recent_matches():
+    category = i18nc("@title", "Recently used")
+    return [
+        _link("recentlyused:/", i18nc("@item", "Recently used files and locations"),
+              "folder-open-recent", category),
+        _link("recentlyused:/files", i18nc("@item", "Recently used files"),
+              "document-open-recent", category),
+        _link("recentlyused:/locations", i18nc("@item", "Recently used locations"),
+              "folder-open-recent", category),
+    ]
+
+
+def _timeline(query, today):
+    """Return timeline links and the corresponding Bagheera query, if any."""
+    category = i18nc("@title", "Modified")
+    suffix = query[len("modified"):].strip()
+    days = {"today": 0, "yesterday": 1, "two days ago": 2}
+    periods = {
+        "current week": "THIS WEEK", "current month": "THIS MONTH",
+        "current year": "THIS YEAR", "last week": "LAST WEEK",
+        "last month": "LAST MONTH", "last year": "LAST YEAR",
+    }
+    if suffix in periods:
+        return [], "MODIFIED " + periods[suffix]
+    if suffix in days:
+        day = today - timedelta(days=days[suffix])
+    else:
+        value = suffix.lstrip(":=").strip()
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            if suffix and suffix[0] in "<>":
+                return [], query
+            links = [_link("timeline:/", i18nc("@item", "Modified files calendar"),
+                           "view-calendar", category)]
+            for offset in range(3):
+                day = today - timedelta(days=offset)
+                uri = f"timeline:/{day:%Y-%m}/{day.isoformat()}/"
+                links.append(_link(uri, day.isoformat(), "view-calendar", category))
+            return links, None
+    uri = f"timeline:/{day:%Y-%m}/{day.isoformat()}/"
+    return [_link(uri, day.isoformat(), "view-calendar", category)], f"modified={day.isoformat()}"
+
+
+class Runner(dbus.service.Object):
+    SUPPORTS_MULTIPLE_OBJECT_PATHS = True
+
+    def __init__(self, full_search="dolphin"):
+        bus = dbus.service.BusName(SERVICE, dbus.SessionBus())
+        super().__init__(bus, "/runner")
+        self.add_to_connection(bus.get_bus(), "/App")
+        self.full_search = full_search
+
+    def _search(self, query, limit):
+        if not limit:
+            return []
+        aliases = load_alias_index()
+        entities = load_entity_index(alias_index=aliases)
+        searcher = BagheeraSearcher(
+            alias_index=aliases, entity_index=entities,
+            entity_catalog=functools.partial(load_harvest_catalog, entities))
+        main, having, subqueries = parse_query_clauses(query)
+        options = {"having": having, "limit": limit}
+        if subqueries:
+            options["subqueries"] = subqueries
+        main_options = {} if having or subqueries else {"limit": limit}
+        results = searcher.search(main, main_options, options)
+        matches = []
+        for item in islice(results, limit):
+            path = Path(item["path"])
+            uri = path.as_uri()
+            folder = path.is_dir()
+            if folder:
+                icon = "folder"
+            else:
+                content_type, _ = Gio.content_type_guess(path.name, None)
+                names = Gio.content_type_get_icon(content_type).get_names()
+                icon = names[0] if names else "text-x-generic"
+            matches.append(_match(
+                uri, path.name or str(path), icon,
+                i18nc("@title", "Folders") if folder else i18nc("@title", "Files"),
+                str(path.parent), actions="openFolder", urls=[uri]))
+        return matches
+
+    @dbus.service.method(INTERFACE, in_signature="s", out_signature="a(sssida{sv})")
+    def Match(self, query):
+        query = str(query).strip()
+        if not query:
+            return []
+        if query == HELP or query.startswith(HELP + " "):
+            return _help_matches(query)
+        if query == "recently used":
+            links = _recent_matches()
+            return links + self._search("MODIFIED TODAY", MAX_RESULTS - len(links))
+        if query == "modified" or query.startswith("modified "):
+            links, search = _timeline(query, date.today())
+            return links + (self._search(search, MAX_RESULTS - len(links)) if search else [])
+        query = _legacy_properties(_legacy_aliases(query))
+        results = self._search(query, MAX_RESULTS - 1)
+        if not results:
+            return []
+        if self.full_search == "bagheeragui":
+            target = GUI + quote(query, safe="")
+            label = i18nc("@item", "Open full search in Bagheera")
+        else:
+            target = DOLPHIN + urlencode({
+                "search": query,
+                "checkContent": "yes",
+                "url": "file:///",
+                "title": f"Files containing “{query}”",
+            }, quote_via=quote)
+            label = i18nc("@item", "Open full search in Dolphin")
+        link = _match(target, label,
+                      "system-search", i18nc("@title", "Search for"),
+                      kind=70)
+        return [link, *results]
+
+    @dbus.service.method(INTERFACE, out_signature="a(sss)")
+    def Actions(self):
+        return [
+            ("openFolder", i18nc("@action", "Open containing folder"), "document-open-folder"),
+            ("showKRunner", i18nc("@action", "Show in KRunner"), "krunner"),
+        ]
+
+    @dbus.service.method(INTERFACE, in_signature="ss")
+    def Run(self, data, action_id):
+        data, action_id = str(data), str(action_id)
+        if not data:
+            return
+        if data.startswith(KRUNNER):
+            command = unquote(data[len(KRUNNER):])
+
+            def show():
+                bus = dbus.SessionBus()
+                runner = bus.get_object("org.kde.krunner", "/App")
+                runner.querySingleRunner("bagheera", command,
+                                         dbus_interface="org.kde.krunner.App")
+                return False
+
+            GLib.timeout_add(500, show)
+        elif data.startswith(GUI):
+            subprocess.Popen([sys.executable, "-m", "bagheeragui", "--query",
+                              unquote(data[len(GUI):])], start_new_session=True)
+        elif data == HELP_WINDOW:
+            subprocess.Popen([sys.executable, "-m", "bagheerarunner.help"],
+                             start_new_session=True)
+        elif data.startswith(DOLPHIN):
+            subprocess.Popen(["dolphin", data], start_new_session=True)
+        else:
+            if action_id == "openFolder" and data.startswith("file:"):
+                parent = Gio.File.new_for_uri(data).get_parent()
+                if parent is not None:
+                    data = parent.get_uri()
+            subprocess.Popen(["kde-open", data], start_new_session=True)
+
+    @dbus.service.method(SERVICE, in_signature="", out_signature="")
+    def Quit(self):
+        self.loop.quit()
+
+
+def _registration_paths():
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    if not data_home.is_absolute():
+        raise ValueError("XDG_DATA_HOME must be an absolute path")
+    return (data_home / "krunner/dbusplugins/plasma-runner-bagheera.desktop",
+            data_home / "dbus-1/services/org.kde.runners.bagheera.service")
+
+
+def _stop_running_service():
+    """Stop the current owner without activating an inactive service."""
+    bus = dbus.SessionBus()
+    try:
+        owner = bus.get_name_owner(SERVICE)
+    except dbus.DBusException as error:
+        if error.get_dbus_name() == "org.freedesktop.DBus.Error.NameHasNoOwner":
+            return
+        raise
+    app = bus.get_object(owner, "/App", introspect=False)
+    app.Quit(dbus_interface=SERVICE, timeout=5)
+    deadline = time.monotonic() + 5
+    while bus.name_has_owner(owner):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Bagheera runner did not stop after Quit")
+        time.sleep(0.05)
+
+
+def install(full_search="dolphin"):
+    """Register this interpreter and the runner in the user's XDG data home."""
+    desktop, service = _registration_paths()
+    desktop.parent.mkdir(parents=True, exist_ok=True)
+    service.parent.mkdir(parents=True, exist_ok=True)
+    desktop.write_text(files("bagheerarunner").joinpath(desktop.name).read_text(encoding="utf-8"),
+                       encoding="utf-8")
+    executable = sys.executable.replace("\\", "\\\\").replace('"', '\\"')
+    service.write_text(f'[D-BUS Service]\nName={SERVICE}\n'
+                       f'Exec="{executable}" -m bagheerarunner.runner '
+                       f'--full-search {full_search}\n', encoding="utf-8")
+    _stop_running_service()
+    print(f"Installed {desktop} and {service}")
+
+
+def uninstall():
+    """Remove only this runner's user registration, not a system package."""
+    desktop, service = _registration_paths()
+    existing = []
+    for path, section, expected in (
+        (desktop, "Desktop Entry", {"X-Plasma-DBusRunner-Service": SERVICE,
+                                    "X-KDE-PluginInfo-Name": "bagheera"}),
+        (service, "D-BUS Service", {"Name": SERVICE}),
+    ):
+        if path.is_symlink():
+            raise ValueError(f"Refusing to remove a symbolic link: {path}")
+        if not path.exists():
+            continue
+        config = configparser.ConfigParser(interpolation=None)
+        config.read_string(path.read_text(encoding="utf-8"))
+        if not config.has_section(section) or any(
+                config.get(section, key, fallback=None) != value
+                for key, value in expected.items()):
+            raise ValueError(f"Not a Bagheera runner registration: {path}")
+        if path == service and "-m bagheerarunner.runner" not in config.get(
+                section, "Exec", fallback=""):
+            raise ValueError(f"Not a Bagheera runner user service: {path}")
+        existing.append(path)
+    for path in existing:
+        path.unlink()
+        print(f"Removed {path}")
+    if not existing:
+        print("No Bagheera runner user registration found")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Bagheera KRunner service")
+    registration = parser.add_mutually_exclusive_group()
+    registration.add_argument("--install", action="store_true",
+                              help="register this interpreter for the current user")
+    registration.add_argument("--uninstall", action="store_true",
+                              help="remove the current user's runner registration")
+    parser.add_argument("--full-search", choices=("dolphin", "bagheeragui"),
+                        help="application for full searches (default: dolphin)")
+    args = parser.parse_args()
+    if args.uninstall and args.full_search:
+        parser.error("--full-search cannot be used with --uninstall")
+    if args.install:
+        install(args.full_search or "dolphin")
+        return
+    if args.uninstall:
+        uninstall()
+        return
+    DBusGMainLoop(set_as_default=True)
+    runner = Runner(args.full_search or "dolphin")
+    runner.loop = GLib.MainLoop()
+    runner.loop.run()
+
+
+if __name__ == "__main__":
+    main()

@@ -6,7 +6,7 @@ developed and planned tools are:
 - **Search tool**
 - **Image viewer**
 - **Tag manager**
-- **Runner** (not available yet)
+- **Runner**
 
 ## 🛠 Technical Stack
 
@@ -90,7 +90,7 @@ bagheeratags photo1.jpg photo2.jpg
 ```
 
 The suite can also be installed in parts: `BAGHEERA_COMPONENTS` lists the
-components to install (`search`, `gui`, `view`, `tags`), and the ones they
+components to install (`search`, `gui`, `view`, `tags`, `manager`, `runner`), and the ones they
 need are added. For example, `BAGHEERA_COMPONENTS=tags pip install .`
 installs Bagheera Tags with the viewer and Bagheera Search, which it uses.
 ### User Installation
@@ -122,6 +122,60 @@ The user manuals are in the [doc](doc/) folder:
 | Bagheera Tags | [User Manual](doc/Bagheera%20Tags%20User%20Manual%20(en).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(es).md) | [Manual de uso](doc/Manual%20de%20uso%20de%20Bagheera%20Tags%20(gl).md) |
 
 `bagheerasearch --help-query` shows the query syntax in the terminal.
+
+### KRunner
+
+Bagheera includes a Plasma 6 D-Bus runner. Install the suite or select
+`BAGHEERA_COMPONENTS=runner`; this also installs Search and Search GUI.
+The runner needs the distribution's Python D-Bus and GObject bindings
+(`dbus-python` and PyGObject), and `kde-open`. For a virtual environment,
+create it with `--system-site-packages` so those bindings are available.
+
+For a user or virtual-environment installation, register the interpreter
+and runner with:
+
+```bash
+bagheera-runner --install
+```
+
+The full-search result opens Dolphin by default. To use Bagheera Search GUI
+instead, install with `bagheera-runner --install --full-search bagheeragui`.
+Reinstall with `--full-search dolphin` to change it back. Only the selected
+application is offered.
+
+Run that command using the installed environment, and keep it available.
+Installation stops any running Bagheera runner service automatically. Restart
+KRunner and enable Bagheera in its settings.
+The system package installs the D-Bus service and runner metadata directly.
+If an older runner was installed in the user's data directory, its files
+take precedence over the system package; run the new `bagheera-runner
+--install` to replace that user registration.
+
+To remove the user registration, run `bagheera-runner --uninstall`, stop the
+running service with `qdbus6 org.kde.runners.bagheera /App
+org.kde.runners.bagheera.Quit`, and restart KRunner. This does not remove the
+Python package or a system-wide runner installation.
+
+Type `search help` for help, `search help examples` for examples, or
+`search help types` to browse properties by type. Select `search help full`
+to open the complete Search syntax reference in a read-only window. Searches
+support Bagheera's `HAVING`, `SUBQUERY`, natural-language dates and
+configured tag and person aliases. Results include an option to open the
+complete search in the selected application, plus an action to open a result's
+containing folder. Dolphin receives the query through `filenamesearch:`,
+searching file contents from the root folder. To interpret it as a Bagheera
+query, configure Dolphin's content-search helper as described in the
+[Search manual](doc/Bagheera%20Search%20User%20Manual%20(en).md#dolphin-search).
+Without that helper Dolphin uses its normal content search, which does not
+understand Bagheera syntax. Dolphin also checks the query as a regular
+expression before searching. `recently used` and `modified today`, `modified yesterday`,
+`modified two days ago`, `modified current week/month/year` and `modified
+last week/month/year` retain the old runner's shortcuts. `modified` opens
+the timeline shortcuts; `modified 2026-12-10` searches a particular day.
+The library still uses the Baloo index; it does not call the Baloo runner.
+The old runner's `folder:` and `resolution:` shortcuts and its optional
+`~/.config/bagheera/aliases` CSV file remain supported. These shortcuts
+are expanded before a search is opened in the selected application.
 
 ## 🤝 Contributing
 

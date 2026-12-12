@@ -1,0 +1,19 @@
+[Desktop Entry]
+Name=Bagheera
+Comment=Search files using Bagheera
+X-KDE-ServiceTypes=Plasma/Runner
+Type=Service
+Icon=baloo
+X-KDE-PluginInfo-Name=bagheera
+X-KDE-PluginInfo-Version=2.0
+X-KDE-PluginInfo-License=GPL-3.0-or-later
+X-KDE-PluginInfo-EnabledByDefault=false
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=org.kde.runners.bagheera
+X-Plasma-DBusRunner-Path=/runner
+X-Plasma-Request-Actions-Once=true
+X-Plasma-Runner-Min-Letter-Count=3
+X-Plasma-Runner-Unique-Results=false
+X-Plasma-Runner-Weak-Results=true
+X-Plasma-Runner-Syntaxes=search help;recently used;modified :q:;:q:
+X-Plasma-Runner-Syntax-Descriptions=Show Bagheera search help;Open recently used files;Find modified files;Search using Bagheera syntax
