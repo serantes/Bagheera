@@ -3,7 +3,7 @@ The names found in the files, grouped by entity.
 
 The *harvest* is what a reading of the metadata index found: the values of
 the person properties with the files where each one appears, the albums,
-the number of files of each tag and which of the files are videos, audios
+the files of each tag and which of the files are videos, audios
 or documents. Reading the Baloo index takes seconds,
 so the harvest is kept in a cache (see paths.harvest_path) and read again
 only when the index changes (see bagheerasearch.tools.harvest_tools).
@@ -32,7 +32,7 @@ from .names import MUSIC_ROLES, PERSON_ROLES, name_key, variant_keys
 
 logger = logging.getLogger(__name__)
 
-HARVEST_VERSION = 2
+HARVEST_VERSION = 3
 
 #: Kinds of file told apart, in order: a file of several kinds (an audio
 #: and video file) is counted as the first one.
@@ -70,9 +70,11 @@ class Harvest:
         values (dict[str, dict[str, list[int]]]): Property to each value and
             the identifiers of the files having it.
         albums (list[AlbumOccurrence]): The albums.
-        tags (dict[str, int]): Number of files of each tag.
+        tags (dict[str, list[int]]): Each tag to the identifiers of its
+            files.
         kinds (dict[str, list[int]]): Kind of file (see FILE_KINDS) to the
-            identifiers of the files of the values of that kind.
+            identifiers of the files of the values of that kind (not those
+            that only have tags).
         index_mtime (float): Modification time of the index read.
         created (float): When it was read.
     """
@@ -108,8 +110,8 @@ class Harvest:
                         for role, values in data.get("values", {}).items()},
                 albums=[AlbumOccurrence(**album)
                         for album in data.get("albums", [])],
-                tags={str(tag): int(count)
-                      for tag, count in data.get("tags", {}).items()},
+                tags={str(tag): [int(item) for item in files]
+                      for tag, files in data.get("tags", {}).items()},
                 kinds={str(kind): [int(item) for item in files]
                        for kind, files in data.get("kinds", {}).items()},
                 index_mtime=float(data.get("index_mtime", 0.0)),
@@ -161,7 +163,7 @@ class PersonRow:
             entity to its files.
         values (dict[str, set[str]]): Property to the values crediting the
             entity (as found in the files).
-        tag_files (dict[str, int]): Linked tags and their number of files.
+        tag_files (dict[str, set[int]]): Each linked tag to its files.
     """
 
     entity: object
@@ -195,8 +197,15 @@ class PersonRow:
                       key=lambda item: (-item[1], item[0].casefold()))
 
     def tag_count(self):
-        """Return the number of files of the linked tags."""
-        return sum(self.tag_files.values())
+        """Return how many files have some of the linked tags."""
+        return len(set().union(*self.tag_files.values()))
+
+    def total_count(self):
+        """Return how many files credit the entity or have its tags.
+
+        A file that does both, or has several of the tags, is counted once.
+        """
+        return len(self.files().union(*self.tag_files.values()))
 
 
 @dataclass
@@ -259,7 +268,7 @@ class Catalog:
             if not entity.stored and row.spellings:
                 entity.name = row.spelling_counts()[0][0]
             tags = harvest.tags if harvest is not None else {}
-            row.tag_files = {tag: tags.get(tag, 0) for tag in entity.tags}
+            row.tag_files = {tag: set(tags.get(tag, ())) for tag in entity.tags}
             for name in (*index.person_names(entity), *row.spellings):
                 self._by_spelling[name_key(name)].add(entity.id)
                 for key in variant_keys(name):

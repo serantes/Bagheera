@@ -135,18 +135,20 @@ def _albums(tracks, txn, idfilename):
     return albums
 
 
+def _posting_list(value):
+    """Return the file identifiers of a posting list, in its order."""
+    value = bytes(value or b"")
+    return [int.from_bytes(value[start:start + _POSTING_ITEM], "little")
+            for start in range(0, len(value), _POSTING_ITEM)]
+
+
 def _posting_ids(txn, postings, term):
     """Return the identifiers of the files of a term of the index."""
-    value = txn.get(term, db=postings)
-    if not value:
-        return set()
-    value = bytes(value)
-    return {int.from_bytes(value[start:start + _POSTING_ITEM], "little")
-            for start in range(0, len(value), _POSTING_ITEM)}
+    return set(_posting_list(txn.get(term, db=postings)))
 
 
 def harvest_baloo(tools=None, should_stop=None):
-    """Read the person values, albums, tag counts and file kinds of Baloo.
+    """Read the person values, albums, files of the tags and file kinds of Baloo.
 
     Args:
         tools (BalooTools | None): Access to the index; the default one when
@@ -198,7 +200,7 @@ def harvest_baloo(tools=None, should_stop=None):
         albums = _albums(tracks, txn, idfilename)
         try:
             postings = env.open_db(b"postingdb", txn=txn)
-        except Exception:  # noqa: BLE001 - tag counts are optional
+        except Exception:  # noqa: BLE001 - tags are optional
             postings = None
         if postings is not None:
             harvested = {doc_id for found in values.values()
@@ -216,7 +218,7 @@ def harvest_baloo(tools=None, should_stop=None):
                         break
                     tag = bytes(key[len(_TAG_PREFIX):]).decode("utf-8",
                                                                "replace")
-                    tags[tag] = len(value) // _POSTING_ITEM
+                    tags[tag] = _posting_list(value)
     return Harvest(
         values={role: dict(found) for role, found in values.items() if found},
         albums=albums, tags=tags, kinds=kinds, index_mtime=mtime,
