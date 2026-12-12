@@ -63,7 +63,7 @@ between subqueries. For example:
 `tags=album HAVING rating=5 SUBQUERY tags=cat OR SUBQUERY tags=dog --type image`.
 An empty `SUBQUERY` searches the contents of the selected folders; an empty
 `HAVING` is ignored. With subqueries, `--type`, `--year`, `--month` and `--day`
-filter only the items found inside those folders. See the [Bagheera Search manual](Bagheera%20Search%20User%20Manual.md)
+filter only the items found inside those folders. See the [Bagheera Search manual](Bagheera%20Search%20User%20Manual%20(en).md)
 for the complete syntax and operator precedence. These clauses require the
 Bagheera engine; the external Baloo engine uses its own query syntax.
 The view sorts the results itself, so Baloo only sorts them when the search
@@ -104,7 +104,7 @@ Bagheera clauses. Type them in the search bar as shown, without extra quotes:
   `(a OR b) AND c`), while `HAVING` gives `AND` precedence. Write parentheses
   when you mix them.
 
-The [Bagheera Search manual](Bagheera%20Search%20User%20Manual.md#10-baloo-limitations-and-how-to-overcome-them)
+The [Bagheera Search manual](Bagheera%20Search%20User%20Manual%20(en).md#11-baloo-limitations-and-how-to-overcome-them)
 explains every limitation of Baloo with more examples.
 
 ### 2.2. Thumbnail Grid
