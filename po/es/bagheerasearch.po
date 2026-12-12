@@ -858,10 +858,6 @@ msgctxt "@info"
 msgid "Show complete Bagheera Search help"
 msgstr "Mostrar la ayuda completa de Bagheera Search"
 
-msgctxt "@title"
-msgid "Recently used"
-msgstr "Usados recientemente"
-
 msgctxt "@item"
 msgid "Recently used files and locations"
 msgstr "Archivos y ubicaciones usados recientemente"
@@ -874,21 +870,9 @@ msgctxt "@item"
 msgid "Recently used locations"
 msgstr "Ubicaciones usadas recientemente"
 
-msgctxt "@title"
-msgid "Modified"
-msgstr "Modificado"
-
 msgctxt "@item"
 msgid "Modified files calendar"
 msgstr "Calendario de archivos modificados"
-
-msgctxt "@title"
-msgid "Folders"
-msgstr "Carpetas"
-
-msgctxt "@title"
-msgid "Files"
-msgstr "Archivos"
 
 msgctxt "@item"
 msgid "Open full search in Bagheera"
@@ -905,10 +889,6 @@ msgstr "Error de búsqueda"
 msgctxt "@item"
 msgid "Open full search in Dolphin"
 msgstr "Abrir búsqueda completa en Dolphin"
-
-msgctxt "@title"
-msgid "Search for"
-msgstr "Buscar"
 
 msgctxt "@action"
 msgid "Open containing folder"

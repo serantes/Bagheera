@@ -31,7 +31,10 @@ from bagheerasearch.tools.entity_tools import load_entity_index, load_harvest_ca
 
 SERVICE = "org.kde.runners.bagheera"
 INTERFACE = "org.kde.krunner1"
-MAX_RESULTS = 12
+# KRunner shows 15 rows at most, and shares them among the categories: files in
+# a category of their own, after the link to the full search, were cut to 5.
+MAX_RESULTS = 15
+CATEGORY = "Bagheera"
 # The service stops after this time without calls, so that it uses no memory
 # while KRunner is not used; D-Bus starts it again with the next call.
 IDLE_SECONDS = 120
@@ -115,12 +118,22 @@ def _legacy_aliases(query):
     return "".join(parts)
 
 
-def _match(data, text, icon, category, subtext="", *, kind=30, relevance=0.8,
+def _match(data, text, icon, category, subtext="", *, kind=30,
            actions="", multiline=False, urls=()):
-    return (data, text, icon, kind, relevance, {
+    return (data, text, icon, kind, 1.0, {
         "category": category, "subtext": subtext, "actions": actions,
         "multiline": multiline, "urls": dbus.Array(urls, signature="s"),
     })
+
+
+def _in_order(matches):
+    """Give the results a decreasing relevance.
+
+    KRunner sorts the results of a category by relevance, and those with the
+    same one by name, backwards.
+    """
+    return [(*match[:4], 1.0 - index / 100, match[5])
+            for index, match in enumerate(matches)]
 
 
 def _help_matches(query):
@@ -182,19 +195,18 @@ def _help_matches(query):
     return matches + _help_matches(HELP + " full")
 
 
-def _link(uri, text, icon, category):
-    return _match(uri, text, icon, category, kind=70, urls=[uri])
+def _link(uri, text, icon):
+    return _match(uri, text, icon, CATEGORY, kind=70, urls=[uri])
 
 
 def _recent_matches():
-    category = i18nc("@title", "Recently used")
     return [
         _link("recentlyused:/", i18nc("@item", "Recently used files and locations"),
-              "folder-open-recent", category),
+              "folder-open-recent"),
         _link("recentlyused:/files", i18nc("@item", "Recently used files"),
-              "document-open-recent", category),
+              "document-open-recent"),
         _link("recentlyused:/locations", i18nc("@item", "Recently used locations"),
-              "folder-open-recent", category),
+              "folder-open-recent"),
     ]
 
 
@@ -214,17 +226,16 @@ def _timeline(query, today):
         Bagheera query to search, if any; None when the query is not a
         shortcut but an ordinary search, such as "modified photos".
     """
-    category = i18nc("@title", "Modified")
     suffix = " ".join(query[len("modified"):].lower().split())
     days = {"today": 0, "yesterday": 1, "two days ago": 2}
 
     def link(day):
         return _link(f"timeline:/{day:%Y-%m}/{day.isoformat()}/",
-                     day.isoformat(), "view-calendar", category)
+                     day.isoformat(), "view-calendar")
 
     if not suffix:
         links = [_link("timeline:/", i18nc("@item", "Modified files calendar"),
-                       "view-calendar", category)]
+                       "view-calendar")]
         links += [link(today - timedelta(days=offset)) for offset in range(3)]
         return links, None
     if suffix[0] in "<>":
@@ -321,8 +332,7 @@ class Runner(dbus.service.Object):
                 icon = names[0] if names else "text-x-generic"
             matches.append(_match(
                 uri, path.name or str(path), icon,
-                i18nc("@title", "Folders") if folder else i18nc("@title", "Files"),
-                str(path.parent), actions="openFolder", urls=[uri]))
+                CATEGORY, str(path.parent), actions="openFolder", urls=[uri]))
         return matches
 
     @dbus.service.method(INTERFACE, in_signature="s", out_signature="a(sssida{sv})")
@@ -332,7 +342,7 @@ class Runner(dbus.service.Object):
         if not query:
             return []
         try:
-            return self._matches(query)
+            return _in_order(self._matches(query))
         except ValueError as error:
             # KRunner asks while the query is being written: an unfinished
             # HAVING is not a failure of the service.
@@ -371,8 +381,7 @@ class Runner(dbus.service.Object):
             }, quote_via=quote)
             label = i18nc("@item", "Open full search in Dolphin")
         link = _match(target, label,
-                      "system-search", i18nc("@title", "Search for"),
-                      kind=70)
+                      "system-search", CATEGORY)
         return [link, *results]
 
     @dbus.service.method(INTERFACE, out_signature="a(sss)")

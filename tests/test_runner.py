@@ -36,7 +36,7 @@ def test_search_splits_clauses_and_paginates_after_filters(service, tmp_path):
 
     searcher.search.assert_called_once_with(
         "KDE", {}, {
-            "having": "tags:Work", "limit": 11,
+            "having": "tags:Work", "limit": 14,
             "subqueries": [("AND", "image", "width>height")],
         })
     assert factory.call_args.kwargs["alias_index"] == "aliases"
@@ -57,7 +57,22 @@ def test_search_recreates_indices_and_bounds_results(service, tmp_path):
     for _ in range(2):
         assert len(instance.Match("test")) == runner.MAX_RESULTS
     assert factory.call_count == 2
-    assert searcher.search.call_args.args[1] == {"limit": 11}
+    assert searcher.search.call_args.args[1] == {"limit": 14}
+
+
+@pytest.mark.parametrize("query", ["test", "modified today", "recently used"])
+def test_results_share_a_category_and_keep_their_order(service, tmp_path, query):
+    # KRunner would cut the files of a second category to 5, and sort those
+    # with the same relevance by name.
+    instance, searcher, _ = service
+    names = ["b", "c", "a"]
+    searcher.search.return_value = [{"path": str(tmp_path / name)} for name in names]
+    matches = instance.Match(query)
+    assert {match[5]["category"] for match in matches} == {"Bagheera"}
+    assert [match[1] for match in matches[-3:]] == names
+    relevances = [match[4] for match in matches]
+    assert relevances == sorted(set(relevances), reverse=True)
+    assert 0 < relevances[-1] and relevances[0] == 1
 
 
 def test_query_errors_are_shown_as_a_result(service, monkeypatch):

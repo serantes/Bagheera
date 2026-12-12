@@ -174,7 +174,8 @@ to open the complete Search syntax reference in a read-only window. Searches
 support Bagheera's `HAVING`, `SUBQUERY`, natural-language dates and
 configured tag and person aliases. Results include an option to open the
 complete search in the selected application, plus an action to open a result's
-containing folder. Dolphin receives the query through `filenamesearch:`,
+containing folder. KRunner shows 15 rows at most, shared with the other plugins
+that find something; the complete search has no such limit. Dolphin receives the query through `filenamesearch:`,
 searching file contents from the root folder. To interpret it as a Bagheera
 query, configure Dolphin's content-search helper as described in the
 [Search manual](doc/Bagheera%20Search%20User%20Manual%20(en).md#dolphin-search).
