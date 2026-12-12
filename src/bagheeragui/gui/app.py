@@ -1120,8 +1120,6 @@ class BagheeraSearchWindow(QMainWindow):
         paginate_after_filter = bool(subqueries or having)
         other_opts = {
             "having": having,
-            "subquery": None,
-            "subquery_having": None,
             "limit": main_opts.get("limit") if paginate_after_filter
             else 99999999999,
             "offset": main_opts.get("offset", 0) if paginate_after_filter else 0,

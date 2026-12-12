@@ -692,9 +692,7 @@ class _SearchCancelled(Exception):
 class _Pagination:
     """Offset and limit applied to the files that pass the filters.
 
-    Shared by every folder of a search, so the offset skips the first
-    files of the whole search and not of each folder. The caller's options
-    are not changed.
+    The caller's options are not changed.
     """
     __slots__ = ("offset", "remaining", "seen")
 
@@ -1119,38 +1117,6 @@ class BagheeraSearcher:
             add_entity_names(info, self.entity_index)
         return info
 
-    def search_subquery(
-        self,
-        query_text: str,
-        options: Dict[str, Any],
-        page: _Pagination,
-        having_evaluator: Any,
-        having_sources: Dict[str, bool],
-        cancelled: Optional[Callable[[], bool]] = None,
-    ) -> Iterator[Dict[str, Any]]:
-        """Executes a subquery search yielded item by item (it stops when
-        cancelled returns True; see search)."""
-        options["query"] = self._narrowed_query(query_text, having_evaluator)
-        files = self._execute_query(options)
-
-        needs = having_sources
-        processed = self.ids_processed
-
-        for item in files:
-            if page.done() or (cancelled is not None and cancelled()):
-                break
-
-            doc_id = item["id"]
-            if doc_id in processed:
-                continue
-            processed.add(doc_id)
-
-            if having_evaluator is not None and not having_evaluator(
-                    self._get_item_info(item, int(doc_id, 16), needs)):
-                continue
-            if page.accept():
-                yield item
-
     def _entity_catalog(self):
         """Return the entity catalog, read the first time it is needed."""
         catalog = self.entity_catalog
@@ -1459,39 +1425,18 @@ class BagheeraSearcher:
         check_baloo_query(query_text)
         for subquery in search_opts.get("subqueries") or ():
             check_baloo_query(subquery[1])
-        check_baloo_query(search_opts.get("subquery"))
 
         if search_opts.get("subqueries"):
             yield from self.search_combined(query_text, main_options, search_opts)
             return
 
         having_evaluator, needs = _having_filter(search_opts.get('having'))
-        subquery_having_evaluator, subquery_having_sources = _having_filter(
-            search_opts.get('subquery_having'))
 
         # Make a copy to avoid mutating the caller's dict
         options = dict(main_options)
-        options["query"] = self.parse_properties(parse_date(query_text))
-        is_subquery = search_opts.get("subquery") is not None
-        main_query_options = dict(options)
-        main_query_options["query"] = self._narrowed_query(
-            options["query"], having_evaluator)
-        if is_subquery:
-            for date_filter in ("year", "month", "day"):
-                main_query_options.pop(date_filter, None)
-        files = self._execute_query(main_query_options)
-
-        if not files:
-            return
-
-        if is_subquery:
-            if search_opts.get("type"):
-                options["type"] = search_opts["type"]
-            elif "type" in options:
-                options.pop("type")
-
-            rec_query = self.parse_properties(search_opts.get("subquery"))
-            query_text = parse_date(rec_query) if rec_query else ""
+        options["query"] = self._narrowed_query(
+            self.parse_properties(parse_date(query_text)), having_evaluator)
+        files = self._execute_query(options)
 
         # limit/offset are applied here (after HAVING) when the caller kept
         # them out of the Baloo query options.
@@ -1510,13 +1455,7 @@ class BagheeraSearcher:
             if having_evaluator is not None and not having_evaluator(
                     self._get_item_info(item, int(doc_id, 16), needs)):
                 continue
-            if is_subquery:
-                options["directory"] = item["path"]
-                yield from self.search_subquery(
-                    query_text, options, page,
-                    subquery_having_evaluator, subquery_having_sources,
-                    cancelled)
-            elif page.accept():
+            if page.accept():
                 yield item
 
     def reset_state(self) -> None:

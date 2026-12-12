@@ -190,11 +190,7 @@ def build_search_request(parser, args, unknown_args):
         else 99999999999,
         "offset": args.offset if paginate_after_filter and args.offset is not None
         else 0,
-        "subquery": None,
-        "subquery_indent": getattr(args, "subquery_indent", None) or "",
-        "subquery_having": None,
         "sort": args.sort,
-        "type": None,
         "verbose": getattr(args, "verbose", False),
     }
     if subqueries:
@@ -218,7 +214,6 @@ def main() -> None:
     parser.add_argument("-0", "--null", action="store_true", help=i18nc(
         "@info:shell", "end each result with a null character instead of a new line, "
         "writing it as soon as it is found"))
-    parser.add_argument("-n", "--subquery-indent", help=i18nc("@info:shell", "subquery results indent character"))
     parser.add_argument("-s", "--sort", help=i18nc("@info:shell", "sorting criteria <auto|none>"))
     parser.add_argument("-t", "--type", help=i18nc("@info:shell", "type of Baloo data to be searched"))
     parser.add_argument("-v", "--verbose", action="store_true", help=i18nc("@info:shell", "Verbose mode"))

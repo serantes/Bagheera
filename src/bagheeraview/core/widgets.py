@@ -610,9 +610,8 @@ class TagRenameDialog(QDialog):
                     main_opts = {}
                     other_opts = {
                         "having": None, "id": False, "konsole": False,
-                        "limit": 99999999999, "offset": 0, "subquery": None,
-                        "subquery_indent": "", "subquery_having": None,
-                        "sort": None, "type": None, "verbose": False
+                        "limit": 99999999999, "offset": 0,
+                        "sort": None, "verbose": False
                     }
                     for item in searcher.search(search_string, main_opts, other_opts):
                         p = item.get("path")
