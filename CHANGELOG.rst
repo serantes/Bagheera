@@ -2,6 +2,93 @@
 Changelog
 =========
 
+Version 2.0.0
+=============
+
+- The option -n/--subquery-indent of Bagheera Search, which did nothing, has
+  been removed: a script that uses it now stops with an error.
+- Programs that use the search library have to pass "subqueries" in the
+  search options. The old "subquery", "subquery_having" and "type" options
+  and BagheeraSearcher.search_subquery have been removed: a program that
+  still passes "subquery" gets no error, only the results of the main query.
+- The folders selected by the main query of a search with SUBQUERY are no
+  longer results, only what they hold: "Asimov SUBQUERY" also listed the
+  folders with "Asimov" in their names. A selected folder inside another one
+  is still a result.
+- The results of a search with SUBQUERY are sorted by modification date,
+  newest first. Each folder was sorted on its own, so --limit gave the first
+  files of the first folders instead of the newest ones. With --sort none
+  they keep the order in which the searches found them.
+- The errors and warnings of Bagheera Search go to the standard error output
+  instead of being mixed with the results.
+- New application, Bagheera Manager (bagheeramanager): the people, groups
+  and albums found in the metadata of the files indexed by Baloo, and the
+  tags. The Persons, Authors, Musicians, Albums and Tags tabs list the names
+  with their numbers of files (in Authors, also by kind of file), and each
+  name has an information card and the list of its files, which can be
+  opened in Bagheera GUI. The names are read in the background, again
+  only when the index has changed. The files are not modified, except when a
+  tag is renamed.
+- In Bagheera Manager, the spellings of a name can be joined, with a
+  suggestion of those that may be the same, and a name can have aliases, a
+  kind (person, group or organization) and linked tags. A value that credits
+  several names can be split, and a name can be identified in Wikidata,
+  which adds its other names, its kind and its links; only the name looked
+  for or the item chosen is sent. Persons can also be created by hand, from a
+  tag or from all the subtags of a tag, and a filter shows the person tags
+  linked to nobody. These changes can be undone, and the names can be
+  exported to a JSON file and imported from it.
+- Bagheera Search and its GUI find people, groups and albums by any of the
+  names they have in Bagheera Manager: author:, artist:, composer: and the
+  other properties of people, and album:. HAVING also compares the names of
+  people and groups. --no-aliases searches the names as written.
+- New search properties: musician: looks in every music property (artist,
+  album artist, composer, lyricist, performer, ensemble, arranger and
+  conductor), and person: in those, in the author and in the tags linked to
+  the person. HAVING has them too, without the linked tags.
+- Baloo 6.32 and later do not find a phrase in a property with several
+  values, such as the artists of a duet. This also affects the names of
+  Bagheera Manager, which are searched as phrases. The manuals of Bagheera
+  Search explain how to find those files.
+- New option -0/--null of Bagheera Search: each result ends with a null
+  character instead of a new line and is written as soon as it is found, for
+  programs that read the results, such as xargs -0. The manuals include a
+  script that uses it to make the Dolphin search of file contents search
+  with Bagheera Search.
+- Bagheera GUI: "Baloo Information..." in the context menu of a result shows
+  what the Baloo index knows about the file, as balooshow -x does: its
+  document ID, dates, MIME type, properties and terms.
+- Searches with SUBQUERY are much faster when the main query selects many
+  folders: each subquery is asked once instead of once per folder. In a
+  library of 4,000 folders, searches that took from 2 to 5 s take from 0.03
+  to 0.2 s. A subquery that finds too many files is still asked folder by
+  folder.
+- The other searches with SUBQUERY are faster too, and use less memory: the
+  HAVING expression of a subquery is evaluated only on the files that can
+  still be results, a file is checked on disk only when it is shown, the same
+  subquery is searched once, and an empty main query no longer reads every
+  folder of --directory.
+- Cancelling a search with HAVING or SUBQUERY in Bagheera GUI, or stopping it
+  in the viewer, takes effect at the next query or file instead of at the
+  first result; closing the window of Bagheera GUI could wait 5 s for it.
+  Programs that use the library can pass a "cancelled" function in the
+  search options.
+- A wrong HAVING expression in a subquery is always an error, also when the
+  main query finds no folder, and a file that cannot be checked (no
+  permission, or a mount that fails) no longer stops a search with SUBQUERY.
+- A search in the root folder (--directory /) finds every indexed file, and
+  --directory accepts relative folders and folders with "..". Before, these
+  searches found nothing.
+- The aliases of a tag are separated with semicolons instead of commas in the
+  tag information, as those of people, and cannot contain a semicolon.
+- Bagheera Tags shows its version in the title of the window, as the other
+  applications do.
+- New components for BAGHEERA_COMPONENTS: "manager", with Bagheera Manager
+  (it requires "view" and "gui"), and "info", with the tag information,
+  aliases and names that the other components share, which is added when they
+  need it.
+- Galician and Spanish translations of Bagheera Manager.
+
 Version 1.5.0
 =============
 
