@@ -18,7 +18,7 @@ import collections
 import logging
 from contextlib import contextmanager
 from datetime import datetime
-from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBus, QDBusInterface
+from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBusInterface
 from .i18n import i18nc
 try:
     import exiv2
@@ -170,15 +170,15 @@ def is_baloo_available() -> bool:
 
 _BALOO_CHECK_TTL = 30.0  # seconds
 _baloo_check = [None, 0.0]  # [available, checked_at]
-# Whether notify_baloo already warned that Baloo is not available.
+# Whether warn_without_baloo already warned that Baloo is not available.
 _baloo_warned = [False]
 
 
 def _baloo_available_cached() -> bool:
     """is_baloo_available(), cached for a few seconds.
 
-    Bulk edits call notify_baloo once per file; without the cache each call
-    makes a blocking NameHasOwner round trip on the bus.
+    Bulk edits ask once per file; without the cache each call makes a
+    blocking NameHasOwner round trip on the bus.
     """
     now = time.monotonic()
     if _baloo_check[0] is None or now - _baloo_check[1] > _BALOO_CHECK_TTL:
@@ -187,37 +187,21 @@ def _baloo_available_cached() -> bool:
     return _baloo_check[0]
 
 
-def notify_baloo(path: str) -> None:
+def warn_without_baloo() -> None:
     """
-    Notifies the Baloo file indexer about a file change using DBus.
+    Warns that a file was changed while Baloo is not running.
 
-    Logs a warning if the 'org.kde.baloo' service does not exist: once,
-    not for every file of a bulk edit, until the service is back.
-
-    Args:
-        path (str): The absolute path of the file that was modified.
+    Called after every change of a file. Baloo does not have to be told
+    about it: it watches its folders and indexes the file by itself, or the
+    next time it starts. The warning is logged once, not for every file of
+    a bulk edit, until Baloo is back.
     """
-    if not path:
-        return
-
-    # Check if Baloo is registered on the bus before pushing the message
-    if not _baloo_available_cached():
-        if not _baloo_warned[0]:
-            _baloo_warned[0] = True
-            logger.warning("Cannot notify Baloo: the 'org.kde.baloo' "
-                           "service is not available on D-Bus.")
-        return
-    _baloo_warned[0] = False
-
-    # Use QDBusMessage directly for robust calling
-    msg = QDBusMessage.createMethodCall(
-        "org.kde.baloo.file",
-        "/org/kde/baloo/file",
-        "org.kde.baloo.file.indexer",
-        "indexFile"
-    )
-    msg.setArguments([path])
-    QDBusConnection.sessionBus().call(msg, QDBus.NoBlock)
+    if _baloo_available_cached():
+        _baloo_warned[0] = False
+    elif not _baloo_warned[0]:
+        _baloo_warned[0] = True
+        logger.warning("Baloo is not running: the changes of the files will "
+                       "not be found by the searches until it starts.")
 
 
 def load_common_metadata(path):
@@ -389,7 +373,7 @@ class MetadataManager:
                         container[key] = value
 
                 image.writeMetadata()
-            notify_baloo(path)
+            warn_without_baloo()
             mark_app_modified(path)
         except Exception as e:
             if _is_jpeg_segment_too_large(e):
@@ -614,7 +598,7 @@ class MetadataManager:
             exif["Exif.GPSInfo.GPSLongitudeRef"] = lon_ref
             exif["Exif.GPSInfo.GPSMapDatum"] = "WGS-84"
             image.writeMetadata()
-        notify_baloo(path)
+        warn_without_baloo()
         mark_app_modified(path)
 
     @staticmethod
@@ -651,7 +635,7 @@ class MetadataManager:
                         exif.erase(it)
 
                 image.writeMetadata()
-            notify_baloo(path)
+            warn_without_baloo()
             mark_app_modified(path)
         except Exception as e:
             logger.error(f"clear_gps error for {path}: {e}")
@@ -737,7 +721,7 @@ class XattrManager:
                         if error.errno != errno.ENODATA:
                             raise
             mark_app_modified(file_path)
-            notify_baloo(file_path)
+            warn_without_baloo()
         except Exception as e:
             raise IOError(f"Could not save xattr '{attr_name}' "
                           f"for {file_path}: {e}") from e

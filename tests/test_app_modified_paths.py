@@ -115,11 +115,11 @@ def test_xattr_write_marks_path_after_metadata_write_and_mtime_restore(
         metadatamanager, "mark_app_modified",
         lambda _path: events.append("mark_app_modified"))
     monkeypatch.setattr(
-        metadatamanager, "notify_baloo",
-        lambda _path: events.append("notify_baloo"))
+        metadatamanager, "warn_without_baloo",
+        lambda: events.append("warn_without_baloo"))
 
     metadatamanager.XattrManager.set_attribute(str(path), "user.test", "value")
 
     assert events == [
-        "setxattr", "restore_mtime", "mark_app_modified", "notify_baloo"
+        "setxattr", "restore_mtime", "mark_app_modified", "warn_without_baloo"
     ]

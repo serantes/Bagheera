@@ -77,11 +77,11 @@ def test_assign_exiv_date_sets_mtime_and_hides_controls(tmp_path, monkeypatch):
     dialog.exiv_datetime_edit.setDateTime(
         QDateTime.fromSecsSinceEpoch(assigned_timestamp))
     mark_modified = []
-    notify_index = []
+    checked = []
     monkeypatch.setattr(
         propertiesdialog, "mark_app_modified", mark_modified.append)
     monkeypatch.setattr(
-        propertiesdialog, "notify_baloo", notify_index.append)
+        propertiesdialog, "warn_without_baloo", lambda: checked.append(True))
 
     dialog.assign_exiv_date_button.click()
 
@@ -89,7 +89,7 @@ def test_assign_exiv_date_sets_mtime_and_hides_controls(tmp_path, monkeypatch):
     assert stat_result.st_atime_ns == original_atime_ns
     assert stat_result.st_mtime_ns == assigned_timestamp * 1_000_000_000
     assert mark_modified == [str(path)]
-    assert notify_index == [str(path)]
+    assert checked == [True]
     assert dialog.exiv_datetime_edit.isHidden()
     assert dialog.assign_exiv_date_button.isHidden()
     dialog.close()

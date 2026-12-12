@@ -23,7 +23,7 @@ def make_editor(tmp_path, monkeypatch):
                         "_migrate_legacy_tag_information", lambda self: None)
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH",
                         str(tmp_path / "tag-info-db"))
-    monkeypatch.setattr(metadatamanager, "notify_baloo", lambda path: None)
+    monkeypatch.setattr(metadatamanager, "warn_without_baloo", lambda: None)
     created = []
 
     def make(standalone=True):
