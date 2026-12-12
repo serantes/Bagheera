@@ -24,8 +24,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
     QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
-from bagheerainfo.core.names import (
-    PERSON_ROLES, clean_name, name_key, split_credits)
+from bagheerainfo.core.names import clean_name, name_key, split_credits
 
 from .i18n import i18nc
 
@@ -155,13 +154,13 @@ def choose_entity(parent, catalog, title, exclude=(), initial_filter=""):
     excluded = set(exclude)
     rows = sorted((row for row in catalog.persons.values()
                    if row.entity.id not in excluded
-                   and (row.count(PERSON_ROLES) or row.entity.stored
+                   and (row.total_count() or row.entity.stored
                         or row.tag_files)),
-                  key=lambda row: (-row.count(PERSON_ROLES),
+                  key=lambda row: (-row.total_count(),
                                    row.entity.name.casefold()))
     items = []
     for row in rows:
-        count = row.count(PERSON_ROLES)
+        count = row.total_count()
         text = f"{row.entity.name} ({count})" if count else row.entity.name
         names = [*catalog.index.person_names(row.entity), *row.spellings]
         items.append((text, row.entity.id,

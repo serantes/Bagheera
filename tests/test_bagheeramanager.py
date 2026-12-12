@@ -14,6 +14,7 @@ from bagheerainfo.core.catalog import AlbumOccurrence, Catalog, Harvest
 from bagheerainfo.gui.card import CardWidget
 from bagheeramanager.gui import app as manager_app
 from bagheeramanager.gui import files as manager_files
+from bagheeramanager.gui import pickers as manager_pickers
 from bagheeramanager.gui.app import ManagerWindow, SelectionPanel
 from bagheeramanager.gui.model import ENTITY_ROLE, TAG_ROLE, leaf_tags
 from bagheeramanager.gui.pickers import PersonsFromTagsDialog, person_tag_roots
@@ -423,6 +424,53 @@ def test_files_with_several_tags_of_a_person_are_counted_once(manager):
     manager.link_tag(queen, "Bands/Queen")
     rows = {cells[0]: cells for cells in _rows(persons).values()}
     assert rows["Queen"][1:] == ["–", "2", "2", "3"]
+
+
+def test_dialogs_count_the_tagged_files_of_a_person(manager, monkeypatch):
+    persons = manager.sections[0]
+    # More files than Clarke (3), but only with the tag.
+    manager.harvest.tags.update({"People/Lee": [40, 41, 42, 43],
+                                 "Work/Gentry Lee": [44]})
+    manager.link_tag(manager._entity(_id(persons, "Gentry Lee")), "People/Lee")
+    shown = []
+
+    def reject(dialog):
+        shown.append([text for text, _value, _names in dialog.items])
+        return QDialog.Rejected
+
+    class Dialog:
+        def __init__(self, _title, _label, items, _parent):
+            self.items = items
+
+        exec = reject
+
+    monkeypatch.setattr(manager_pickers, "FilteredListDialog", Dialog)
+    assert manager_pickers.choose_entity(manager, manager.catalog, "Title") is None
+    # One file as author and four tagged: the first of the list.
+    assert shown[0][:2] == ["Gentry Lee (5)", "Arthur C. Clarke (3)"]
+
+    questions = []
+    monkeypatch.setattr(manager_app.QMessageBox, "question",
+                        lambda _parent, _title, text, *_args: questions.append(text))
+    assert manager.create_person_from_tag("Work/Gentry Lee") is None
+    monkeypatch.setattr(manager_app.QInputDialog, "getText",
+                        lambda *_args: ("Gentry Lee", True))
+    assert manager.new_person() is None
+    assert len(questions) == 2
+    assert all("Gentry Lee (5)" in text for text in questions)
+
+    candidates = []
+
+    class TagsDialog:
+        def __init__(self, found, _parent):
+            candidates.extend(found)
+
+        def exec(self):
+            return QDialog.Rejected
+
+    monkeypatch.setattr(manager_app, "PersonsFromTagsDialog", TagsDialog)
+    assert manager.create_persons_for_tags(["Work/Gentry Lee"]) is None
+    assert [match[1:] for match in candidates[0].matches] == [("Gentry Lee", 5)]
 
 
 def test_person_created_from_a_tag(manager):

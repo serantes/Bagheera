@@ -30,7 +30,7 @@ from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
     PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
-from bagheerainfo.core.names import PERSON_ROLES, name_key
+from bagheerainfo.core.names import name_key
 from bagheerainfo.core.store import TagInformationConflict, get_store
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
 from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
@@ -983,7 +983,7 @@ class ManagerWindow(QMainWindow):
         name = tag_person_name(tag, self.alias_index)
         rows = self.catalog.find_persons(name)
         if rows:
-            details = ", ".join(f"{row.entity.name} ({row.count(PERSON_ROLES)})"
+            details = ", ".join(f"{row.entity.name} ({row.total_count()})"
                                 for row in rows[:5])
             answer = QMessageBox.question(
                 self, i18nc("@title:window", "Create Person from Tag"),
@@ -1033,7 +1033,7 @@ class ManagerWindow(QMainWindow):
             if self.index.entities_for_tag(tag):
                 continue
             name = tag_person_name(tag, self.alias_index)
-            matches = tuple((row.entity.id, row.entity.name, row.count(PERSON_ROLES))
+            matches = tuple((row.entity.id, row.entity.name, row.total_count())
                             for row in self.catalog.find_persons(name))
             candidates.append(TagCandidate(
                 tag, name, len(tag_files.get(tag, ())), matches))
@@ -1170,7 +1170,7 @@ class ManagerWindow(QMainWindow):
             return None
         rows = self.catalog.find_persons(name)
         if rows:
-            details = ", ".join(f"{row.entity.name} ({row.count(PERSON_ROLES)})"
+            details = ", ".join(f"{row.entity.name} ({row.total_count()})"
                                 for row in rows[:5])
             answer = QMessageBox.question(
                 self, title,
