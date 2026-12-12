@@ -60,6 +60,15 @@ and inode, its dates and MIME type, the cached properties and the terms that are
 searched. Each value takes one line of the grid; select a row to read the whole
 value below it. Ctrl+C copies the selected rows and **Copy All** the whole grid.
 
+**Reindex**, in the same window, makes Baloo read the file again and replace all
+the information it has about it, as `balooctl clear` and `balooctl index` would,
+but without taking the file out of the index meanwhile. It takes about a second,
+or a few more if the file was modified or reindexed in the last two minutes.
+Baloo has to be running and has to index the folder of the file, and the file has
+to be yours. Its content and its modification date stay the same; its change date
+(`changed`) becomes the current one. Bagheera Manager has the same window in the
+context menu of its Files tab.
+
 ### Dolphin search
 
 Dolphin searches the contents of the files with the script

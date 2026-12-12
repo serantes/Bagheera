@@ -2,13 +2,17 @@
 The Baloo information of a file: what balooshow -x shows, in a grid.
 
 balooshow is not run: the index is read by
-bagheerasearch.tools.baloo_tools.file_show.
+bagheerasearch.tools.baloo_tools.file_show. The file can also be indexed
+again (see bagheerasearch.tools.baloo_tools.reindex).
+
+Bagheera Manager shows this dialog too.
 """
 import logging
 import os
 
-from PySide6.QtCore import Qt, Slot
-from PySide6.QtGui import QFont, QKeySequence, QShortcut
+from PySide6.QtCore import QCoreApplication, Qt, QThread, Signal, Slot
+from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+from PySide6.QtGui import QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QHeaderView,
     QLabel, QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem,
@@ -17,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from bagheerasearch.tools.baloo_tools.file_show import (
     id_to_device, id_to_inode, iso_time, property_name, show_file, value_text)
+from bagheerasearch.tools.baloo_tools.reindex import ReindexResult, reindex_file
 
 from .i18n import i18nc
 
@@ -26,6 +31,10 @@ logger = logging.getLogger(__name__)
 FULL_TEXT_ROLE = Qt.UserRole + 1
 
 PROPERTY_COLUMN, NAME_COLUMN, VALUE_COLUMN = range(3)
+
+# Baloo::IndexerState::Suspended, in the D-Bus interface of Baloo.
+_STATE_SUSPENDED = 1
+_DBUS_TIMEOUT_MS = 2000
 
 
 def property_labels() -> dict:
@@ -210,23 +219,107 @@ def file_info_message(show) -> str:
     return ""
 
 
+def indexer_problem() -> str:
+    """Return why the Baloo daemon cannot index a file now, or ""."""
+    message = QDBusMessage.createMethodCall(
+        "org.kde.baloo", "/scheduler", "org.freedesktop.DBus.Properties", "Get")
+    message.setAutoStartService(False)
+    message.setArguments(["org.kde.baloo.scheduler", "state"])
+    reply = QDBusConnection.sessionBus().call(message, QDBus.CallMode.Block, _DBUS_TIMEOUT_MS)
+    if reply.type() != QDBusMessage.MessageType.ReplyMessage:
+        logger.warning("The Baloo daemon does not answer: %s", reply.errorMessage())
+        return i18nc("@info", "The Baloo file indexer is not running.")
+    state = reply.arguments()[0]
+    if getattr(state, "variant", lambda: state)() == _STATE_SUSPENDED:
+        return i18nc("@info", "The Baloo file indexer is suspended.")
+    return ""
+
+
+def reindex_message(result) -> str:
+    """Return the text about a ReindexResult."""
+    return {
+        ReindexResult.DONE: i18nc("@info", "Baloo has indexed the file again."),
+        ReindexResult.FAILED: i18nc("@info", "Baloo could not read the content of the file."),
+        ReindexResult.QUEUED: i18nc(
+            "@info", "The file is in the queue of Baloo, which will index it later: it may have many "
+                     "files to index, or the computer may be running on battery."),
+        ReindexResult.NO_ANSWER: i18nc(
+            "@info", "Baloo has not indexed the file: it may not index this folder, or it may be busy "
+                     "with other files."),
+    }.get(result, "")
+
+
+class ReindexWorker(QThread):
+    """Makes Baloo index a file again and waits until it does.
+
+    Signals:
+        reindexed(object): The ReindexResult.
+        failed(str): The file cannot be indexed now; the reason.
+    """
+
+    reindexed = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, path, reindexer=reindex_file, problem=indexer_problem, parent=None):
+        """Prepare the request.
+
+        Args:
+            path (str): The absolute path of the file.
+            reindexer: Indexes a path again (reindex_file by default).
+            problem: Returns why Baloo cannot index now, or "".
+            parent (QObject): The parent object.
+        """
+        super().__init__(parent)
+        self.setObjectName("ReindexThread")
+        self.path = path
+        self._reindexer = reindexer
+        self._problem = problem
+
+    def run(self):
+        """Index the file; stop when an interruption is requested."""
+        try:
+            problem = self._problem()
+            if problem:
+                self.failed.emit(problem)
+                return
+            self.reindexed.emit(
+                self._reindexer(self.path, cancelled=self.isInterruptionRequested))
+        except Exception as error:  # OSError, lmdb.Error, or an unreadable index.
+            logger.warning("Cannot index %s again: %s", self.path, error)
+            reason = getattr(error, "strerror", None) or str(error)
+            self.failed.emit(i18nc("@info", "The file could not be indexed again: %1", reason))
+
+    def stop(self):
+        """Stop waiting for Baloo, and wait for the thread."""
+        self.requestInterruption()
+        self.wait()
+
+
 class BalooInfoDialog(QDialog):
     """Shows what the Baloo index knows about a file, as balooshow -x.
 
     The grid shows each value on one line; the text box under it shows the
-    whole value of the selected row.
+    whole value of the selected row. The Reindex button makes Baloo index
+    the file again and shows the new information.
     """
 
-    def __init__(self, path, parent=None, reader=show_file):
+    def __init__(self, path, parent=None, reader=show_file, reindexer=reindex_file,
+                 problem=indexer_problem):
         """Read the index and build the dialog.
 
         Args:
             path (str): The absolute path of the file.
             parent (QWidget): The parent window.
             reader: Returns the FileShow of a path (show_file by default).
+            reindexer: Indexes a path again (reindex_file by default).
+            problem: Returns why Baloo cannot index now, or "".
         """
         super().__init__(parent)
         self.path = path
+        self._reader = reader
+        self._reindexer = reindexer
+        self._problem = problem
+        self._worker = None
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle(i18nc("@title:window %1 is a file name", "Baloo Information: %1",
                                   os.path.basename(path) or path))
@@ -270,20 +363,76 @@ class BalooInfoDialog(QDialog):
         self.copy_button = buttons.addButton(
             i18nc("@action:button", "Copy All"), QDialogButtonBox.ActionRole)
         self.copy_button.clicked.connect(self.copy_all)
+        self.reindex_button = buttons.addButton(
+            i18nc("@action:button", "Reindex"), QDialogButtonBox.ActionRole)
+        self.reindex_button.setIcon(QIcon.fromTheme("view-refresh"))
+        self.reindex_button.setToolTip(i18nc(
+            "@info:tooltip", "Make Baloo read the file again and replace its information. The file is "
+                             "not modified, but its change date is updated."))
+        self.reindex_button.clicked.connect(self.reindex)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
         QShortcut(QKeySequence.Copy, self.table, self.copy_selection,
                   context=Qt.WidgetShortcut)
 
+        # The window may go away with the application, without being closed.
+        QCoreApplication.instance().aboutToQuit.connect(self._stop_reindex)
+        self._load()
+
+    def _load(self, notice=""):
+        """Read the index and show it.
+
+        Args:
+            notice (str): Text shown before the warnings about the file.
+        """
         try:
-            show = reader(path)
+            show = self._reader(self.path)
         except Exception as error:  # lmdb.Error, or an unreadable index.
             logger.warning("Cannot read the Baloo index: %s", error)
             self._show_message(i18nc("@info", "The Baloo index could not be opened: %1", str(error)))
             return
-        self._show_message(file_info_message(show))
+        self._show_message("\n".join(filter(None, (notice, file_info_message(show)))))
         self._fill(file_info_rows(show))
+
+    @Slot()
+    def reindex(self):
+        """Make Baloo index the file again, in the background."""
+        if self._worker is not None:
+            return
+        self.reindex_button.setEnabled(False)
+        self._show_message(i18nc("@info", "Baloo is indexing the file…"))
+        self._worker = ReindexWorker(self.path, self._reindexer, self._problem, self)
+        self._worker.reindexed.connect(self._on_reindexed)
+        self._worker.failed.connect(self._on_reindex_failed)
+        self._worker.finished.connect(self._on_worker_finished)
+        self._worker.start()
+
+    @Slot(object)
+    def _on_reindexed(self, result):
+        if result is not ReindexResult.CANCELLED:  # The dialog is closing.
+            self._load(reindex_message(result))
+
+    @Slot(str)
+    def _on_reindex_failed(self, message):
+        self._show_message(message)
+
+    @Slot()
+    def _on_worker_finished(self):
+        self.reindex_button.setEnabled(True)
+        if self._worker is not None:
+            self._worker.deleteLater()
+            self._worker = None
+
+    @Slot()
+    def _stop_reindex(self):
+        if self._worker is not None:
+            self._worker.stop()
+
+    def done(self, result):
+        """Close the dialog; Baloo may still index the file."""
+        self._stop_reindex()
+        super().done(result)
 
     def _show_message(self, text):
         self.message_label.setText(text)
@@ -291,6 +440,9 @@ class BalooInfoDialog(QDialog):
 
     def _fill(self, rows):
         table = self.table
+        # Also forgets the spans and the current row of what was shown.
+        table.clearSpans()
+        table.setRowCount(0)
         table.setRowCount(len(rows))
         bold = QFont(table.font())
         bold.setBold(True)

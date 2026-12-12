@@ -64,6 +64,15 @@ gardadas e os termos polos que se busca. Cada valor ocupa unha liña da táboa;
 selecciona unha fila para ler o valor completo debaixo. Ctrl+C copia as filas
 seleccionadas e **Copiar todo**, a táboa enteira.
 
+**Reindexar**, na mesma xanela, fai que Baloo volva ler o ficheiro e substitúa
+toda a información que ten del, como farían `balooctl clear` e `balooctl index`,
+pero sen sacar o ficheiro do índice mentres tanto. Tarda arredor dun segundo, ou
+uns poucos máis se o ficheiro se modificou ou se reindexou nos últimos dous
+minutos. Baloo ten que estar en marcha e indexar o cartafol do ficheiro, e o
+ficheiro ten que ser teu. O seu contido e a súa data de modificación non cambian;
+a súa data de cambio (`changed`) pasa a ser a actual. Bagheera Manager ten a
+mesma xanela no menú contextual da súa lapela Ficheiros.
+
 ### Busca de Dolphin
 
 Dolphin busca no contido dos ficheiros co script `kio-filenamesearch-grep` de
