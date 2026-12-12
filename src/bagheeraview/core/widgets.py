@@ -1278,8 +1278,7 @@ class TagEditWidget(QWidget):
                         if font.italic():
                             font.setItalic(False)
                             node_all.setFont(font)
-                        if node_all.foreground().color().name() != "#ffffff":
-                            node_all.setForeground(QColor("#ffffff"))
+                        self._set_changed_color(node_all, False)
 
                 # Iterate only active tags to check/italicize.
                 # Also ensure discovered tags are in available_tags for autocomplete.
@@ -1427,9 +1426,18 @@ class TagEditWidget(QWidget):
         font.setItalic(italic if path not in self.forced_sync_tags else False)
         font.setUnderline(self.tag_info_store.has_info(path))
         node.setFont(font)
-        # Highlight manually changed tags
-        color = "#569cd6" if path in self.manually_changed else "#ffffff"
-        node.setForeground(QColor(color))
+        self._set_changed_color(node, path in self.manually_changed)
+
+    @staticmethod
+    def _set_changed_color(node, changed):
+        """Highlight a manually changed tag; the others have no color of
+        their own, so the view paints them with the text color of the theme.
+        """
+        if changed:
+            node.setForeground(QColor("#569cd6"))
+        elif node.data(Qt.ForegroundRole) is not None:
+            # Only if there is one: setting no color always emits itemChanged.
+            node.setData(None, Qt.ForegroundRole)
 
     def _refresh_tag_info_style(self, tag):
         """Refresh the underlining on displayed copies of a tag."""

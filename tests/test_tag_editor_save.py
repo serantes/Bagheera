@@ -274,3 +274,27 @@ def test_read_attribute_tells_a_missing_attribute_from_a_failed_read(tmp_path):
     assert XattrManager.read_attribute(path, XATTR_NAME) == "Family"
     with pytest.raises(OSError):
         XattrManager.read_attribute(str(tmp_path / "missing.jpg"), XATTR_NAME)
+
+
+def test_only_changed_tags_have_a_color_of_their_own(editor, tmp_path):
+    """White text could not be read with a light theme: the view paints the
+    tags without a color with the text color of the theme."""
+    def colors(tag):
+        return [node.foreground().color().name()
+                if node.data(Qt.ForegroundRole) is not None else None
+                for node in editor.item_mapping[tag] if node]
+
+    path = _file(tmp_path, "a.jpg", "Family")
+    _edit(editor, path)
+    assert colors("Family") == [None, None]
+    assert colors(PARTY) == [None]
+
+    _check(editor, PARTY)
+    assert colors(PARTY) == ["#569cd6", "#569cd6"]
+    editor.item_mapping[PARTY][0].setCheckState(Qt.Unchecked)
+    assert set(colors(PARTY)) == {None}
+
+    # The color of a change that was not applied goes with its files.
+    _check(editor, PARTY)
+    _edit(editor, _file(tmp_path, "b.jpg"))
+    assert colors(PARTY) == [None]
