@@ -183,6 +183,12 @@ _READ_TXN_MAX_READS = 256
 _READ_TXN_MAX_AGE = 0.005
 _thread_state = threading.local()
 
+# Size of the memory map of the index, as Baloo opens it (Database::open).
+# With the default one, the size the index has when it is opened, an index
+# that grows can no longer be read (MDB_MAP_RESIZED) until the application
+# is restarted. It takes address space, not memory.
+_MAP_SIZE = (256 if sys.maxsize > 2**32 else 1) * 1024**3
+
 
 def iter_baloo_terms(raw):
     """
@@ -572,7 +578,8 @@ class BalooTools:
                         subdir=os.path.isdir(self.baloo_db_path),
                         readonly=True,
                         lock=False,
-                        max_dbs=20
+                        max_dbs=20,
+                        map_size=_MAP_SIZE
                     )
                 except lmdb.Error as e:
                     print(f"Warning: Failed to open Baloo LMDB environment: "
