@@ -647,6 +647,10 @@ If an older runner was installed in the user's data directory, its files
 take precedence over the system package; run the new `bagheera-runner
 --install` to replace that user registration.
 
+Bagheera's runner does not need Plasma's own file search plugin, which can be
+disabled in KRunner's settings to avoid duplicate results. It does need
+Baloo's file indexing to be enabled, because it searches that index.
+
 To remove the user registration, run `bagheera-runner --uninstall`, stop the
 running service with `qdbus6 org.kde.runners.bagheera /App
 org.kde.runners.bagheera.Quit`, and restart KRunner. This does not remove the
@@ -683,8 +687,6 @@ A shortcut is the whole query. To combine a date with other terms, or to
 write it in Spanish or Galician, use uppercase, as in Bagheera Search:
 `type:Image MODIFIED LAST 2 WEEKS`. Anything else after `modified` is an
 ordinary search: `modified photos` looks for both words.
-
-The library still uses the Baloo index; it does not call the Baloo runner.
 
 - - -
 *Bagheera uses Baloo's documentation as a reference but extends it with custom
