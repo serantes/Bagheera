@@ -4,6 +4,8 @@
 
 **Bagheera Search** é unha utilidade e unha libraría de busca de alto rendemento que mellora a busca estándar de **KDE Baloo**. Permite localizar ficheiros combinando os metadatos dos ficheiros, etiquetas xerárquicas e expresións lóxicas avanzadas.
 
+Pódese usar dende a [liña de comandos](#2-interface-de-liña-de-comandos-cli), na súa [propia xanela](#3-interface-gráfica), na barra de busca de Bagheera Image Viewer (co seu motor de busca Bagheera), en [Dolphin](#busca-de-dolphin) e en [KRunner](../README.MD#krunner). A sintaxe das consultas é a mesma en todos.
+
 ## 2. Interface de liña de comandos (CLI)
 
 A forma principal de usar o motor de busca é a orde `bagheerasearch`.
@@ -16,29 +18,58 @@ bagheerasearch "termos da consulta" [opcións]
 
 ### Opcións globais
 
-- `--help-query`: Amosa a axuda detallada da sintaxe de consulta admitida.
-- `--type [tipo]`: Filtra os resultados por tipo de ficheiro (por exemplo, `image`, `video`, `audio`).
-- `--id`: Amosa os ID dos documentos.
-- `--konsole`: Amosa os ficheiros co protocolo `file:/` e entre comiñas.
-- `--null` (`-0`): Remata cada resultado cun carácter nulo no canto dun salto
+Que se busca:
+
+- `-d`, `--directory [cartafol]`: Busca só nese cartafol e nos que contén. Admite
+  `~` e rutas relativas.
+- `-t`, `--type [tipo]`: Filtra os resultados por tipo de ficheiro, como `image`,
+  `video` ou `audio` (ver [Tipos admitidos](#7-tipos-admitidos)).
+- `--year [AAAA]`: Filtra os resultados polo ano en que se modificaron.
+- `--month [MM]`: Filtra os resultados polo mes en que se modificaron (require
+  `--year`).
+- `--day [DD]`: Filtra os resultados polo día en que se modificaron (require
+  `--year` e `--month`).
+- `--no-aliases`: Busca as etiquetas e os nomes tal como se escriben, non polos
+  seus alias (ver [Alias de etiquetas](#alias-de-etiquetas) e
+  [Persoas, grupos e álbums](#persoas-grupos-e-álbums)).
+
+Que resultados se amosan:
+
+- `-s`, `--sort [orde]`: Ordena os resultados: `auto` (primeiro os últimos
+  modificados, coma sen a opción), `modified` (primeiro os máis antigos),
+  `filename` (por nome), `size` (primeiro os máis grandes) ou `none` (tal como se
+  atopan).
+- `-l`, `--limit [N]`: Amosa como máximo N resultados.
+- `-o`, `--offset [N]`: Sáltase os N primeiros resultados.
+
+Como se amosan:
+
+- `-i`, `--id`: Engade a cada resultado o ID do documento en Baloo.
+- `-k`, `--konsole`: Amosa os ficheiros co protocolo `file:/` e entre comiñas.
+- `-0`, `--null`: Remata cada resultado cun carácter nulo no canto dun salto
   de liña e escríbeo en canto o atopa, para os programas que len os resultados,
   como `xargs -0` ou a busca de Dolphin. Os erros e avisos van á saída de erro
   estándar.
-- `--year [AAAA]`: Filtra os resultados polo ano en que se modificaron.
-- `--month [MM]`: Filtra os resultados polo mes en que se modificaron (require `--year`).
-- `--day [DD]`: Filtra os resultados polo día en que se modificaron (require `--year` e `--month`).
-- `--sort [orde]`: Ordena os resultados: `auto` (primeiro os últimos
-  modificados), `modified` (primeiro os máis antigos), `filename` (por nome), `size` (primeiro os máis
-  grandes) ou `none` (tal como se atopan).
-- `--no-aliases`: Busca as etiquetas tal como se escriben, non polos seus alias
-  (ver [Alias de etiquetas](#alias-de-etiquetas)).
-- `--version`: Amosa a versión actual de **Bagheera Search**.
+- `-v`, `--verbose`: Amosa tamén a consulta, cos alias que se engadiron, as
+  opcións, cantos ficheiros se atoparon e canto se tardou.
+
+Axuda:
+
+- `-h`, `--help`: Amosa un resumo de todas as opcións.
+- `--help-query`: Amosa a axuda detallada da sintaxe de consulta admitida.
+- `--version`: Amosa a versión de **Bagheera Search**.
+
+Os filtros de data precisan ademais unha consulta, un tipo ou un cartafol:
+`--year 2025` sen nada máis só amosa a axuda.
+
+```bash
+# As 20 imaxes máis grandes das modificadas en xuño de 2025.
+bagheerasearch --type image --year 2025 --month 6 --sort size --limit 20
+```
 
 Sen subconsultas, os filtros de tipo e de data aplícanse á busca principal. Con
 subconsultas, aplícanse só aos elementos atopados dentro dos cartafoles
 seleccionados.
-
-Para ver máis opcións, consulta a axuda da CLI (`--help`).
 
 ### Busca de Dolphin
 
@@ -108,12 +139,12 @@ busca, e o demais escóllese cos controis.
 
 | Control | Que fai |
 | --- | --- |
-| **Directorio** | Busca só nese cartafol e nos que contén. O botón **...** escólleo. |
+| **Directorio** | Busca só nese cartafol e nos que contén. Mentres escribes, propón cartafoles. O botón **...** escólleo. |
 | **Tipo** | Amosa un só tipo de ficheiro. Para os tipos que non están na lista, escribe `type:` na consulta. |
 | **Orde** | Que resultados van primeiro (ver máis abaixo). |
 | **Ocultar iconas** | Agocha as miniaturas, que entón non se len. |
 | **Having** | Engade un filtro á consulta principal (ver [Having](#9-having)). Escríbeo sen comiñas exteriores: `NOT tags=Traballo`. |
-| **Máx. Resultados** | Cantos resultados ten cada páxina. Con 0 amósanse todos. |
+| **Máx. Resultados** | Cantos resultados ten cada páxina: 100, se non o cambias. Con 0 amósanse todos. |
 | **Desprazamento** | Cantos resultados se saltan. As frechas do lado van á páxina anterior e á seguinte. |
 | **Ano**, **Mes**, **Día** | Amosan só os ficheiros modificados entón. O mes precisa un ano, e o día un mes. |
 
@@ -167,6 +198,8 @@ que está na segunda subconsulta. Na barra de busca sería:
 filename:Portugal SUBQUERY tags:Solpor HAVING rating>=8 AND NOT SUBQUERY tags:Familia
 ```
 
+* O **Operador** da primeira subconsulta non ten efecto, salvo se leva **NOT**:
+  entón búscanse os ficheiros que non a cumpren.
 * Cada subconsulta ten o seu propio **Having**. O de arriba, en **Avanzado**, é o da
   consulta principal.
 * Os filtros de tipo e de data aplícanse aos ficheiros, non aos cartafoles.
@@ -185,7 +218,8 @@ filename:Portugal SUBQUERY tags:Solpor HAVING rating>=8 AND NOT SUBQUERY tags:Fa
 
 O menú contextual dun resultado ten:
 
-* **Abrir**: coa aplicación predeterminada ou con outra.
+* **Abrir**: coa aplicación predeterminada ou con outra, cuxo programa se escolle no
+  disco.
 * **Abrir localización**: amosa o ficheiro no seu cartafol, en Dolphin.
 * **Información de Baloo…**: ver máis abaixo.
 * **Portapapeis**: copia a ruta do ficheiro, a do seu cartafol ou o seu URL.
@@ -195,7 +229,7 @@ O menú contextual dun resultado ten:
 ![Bagheera Search GUI - Información de Baloo](BagheeraGui%20-%20baloo%20information%20(gl).png)
 
 **Información de Baloo…** amosa o que o índice de **Baloo** sabe do ficheiro, o mesmo ca
-`balooshow -x`. Serve para descubrir por que non se atopa un ficheiro: o que non está
+`balooshow6 -x`. Serve para descubrir por que non se atopa un ficheiro: o que non está
 aquí non se pode buscar.
 
 * **Nome interno** é o nome da propiedade nas consultas, como `width`.
@@ -205,7 +239,7 @@ aquí non se pode buscar.
 * **Ctrl+C** copia as filas seleccionadas, e **Copiar todo** a táboa enteira.
 
 **Reindexar** fai que Baloo volva ler o ficheiro e substitúa toda a súa información, como
-farían `balooctl clear` e `balooctl index`, pero sen sacar o ficheiro do índice mentres
+farían `balooctl6 clear` e `balooctl6 index`, pero sen sacar o ficheiro do índice mentres
 tanto. Úsao cando a información sexa antiga ou estea incompleta.
 
 * Tarda arredor dun segundo, ou uns poucos máis se o ficheiro se modificou ou se
@@ -224,8 +258,8 @@ onde está o cursor, cunha breve descrición:
 * **Propiedades**, e despois delas os operadores de comparación. Despois de `type:`, os
   tipos de ficheiro.
 * **AND**, **OR**, `HAVING` e `SUBQUERY` despois dunha palabra ou dunha condición.
-* Nunha consulta, só o que entende **Baloo**. Nunha expresión `HAVING`, tamén `NOT`,
-  `!=`, `!:` e a propiedade `changed`.
+* `!=`, `!:`, `changed` e as condicións con `NOT` só nunha expresión `HAVING`, porque a
+  consulta non os admite.
 * **Expresións de data** como `MODIFICADO HOXE`, no idioma do sistema ou no que esteas
   escribindo. Escribe un número para ver máis: `MODIFICADO HAI 2` ofrece días, semanas,
   meses e anos.
@@ -252,7 +286,7 @@ ou `gl`). Os campos e os historiais gárdanse en
 
 ## 4. Sintaxe das consultas
 
-**Bagheera** Search admite a completa sintaxe de consultas de Baloo para buscar palabras clave. Ademais, as opcións `having` admiten unha sintaxe aínda máis avanzada para filtrar con precisión.
+**Bagheera** Search admite a completa sintaxe de consultas de Baloo para buscar palabras clave. Ademais, a cláusula `HAVING` admite unha sintaxe aínda máis avanzada para filtrar con precisión.
 
 ```text
 consulta [HAVING expresión] [[operador] SUBQUERY [consulta] [HAVING expresión]]...
@@ -278,7 +312,7 @@ Combina varios criterios con operadores lóxicos en maiúsculas:
 
 - `AND`: Débense cumprir as dúas condicións.
 - `OR`: Débese cumprir polo menos unha condición.
-- `NOT`: Inverte a condición seguinte (só dispoñible nas opcións `having`).
+- `NOT`: Inverte a condición seguinte (só dispoñible en `HAVING`).
   **Baloo** non ten `NOT`: unha consulta ou subconsulta con `NOT` detense cun
   erro en vez de non atopar nada. Usa `HAVING "NOT tags=Traballo"` (ou
   `HAVING tags!=Traballo`) ou `AND NOT SUBQUERY` para deixar fóra ficheiros.
@@ -292,30 +326,30 @@ habitual (ver [Having](#9-having)); usa parénteses en caso de dúbida.
 
 ### Filtros por propiedade
 
-Filtra por metadatos concretos do ficheiro coa sintaxe `propiedade <operador> valor`. Coas opcións having tamén podes usar `propiedade <operador> propiedade` para comparar dous campos de metadatos distintos.
+Filtra por metadatos concretos do ficheiro coa sintaxe `propiedade <operador> valor`. En `HAVING` tamén podes usar `propiedade <operador> propiedade` para comparar dous campos de metadatos distintos.
 
-| Propiedade | Descrición                                                                             |
-| ---------- | -------------------------------------------------------------------------------------- |
-| `tags`     | Palabras clave ou etiquetas asignadas ao ficheiro.                                     |
-| `rating`   | Valoración do ficheiro (de 1 a 10).                                                    |
-| `filename` | O nome do ficheiro.                                                                    |
-| `height`   | Alto da imaxe en píxeles.                                                              |
-| `width`    | Largo da imaxe en píxeles.                                                             |
-| `type`     | O tipo **Baloo** do ficheiro (a lista completa de tipos está no capítulo 6)            |
-| `mimetype` | O tipo MIME do ficheiro (por exemplo, `jpeg`).                                         |
+| Propiedade | Descrición                                                                        |
+| ---------- | --------------------------------------------------------------------------------- |
+| `tags`     | Palabras clave ou etiquetas asignadas ao ficheiro.                                |
+| `rating`   | Valoración do ficheiro, de 1 a 10. Cada estrela son 2: `rating=8` son 4 estrelas. |
+| `filename` | O nome do ficheiro.                                                               |
+| `height`   | Alto da imaxe ou do vídeo en píxeles.                                             |
+| `width`    | Largo da imaxe ou do vídeo en píxeles.                                            |
+| `type`     | O tipo **Baloo** do ficheiro (ver [Tipos admitidos](#7-tipos-admitidos)).         |
+| `mimetype` | O tipo MIME do ficheiro (por exemplo, `jpeg`).                                    |
 
-A lista completa de propiedades está no capítulo 7.
+A lista completa está en [Propiedades de busca admitidas](#8-propiedades-de-busca-admitidas).
 
 ### Operadores de comparación
 
 **Bagheera** admite varias formas de comparar valores:
 
 - `=`: Igual.
-- `==`: Igualdade estrita (distingue maiúsculas), dispoñible só coas opcións `having`. Na consulta de **Baloo** é o mesmo ca `=`.
-- `!=`: Distinto, dispoñible só coas opcións `having`.
+- `==`: Igualdade estrita (distingue maiúsculas), dispoñible só en `HAVING`. Na consulta de **Baloo** é o mesmo ca `=`.
+- `!=`: Distinto, dispoñible só en `HAVING`.
 - `>` / `<`/ `>=`/ `<=`: Maior que, menor que, maior ou igual que, menor ou igual que (para valores numéricos e datas). Cunha data, **Baloo** compara co comezo dese día: `modified>2025-06-10` tamén atopa os ficheiros dese día e `modified<=2025-06-10` déixaos fóra. Usa `>=` e `<`: `modified>=2025-06-10 modified<2025-06-11` é ese día.
 - `:`: Contén ou empeza por (non distingue maiúsculas). Na consulta de **Baloo** busca palabras, non un texto dentro do valor (ver [Non se atopa unha frase nunha propiedade con varios valores](#non-se-atopa-unha-frase-nunha-propiedade-con-varios-valores)).
-- `!:`: Non contén, dispoñible só coas opcións `having`.
+- `!:`: Non contén, dispoñible só en `HAVING`.
 
 **Exemplos:**
 
@@ -377,11 +411,11 @@ As etiquetas gárdanse cunha estrutura de ruta (por exemplo, `Person/Julia`).
 
 ### Alias de etiquetas
 
-**Bagheera Image Viewer** permite darlle alias a calquera etiqueta: outros
-nomes dunha persoa (un alcume, un nome anterior ou artístico, o nome noutro
-alfabeto), o nome oficial e o común dun lugar (Kinkaku-ji e Rokuon-ji),
-sinónimos... **Bagheera Search** leos e atopa unha etiqueta por calquera dos
-seus nomes:
+**Bagheera Image Viewer**, **Bagheera Tags** e **Bagheera Manager** permiten
+darlle alias a calquera etiqueta: outros nomes dunha persoa (un alcume, un nome
+anterior ou artístico, o nome noutro alfabeto), o nome oficial e o común dun
+lugar (Kinkaku-ji e Rokuon-ji), sinónimos... **Bagheera Search** leos e atopa
+unha etiqueta por calquera dos seus nomes:
 
 - Un termo `tags:` ou `tags=` cuxo valor é un alias busca tamén as etiquetas
   con ese alias: `tags:Anita` pasa a ser
@@ -418,6 +452,11 @@ Admítense os seguintes tipos, para usalos na opción `--type` ou na propiedade 
   - Presentation
 - Text
 
+Un ficheiro pode ter varios tipos: unha folla de cálculo é `Spreadsheet` e
+`Document`, e un ficheiro de texto, `Text` e case sempre `Document`. `HAVING` só ve o
+primeiro, así que `HAVING type=Spreadsheet` non atopa nada. Busca os tipos na
+consulta ou con `--type`.
+
 ---
 
 ## 8. Propiedades de busca admitidas
@@ -427,7 +466,7 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 ### Todos os ficheiros
 
 - filename
-- mimetype (Nota: non se poden buscar cadeas completas como `"text/plain"`. Busca as palabras por separado: `mimetype:text AND mimetype:plain`)
+- mimetype (Busca as súas palabras por separado: `mimetype:text mimetype:plain`. O tipo enteiro, como `mimetype:image/jpeg`, pode tardar minutos se hai moitos ficheiros dese tipo, e en `HAVING` non atopa nada)
 - modified (Co formato aaaa-MM-dd. `=` atopa os ficheiros modificados ese día, a calquera hora; un mes ou un ano sós, como `modified=2025-06`, non atopan nada)
 - rating
 - tags
@@ -454,7 +493,7 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 
 - Author
 - Copyright
-- CreationDate (Unha data e hora, como `2024-04-02T10:30:00`. Nota: `=`, `==` e `:` cun día non atopan nada; usa `>=` e `<`, como `creationdate>=2024-04-02 creationdate<2024-04-03`, ou `:` cun ano: `creationdate:2024`. Para as opcións `having`, consulta a observación **Datas** en [Having](#9-having)).
+- CreationDate (Unha data e hora, como `2024-04-02T10:30:00`. Nota: `=`, `==` e `:` cun día non atopan nada; usa `>=` e `<`, como `creationdate>=2024-04-02 creationdate<2024-04-03`, ou `:` cun ano: `creationdate:2024`. Para `HAVING`, consulta a observación **Datas** en [Having](#9-having)).
 - Generator
 - Keywords
 - Language
@@ -474,10 +513,10 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 
 ### Imaxes
 
-- ImageDateTime (Unha data e hora, como `2024-04-02T10:30:00+02:00`. Nota: `=`, `==` e `:` cun día non atopan nada; usa `>=` e `<`, como `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, ou `:` cun ano: `imagedatetime:2024`. Para as opcións `having`, consulta a observación **Datas** en [Having](#9-having)).
-- ImageMake
-- ImageModel
+- ImageDateTime (Unha data e hora, como `2024-04-02T10:30:00+02:00`. Nota: `=`, `==` e `:` cun día non atopan nada; usa `>=` e `<`, como `imagedatetime>=2024-04-02 imagedatetime<2024-04-03`, ou `:` cun ano: `imagedatetime:2024`. Para `HAVING`, consulta a observación **Datas** en [Having](#9-having)).
 - ImageOrientation
+- Manufacturer (A marca da cámara)
+- Model (O modelo da cámara)
 - PhotoApertureValue
 - PhotoDateTimeOriginal (Unha data e hora, coma ImageDateTime)
 - PhotoExposureBiasValue
@@ -499,10 +538,10 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 
 ### Outras propiedades dispoñibles
 
-As seguintes propiedades non están documentadas, pero están dispoñibles no código fonte. Poden funcionar ou non, pero paga a pena probalas:
+A documentación de **Baloo** non inclúe estas propiedades, pero tamén se poden buscar. Só atopan algo se **Baloo** le ese dato dos teus ficheiros:
 
-- AssistiveAlternateDescription
 - Arranger
+- AssistiveDescription (En `HAVING` chámase `AssistiveAlternateDescription`)
 - AudioCodec
 - ColorSpace
 - Compilation
@@ -514,8 +553,6 @@ As seguintes propiedades non están documentadas, pero están dispoñibles no c�
 - License
 - Location
 - Lyrics
-- Manufacturer
-- Model
 - Opus
 - OriginUrl
 - OriginEmailSubject
@@ -557,6 +594,35 @@ outras. Funcionan na consulta principal, en `SUBQUERY` e en `HAVING`.
 bagheerasearch 'folder:Vacacións SUBQUERY type:Image resolution>=1920x1080'
 ```
 
+### Persoas, grupos e álbums
+
+Unha persoa, un grupo ou un álbum atópase por calquera dos nomes que ten en
+[Bagheera Manager](Manual%20de%20uso%20de%20Bagheera%20Manager%20(gl).md): se *Xulio
+Verne* é un alias de *Jules Verne*, `author:"Xulio Verne"` atopa os libros dos dous
+nomes. Vale para `author`, `artist`, `albumartist`, `composer`, `lyricist`,
+`performer`, `ensemble`, `arranger`, `conductor` e `album`.
+
+Ademais, **Bagheera** ten dúas propiedades que buscan en varias á vez:
+
+| Propiedade | Busca en |
+| ---------- | -------- |
+| `musician:Wagner` | Todas as propiedades de música da lista anterior, é dicir, todas menos `author` e `album`. |
+| `person:Verne` | As mesmas, `author` e as etiquetas vinculadas a esa persoa en Bagheera Manager. |
+
+- Funcionan tamén sen Bagheera Manager, pero só co nome que escribas.
+- Na consulta admiten `:`, `=` e `==`. En `HAVING`, tamén os demais operadores.
+- En `HAVING`, `person` non mira as etiquetas vinculadas, e `album` só compara o
+  título que está no ficheiro.
+- `--no-aliases` busca o nome tal como se escribe.
+- Un nome de varias palabras pode non atoparse nos ficheiros con varios artistas ou
+  autores (ver [Non se atopa unha frase nunha propiedade con varios
+  valores](#non-se-atopa-unha-frase-nunha-propiedade-con-varios-valores)).
+
+```bash
+# A música na que participa Richard Wagner, como compositor ou como outra cousa.
+bagheerasearch 'musician:"Richard Wagner"'
+```
+
 ---
 
 ## 9. Having
@@ -580,9 +646,9 @@ Ademais, podes usar:
 - **Valores baleiros**: Podes comprobar se hai ou non un valor con comiñas baleiras. Por exemplo, `tags!=""` atopa calquera ficheiro con polo menos unha etiqueta, e `tags=""` os ficheiros sen etiquetas.
 - **Valores que faltan**: Un ficheiro sen unha propiedade (un ficheiro sen valorar non ten `rating`) só cumpre as comparacións `!=` e `!:` cun valor. Por exemplo, `rating<4` non atopa os ficheiros sen valorar: usa `rating=""` para atopalos, `NOT rating>0` para atopar os ficheiros sen valorar ou con valoración 0, ou `rating<4 OR rating=""` para incluílos.
 - **Niveis das etiquetas**: As comparacións fanse coa ruta completa da etiqueta e con cada unha das súas palabras. Un ficheiro etiquetado `Person/María Callas` coincide con `Maria`, `María`, `Callas`, `Person`, a ruta completa e a ruta completa cos espazos cambiados por guións baixos (`Person/María_Callas`), pero non cunha parte da ruta de máis dunha palabra, como `María Callas`.
-- **Listas de valores**: Coas etiquetas dun ficheiro, `=`, `:` e as demais comparacións positivas cúmprense cando coincide unha etiqueta; `!=` e `!:` cúmprense cando non coincide ningunha. `tags!=Urxente` é o mesmo que `NOT tags=Urxente`: descarta todos os ficheiros etiquetados `Urxente`, teñan as outras etiquetas que teñan.
+- **Listas de valores**: Coas etiquetas dun ficheiro, ou con varios artistas ou autores, `=`, `:` e as demais comparacións positivas cúmprense cando coincide un dos valores; `!=` e `!:` cúmprense cando non coincide ningún. `tags!=Urxente` é o mesmo que `NOT tags=Urxente`: descarta todos os ficheiros etiquetados `Urxente`, teñan as outras etiquetas que teñan.
 - **Valores e propiedades**: Un valor entre comiñas é sempre un texto: `tags="Location"` busca esa etiqueta. Un nome de propiedade sen comiñas compara as dúas propiedades (`width > height`). Os números e as datas sen comiñas son sempre valores.
-- **Límite de caracteres**: A diferenza de **Baloo**, nas opcións `having` non se aplica o mínimo de 3 caracteres para os valores de texto.
+- **Límite de caracteres**: A diferenza de **Baloo**, en `HAVING` non se aplica o mínimo de 3 caracteres para os valores de texto.
 - **Comiñas**: Os valores con espazos ou con símbolos distintos de `.`, `/` e `-` deben ir entre comiñas: `HAVING 'tags="Ciencia ficción"'`. As letras de calquera alfabeto non precisan comiñas: `HAVING 'tags=マリア tags=María'`.
 - **Erros de sintaxe**: Unha cláusula `HAVING` cun erro de sintaxe detén a busca cunha mensaxe de erro.
 - **Velocidade**: As condicións que **Baloo** pode buscar por si mesmo (unha soa palabra de etiqueta con `=`, e `rating`, `width`, `height` ou `modified` comparados cun número ou unha data, unidas con `AND`) envíanse tamén a **Baloo**, así que a expresión avalíase sobre moitos menos ficheiros. Os resultados son os mesmos.
@@ -599,14 +665,14 @@ primeira subconsulta inicia o conxunto de resultados: un `AND`, `OR` ou
 `OR EXCLUSIVE` diante dela ignórase, pero `NOT` toma o complemento dos seus
 resultados. Os resultados seguintes combínanse polo ID do ficheiro:
 
-Cun `--type` distinto de `Folder`, os directorios exclúense aínda que o índice
-de Baloo os clasifique por erro como dese tipo.
-
 - `SUBQUERY` ou `AND SUBQUERY`: intersección.
 - `AND NOT SUBQUERY`: diferenza.
 - `OR SUBQUERY`: unión.
 - `OR NOT SUBQUERY`: unión co complemento da subconsulta.
 - `OR EXCLUSIVE SUBQUERY`: diferenza simétrica (XOR).
+
+Cun `--type` distinto de `Folder`, os directorios exclúense aínda que o índice
+de Baloo os clasifique por erro como dese tipo.
 
 O complemento fórmano os elementos indexados dos cartafoles seleccionados que
 cumpren os filtros de tipo e de data da subconsulta e non están nos resultados
@@ -617,14 +683,15 @@ mesma precedencia avalíanse de esquerda a dereita. Cada busca pode ter o seu
 propio `HAVING`. Os cartafoles que selecciona a consulta principal non son
 resultados, só o que conteñen (un cartafol seleccionado dentro doutro si o é).
 Os resultados ordénanse por data de modificación, do máis recente ao máis
-antigo, como ordena Baloo unha busca, agás que `--sort` pida outra orde; con `--sort none` conservan a orde na que
-as buscas os atopan por primeira vez. `--offset` e `--limit` aplícanse despois
-das operacións de conxuntos e da ordenación.
+antigo, como ordena Baloo unha busca, agás que `--sort` pida outra orde; con
+`--sort none` conservan a orde na que as buscas os atopan por primeira vez.
+`--offset` e `--limit` aplícanse despois das operacións de conxuntos e da
+ordenación.
 
 **Exemplo:** Buscar documentos modificados a semana pasada dentro de cartafoles que coinciden con "Proxecto".
 
 ```bash
-bagheerasearch --type Document Proxecto AND SUBQUERY "MODIFICADO A SEMANA PASADA"
+bagheerasearch --type Document Proxecto SUBQUERY "MODIFICADO A SEMANA PASADA"
 ```
 
 ---
@@ -689,7 +756,7 @@ restada, ou para restar unha busca enteira coas súas propias condicións.
 
 ```bash
 # Imaxes cuxo título non contén "borrador".
-bagheerasearch type:Image HAVING title!:borrador
+bagheerasearch type:Image HAVING 'title!:borrador'
 
 # Imaxes cuxo modelo de cámara non é "Pixel 7" (entre comiñas: ten un espazo).
 bagheerasearch type:Image HAVING 'model!="Pixel 7"'
@@ -929,13 +996,13 @@ Busca unha frase dun comentario na consulta, antes de `HAVING`.
 
 Un ficheiro pode ter varios valores nunha propiedade: os autores dun libro
 escrito por dúas persoas, ou os artistas dun dúo. Desde a versión 6.32,
-**Baloo** non atopa unha frase nesa propiedade, nin con `:` nin con `=`, nin entre comiñas nin con `_`.
-Non atopa o ficheiro por ningún dos seus valores, aínda que si cada unha das
-súas palabras: unha canción de `"Joliet" Jake Blues` e `Ray Charles` non a
-atopa nin `artist:"Joliet Jake Blues"` nin `artist:"Ray Charles"`. Así, buscar
-un autor ou un artista polo seu nome completo pode deixar fóra ficheiros só
-porque o campo ten máis nomes. As etiquetas e o texto dos ficheiros non teñen
-este problema.
+**Baloo** non atopa unha frase nesa propiedade, nin con `:` nin con `=`, nin
+entre comiñas nin con `_`. Non atopa o ficheiro por ningún dos seus valores,
+aínda que si cada unha das súas palabras: unha canción de `"Joliet" Jake Blues`
+e `Ray Charles` non a atopa nin `artist:"Joliet Jake Blues"` nin
+`artist:"Ray Charles"`. Así, buscar un autor ou un artista polo seu nome
+completo pode deixar fóra ficheiros só porque o campo ten máis nomes. As
+etiquetas e o texto dos ficheiros non teñen este problema.
 
 Con varias palabras, `:` e `=` son a mesma busca en **Baloo**: as palabras
 xuntas e nesa orde. **Baloo** garda as palabras dun valor, non o seu texto (ver
@@ -973,14 +1040,19 @@ bagheerasearch type:Image HAVING 'tags!="Ciencia ficción"'
 bagheerasearch 'type:Image HAVING tags!="Ciencia ficción"'
 ```
 
-Pero unhas comiñas arredor de toda a expresión de `HAVING` dentro dunha
-consulta que xa vai entre comiñas convértena nun texto que buscar na ruta: en
+En Bash, escribe as condicións con `!:` entre comiñas simples, como
+`'title!:borrador'`. Sen comiñas, ou entre comiñas dobres, Bash toma `!:` por unha
+orde do historial e dá un erro. E sen comiñas, `>` e `<` escriben ou len un
+ficheiro: `HAVING width>height` crea un chamado `height`.
+
+Pero unhas comiñas arredor de toda a expresión de `HAVING` dentro dunha consulta
+que xa vai entre comiñas convértena nun texto que buscar na ruta: en
 `bagheerasearch 'type:Image HAVING "NOT tags=Traballo"'`, `HAVING` conserva os
 ficheiros cuxa ruta contén `NOT tags=Traballo`. A barra de busca de Bagheera
-Image Viewer quita as comiñas exteriores de cada palabra, como fai a shell,
-así que alí `type:Image HAVING "NOT tags=Traballo"` funciona. O campo `HAVING`
-de Bagheera GUI consérvaas, así que escribe alí a expresión sen comiñas
-exteriores: `NOT tags=Traballo`.
+Image Viewer quita as comiñas exteriores de cada palabra, como fai a shell, así
+que alí `type:Image HAVING "NOT tags=Traballo"` funciona. A barra de busca e os
+campos **Having** de Bagheera Search GUI consérvanas, así que escribe alí a
+expresión sen comiñas exteriores: `NOT tags=Traballo`.
 
 ### Resumo
 
@@ -989,14 +1061,14 @@ exteriores: `NOT tags=Traballo`.
 | Deixar fóra unha etiqueta | Non é posible (`NOT` búscase como palabra) | `HAVING tags!=Traballo`, `HAVING NOT tags=Traballo` ou `AND NOT SUBQUERY tags:Traballo` |
 | Unha frase | `"a b"` ou `a_b` (`'a b'` busca as palabras en calquera sitio) | `"a b"`, `'a b'` ou `a_b` |
 | Un nome entre varios valores dunha propiedade | Cada palabra: `artist:Lionel artist:Richie` (a frase non atopa o ficheiro) | O mesmo ca **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
-| Distinto, non contén | Non é posible | `HAVING title!=x`, `HAVING title!:x` |
+| Distinto, non contén | Non é posible | `HAVING title!=x`, `HAVING 'title!:x'` |
 | `AND` antes ca `OR` | De esquerda a dereita: escribe parénteses | `HAVING` dálle precedencia a `AND` |
 | Unha etiqueta exacta | Atopa tamén etiquetas máis longas | `HAVING 'tags="Person/Julia"'` |
 | Parte dunha palabra de 1 ou 2 caracteres | Non é posible | `HAVING tags:jo` |
 | Ficheiros dentro de cartafoles polo nome do cartafol | Non é posible | `HAVING vacacións`, `vacacións SUBQUERY type:Image` |
 | Ficheiros sen un valor | Non é posible | `HAVING 'rating=""'`, `HAVING 'tags=""'` |
-| Comparar dúas propiedades | Non é posible | `HAVING width>height` |
-| Data de cambio (`ctime`) | Non é posible | `HAVING changed>=2024-01-01` |
+| Comparar dúas propiedades | Non é posible | `HAVING 'width>height'` |
+| Data de cambio (`ctime`) | Non é posible | `HAVING 'changed>=2024-01-01'` |
 | Texto que distingue maiúsculas | Non é posible | `HAVING tags==NASA` |
 | Datas relativas | Non é posible | `MODIFICADO A SEMANA PASADA` |
 | Diferenza, XOR de buscas | Non é posible | `AND NOT SUBQUERY`, `OR EXCLUSIVE SUBQUERY` |
@@ -1006,7 +1078,7 @@ lento ca un termo de **Baloo**: dálle a **Baloo** unha consulta que acoute a
 busca. **Bagheera** xa lle envía a **Baloo** as condicións de `HAVING` que pode
 buscar por si mesmo (unha palabra de etiqueta, e `rating`, `width`, `height` ou
 `modified` fronte a un número ou unha data, unidas con `AND`), así que
-`HAVING rating>=4` é tan rápido coma o termo de **Baloo**.
+`HAVING 'rating>=4'` é tan rápido coma o termo de **Baloo**.
 
 ---
 
@@ -1021,7 +1093,7 @@ bagheerasearch --type image MODIFICADO HOXE
 # Apaisadas e sen a etiqueta "Traballo".
 bagheerasearch --type image HAVING "width > height AND NOT tags:Traballo"
 
-# Ficheiros con valoración alta de hai un ano.
+# Ficheiros con valoración alta modificados o ano pasado.
 bagheerasearch "rating >= 9 AND MODIFICADO HAI 1 ANO"
 
 # Busca complexa con varios criterios.
@@ -1043,8 +1115,22 @@ bagheerasearch tags=Ciencia HAVING "NOT tags=Ficción"
 
 ### Resultados incorrectos ou que faltan
 
-Comproba que **Baloo** está activado e rematou de indexar: usa `balooctl status` ou `balooctl6 status` e comproba que `Indexer state` é `Idle`. Bagheera le a base de datos de Baloo situada en `~/.local/share/baloo/index`.
+1. Comproba con `balooctl6 status` que **Baloo** está en marcha e rematou de indexar:
+   o estado do indexador ten que ser *Inactivo*. Se está desactivado, actívao con
+   `balooctl6 enable`.
+2. Comproba que **Baloo** indexa o cartafol do ficheiro, na Configuración do sistema
+   de Plasma. Bagheera só atopa o que está no índice de **Baloo**
+   (`~/.local/share/baloo/index`).
+3. Mira o que **Baloo** sabe do ficheiro, con
+   [Información de Baloo](#información-de-baloo) ou con `balooshow6 -x ficheiro`. Se a
+   información é antiga, usa **Reindexar**.
+4. Comproba con `-v` a consulta que se busca, e le
+   [Limitacións de Baloo e como superalas](#11-limitacións-de-baloo-e-como-superalas):
+   moitas buscas que parecen correctas significan outra cousa para **Baloo**.
 
 ### Problemas de dependencias
 
-Bagheera precisa o envoltorio C++ compilado `libbaloo_wrapper.so`. Se a ferramenta non arranca, comproba que tes instaladas as cabeceiras de desenvolvemento de `KF6Baloo` e `Qt6Core` e reinstala o paquete para que se lance a compilación de `setup.py`.
+Bagheera precisa a biblioteca `libbaloo_wrapper.so`, que se compila ao
+instalalo. Se a busca falla porque non a atopa ("Baloo wrapper … not found"),
+instala os paquetes de desenvolvemento que enumera o
+[README](../README.MD#-requirements) e volve instalar Bagheera.

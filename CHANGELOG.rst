@@ -154,6 +154,11 @@ Version 2.0.0
   keyboard, regions drawn by hand, the remaining settings and the default
   shortcuts are now described. They have new screenshots, in the language of
   each manual.
+- The manuals of Bagheera Search have been reviewed against the application.
+  They describe the search of people, groups and albums by any of their names,
+  musician: and person:, and every option of the command line. The examples
+  that the shell did not understand, the names of the camera properties
+  (Manufacturer and Model) and other mistakes are corrected.
 - The context menu of the viewer names "Open location with Dolphin" the entry
   that opens the folder of the image in Dolphin; it was called "Open and search
   location". Some missing or wrong Spanish and Galician translations have been
