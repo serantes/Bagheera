@@ -224,6 +224,9 @@ at the cursor, with a short description:
 * **AND**, **OR**, `HAVING` and `SUBQUERY` after a word or a condition.
 * In a query, only what **Baloo** understands. In a `HAVING` expression, also `NOT`,
   `!=`, `!:` and the property `changed`.
+* **Date expressions** such as `MODIFIED TODAY`, in the language of the system or in the one
+  you are writing. Write a number to get more: `MODIFIED LAST 2` offers days, weeks, months
+  and years.
 * **Previous searches** that contain what is written. They replace the whole text.
 
 Choose a suggestion with the arrows and **Enter**, or with the mouse. **Tab** completes

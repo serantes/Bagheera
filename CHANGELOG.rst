@@ -128,13 +128,14 @@ Version 2.0.0
   the width and the height.
 - Bagheera GUI and Bagheera Image Viewer (the search bar and the query of a
   bookmark) suggest what can be written at the cursor, with a short
-  description: properties, comparison operators, AND, OR, HAVING, SUBQUERY
-  and the file types. A query only offers the operators of Baloo, and a HAVING
-  expression also NOT, "!=", "!:" and "changed". Ctrl+Space opens the
-  suggestions. Previous searches are on the same list and replace the whole
-  text; they are no longer written by themselves after the cursor, and Enter
-  on a suggestion no longer starts the search too. In the viewer, the clauses
-  and the properties of Bagheera Search are not offered with the Baloo engine.
+  description: properties, comparison operators, AND, OR, HAVING, SUBQUERY,
+  the file types and the date expressions (MODIFIED TODAY). A query only
+  offers the operators of Baloo, and a HAVING expression also NOT, "!=", "!:"
+  and "changed". Ctrl+Space opens the suggestions. Previous searches are on
+  the same list and replace the whole text; they are no longer written by
+  themselves after the cursor, and Enter on a suggestion no longer starts the
+  search too. In the viewer, the clauses and the properties of Bagheera Search
+  are not offered with the Baloo engine.
 - Enter in the search bar of Bagheera Image Viewer started the search twice.
 - New KRunner plugin: Plasma's KRunner searches with Bagheera Search, with
   HAVING, SUBQUERY, dates and the aliases of tags and people, and opens the

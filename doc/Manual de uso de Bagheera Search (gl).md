@@ -226,6 +226,9 @@ onde está o cursor, cunha breve descrición:
 * **AND**, **OR**, `HAVING` e `SUBQUERY` despois dunha palabra ou dunha condición.
 * Nunha consulta, só o que entende **Baloo**. Nunha expresión `HAVING`, tamén `NOT`,
   `!=`, `!:` e a propiedade `changed`.
+* **Expresións de data** como `MODIFICADO HOXE`, no idioma do sistema ou no que esteas
+  escribindo. Escribe un número para ver máis: `MODIFICADO HAI 2` ofrece días, semanas,
+  meses e anos.
 * **Buscas anteriores** que conteñen o escrito. Substitúen todo o texto.
 
 Escolle unha suxestión coas frechas e **Intro**, ou co rato. **Tabulador** completa a

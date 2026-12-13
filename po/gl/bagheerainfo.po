@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerainfo\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-13 16:48+0100\n"
+"POT-Creation-Date: 2026-12-13 17:49+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -517,10 +517,15 @@ msgstr "propiedade"
 
 #: src/bagheerainfo/gui/querycompleter.py:51
 msgctxt "@info kind of suggestion"
+msgid "modification date"
+msgstr "data de modificación"
+
+#: src/bagheerainfo/gui/querycompleter.py:52
+msgctxt "@info kind of suggestion"
 msgid "file type"
 msgstr "tipo de ficheiro"
 
-#: src/bagheerainfo/gui/querycompleter.py:52
+#: src/bagheerainfo/gui/querycompleter.py:53
 msgctxt "@info kind of suggestion"
 msgid "previous search"
 msgstr "busca anterior"

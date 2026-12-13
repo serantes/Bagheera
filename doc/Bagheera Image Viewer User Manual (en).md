@@ -71,11 +71,12 @@ has `--sort`, `--limit` or `--offset`: with a limit or an offset, its order
 chooses which images are shown.
 
 While you write, the search bar suggests what can come next: properties, comparison
-operators, `AND`, `OR`, the clauses, file types and previous searches. Choose a
+operators, `AND`, `OR`, the clauses, file types, date expressions such as
+`MODIFIED TODAY` and previous searches. Choose a
 suggestion with the arrows and **Enter**, or with the mouse; **Tab** completes the word
 with the first one. With none selected, **Enter** searches. **Ctrl+Space** opens the
 suggestions and **Esc** closes them. The query of a bookmark has them too when it is
-edited. With the Baloo engine, `HAVING`, `SUBQUERY` and the properties that only
+edited. With the Baloo engine, `HAVING`, `SUBQUERY`, the date expressions and the properties that only
 Bagheera has (`folder`, `resolution`, `person` and `musician`) are not suggested. The
 [Bagheera Search manual](Bagheera%20Search%20User%20Manual%20(en).md#suggestions-while-writing)
 explains them.
