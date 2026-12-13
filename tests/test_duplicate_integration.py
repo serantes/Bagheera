@@ -2909,17 +2909,95 @@ def test_repeated_smaller_scan_does_not_reprocess_changed_file(
         assert _scan_query_count(cache, paths[:2]) == (1, 1)
         # Repeating the same smaller scan must not hash or query it again.
         assert _scan_query_count(cache, paths[:2]) == (0, 0)
-        # A new file added in the smaller scope is also processed once. The
-        # scope changed, so the partially checked file is queried again too.
+        # A new file added in the smaller scope is also processed once, and
+        # the partially checked file is not queried again because of it.
         extra = str(tmp_path / "extra.png")
         Image.new("RGB", (9, 8), "green").save(extra)
-        assert _scan_query_count(cache, paths[:2] + [extra]) == (2, 1)
+        assert _scan_query_count(cache, paths[:2] + [extra]) == (1, 1)
         assert _scan_query_count(cache, paths[:2] + [extra]) == (0, 0)
         # The larger scan still rechecks the changed file against all files.
         assert _scan_query_count(cache, paths) == (1, 0)
         assert _scan_query_count(cache, paths) == (0, 0)
     finally:
         cache.lmdb_close()
+
+
+def test_added_files_do_not_reanalyze_partially_checked_ones(
+        tmp_path, monkeypatch, _hash_counter):
+    """With files analyzed outside the library, its scans stay partial."""
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+
+    def image(name):
+        path = str(tmp_path / name)
+        Image.new("RGB", (9, 8), "red").save(path)
+        return path
+
+    outside = [image(f"outside{index}.png") for index in range(2)]
+    library = [image(f"library{index}.png") for index in range(5)]
+    cache = _make_cache(tmp_path)
+    try:
+        assert _scan_query_count(cache, outside) == (2, 2)
+        assert _scan_query_count(cache, library) == (5, 5)
+        for index in range(3):
+            library.append(image(f"added{index}.png"))
+            assert _scan_query_count(cache, library) == (1, 1)
+        # Removing files or scanning a part does not need it either.
+        assert _scan_query_count(cache, library[1:]) == (0, 0)
+        assert _scan_query_count(cache, library[:3]) == (0, 0)
+        assert len(cache.get_all_pending_duplicates(set(library))) == 28
+        # The pairs with the files outside the library are still missing.
+        everything = outside + library
+        assert _scan_query_count(cache, everything)[0] == 8
+        assert len(cache.get_all_pending_duplicates(set(everything))) == 45
+        assert _scan_query_count(cache, everything) == (0, 0)
+    finally:
+        cache.lmdb_close()
+
+
+def test_file_changed_in_another_scan_is_compared_again(
+        tmp_path, monkeypatch, _hash_counter):
+    from bagheeraview.core import duplicatecache
+
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH",
+                        str(tmp_path / "vectors.db"))
+    paths = [str(tmp_path / f"{index}.png") for index in range(4)]
+    for path in paths:
+        Image.new("RGB", (9, 8), "red").save(path)
+    cache = _make_cache(tmp_path)
+    try:
+        _scan_query_count(cache, paths[:1])
+        _scan_query_count(cache, paths[1:])
+        os.utime(paths[1], (1, 1))
+        assert _scan_query_count(cache, paths[1:3]) == (1, 1)
+        assert len(cache.get_all_pending_duplicates(set(paths[1:]))) == 2
+        # paths[3] was compared with the previous content of paths[1].
+        assert _scan_query_count(cache, paths[1:]) == (1, 0)
+        assert len(cache.get_all_pending_duplicates(set(paths[1:]))) == 3
+    finally:
+        cache.lmdb_close()
+
+
+def test_partial_paths_storage():
+    from bagheeraview.core import duplicatecache as dc
+
+    digests = [bytes([index]) * 32 for index in range(20)]
+    stored = b"".join(digests)
+    partial = {digests[0]: frozenset(digests[:9]), digests[1]: frozenset(digests)}
+    values = dc._encode_partial_paths(partial, stored)
+    assert dc._decode_partial_paths(*values, stored) == partial
+    # Paths changed by an earlier version, and records written by it.
+    unknown = dict.fromkeys(partial, frozenset())
+    assert dc._decode_partial_paths(*values, stored[32:]) == unknown
+    assert dc._decode_partial_paths(values[0], None, stored) == unknown
+    # Only the most used sets are kept.
+    many = {digest: frozenset(digests[:index + 1])
+            for index, digest in enumerate(digests)}
+    decoded = dc._decode_partial_paths(
+        *dc._encode_partial_paths(many, stored), stored)
+    assert sum(map(bool, decoded.values())) == dc._MAX_COVERAGES
 
 
 def test_unreadable_image_is_not_hashed_again_until_it_changes(

@@ -97,6 +97,10 @@ Version 2.0.0
 - Duplicates window: when no pair is left in the list, or the filter hides all
   of them, the last images are no longer shown, and a pair hidden by the
   filter is no longer selected after an action.
+- Duplicate detection: adding or removing files no longer makes the next
+  detection analyze again most of the unchanged images of the library. It
+  happened when images outside the library had been analyzed before. The first
+  detection with this version still analyzes them once more.
 - New components for BAGHEERA_COMPONENTS: "manager", with Bagheera Manager
   (it requires "view" and "gui"), and "info", with the tag information,
   aliases and names that the other components share, which is added when they

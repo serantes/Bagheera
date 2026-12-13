@@ -60,9 +60,14 @@ _LEGACY_PENDING_PREFIX = b"__legacy_pending__"
 _SCAN_PATHS_KEY = b"__scan_completed_paths__"
 _SCAN_STATES_KEY = b"__scan_completed_file_states__"
 _SCAN_AI_NEIGHBORS_KEY = b"__scan_completed_ai_neighbors__"
-# Paths rechecked only within a smaller scan than the retained one:
-# path digest -> scope digest of that smaller scan.
+# Paths compared only with some of the files of the retained scan:
+# path digest -> id of the set of files they were compared with.
 _SCAN_PARTIAL_KEY = b"__scan_partial_paths__"
+# Those sets: the digest of the _SCAN_PATHS_KEY value they refer to, and then
+# an id and a bitmap over those paths for each set.
+_SCAN_COVERAGE_KEY = b"__scan_partial_coverage__"
+# Sets kept at most; the files of the others are compared again.
+_MAX_COVERAGES = 16
 # Path digest -> digest of the content stamp (device, inode, mtime, size),
 # i.e. the file state without ctime. When only ctime changed (tags, rating,
 # chmod...), the cached hash and AI embedding are still valid.
@@ -70,6 +75,60 @@ _SCAN_CONTENT_STATES_KEY = b"__scan_completed_content_states__"
 # Files that could not be hashed: path digest -> file-state digest.
 _HASH_FAILURES_KEY = b"__hash_failures__"
 _KEEP_AI_NEIGHBORS = object()
+
+
+def _encode_partial_paths(partial_paths, paths_value):
+    """Encode the files compared only with a part of the retained scan.
+
+    Args:
+        partial_paths (dict): Path digests mapped to the frozenset of path
+            digests they were compared with. Files share the same objects.
+        paths_value (bytes): Stored value of _SCAN_PATHS_KEY.
+
+    Returns:
+        tuple: Values of _SCAN_PARTIAL_KEY and _SCAN_COVERAGE_KEY.
+    """
+    digests = [paths_value[i:i + 32] for i in range(0, len(paths_value), 32)]
+    counts = collections.Counter(partial_paths.values())
+    ids = {}
+    table = {}
+    for covered, _count in counts.most_common():
+        bitmap = np.packbits(np.fromiter(
+            (digest in covered for digest in digests), dtype=bool,
+            count=len(digests))).tobytes()
+        ids[covered] = hashlib.sha256(bitmap).digest()
+        if len(table) < _MAX_COVERAGES:
+            table[ids[covered]] = bitmap
+    partial = b"".join(key + ids[partial_paths[key]]
+                       for key in sorted(partial_paths))
+    coverage = hashlib.sha256(paths_value).digest() + b"".join(
+        key + bitmap for key, bitmap in table.items())
+    return partial, coverage
+
+
+def _decode_partial_paths(partial, coverage, paths_value):
+    """Inverse of :func:`_encode_partial_paths`.
+
+    Files whose set is unknown (records of earlier versions, sets not kept)
+    get an empty one, so they are compared again.
+    """
+    if not partial or len(partial) % 64:
+        return {}
+    sets = {}
+    digests = [paths_value[i:i + 32] for i in range(0, len(paths_value), 32)]
+    row = 32 + (len(digests) + 7) // 8
+    # Earlier versions change the paths without updating the sets.
+    if (coverage and (len(coverage) - 32) % row == 0
+            and coverage[:32] == hashlib.sha256(paths_value).digest()):
+        for start in range(32, len(coverage), row):
+            bits = np.unpackbits(
+                np.frombuffer(coverage[start + 32:start + row], dtype=np.uint8),
+                count=len(digests))
+            sets[coverage[start:start + 32]] = frozenset(
+                digests[i] for i in np.flatnonzero(bits))
+    unknown = frozenset()
+    return {partial[i:i + 32]: sets.get(partial[i + 32:i + 64], unknown)
+            for i in range(0, len(partial), 64)}
 
 
 def _invalidate_embeddings(paths, should_stop=None):
@@ -707,6 +766,7 @@ class DuplicateCache(QObject):
                 txn.delete(_SCAN_STATES_KEY, db=self._pending_db)
                 txn.delete(_SCAN_CONTENT_STATES_KEY, db=self._pending_db)
                 txn.delete(_SCAN_PARTIAL_KEY, db=self._pending_db)
+                txn.delete(_SCAN_COVERAGE_KEY, db=self._pending_db)
         return True
 
     def remove_pending_for_file_ids(self, file_ids, scope_file_ids=None):
@@ -758,8 +818,9 @@ class DuplicateCache(QObject):
             path_hashes (set, optional): SHA-256 digests of the completed paths.
             file_states (dict, optional): Path digests mapped to file-state digests.
             previous_marker (bytes, optional): Marker for a retained larger scope.
-            partial_paths (dict, optional): Path digests mapped to the digest
-                of the smaller scope they were last rechecked in.
+            partial_paths (dict, optional): Path digests mapped to the
+                frozenset of path digests they were compared with, for the
+                files not compared with the whole retained scan.
             content_states (dict, optional): Path digests mapped to the
                 digest of the file state without ctime.
         """
@@ -768,6 +829,10 @@ class DuplicateCache(QObject):
         ai_str = str(ai_threshold) if ai_threshold is not None else ""
         meta_str = f"{threshold}|{ai_str}|{_SCAN_VERSION}|{scan_scope or ''}"
         marker = previous_marker or meta_str.encode('utf-8')
+        paths_value = b''.join(sorted(path_hashes or ()))
+        if partial_paths:
+            partial_value, coverage_value = _encode_partial_paths(
+                partial_paths, paths_value)
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin(write=True) as txn:
                 txn.put(b"__scan_completed_threshold__",
@@ -775,8 +840,7 @@ class DuplicateCache(QObject):
                 if path_hashes is None:
                     txn.delete(_SCAN_PATHS_KEY, db=self._pending_db)
                 else:
-                    txn.put(_SCAN_PATHS_KEY, b''.join(sorted(path_hashes)),
-                            db=self._pending_db)
+                    txn.put(_SCAN_PATHS_KEY, paths_value, db=self._pending_db)
                 if file_states is None:
                     txn.delete(_SCAN_STATES_KEY, db=self._pending_db)
                 else:
@@ -791,11 +855,11 @@ class DuplicateCache(QObject):
                         for key in sorted(content_states)),
                         db=self._pending_db)
                 if partial_paths:
-                    txn.put(_SCAN_PARTIAL_KEY, b''.join(
-                        key + partial_paths[key] for key in sorted(partial_paths)),
-                        db=self._pending_db)
+                    txn.put(_SCAN_PARTIAL_KEY, partial_value, db=self._pending_db)
+                    txn.put(_SCAN_COVERAGE_KEY, coverage_value, db=self._pending_db)
                 else:
                     txn.delete(_SCAN_PARTIAL_KEY, db=self._pending_db)
+                    txn.delete(_SCAN_COVERAGE_KEY, db=self._pending_db)
                 if ai_neighbors is _KEEP_AI_NEIGHBORS:
                     pass
                 elif ai_neighbors is None:
@@ -830,11 +894,10 @@ class DuplicateCache(QObject):
             return {}
         with QMutexLocker(self._db_lock):
             with self._lmdb_env.begin() as txn:
-                value = txn.get(_SCAN_PARTIAL_KEY, db=self._pending_db)
-        if not value or len(value) % 64:
-            return {}
-        return {value[i:i + 32]: value[i + 32:i + 64]
-                for i in range(0, len(value), 64)}
+                partial = txn.get(_SCAN_PARTIAL_KEY, db=self._pending_db)
+                coverage = txn.get(_SCAN_COVERAGE_KEY, db=self._pending_db)
+                paths_value = txn.get(_SCAN_PATHS_KEY, db=self._pending_db)
+        return _decode_partial_paths(partial, coverage, paths_value or b"")
 
     def get_hash_failures(self):
         """
@@ -3326,9 +3389,8 @@ class DuplicateDetector(QThread):
         self._ai_neighbors = None
         completed_paths = None
         completed_states = None
-        scope_digest = bytes.fromhex(scan_scope)
-        # Files already rechecked within a smaller scan than the retained one.
-        # They are rechecked again only when another scope is scanned.
+        # Files compared only with a part of the retained scan. They are
+        # compared again only when this scan has other files of that record.
         partial_paths = (self.duplicate_cache.get_partial_scan_paths()
                          if retained_paths is not None else {})
         retained_content_states = (
@@ -3403,10 +3465,20 @@ class DuplicateDetector(QThread):
         new_paths = ({path for path in unique_paths_to_scan
                       if path_hashes[path] not in completed_paths or (
                           completed_states is not None
-                          and path_hashes[path] not in completed_states)
-                      or partial_paths.get(path_hashes[path], scope_digest)
-                      != scope_digest}
+                          and path_hashes[path] not in completed_states)}
                      if has_pending_cache else set())
+        # New files are compared with the whole scan, so they do not require
+        # comparing the partial ones again. Doing it whenever the list of
+        # files changed analyzed most of the library after adding one file.
+        recheck_paths = set()
+        if has_pending_cache and partial_paths:
+            known = {path_hashes[path] for path in unique_paths_to_scan
+                     if path not in new_paths}
+            complete = {covered: known <= covered
+                        for covered in set(partial_paths.values())}
+            recheck_paths = {
+                path for path in unique_paths_to_scan if path not in new_paths
+                and not complete.get(partial_paths.get(path_hashes[path]), True)}
 
         # Convert similarity threshold (percentage) to Hamming distance
         distance_threshold = int(MAX_DHASH_DISTANCE * (100 - self.threshold) / 100)
@@ -3525,6 +3597,9 @@ class DuplicateDetector(QThread):
         # loaded) are neither new nor scanned; counting them as new would
         # disable the early exit on every following run.
         new_paths -= unavailable_paths
+        # The pending pairs of the rechecked files are still valid, so only
+        # those of the new files are removed below.
+        new_paths |= recheck_paths - unavailable_paths
 
         if not _invalidate_embeddings(changed_state_paths,
                                       lambda: not self._is_running):
@@ -3723,9 +3798,9 @@ class DuplicateDetector(QThread):
             # merged into the record instead of replacing it (replacing it
             # made the next larger scan reanalyze everything). Files changed
             # or added here were only checked against this scan, so they are
-            # recorded as partial and rechecked when a different scope is
-            # scanned. Their current state is stored so that repeating this
-            # same scan does not reprocess them every time.
+            # recorded as partial, with the files they were compared with, and
+            # rechecked when a scan has others. Their current state is stored
+            # so that repeating this same scan does not reprocess them.
             saved_paths = (retained_paths - unavailable_digests) | (
                 set(current_states) - unavailable_digests)
             saved_states = retained_states.copy()
@@ -3738,12 +3813,19 @@ class DuplicateDetector(QThread):
             saved_content_states = {
                 digest: value for digest, value in saved_content_states.items()
                 if digest in saved_states}
-            saved_partial = {digest: scope for digest, scope in partial_paths.items()
-                             if digest in saved_states}
-            for path in dirty_paths | new_paths:
+            scanned = frozenset(set(current_states) - unavailable_digests)
+            # Every partial file of this scan is now compared with all of it,
+            # besides those it was compared with before.
+            extended = {covered: covered | scanned
+                        for covered in set(partial_paths.values())}
+            saved_partial = {
+                digest: extended[covered] if digest in scanned else covered
+                for digest, covered in partial_paths.items()
+                if digest in saved_states}
+            for path in dirty_paths | (new_paths - recheck_paths):
                 digest = path_hashes[path]
                 if digest in saved_states:
-                    saved_partial[digest] = scope_digest
+                    saved_partial[digest] = scanned
             saved_marker = retained_marker
         else:
             saved_paths = {digest for path, digest in path_hashes.items()
