@@ -380,7 +380,7 @@ for the full list):
 - **Common**: `filename`, `mimetype`, `modified`, `rating`, `tags`
 - **Audio**: `Artist`, `Album`, `Duration`, `Genre`
 - **Document**: `Author`, `PageCount`, `Title`
-- **Media**: `Width`, `Height`, `ImageMake`, `PhotoFlash`
+- **Media**: `Width`, `Height`, `Manufacturer`, `PhotoFlash`
 
 Bagheera adds two properties that look in several at once:
 

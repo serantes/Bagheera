@@ -126,7 +126,7 @@ PROPERTIES_ID_MAP = {
     '80': 'AudioCodec',
     '81': 'PixelFormat',
     '82': 'ColorSpace',
-    '83': 'AssistiveAlternateDescription'
+    '83': 'AssistiveDescription'
 }
 
 
@@ -379,33 +379,38 @@ def get_mime_type_baloo_name(bstr: bytes) -> dict:
         bstr (bytes): The document terms of the file in the Baloo index.
 
     Returns:
-        dict: 'type', the translated type name or 'Unknown' if not found,
-        and 'mimetype', the mime type words or 'Unknown'.
+        dict: 'type', the first type name or 'Unknown' if not found;
+        'types', every type name (a spreadsheet is a Document and a
+        Spreadsheet), and 'mimetype', the mime type words or 'Unknown'.
     """
-    # Terms are sorted: the mime type words (M) come before the first full
-    # T term. Only that part of the (long) document terms matters, and it
-    # repeats from file to file: the result is cached by it.
+    # Terms are sorted: the mime type words (M) come before the T terms,
+    # which are together. Only that part of the (long) document terms
+    # matters, and it repeats from file to file: the result is cached by it.
     position = _first_full_term(bstr, b'T') if bstr else -1
     if position >= 0:
-        bstr = bstr[:_full_term_end(bstr, position) + 1]
-    result = _mime_type_terms(bytes(bstr))
-    return {'type': result[0],
-            'mimetype': list(result[1]) if result[1] else "Unknown"}
+        end = _full_term_end(bstr, position)
+        while bstr[end + 1:end + 2] == b'T' and \
+                (following := _full_term_end(bstr, end + 1)) >= 0:
+            end = following
+        bstr = bstr[:end + 1]
+    types, words = _mime_type_terms(bytes(bstr))
+    return {'type': types[0] if types else "Unknown",
+            'types': list(types) or ["Unknown"],
+            'mimetype': list(words) or "Unknown"}
 
 
 @functools.lru_cache(maxsize=4096)
 def _mime_type_terms(bstr: bytes) -> tuple:
-    """Return the type name and the mime type words of document terms."""
-    type_name = "Unknown"
+    """Return the type names and the mime type words of document terms."""
+    type_names = []
     mime_words = []
     for field in iter_baloo_terms(bstr):
         if field.startswith(b'M'):
             mime_words.append(
                 field.removeprefix(b'M').decode('utf-8', errors='ignore'))
         elif field.startswith(b'T'):
-            type_name = MIME_TYPE_MAP.get(field, "Unknown")
-            break
-    return type_name, tuple(mime_words)
+            type_names.append(MIME_TYPE_MAP.get(field, "Unknown"))
+    return tuple(type_names), tuple(mime_words)
 
 
 @functools.lru_cache(maxsize=65536)
@@ -804,7 +809,8 @@ class BalooTools:
         try:
             return get_mime_type_baloo_name(self.get_docterms(file_id))
         except Exception:
-            return {'type': "Unknown", 'mimetype': "Unknown"}
+            return {'type': "Unknown", 'types': ["Unknown"],
+                    'mimetype': "Unknown"}
 
     @staticmethod
     def _expand_tags(tags: list) -> list:

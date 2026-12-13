@@ -146,3 +146,27 @@ def test_cli_reads_the_aliases_unless_disabled(tmp_path, monkeypatch, capsys):
     main()
     assert created == [ALIASES, None]
     assert "Query with aliases" not in capsys.readouterr().out
+
+
+def test_cli_searches_with_only_a_year(monkeypatch, capsys):
+    searches = []
+
+    class FakeSearcher:
+        def __init__(self, **_kwargs):
+            pass
+
+        def search(self, query, main_options, _other_options):
+            searches.append((query, main_options))
+            return iter(())
+
+    fake_module = ModuleType("bagheerasearch.core.search_lib")
+    fake_module.BagheeraSearcher = FakeSearcher
+    monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib", fake_module)
+    monkeypatch.setattr(sys, "argv", ["bagheerasearch", "--no-aliases", "--year", "2025"])
+    main()
+    assert searches == [("", {"year": 2025})]
+
+    monkeypatch.setattr(sys, "argv", ["bagheerasearch", "--limit", "5"])
+    main()
+    assert len(searches) == 1
+    assert "usage:" in capsys.readouterr().out

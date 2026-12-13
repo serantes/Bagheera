@@ -1,4 +1,5 @@
 """Decoding of the Baloo term lists (DocTermsCodec)."""
+from bagheerasearch.tools.baloo_tools.baloo_tools import get_mime_type_baloo_name
 from bagheerasearch.tools.baloo_tools import baloo_tools as bt
 
 # A real docxatrrterms value, shortened: comment words, the rating and the
@@ -65,3 +66,15 @@ def test_prefixed_terms_are_found_in_the_sorted_list():
     assert bt._prefixed_terms(terms, "C") == ["Ca", "Cb"]
     assert bt._prefixed_terms(terms, "X") == []
     assert bt._prefixed_terms([], "C") == []
+
+
+def test_mime_type_gives_every_type_of_the_file():
+    info = get_mime_type_baloo_name(
+        b"Mapplication\x00Mspreadsheet\x00T5\x00T6\x00word\x00")
+    assert info["type"] == "Document"
+    assert info["types"] == ["Document", "Spreadsheet"]
+    assert info["mimetype"] == ["application", "spreadsheet"]
+    assert get_mime_type_baloo_name(b"Mimage\x00Mjpeg\x00T4\x00word\x00") == {
+        "type": "Image", "types": ["Image"], "mimetype": ["image", "jpeg"]}
+    assert get_mime_type_baloo_name(b"") == {
+        "type": "Unknown", "types": ["Unknown"], "mimetype": "Unknown"}

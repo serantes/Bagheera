@@ -159,6 +159,14 @@ Version 2.0.0
   musician: and person:, and every option of the command line. The examples
   that the shell did not understand, the names of the camera properties
   (Manufacturer and Model) and other mistakes are corrected.
+- HAVING compares every type of a file, not only the first one: "HAVING
+  type=Spreadsheet" found nothing, because a spreadsheet is a document too.
+  "HAVING type!=Spreadsheet" did not leave it out either.
+- Bagheera Search with only --year (and --month and --day) finds the files
+  modified then; it showed the help.
+- The suggestions, the help and KRunner offer the camera properties by the
+  names Baloo knows, Manufacturer and Model: ImageMake and ImageModel found
+  nothing. AssistiveDescription is also named as in Baloo, in HAVING too.
 - The context menu of the viewer names "Open location with Dolphin" the entry
   that opens the folder of the image in Dolphin; it was called "Open and search
   location". Some missing or wrong Spanish and Galician translations have been

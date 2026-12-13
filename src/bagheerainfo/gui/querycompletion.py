@@ -19,11 +19,11 @@ _COMMON_PROPERTIES = (
     "artist", "author", "duration", "mimetype", "imageDateTime",
 )
 _OTHER_PROPERTIES = (
-    "albumArtist", "arranger", "aspectRatio", "assistiveAlternateDescription",
+    "albumArtist", "arranger", "aspectRatio", "assistiveDescription",
     "audioCodec", "bitRate", "channels", "colorSpace", "comment",
     "compilation", "composer", "conductor", "copyright", "creationDate",
     "description", "discNumber", "ensemble", "frameRate", "generator",
-    "genre", "imageMake", "imageModel", "imageOrientation", "keywords",
+    "genre", "imageOrientation", "keywords",
     "label", "language", "license", "lineCount", "location", "lyricist",
     "lyrics", "manufacturer", "model", "opus", "originEmailMessageId",
     "originEmailSender", "originEmailSubject", "originUrl", "pageCount",
