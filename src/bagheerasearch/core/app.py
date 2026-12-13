@@ -5,7 +5,6 @@ Bagheera Search Tool - CLI Client
 """
 
 import argparse
-import functools
 import json
 import os
 import re
@@ -253,28 +252,25 @@ def main() -> None:
     #     args.sort = user_config["last_sort_order"]
 
     # Tags and people are found by any of their names (see alias_tools and
-    # entity_tools). The names harvest is read only for a query with person
-    # terms.
+    # entity_tools). The names of the people are read only for a query with
+    # person terms.
     from ..tools.alias_tools import expand_tag_aliases, load_alias_index
     from ..tools.entity_tools import (
-        expand_entity_terms, load_entity_index, load_harvest_catalog,
-        mentions_entities)
+        entity_loaders, expand_entity_terms, mentions_entities)
     start_time = time.time()
     alias_index = entity_index = entity_catalog = None
     if not args.no_aliases:
         alias_index = load_alias_index()
-        entity_index = load_entity_index(alias_index=alias_index)
-        entity_catalog = functools.partial(load_harvest_catalog, entity_index)
+        entity_index, entity_catalog = entity_loaders(alias_index)
 
     if other_options["verbose"]:
         print(i18nc("@info:shell", "Query: '%1'", query_text))
         expanded_query = query_text
         if mentions_entities(query_text):
-            if callable(entity_catalog):
-                # Read once, for the searcher too.
-                entity_catalog = entity_catalog()
+            # Read once, for the searcher too.
             expanded_query = expand_entity_terms(
-                query_text, entity_index, entity_catalog)
+                query_text, entity_index and entity_index(),
+                entity_catalog and entity_catalog())
         expanded_query = expand_tag_aliases(expanded_query, alias_index)
         if expanded_query != query_text:
             print(i18nc("@info:shell", "Query with aliases: '%1'", expanded_query))

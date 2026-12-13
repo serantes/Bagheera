@@ -16,7 +16,8 @@ def service(monkeypatch):
     searcher = Mock()
     searcher.search.return_value = []
     monkeypatch.setattr(runner, "load_alias_index", lambda: "aliases")
-    monkeypatch.setattr(runner, "load_entity_index", lambda **kwargs: "entities")
+    monkeypatch.setattr(runner, "entity_loaders",
+                        lambda aliases: (f"entities of {aliases}", "catalog"))
     factory = Mock(return_value=searcher)
     monkeypatch.setattr(runner, "BagheeraSearcher", factory)
     instance = runner.Runner.__new__(runner.Runner)
@@ -39,7 +40,8 @@ def test_search_splits_clauses_and_paginates_after_filters(service, tmp_path):
             "subqueries": [("AND", "image", "width>height")],
         })
     assert factory.call_args.kwargs["alias_index"] == "aliases"
-    assert factory.call_args.kwargs["entity_index"] == "entities"
+    assert factory.call_args.kwargs["entity_index"] == "entities of aliases"
+    assert factory.call_args.kwargs["entity_catalog"] == "catalog"
     assert matches[1][0] == path.as_uri()
     assert list(matches[1][5]["urls"]) == [path.as_uri()]
     assert matches[0][0].startswith(runner.DOLPHIN)
@@ -96,7 +98,7 @@ def test_having_limit_is_applied_after_real_library_filter(monkeypatch, tmp_path
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     monkeypatch.setattr(runner, "load_alias_index", lambda: None)
-    monkeypatch.setattr(runner, "load_entity_index", lambda **kwargs: None)
+    monkeypatch.setattr(runner, "entity_loaders", lambda aliases: (None, None))
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda *args: None)
     items = [{"id": format(index + 1, "x"), "path": str(tmp_path / str(index))}
              for index in range(15)]
@@ -112,7 +114,8 @@ def test_having_limit_is_applied_after_real_library_filter(monkeypatch, tmp_path
 
     assert len(matches) == 2
     assert matches[1][0] == (tmp_path / "14").as_uri()
-    assert "limit" not in execute.call_args.args[0]
+    # Baloo is asked for more files than the limit of the results.
+    assert execute.call_args.args[0]["limit"] > len(items)
 
 
 def test_help_uses_current_search_documentation(service):

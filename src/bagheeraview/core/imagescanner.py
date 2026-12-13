@@ -32,7 +32,6 @@ import threading
 import time
 import argparse
 import collections
-import functools
 import heapq
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -67,8 +66,7 @@ from .utils import (
 if HAVE_BAGHEERASEARCH_LIB:
     from bagheerasearch.core.app import build_search_request, parse_search_arguments
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
-    from bagheerasearch.tools.entity_tools import (
-        load_entity_index, load_harvest_catalog)
+    from bagheerasearch.tools.entity_tools import entity_loaders
 
 try:
     import exiv2
@@ -3507,14 +3505,13 @@ class ImageScanner(QThread):
                 # People are found by any of their names. The store keeps its
                 # LMDB environment open and LMDB does not allow opening it
                 # twice in a process, so the aliases come from the store.
-                # The entities are read from that open store too, and the
-                # names harvest only for a query with person terms.
+                # The entities are read from that open store too, and only
+                # for a query with person terms, as the names harvest.
                 aliases = stored_alias_index()
-                entities = load_entity_index(alias_index=aliases)
+                entity_index, entity_catalog = entity_loaders(aliases)
                 searcher = BagheeraSearcher(
-                    alias_index=aliases, entity_index=entities,
-                    entity_catalog=functools.partial(
-                        load_harvest_catalog, entities))
+                    alias_index=aliases, entity_index=entity_index,
+                    entity_catalog=entity_catalog)
                 # Stopped at its next query or file: a search with HAVING or
                 # SUBQUERY reads many before the first result.
                 other_options["cancelled"] = lambda: not self._is_running

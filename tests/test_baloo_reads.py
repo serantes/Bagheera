@@ -92,6 +92,29 @@ def test_local_day_is_the_day_of_the_timestamp(monkeypatch, zone):
         baloo_tools._local_day.cache_clear()
 
 
+def test_the_files_of_a_range_of_numbers_are_counted(index):
+    db = index.open_db(b"postingdb", create=True)
+    with index.begin(write=True) as txn:
+        for term, files in (("X26-90", 1), ("X26-100", 2), ("X26-1920", 5),
+                            ("X260-95", 9), ("X27-100", 7), ("X2-100", 8)):
+            txn.put(term.encode(), bytes(8 * files), db=db)
+    tools = BalooTools()
+    assert tools.get_range_counts("width", lambda value: value >= 100) == (2, 7, 8)
+    assert tools.get_range_counts("width", lambda value: value < 90) == (0, 0, 8)
+    assert tools.get_range_counts("height", lambda value: value > 0) == (1, 7, 7)
+    assert tools.get_range_counts("pagecount", lambda value: True) == (0, 0, 0)
+
+
+def test_the_range_of_an_index_that_cannot_be_read_is_unknown(
+        index, monkeypatch, capsys):
+    def fail(self, name):
+        raise lmdb.Error("no index")
+
+    monkeypatch.setattr(BalooTools, "_open_db", fail)
+    assert BalooTools().get_range_counts("width", lambda value: True) is None
+    assert "Failed to access Baloo LMDB index" in capsys.readouterr().err
+
+
 def test_dates_are_read_only_when_asked(index):
     _put(index, b"documenttimedb", 1,
          (86400 * 400).to_bytes(4, "little") + (86400 * 10).to_bytes(4, "little"))

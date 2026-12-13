@@ -75,6 +75,16 @@ Version 2.0.0
   still be results, a file is checked on disk only when it is shown, the same
   subquery is searched once, and an empty main query no longer reads every
   folder of --directory.
+- Every search starts faster: the names of people are read only when the
+  search looks for them, which saves a quarter of a second in Bagheera Search,
+  its GUI, Bagheera View and KRunner.
+- Searches with HAVING and a limit read only the files they need, and
+  HAVING "width>100", which most images pass, no longer takes longer than the
+  search without it: in a library of 490,000 images, the first ten images of
+  "type:image HAVING width>100" take 0.4 s instead of 8 s. HAVING
+  "mimetype=png" takes 0.1 s instead of 6 s.
+- Sorting many files by name or by size (--sort filename or size) takes about
+  half the time.
 - Cancelling a search with HAVING or SUBQUERY in Bagheera GUI, or stopping it
   in the viewer, takes effect at the next query or file instead of at the
   first result; closing the window of Bagheera GUI could wait 5 s for it.

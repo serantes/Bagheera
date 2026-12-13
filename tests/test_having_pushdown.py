@@ -33,6 +33,8 @@ def terms_of(expression):
     ("tags='María'", ["tags:María"]),
     ("tags=AI rating>=8", ["tags:AI", "rating>=8"]),
     ("tags=AI AND (width>2000 rating>4)", ["tags:AI", "width>2000", "rating>4"]),
+    ("mimetype=png", ["mimetype=png"]),
+    ("mimetype=='JPEG' width>9", ["mimetype=JPEG", "width>9"]),
 ])
 def test_conditions_baloo_can_look_for(expression, expected):
     assert terms_of(expression) == expected
@@ -49,6 +51,10 @@ def test_conditions_baloo_can_look_for(expression, expected):
     "rating>=3.5", "modified>=yesterday", "width!=100", "modified>2024-13-45",
     # Other properties, OR and NOT.
     "changed>=2025-01-01", "mimetype=image/jpeg", "filename:holiday",
+    # The type of the files without one in the index, a part of a word, a
+    # number (which also equals 007) and the name of a property.
+    "mimetype=Unknown", "mimetype:jp", "mimetype!=png", "mimetype=7",
+    "mimetype=title",
     "tags=AI OR rating>=3", "NOT tags=AI", "NOT rating>=3",
 ])
 def test_conditions_left_to_the_having_filter(expression):
@@ -87,6 +93,34 @@ def test_narrowed_query_skips_tags_that_are_alias_words(searcher):
         assert searcher._narrowed_query("q", predicate) == "(q) rating>=3"
     predicate = EvaluateExpression().compile("tags=Kyoto")
     assert searcher._narrowed_query("q", predicate) == "(q) tags:Kyoto"
+
+
+@pytest.mark.parametrize(("counts", "narrowed"), [
+    # As in an index of 490,000 images: values, files and files with a width.
+    ((2973, 497694, 497721), False),  # width>100
+    ((2119, 310545, 497721), False),  # width>1000
+    ((1619, 131707, 497721), True),  # width>1500
+    ((184, 38082, 497721), True),  # width>4000
+    ((0, 0, 497721), True),
+    ((0, 0, 0), True),
+    # The index cannot be read.
+    (None, True),
+])
+def test_a_range_is_left_to_having_when_baloo_is_slower(
+        searcher, monkeypatch, counts, narrowed):
+    asked = []
+
+    def get_range_counts(name, accepts):
+        asked.append((name, [value for value in (99, 100, 101) if accepts(value)]))
+        return counts
+
+    monkeypatch.setattr(search_module, "get_range_counts", get_range_counts)
+    predicate = EvaluateExpression().compile("width>100 rating>=3 height=100")
+    assert searcher._narrowed_query("main", predicate) == (
+        "(main) width>100 rating>=3 height=100" if narrowed
+        else "(main) rating>=3 height=100")
+    # Only a range has many values.
+    assert asked == [("width", [101])]
 
 
 def test_search_sends_the_narrowed_query_and_still_filters(searcher, monkeypatch):

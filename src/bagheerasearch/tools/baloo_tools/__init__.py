@@ -24,6 +24,11 @@ def get_mtimes(file_ids: list) -> list:
     return _get_tools().get_mtimes(file_ids)
 
 
+def get_range_counts(name: str, accepts):
+    """Simplified interface for the library."""
+    return _get_tools().get_range_counts(name, accepts)
+
+
 def get_docterms(file_id: int) -> str:
     """Simplified interface for the library."""
     return _get_tools().get_docterms(file_id)

@@ -422,6 +422,8 @@ def normalize_text(text):
     """
     if not text:
         return ""
+    if text.isascii():  # Most of the names: there is nothing to remove.
+        return text.strip()
     text = unicodedata.normalize('NFD', text)
     text = "".join(c for c in text if unicodedata.category(c) != 'Mn')
     # return text.lower().strip()
@@ -727,6 +729,43 @@ class BalooTools:
         return [int.from_bytes(value[:4], 'little')
                 if value is not None and len(value) == 8 else 0
                 for value in values]
+
+    def get_range_counts(self, name: str, accepts) -> Optional[Tuple[int, int, int]]:
+        """
+        Counts the files of the Baloo index with some values of a property.
+
+        Args:
+            name: The lowercase name of a property with integer values.
+            accepts: Function telling whether a value is one of them.
+
+        Returns:
+            How many different values are accepted, how many files have them
+            and how many files have any value; None if the index cannot be
+            read. A file is counted once for each of its values.
+        """
+        prefix = f"X{PROPERTY_IDS_BY_LOWER[name]}-".encode()
+        values = files = every = 0
+        try:
+            db = self._open_db(b'postingdb')
+            with self.env.begin(db=db, buffers=True) as txn:
+                cursor = txn.cursor()
+                found = cursor.set_range(prefix)
+                while found:
+                    key = bytes(cursor.key())
+                    if not key.startswith(prefix):
+                        break
+                    # A document id of 8 bytes for each file.
+                    count = len(cursor.value()) // 8
+                    every += count
+                    if accepts(int(key[len(prefix):])):
+                        values += 1
+                        files += count
+                    found = cursor.next()
+        except (lmdb.Error, ValueError) as e:
+            print(f"Warning: Failed to access Baloo LMDB index: "
+                  f"{e}", file=sys.stderr)
+            return None
+        return values, files, every
 
     def get_docterms(self, file_id: int) -> bytes:
         """

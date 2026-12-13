@@ -665,7 +665,7 @@ def test_a_cancelled_search_worker_stops_the_search(window, monkeypatch):
     monkeypatch.setattr(gui, "HAVE_SEARCH_LIB", True)
     monkeypatch.setattr(gui, "HAVE_BALOO_TOOLS", False)
     monkeypatch.setattr(gui, "load_alias_index", lambda: None, raising=False)
-    monkeypatch.setattr(gui, "load_entity_index", lambda **kwargs: None, raising=False)
+    monkeypatch.setattr(gui, "entity_loaders", lambda aliases: (None, None), raising=False)
     options = {"having": None, "subqueries": [("AND", "a", None)]}
     worker = gui.SearchWorker("main", {}, options)
     found = []

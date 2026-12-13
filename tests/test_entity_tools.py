@@ -1,4 +1,6 @@
 """Tests for the names of people and albums in Bagheera Search."""
+import importlib
+
 import pytest
 
 from bagheerainfo.core.catalog import AlbumOccurrence, Catalog, Harvest
@@ -6,9 +8,14 @@ from bagheerainfo.core.entities import Entity, EntityIndex
 from bagheerainfo.core import store as store_module
 from bagheerasearch.core.search_lib.search import (
     BagheeraSearcher, _having_filter)
+from bagheerasearch.tools.entity_tools import entity_tools
 from bagheerasearch.tools.entity_tools import (
-    add_entity_names, album_query, entity_query, expand_entity_terms,
-    load_entity_catalog, load_entity_index, mentions_entities)
+    add_entity_names, album_query, entity_loaders, entity_query,
+    expand_entity_terms, load_entity_catalog, load_entity_index,
+    mentions_entities)
+
+# The package exports a function called search too.
+search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
 
 
 def _harvest():
@@ -149,6 +156,45 @@ def test_searcher_reads_the_catalog_only_when_needed():
     assert "Arthur C. Clarke" in searcher.expand_names("author:'Arthur Clarke'")
     searcher.expand_names("author:Lem")
     assert calls == [1]
+
+
+@pytest.mark.parametrize(("query", "having", "read"), [
+    ("tags:Person type:image", None, False),
+    ("", "tags=Person AND width>3", False),
+    ("", "NOT tags:musician", False),
+    ("", "person:Clarke", True),
+    ("", "tags=x AND 'person' != Clarke", True),
+    ("", "author:Clarke", True),
+    ("person:Clarke", None, True),
+])
+def test_searcher_reads_the_entities_only_when_needed(
+        monkeypatch, query, having, read):
+    calls = []
+    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper",
+                        lambda self, path: None)
+    monkeypatch.setattr(BagheeraSearcher, "_execute_query", lambda self, options: [
+        {"id": "1", "path": "/a"}, {"id": "2", "path": "/b"}])
+    for reader in ("get_properties", "get_xattr_terms"):
+        monkeypatch.setattr(search_module, reader, lambda *args: {})
+    searcher = BagheeraSearcher(
+        entity_index=lambda: calls.append(1) or EntityIndex([_clarke()]),
+        entity_catalog=lambda: None)
+    list(searcher.search(query, {}, {"having": having}))
+    assert calls == ([1] if read else [])
+
+
+def test_entity_loaders_read_once(monkeypatch):
+    calls = []
+    monkeypatch.setattr(entity_tools, "load_entity_index", lambda alias_index: (
+        calls.append("index") or [alias_index]))
+    monkeypatch.setattr(entity_tools, "load_harvest_catalog", lambda index: (
+        calls.append("catalog") or ("catalog of", index)))
+    index, catalog = entity_loaders("aliases")
+    assert calls == []
+    assert catalog() == ("catalog of", ["aliases"])
+    assert catalog() is catalog()
+    assert index() is catalog()[1]
+    assert calls == ["index", "catalog"]
 
 
 @pytest.fixture

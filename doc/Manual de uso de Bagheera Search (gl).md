@@ -1072,9 +1072,10 @@ expresión sen comiñas exteriores: `NOT tags=Traballo`.
 `HAVING` le o índice de cada ficheiro que devolve **Baloo**, así que é máis
 lento ca un termo de **Baloo**: dálle a **Baloo** unha consulta que acoute a
 busca. **Bagheera** xa lle envía a **Baloo** as condicións de `HAVING` que pode
-buscar por si mesmo (unha palabra de etiqueta, e `rating`, `width`, `height` ou
-`modified` fronte a un número ou unha data, unidas con `AND`), así que
-`HAVING 'rating>=4'` é tan rápido coma o termo de **Baloo**.
+buscar por si mesmo (unha palabra de etiqueta ou do tipo MIME, como
+`mimetype=png`, e `rating`, `width`, `height` ou `modified` fronte a un número
+ou unha data, unidas con `AND`), así que `HAVING 'rating>=4'` é tan rápido coma
+o termo de **Baloo**.
 
 ---
 
