@@ -678,8 +678,7 @@ write it in Spanish or Galician, use uppercase, as in Bagheera Search:
 ordinary search: `modified photos` looks for both words.
 
 The library still uses the Baloo index; it does not call the Baloo runner.
-The old runner's `folder:` and `resolution:` shortcuts and its optional
-`~/.config/bagheera/aliases` CSV file remain supported. These shortcuts
+The old runner's `folder:` and `resolution:` shortcuts remain supported. They
 are expanded before a search is opened in the selected application.
 
 - - -
