@@ -290,13 +290,6 @@ def test_uninstall_refuses_foreign_service_without_partial_removal(monkeypatch, 
     assert service.exists()
 
 
-def test_legacy_properties_preserve_quoted_text():
-    query = 'folder:"My photos" resolution>=1920x1080 tags:"resolution=1x2" tags:resolution=4x5'
-    assert runner._legacy_properties(query) == (
-        '(type:folder AND filename:"My photos") '
-        '(width>=1920 AND height>=1080) tags:"resolution=1x2" tags:resolution=4x5')
-
-
 @pytest.mark.skipif(not shutil.which("dbus-run-session"), reason="D-Bus unavailable")
 def test_installed_service_activates_and_speaks_krunner(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))

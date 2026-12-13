@@ -771,6 +771,7 @@ class BagheeraSearchWindow(QMainWindow):
             "type:Audio", "type:Video", "type:Image", "type:Document",
             "type:Folder", "type:Archive", "type:Spreadsheet", "type:Presentation",
             "type:Text", "tags", "rating", "modified", "changed", "filename",
+            "folder", "resolution",
             "mimetype", "userComment", "width", "height", "duration", "author",
             "title", "subject", "keywords", "pageCount", "album", "artist",
             "genre", "bitRate", "channels", "comment", "composer", "lyricist",

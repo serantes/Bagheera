@@ -393,6 +393,13 @@ These two, `author:`, `artist:`, `composer:` and the other properties of people,
 and `album:` find a name by any of its other names in Bagheera Manager.
 `--no-aliases` searches the names as written.
 
+Two more are shortcuts of other properties, also in `HAVING` and `SUBQUERY`:
+
+- `folder:Photos` finds the folders with that word in their names: it is
+  `type:folder AND filename:Photos`.
+- `resolution>=1920x1080` compares the width and the height: it is
+  `width>=1920 AND height>=1080`.
+
 Baloo 6.32 and later do not find a phrase in a property with several values,
 such as the artists of a duet, which also affects these names. The
 [Search manual](doc/Bagheera%20Search%20User%20Manual%20(en).md#a-phrase-is-not-found-in-a-property-with-several-values)
@@ -678,8 +685,6 @@ write it in Spanish or Galician, use uppercase, as in Bagheera Search:
 ordinary search: `modified photos` looks for both words.
 
 The library still uses the Baloo index; it does not call the Baloo runner.
-The old runner's `folder:` and `resolution:` shortcuts remain supported. They
-are expanded before a search is opened in the selected application.
 
 - - -
 *Bagheera uses Baloo's documentation as a reference but extends it with custom

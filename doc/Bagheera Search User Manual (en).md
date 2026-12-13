@@ -509,6 +509,28 @@ The following properties are undocumented but available in the source code. They
 - TranslationTemplateDate
 - VideoCodec
 
+### Bagheera shortcuts
+
+These two properties are not in **Baloo**: **Bagheera** writes them with others.
+They work in the main query, in `SUBQUERY` and in `HAVING`.
+
+| Shortcut | Same as | Finds |
+| -------- | ------- | ----- |
+| `folder:Photos` | `(type:folder AND filename:Photos)` | The folders with that word in their names, not the files inside them. |
+| `resolution>=1920x1080` | `(width>=1920 AND height>=1080)` | The images and videos of at least that width and that height. |
+
+- `folder` accepts `:`, `=` and `==`, and `resolution` also `>`, `<`, `>=` and
+  `<=`. In `resolution`, `:` is the same as `=`.
+- `resolution` compares both sides: `resolution>=1920x1080` leaves out a
+  portrait photo of 1080x1920.
+- `!=` and `!:` only work in `HAVING`: `HAVING resolution!=1920x1080`.
+- A resolution that is not `WIDTHxHEIGHT` stops the search with an error.
+
+```bash
+# The images of at least 1920x1080 inside the folders named "Holidays".
+bagheerasearch 'folder:Holidays SUBQUERY type:Image resolution>=1920x1080'
+```
+
 ---
 
 ## 9. Having
