@@ -64,29 +64,6 @@ _TYPE_PROPERTIES = {
     "special": "person, musician, folder, resolution",
 }
 
-# Quoted text must be consumed first, so property-like words in values are
-# never expanded as terms.
-_LEGACY_TERMS = re.compile(
-    r"""(?P<quoted>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|"""
-    r"""(?<![^\s(])(?P<prop>folder|resolution)\s*(?P<op>==|>=|<=|=|:|>|<)\s*"""
-    r"""(?P<value>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s()]+)""", re.IGNORECASE)
-
-
-def _legacy_properties(query):
-    def expand(match):
-        if match.group("prop") is None:
-            return match.group(0)
-        prop, op, value = (match.group("prop").lower(), match.group("op"),
-                           match.group("value"))
-        if prop == "folder" and op in (":", "="):
-            return f"(type:folder AND filename{op}{value})"
-        dimensions = re.fullmatch(r"(\d+)[xX](\d+)", value.strip("\"'"))
-        if prop == "resolution" and dimensions:
-            return f"(width{op}{dimensions[1]} AND height{op}{dimensions[2]})"
-        return match.group(0)
-
-    return _LEGACY_TERMS.sub(expand, query)
-
 
 def _match(data, text, icon, category, subtext="", *, kind=30,
            actions="", multiline=False, urls=()):
@@ -146,8 +123,8 @@ def _help_matches(query):
                   "combine subqueries; HAVING can filter each search."),
             i18nc("@info", "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. "
                   "Tag aliases and person and musician names are expanded."),
-            i18nc("@info", "The old folder and resolution properties are supported. "
-                  "Use search help full for complete details."),
+            i18nc("@info", "folder:Photos finds the folders with that name, and resolution>=1920x1080 "
+                  "compares the width and the height. Use search help full for complete details."),
         ]
         return [_match("", text, "help-contents", category, kind=50, multiline=True)
                 for text in topics]
@@ -335,7 +312,6 @@ class Runner(dbus.service.Object):
                 links, search = timeline
                 return links + (self._search(search, MAX_RESULTS - len(links))
                                 if search else [])
-        query = _legacy_properties(query)
         results = self._search(query, MAX_RESULTS - 1)
         if not results:
             return []

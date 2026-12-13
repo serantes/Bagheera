@@ -787,11 +787,12 @@ def _having_filter(having):
     """Return the predicate and the data sources of a HAVING expression.
 
     Raises:
-        ValueError: The expression has a syntax error.
+        ValueError: The expression has a syntax error or a wrong term (see
+            expand_shortcuts).
     """
     if not having:
         return None, {}
-    expression = parse_date(having)
+    expression = expand_shortcuts(parse_date(having))
     predicate = _get_evaluator().compile(expression, strict=True)
     needs = {key: count > 0 for key, count in
              analyze_query_properties(expression).items()}
@@ -812,6 +813,63 @@ def _having_filter(having):
     needs['changed'] = 'changed' in words
     needs['modified'] = 'modified' in words
     return predicate, needs
+
+
+# A folder or resolution term. The quoted texts are matched first, so that
+# what looks like a term inside them is left alone; an apostrophe only opens
+# one where a value starts (see _starts_quote).
+_SHORTCUT_TERM = re.compile(
+    r"""(?P<quoted>"[^"]*"|(?<![^\s=!:<>(])'[^']*')|"""
+    r"""(?<![^\s(])(?P<prop>folder|resolution)\s*"""
+    r"""(?P<op>==|!=|!:|>=|<=|=|:|>|<)\s*"""
+    r"""(?P<value>"[^"]*"|'[^']*'|[^\s()]+)""", re.IGNORECASE)
+_DIMENSIONS = re.compile(r"(\d+)x(\d+)", re.IGNORECASE)
+
+
+def expand_shortcuts(query_text: Optional[str]) -> Optional[str]:
+    """Write the folder and resolution terms with real properties.
+
+    ``folder:Photos`` is ``(type:folder AND filename:Photos)``, and
+    ``resolution>=1920x1080`` is ``(width>=1920 AND height>=1080)``. The
+    negative operators, only for HAVING, negate the whole term.
+
+    Args:
+        query_text: A Baloo query or a HAVING expression.
+
+    Returns:
+        The query with the terms expanded.
+
+    Raises:
+        ValueError: A resolution is not WIDTHxHEIGHT, or a folder is
+            compared with an order operator.
+    """
+    if not query_text:
+        return query_text
+
+    def expand(match):
+        if match["prop"] is None:
+            return match[0]
+        value = match["value"]
+        negative = match["op"] in _NEGATIVE_OPERATORS
+        op = match["op"][1:] if negative else match["op"]
+        if match["prop"].lower() == "folder":
+            if op in _ORDER_OPERATORS:
+                raise ValueError(
+                    f"Wrong term {match[0]!r}: folder is compared with a "
+                    "name, like folder:Photos or folder=Photos.")
+            terms = f"(type:folder AND filename{op}{value})"
+        else:
+            size = _DIMENSIONS.fullmatch(value.strip("\"'"))
+            if size is None:
+                raise ValueError(
+                    f"Wrong term {match[0]!r}: a resolution is a width and a "
+                    "height, like resolution>=1920x1080.")
+            # In HAVING ":" looks for the digits: 1920 is in 11920.
+            op = "=" if op == ":" else op
+            terms = f"(width{op}{size[1]} AND height{op}{size[2]})"
+        return f"(NOT {terms})" if negative else terms
+
+    return _SHORTCUT_TERM.sub(expand, query_text)
 
 
 # NOT as a word of its own, outside quotes (see check_baloo_query).
@@ -1213,7 +1271,10 @@ class BagheeraSearcher:
         entities (see expand_entity_terms), tags terms that name an alias
         also look for the tags with that alias (see expand_tag_aliases), and
         quoted texts are phrases whatever the quotes (see baloo_phrases).
+        The folder and resolution terms are written with the properties that
+        Baloo knows (see expand_shortcuts).
         """
+        query_text = expand_shortcuts(query_text)
         check_baloo_query(query_text)
         return baloo_phrases(self.expand_names(query_text))
 
@@ -1539,11 +1600,11 @@ class BagheeraSearcher:
                 main_options = {key: value for key, value in main_options.items()
                                 if key != "directory"}
 
-        # Every query Baloo will be sent, before searching: a NOT is an
-        # error whatever the index holds.
-        check_baloo_query(query_text)
+        # Every query Baloo will be sent, before searching: a NOT or a wrong
+        # term is an error whatever the index holds.
+        check_baloo_query(expand_shortcuts(query_text))
         for subquery in search_opts.get("subqueries") or ():
-            check_baloo_query(subquery[1])
+            check_baloo_query(expand_shortcuts(subquery[1]))
 
         if search_opts.get("subqueries"):
             yield from self.search_combined(query_text, main_options, search_opts)

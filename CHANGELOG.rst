@@ -106,6 +106,9 @@ Version 2.0.0
   Filename and Size now sort all the results, before the limit and the offset,
   and Modified is the opposite of Auto: the oldest first. They are also new values
   of --sort: modified, filename and size.
+- New search properties, also in HAVING and SUBQUERY: folder:Photos finds the
+  folders with that word in their names, and resolution>=1920x1080 compares
+  the width and the height.
 - New KRunner plugin: Plasma's KRunner searches with Bagheera Search, with
   HAVING, SUBQUERY, dates and the aliases of tags and people, and opens the
   full search in Dolphin or in Bagheera GUI. "search help" shows its help,

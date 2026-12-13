@@ -518,6 +518,28 @@ Las siguientes propiedades no están documentadas, pero están disponibles en el
 - TranslationTemplateDate
 - VideoCodec
 
+### Atajos de Bagheera
+
+Estas dos propiedades no existen en **Baloo**: **Bagheera** las escribe con
+otras. Funcionan en la consulta principal, en `SUBQUERY` y en `HAVING`.
+
+| Atajo | Equivale a | Encuentra |
+| ----- | ---------- | --------- |
+| `folder:Fotos` | `(type:folder AND filename:Fotos)` | Las carpetas con esa palabra en su nombre, no los archivos que contienen. |
+| `resolution>=1920x1080` | `(width>=1920 AND height>=1080)` | Las imágenes y los vídeos de al menos ese ancho y ese alto. |
+
+- `folder` admite `:`, `=` y `==`, y `resolution` también `>`, `<`, `>=` y `<=`.
+  En `resolution`, `:` es lo mismo que `=`.
+- `resolution` compara los dos lados: `resolution>=1920x1080` deja fuera una foto
+  vertical de 1080x1920.
+- `!=` y `!:` solo funcionan en `HAVING`: `HAVING resolution!=1920x1080`.
+- Una resolución que no sea `ANCHOxALTO` detiene la búsqueda con un error.
+
+```bash
+# Las imágenes de al menos 1920x1080 de las carpetas llamadas "Vacaciones".
+bagheerasearch 'folder:Vacaciones SUBQUERY type:Image resolution>=1920x1080'
+```
+
 ---
 
 ## 9. Having
