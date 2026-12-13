@@ -13,7 +13,7 @@ from datetime import datetime
 
 from PySide6.QtCore import (
     QDir, QEvent, QMimeDatabase, QObject, QProcess, QRunnable, QSize,
-    QStringListModel, QThread, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
+    QThread, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
 )
 from PySide6.QtGui import (
     QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPixmap, QShortcut
@@ -26,6 +26,9 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyle, QStyleOptionViewItem, QToolButton,
     QVBoxLayout, QWidget, QCheckBox
 )
+
+from bagheerainfo.gui.querycompleter import QueryCompleter
+from bagheerainfo.gui.querycompletion import HAVING
 
 from .i18n import i18nc
 
@@ -384,6 +387,9 @@ class SubqueryRow(QWidget):
         having_layout.addWidget(clear_having)
         form.addRow(i18nc("@label", "Having:"), having_layout)
 
+        self.query_completer = QueryCompleter(self.query_input)
+        self.having_completer = QueryCompleter(self.having_input, HAVING)
+
         self.operator_combo.currentIndexChanged.connect(window._reset_offset_on_query_change)
         self.query_input.lineEdit().textChanged.connect(window._reset_offset_on_query_change)
         self.having_input.lineEdit().textChanged.connect(window._reset_offset_on_query_change)
@@ -420,7 +426,6 @@ class BagheeraSearchWindow(QMainWindow):
         table.horizontalHeader().sortIndicatorChanged.connect(
             self._schedule_thumbnails)
         table.viewport().installEventFilter(self)
-        self._setup_property_completers()
         self._restore_state()
 
     def _setup_ui(self):
@@ -446,6 +451,8 @@ class BagheeraSearchWindow(QMainWindow):
         # self.query_input.lineEdit().textChanged.connect(
         #     self.perform_search
         # )
+
+        self.query_completer = QueryCompleter(self.query_input, clauses=True)
 
         self.btn_clear_query_history = QPushButton()
         self.btn_clear_query_history.setIcon(history_clear_icon())
@@ -642,6 +649,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.having_input.setInsertPolicy(QComboBox.NoInsert)
         self.having_input.addItems(self.config.get("having_history", []))
         self.having_input.lineEdit().setPlaceholderText(i18nc("@info:placeholder", "e.g.: width > height"))
+        self.having_completer = QueryCompleter(self.having_input, HAVING)
         btn_clear_h = QPushButton()
         btn_clear_h.setIcon(history_clear_icon())
         btn_clear_h.setFixedWidth(30)
@@ -761,112 +769,6 @@ class BagheeraSearchWindow(QMainWindow):
         self.having_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
         self.sort_combo.currentIndexChanged.connect(self._on_order_changed)
         self.subquery_active_check.toggled.connect(self._reset_offset_on_query_change)
-
-    def _setup_property_completers(self):
-        """
-        Configura el autocompletado avanzado para los campos de búsqueda.
-        Permite completar propiedades individuales incluso en mitad de una frase.
-        """
-        properties = [
-            "type:Audio", "type:Video", "type:Image", "type:Document",
-            "type:Folder", "type:Archive", "type:Spreadsheet", "type:Presentation",
-            "type:Text", "tags", "rating", "modified", "changed", "filename",
-            "folder", "resolution",
-            "mimetype", "userComment", "width", "height", "duration", "author",
-            "title", "subject", "keywords", "pageCount", "album", "artist",
-            "genre", "bitRate", "channels", "comment", "composer", "lyricist",
-            "releaseYear", "sampleRate", "trackNumber", "copyright", "creationDate",
-            "generator", "language", "lineCount", "publisher", "wordCount",
-            "aspectRatio", "frameRate", "imageDateTime", "imageMake", "imageModel",
-            "imageOrientation", "photoApertureValue", "photoDateTimeOriginal",
-            "photoExposureBiasValue", "photoExposureTime", "photoFlash", "photoFNumber",
-            "photoFocalLength", "photoISOSpeedRatings", "photoMeteringMode",
-            "photoSaturation", "photoSharpness", "photoWhiteBalance"
-        ]
-
-        combos = [self.query_input, self.having_input]
-        for row in self.subquery_rows:
-            combos.extend((row.query_input, row.having_input))
-        for combo in combos:
-            history = [combo.itemText(i) for i in range(combo.count())]
-            full_list = sorted(list(set(properties + history)))
-
-            line_edit = combo.lineEdit()
-            if not line_edit:
-                continue
-
-            # Reutilizar o crear completador asociado al line_edit
-            completer = line_edit.property("custom_completer")
-            if not completer:
-                completer = QCompleter(full_list, self)
-                completer.setCaseSensitivity(Qt.CaseInsensitive)
-                completer.setFilterMode(Qt.MatchContains)
-                completer.setWidget(line_edit)
-                line_edit.setProperty("custom_completer", completer)
-
-                # Handle manual logic for individual words
-                line_edit.textChanged.connect(
-                    lambda t, le=line_edit, c=completer:
-                    self._update_completer_prefix(t, le, c)
-                )
-                completer.activated.connect(
-                    lambda t, le=line_edit: self._insert_completion(t, le)
-                )
-            else:
-                # If exists, update data model only
-                completer.setModel(QStringListModel(full_list, completer))
-
-    def _update_completer_prefix(self, text, line_edit, completer):
-        """
-        Actualiza el prefijo del completador para que coincida con la
-        última palabra que se está escribiendo antes del cursor.
-        """
-        if not line_edit.hasFocus():
-            return
-
-        cursor_pos = line_edit.cursorPosition()
-        before_cursor = text[:cursor_pos]
-
-        # Extract last word delimited by spaces
-        parts = before_cursor.split(" ")
-        current_word = parts[-1] if parts else ""
-
-        if len(current_word) >= 1:
-            completer.setCompletionPrefix(current_word)
-            if completer.completionCount() > 0:
-                # Position popup at cursor location
-                rect = line_edit.cursorRect()
-                rect.setWidth(line_edit.width())
-                completer.complete(rect)
-            else:
-                completer.popup().hide()
-        else:
-            completer.popup().hide()
-
-    def _insert_completion(self, completion, line_edit):
-        """
-        Reemplaza únicamente la palabra actual con la sugerencia seleccionada
-        manteniendo el resto del texto intacto.
-        """
-        full_text = line_edit.text()
-        cursor_pos = line_edit.cursorPosition()
-        before_cursor = full_text[:cursor_pos]
-        after_cursor = full_text[cursor_pos:]
-
-        # Find start of the word being completed
-        last_space = before_cursor.rfind(" ")
-
-        if last_space == -1:
-            # First word in text
-            new_text = completion + after_cursor
-            new_cursor_pos = len(completion)
-        else:
-            # Previous text exists, maintain up to last space
-            new_text = before_cursor[:last_space + 1] + completion + after_cursor
-            new_cursor_pos = last_space + 1 + len(completion)
-
-        line_edit.setText(new_text)
-        line_edit.setCursorPosition(new_cursor_pos)
 
     def _update_combo_items(self, combo, key, placeholder=None):
         """Helper to populate comboboxes with history and set up basic props."""
@@ -1274,7 +1176,6 @@ class BagheeraSearchWindow(QMainWindow):
         self.subquery_rows_layout.addWidget(row)
         if refresh:
             self._reset_offset_on_query_change()
-            self._setup_property_completers()
             QTimer.singleShot(0, lambda: self._show_subquery_row(row))
         return row
 
@@ -1289,10 +1190,6 @@ class BagheeraSearchWindow(QMainWindow):
             return
         self.subquery_rows.remove(row)
         self.subquery_rows_layout.removeWidget(row)
-        for combo in (row.query_input, row.having_input):
-            completer = combo.lineEdit().property("custom_completer")
-            if completer:
-                completer.deleteLater()
         row.hide()
         row.deleteLater()
         self._reset_offset_on_query_change()
@@ -1407,7 +1304,6 @@ class BagheeraSearchWindow(QMainWindow):
                 row.operator_combo.setCurrentIndex(idx)
             row.query_input.setEditText(values.get("query", ""))
             row.having_input.setEditText(values.get("having", ""))
-        self._setup_property_completers()
         self.hide_icons_check.setChecked(state.get("hide_icons", False))
         self.limit_spin.setValue(state.get("limit", 100))
         # self.offset_spin.setValue(state.get("offset", 0))
@@ -1442,9 +1338,6 @@ class BagheeraSearchWindow(QMainWindow):
 
         for target in self._history_combos(combo, key):
             self._set_history_items(target, history, target.currentText())
-
-        # Refrescamos los completadores para incluir las nuevas entradas del historial
-        self._setup_property_completers()
 
     def _history_combos(self, combo, key):
         if key == "subquery_history":
@@ -1482,7 +1375,6 @@ class BagheeraSearchWindow(QMainWindow):
 
         for target in self._history_combos(combo, key):
             self._set_history_items(target, [], "" if target is combo else target.currentText())
-        self._setup_property_completers()
 
     @Slot(list)
     def _display_results(self, results):

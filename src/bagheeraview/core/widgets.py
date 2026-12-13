@@ -44,6 +44,7 @@ from bagheerainfo.gui.aliasui import (
     alias_display_names, alias_tooltip, ask_alias, is_real_name,
     stored_alias_index, style_alias_font)
 from bagheerainfo.gui.card import TagInformationEditor
+from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 
 from .metadatamanager import XattrManager
@@ -2766,6 +2767,9 @@ class BookmarksWidget(QWidget):
         form = QFormLayout(dialog)
         comment_edit = QLineEdit(comment_item.text(), dialog)
         query_edit = QLineEdit(query_item.text(), dialog)
+        # Here: imagescanner imports this module.
+        from .imagescanner import uses_bagheera_engine
+        QueryCompleter(query_edit, clauses=True, engine=uses_bagheera_engine)
         form.addRow(i18nc("@label", "Comment:"), comment_edit)
         form.addRow(i18nc("@label", "Query:"), query_edit)
 

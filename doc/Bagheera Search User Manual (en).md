@@ -101,7 +101,7 @@ the search bar, and the rest is chosen with the controls.
 
 1. Write the query in the search bar. It accepts the whole
    [query syntax](#4-query-syntax), with `HAVING` and `SUBQUERY`. While you
-   write, it suggests properties and previous searches.
+   write, it [suggests](#suggestions-while-writing) what can come next.
 2. Choose the filters you need. All of them are optional.
 3. Press **Enter** or **Search**. While it searches, the button becomes
    **Cancel**.
@@ -215,12 +215,28 @@ index meanwhile. Use it when the information is old or incomplete.
 
 Bagheera Manager has the same window in the context menu of its **Files** tab.
 
+### Suggestions While Writing
+
+The search bar and the **Having** and **Subquery** fields suggest what can be written
+at the cursor, with a short description:
+
+* **Properties**, and after them the comparison operators. After `type:`, the file types.
+* **AND**, **OR**, `HAVING` and `SUBQUERY` after a word or a condition.
+* In a query, only what **Baloo** understands. In a `HAVING` expression, also `NOT`,
+  `!=`, `!:` and the property `changed`.
+* **Previous searches** that contain what is written. They replace the whole text.
+
+Choose a suggestion with the arrows and **Enter**, or with the mouse. **Tab** completes
+the word with the first suggestion. With none selected, **Enter** searches. **Ctrl+Space**
+opens the suggestions at any time, and **Esc** closes them.
+
 ### Keyboard Shortcuts
 
 | Key | Action |
 | --- | --- |
 | Enter | Searches, from the search bar. |
 | Ctrl+F | Goes to the search bar. |
+| Ctrl+Space | Shows the suggestions. |
 | Ctrl+Home | Goes back to the first page of results. |
 
 ### Settings
