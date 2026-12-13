@@ -759,6 +759,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.first_page_shortcut.activated.connect(self._go_to_first_page)
         self.query_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
         self.having_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
+        self.sort_combo.currentIndexChanged.connect(self._on_order_changed)
         self.subquery_active_check.toggled.connect(self._reset_offset_on_query_change)
 
     def _setup_property_completers(self):
@@ -1307,6 +1308,16 @@ class BagheeraSearchWindow(QMainWindow):
         """
         if self.offset_spin.value() != 0:
             self.offset_spin.setValue(0)
+
+    def _on_order_changed(self):
+        """Show the next results in the order chosen, from the first page.
+
+        The table sorts the results by the column whose title was clicked,
+        which would hide that order. The icon column has no text: sorting by
+        it keeps the order of the search.
+        """
+        self.results_table.sortByColumn(0, Qt.DescendingOrder)
+        self._reset_offset_on_query_change()
 
     def _go_to_first_page(self):
         """Resets the offset to 0 and performs a new search."""

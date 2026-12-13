@@ -27,6 +27,9 @@ bagheerasearch "términos de la consulta" [opciones]
 - `--year [AAAA]`: Filtra los resultados por el año en que se modificaron.
 - `--month [MM]`: Filtra los resultados por el mes en que se modificaron (requiere `--year`).
 - `--day [DD]`: Filtra los resultados por el día en que se modificaron (requiere `--year` y `--month`).
+- `--sort [orden]`: Ordena los resultados: `auto` o `modified` (primero los
+  últimos modificados), `filename` (por nombre), `size` (primero los más
+  grandes) o `none` (tal como se encuentran).
 - `--no-aliases`: Busca las etiquetas tal como se escriben, no por sus alias (ver
   [Alias de etiquetas](#alias-de-etiquetas)).
 - `--version`: Muestra la versión actual de **Bagheera Search**.
@@ -108,7 +111,7 @@ texto va en la barra de búsqueda, y lo demás se elige con los controles.
 | --- | --- |
 | **Directorio** | Busca solo en esa carpeta y en las que contiene. El botón **...** la elige. |
 | **Tipo** | Muestra un solo tipo de archivo. Para los tipos que no están en la lista, escribe `type:` en la consulta. |
-| **Orden** | **Automático** muestra primero los últimos archivos modificados. **Ninguno** conserva el orden en que se encuentran. |
+| **Orden** | Qué resultados van primero (ver más abajo). |
 | **Ocultar iconos** | Oculta las miniaturas, que entonces no se leen. |
 | **Having** | Añade un filtro a la consulta principal (ver [Having](#9-having)). Escríbelo sin comillas exteriores: `NOT tags=Trabajo`. |
 | **Máx Resultados** | Cuántos resultados tiene cada página. Con 0 se muestran todos. |
@@ -118,10 +121,18 @@ texto va en la barra de búsqueda, y lo demás se elige con los controles.
 Las opciones de la línea de comandos, como `--type image`, no se pueden escribir en
 la barra de búsqueda: usa los controles.
 
-En **Orden**, las opciones **Modificado**, **Nombre de archivo** y **Tamaño** dan por
-ahora el mismo orden que **Automático**. Para ordenar los resultados por nombre, haz
-clic en el título de la columna **Ruta**: ordena los resultados de la página, y
-también los de las búsquedas siguientes.
+**Orden** tiene estas opciones:
+
+* **Automático** y **Modificado**: primero los últimos modificados.
+* **Nombre de archivo**: por nombre, de la A a la Z, sea cual sea la carpeta. `IMG_9`
+  va antes que `IMG_10`.
+* **Tamaño**: primero los más grandes. Los tamaños se leen del disco, así que una
+  búsqueda con muchos resultados en un disco lento o en una carpeta de red tarda más.
+* **Ninguno**: tal como se encuentran.
+
+Ordena todos los resultados, no solo los de la página. Al hacer clic en el título de
+una columna se ordena solo la página que se ve, y las de las búsquedas siguientes,
+hasta que elijas otro **Orden**.
 
 Los botones que hay junto a los campos:
 
@@ -567,7 +578,7 @@ búsqueda puede tener su propio `HAVING`. Las carpetas que selecciona la
 consulta principal no son resultados, solo lo que contienen (una carpeta
 seleccionada dentro de otra sí lo es). Los resultados se ordenan por fecha de
 modificación, de la más reciente a la más antigua, como ordena Baloo una
-búsqueda; con `--sort none` conservan el orden en que las búsquedas los
+búsqueda, salvo que `--sort` pida otro orden; con `--sort none` conservan el orden en que las búsquedas los
 encuentran por primera vez. `--offset` y `--limit` se aplican después de las
 operaciones de conjuntos y de la ordenación.
 

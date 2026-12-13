@@ -214,7 +214,7 @@ def main() -> None:
     parser.add_argument("-0", "--null", action="store_true", help=i18nc(
         "@info:shell", "end each result with a null character instead of a new line, "
         "writing it as soon as it is found"))
-    parser.add_argument("-s", "--sort", help=i18nc("@info:shell", "sorting criteria <auto|none>"))
+    parser.add_argument("-s", "--sort", help=i18nc("@info:shell", "sorting criteria <auto|none|modified|filename|size>"))
     parser.add_argument("-t", "--type", help=i18nc("@info:shell", "type of Baloo data to be searched"))
     parser.add_argument("-v", "--verbose", action="store_true", help=i18nc("@info:shell", "Verbose mode"))
     parser.add_argument("--no-aliases", action="store_true",

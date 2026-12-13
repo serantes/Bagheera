@@ -102,6 +102,10 @@ Version 2.0.0
   in the three languages.
 - The manuals of Bagheera Search have a new section on Bagheera Search GUI,
   with screenshots.
+- The orders Modified, Filename and Size of Bagheera Search GUI did nothing.
+  Filename and Size now sort all the results, before the limit and the offset,
+  and Modified is, as Auto, the last modified first. They are also new values
+  of --sort: modified, filename and size.
 - New KRunner plugin: Plasma's KRunner searches with Bagheera Search, with
   HAVING, SUBQUERY, dates and the aliases of tags and people, and opens the
   full search in Dolphin or in Bagheera GUI. "search help" shows its help,

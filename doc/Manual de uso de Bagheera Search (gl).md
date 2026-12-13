@@ -27,6 +27,9 @@ bagheerasearch "termos da consulta" [opcións]
 - `--year [AAAA]`: Filtra os resultados polo ano en que se modificaron.
 - `--month [MM]`: Filtra os resultados polo mes en que se modificaron (require `--year`).
 - `--day [DD]`: Filtra os resultados polo día en que se modificaron (require `--year` e `--month`).
+- `--sort [orde]`: Ordena os resultados: `auto` ou `modified` (primeiro os
+  últimos modificados), `filename` (por nome), `size` (primeiro os máis
+  grandes) ou `none` (tal como se atopan).
 - `--no-aliases`: Busca as etiquetas tal como se escriben, non polos seus alias
   (ver [Alias de etiquetas](#alias-de-etiquetas)).
 - `--version`: Amosa a versión actual de **Bagheera Search**.
@@ -107,7 +110,7 @@ busca, e o demais escóllese cos controis.
 | --- | --- |
 | **Directorio** | Busca só nese cartafol e nos que contén. O botón **...** escólleo. |
 | **Tipo** | Amosa un só tipo de ficheiro. Para os tipos que non están na lista, escribe `type:` na consulta. |
-| **Orde** | **Automático** amosa primeiro os últimos ficheiros modificados. **Ningún** conserva a orde na que se atopan. |
+| **Orde** | Que resultados van primeiro (ver máis abaixo). |
 | **Ocultar iconas** | Agocha as miniaturas, que entón non se len. |
 | **Having** | Engade un filtro á consulta principal (ver [Having](#9-having)). Escríbeo sen comiñas exteriores: `NOT tags=Traballo`. |
 | **Máx. Resultados** | Cantos resultados ten cada páxina. Con 0 amósanse todos. |
@@ -117,10 +120,18 @@ busca, e o demais escóllese cos controis.
 As opcións da liña de comandos, como `--type image`, non se poden escribir na barra de
 busca: usa os controis.
 
-En **Orde**, as opcións **Modificado**, **Nome do ficheiro** e **Tamaño** dan polo de
-agora a mesma orde ca **Automático**. Para ordenar os resultados por nome, fai clic no
-título da columna **Ruta**: ordena os resultados da páxina, e tamén os das buscas
-seguintes.
+**Orde** ten estas opcións:
+
+* **Automático** e **Modificado**: primeiro os últimos modificados.
+* **Nome do ficheiro**: por nome, do A ao Z, sexa cal sexa o cartafol. `IMG_9` vai
+  antes ca `IMG_10`.
+* **Tamaño**: primeiro os máis grandes. Os tamaños lense do disco, así que unha busca
+  con moitos resultados nun disco lento ou nun cartafol de rede tarda máis.
+* **Ningún**: tal como se atopan.
+
+Ordena todos os resultados, non só os da páxina. Ao facer clic no título dunha columna
+ordénase só a páxina que se ve, e as das buscas seguintes, ata que escollas outra
+**Orde**.
 
 Os botóns que hai a carón dos campos:
 
@@ -563,7 +574,7 @@ mesma precedencia avalíanse de esquerda a dereita. Cada busca pode ter o seu
 propio `HAVING`. Os cartafoles que selecciona a consulta principal non son
 resultados, só o que conteñen (un cartafol seleccionado dentro doutro si o é).
 Os resultados ordénanse por data de modificación, do máis recente ao máis
-antigo, como ordena Baloo unha busca; con `--sort none` conservan a orde na que
+antigo, como ordena Baloo unha busca, agás que `--sort` pida outra orde; con `--sort none` conservan a orde na que
 as buscas os atopan por primeira vez. `--offset` e `--limit` aplícanse despois
 das operacións de conxuntos e da ordenación.
 
