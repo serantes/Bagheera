@@ -27,8 +27,8 @@ bagheerasearch "termos da consulta" [opcións]
 - `--year [AAAA]`: Filtra os resultados polo ano en que se modificaron.
 - `--month [MM]`: Filtra os resultados polo mes en que se modificaron (require `--year`).
 - `--day [DD]`: Filtra os resultados polo día en que se modificaron (require `--year` e `--month`).
-- `--sort [orde]`: Ordena os resultados: `auto` ou `modified` (primeiro os
-  últimos modificados), `filename` (por nome), `size` (primeiro os máis
+- `--sort [orde]`: Ordena os resultados: `auto` (primeiro os últimos
+  modificados), `modified` (primeiro os máis antigos), `filename` (por nome), `size` (primeiro os máis
   grandes) ou `none` (tal como se atopan).
 - `--no-aliases`: Busca as etiquetas tal como se escriben, non polos seus alias
   (ver [Alias de etiquetas](#alias-de-etiquetas)).
@@ -122,7 +122,8 @@ busca: usa os controis.
 
 **Orde** ten estas opcións:
 
-* **Automático** e **Modificado**: primeiro os últimos modificados.
+* **Automático**: primeiro os últimos modificados.
+* **Modificado**: ao revés, primeiro os que levan máis tempo sen modificarse.
 * **Nome do ficheiro**: por nome, do A ao Z, sexa cal sexa o cartafol. `IMG_9` vai
   antes ca `IMG_10`.
 * **Tamaño**: primeiro os máis grandes. Os tamaños lense do disco, así que unha busca

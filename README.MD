@@ -342,9 +342,9 @@ with `AND`, each one as a whole. Baloo has no `NOT`: a query or subquery with
 `NOT` binds tightest, then `AND`, then `OR` (Baloo goes from left to right), and
 `=` compares numbers as numbers. Options may appear between query terms. Quote shell operators and
 retain inner quotes for literal values. The selected folders themselves are not
-results. The combined results are sorted by modification date, newest first, by
-name with `--sort filename`, by size with `--sort size`, or keep the order in
-which the searches found them with `--sort none`; `--offset`
+results. The combined results are sorted by modification date, newest first
+(oldest first with `--sort modified`), by name with `--sort filename`, by size
+with `--sort size`, or keep the order in which the searches found them with `--sort none`; `--offset`
 and `--limit` apply after that.
 
 #### Comparison Operators
