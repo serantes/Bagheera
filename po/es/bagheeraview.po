@@ -456,7 +456,7 @@ msgstr "El diseño ya existe"
 #: src/bagheeraview/core/app.py:2996 src/bagheeraview/core/app.py:3026
 msgctxt "@info"
 msgid "Do you want to overwrite layout \"%1\"?"
-msgstr "¿Deseas sobreescribir el diseño \"%1\"?"
+msgstr "¿Deseas sobrescribir el diseño \"%1\"?"
 
 #: src/bagheeraview/core/app.py:2997 src/bagheeraview/core/app.py:3027
 msgctxt "@label"
@@ -1572,7 +1572,7 @@ msgstr "No se pudo renombrar el archivo: %1"
 #: src/bagheeraview/core/app.py:9872
 msgctxt "@info:tooltip"
 msgid "Cancel loading all images (Ctrl+Shift+D)"
-msgstr "Cancelar cargar todas las images (Ctrl+Shift+D)"
+msgstr "Cancelar la carga de todas las imágenes (Ctrl+Shift+D)"
 
 #: src/bagheeraview/core/app.py:9875
 msgctxt "@info:tooltip"
@@ -3293,7 +3293,7 @@ msgstr "Creado:"
 #: src/bagheeraview/core/propertiesdialog.py:147
 msgctxt "@action:button"
 msgid "Assign exiv date"
-msgstr "Assign exiv date"
+msgstr "Asignar fecha EXIF"
 
 #: src/bagheeraview/core/propertiesdialog.py:154
 msgctxt "@label"
@@ -3832,7 +3832,7 @@ msgid ""
 "'Baloo' uses 'baloosearch' command."
 msgstr ""
 "Motor a usar para buscar archivos. 'Bagheera' usa la librería de "
-"BagheeraSearch. 'Baloo' usa el commando 'baloosearch'"
+"BagheeraSearch. 'Baloo' usa el comando 'baloosearch'"
 
 #: src/bagheeraview/core/settings.py:492
 msgctxt "@label"
@@ -3852,7 +3852,7 @@ msgstr "Hilos de generación:"
 #: src/bagheeraview/core/settings.py:508 src/bagheeraview/core/settings.py:509
 msgctxt "@info:tooltip"
 msgid "Maximum number of simultaneous threads to generate thumbnails."
-msgstr "Número máximo de hilos simultaneos para generar miniaturas."
+msgstr "Número máximo de hilos simultáneos para generar miniaturas."
 
 #: src/bagheeraview/core/settings.py:514
 msgctxt "@label"
@@ -4926,7 +4926,7 @@ msgstr "Crear una nueva etiqueta"
 #: src/bagheeraview/core/widgets.py:938
 msgctxt "@info:tooltip"
 msgid "Refresh available tags from Baloo database"
-msgstr "Refrescar etiquetas disponibles desde el base de datos de Baloo"
+msgstr "Refrescar etiquetas disponibles desde la base de datos de Baloo"
 
 #: src/bagheeraview/core/widgets.py:963 src/bagheeraview/core/widgets.py:2938
 #: src/bagheeraview/core/widgets.py:3464
@@ -5223,7 +5223,7 @@ msgstr "Atajo de Marcador"
 #: src/bagheeraview/core/widgets.py:2577
 msgctxt "@info:tooltip"
 msgid "Assign a shortcut to this bookmark"
-msgstr "Asignar un atallo ao marcador"
+msgstr "Asignar un atajo al marcador"
 
 #: src/bagheeraview/core/widgets.py:2581
 msgctxt "@action:inmenu"
@@ -5248,12 +5248,12 @@ msgstr "Mover marcador arriba"
 #: src/bagheeraview/core/widgets.py:2593
 msgctxt "@action:inmenu"
 msgid "Move Bookmark Down"
-msgstr "Mover Marcador Abaixo"
+msgstr "Mover Marcador Abajo"
 
 #: src/bagheeraview/core/widgets.py:2594
 msgctxt "@info:tooltip"
 msgid "Move bookmark down"
-msgstr "Mover marcador abaixo"
+msgstr "Mover marcador abajo"
 
 #: src/bagheeraview/core/widgets.py:2701 src/bagheeraview/core/widgets.py:2734
 msgctxt "@title:window"

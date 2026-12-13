@@ -388,7 +388,7 @@ Una región es un recuadro con nombre sobre una cara, una mascota, un cuerpo, un
 **Mostrar y detectar**
 
 * **Mostrar Rostros y otras regiones** (`F8`; `F7` desde la ventana principal): Muestra u oculta los recuadros y sus nombres. El color depende del tipo de región.
-* **Detectar caras** (`F`), **Detectar mascotas** (`P`) y **Detectar cuerpos** (`B`): Analizan la imagen y añaden las regiones encontradas. La detección de cuerpos solo está disponible con su atajo.
+* **Detectar caras** (`F`) y **Detectar mascotas** (`P`): Analizan la imagen y añaden las regiones encontradas.
 * **Nombre de las regiones detectadas**: Con el reconocimiento de personas activado, una cara conocida recibe su etiqueta sin preguntar. Para las demás se pide un nombre o se asigna la etiqueta de persona no reconocida, según las Opciones. Al nombrar una cara, Bagheera la aprende para las siguientes imágenes.
 
 **Añadir a mano**
@@ -425,7 +425,7 @@ Haz clic derecho sobre la selección para elegir:
 
 * **Ver**: Abre la imagen actual en otro visor.
 * **Abrir**: Muestra las aplicaciones instaladas para este tipo de archivo.
-* **Abrir y buscar en ubicación**: Abre la carpeta de la imagen en el gestor de archivos.
+* **Abrir ubicación con Dolphin**: Abre la carpeta en el gestor de archivos con la imagen seleccionada.
 * **Búsqueda inversa de imágenes**: Como en el menú de las miniaturas (sección 5.1).
 * **Renombrar** (`F2`): Cambia el nombre del archivo de la imagen actual.
 * **Portapapeles**: Copia la imagen, la ruta del archivo o la de su carpeta.
@@ -437,7 +437,7 @@ Se abre con `Alt+Intro` y tiene tres pestañas:
 
 ![Bagheera Image Viewer - Propiedades de una imagen](BagheeraView%20-%20properties%20(es).png)
 
-* **General**: Nombre, ubicación, tamaño, fechas, dimensiones, formato y otros datos del archivo. Si la fecha de modificación no coincide con la fecha de captura EXIF, puedes ajustar la fecha y la hora y pulsar **Assign exiv date** para aplicarla al archivo.
+* **General**: Nombre, ubicación, tamaño, fechas, dimensiones, formato y otros datos del archivo. Si la fecha de modificación no coincide con la fecha de captura EXIF, puedes ajustar la fecha y la hora y pulsar **Asignar fecha EXIF** para aplicarla al archivo.
 * **Metadatos**: Atributos extendidos del archivo (*xattr*), como las etiquetas, la valoración y el comentario.
 * **EXIF**: Metadatos EXIF, XMP e IPTC incluidos en la imagen (requiere la librería `exiv2`).
 
@@ -641,7 +641,7 @@ Las etiquetas visibles del árbol de **TODAS LAS ETIQUETAS** se configuran para 
 Hay una subpestaña por tipo de región (**Cara**, **Mascota**, **Cuerpo**, **Objeto** y **Lugar**), con estas opciones cuando corresponden:
 
 * **Etiquetas de persona, de mascota...**: Etiquetas raíz del tipo, separadas por comas. Las etiquetas que cuelgan de ellas (por ejemplo, `Person/Juan`) son los nombres de sus regiones. Solo se admiten etiquetas de primer nivel, sin `/`, y cada una puede pertenecer a un único tipo.
-* **Motor de detección**: Librería utilizada para procesar la imagen. MediaPipe se prefiere para rostros cuando está disponible; las regiones detectadas automáticamente (rostros, mascotas y cuerpos) con menos de 126 píxeles de ancho o alto se descartan para reducir falsos positivos.
+* **Motor de detección**: Librería utilizada para procesar la imagen. MediaPipe se prefiere para rostros cuando está disponible; las regiones detectadas automáticamente (rostros y mascotas) con menos de 126 píxeles de ancho o alto se descartan para reducir falsos positivos.
 * **Descargar Modelo**: Descarga los modelos de IA que necesita MediaPipe.
 * **Color del recuadro**: Color del marco con el que se resaltan las regiones.
 * **Máximo historial**: Número de nombres recientes que se ofrecen al nombrar una región.
@@ -752,7 +752,7 @@ Los atajos del gestor de duplicados y de las imágenes similares solo entran en 
 | Barra de estado / tira de miniaturas | `F3`, `F4` |
 | Presentación / presentación inversa | `F6`, `Mayús+F6` |
 | Mostrar caras y otras regiones | `F8` |
-| Detectar caras / mascotas / cuerpos | `F`, `P`, `B` |
+| Detectar caras / mascotas | `F`, `P` |
 | Etiquetas rápidas | `T` |
 | Valorar de 1 a 10 / eliminar valoración | `1`...`9`, `0` / `Ctrl+0` |
 | Girar a la derecha / izquierda | `Ctrl++`, `Ctrl+-` |

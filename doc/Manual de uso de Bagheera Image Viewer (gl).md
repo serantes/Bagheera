@@ -279,7 +279,7 @@ Garda un rexistro das buscas e dos cartafoles abertos recentemente.
 
 * **Táboa de historial**: Amosa o historial coas consultas executadas e a data de acceso.
 * **Dobre clic**: Volve executar a busca do historial seleccionada.
-* **Limpiar Todo**: Baleira o historial por completo.
+* **Limpar Todo**: Baleira o historial por completo.
 * **Eliminar Seleccionados**: Elimina a entrada seleccionada. Tamén está no menú contextual.
 * **Eliminar Antiguos**: Elimina a entrada seleccionada e todas as máis antigas.
 
@@ -310,7 +310,7 @@ Un deseño garda o tamaño e a posición da xanela principal e dos visores abert
 * **Cargar**: Aplica o deseño seleccionado.
 * **Crear**: Garda a disposición de xanelas actual cun nome novo.
 * **Gardar**: Actualiza o deseño seleccionado coa disposición de xanelas actual, despois de confirmar.
-* **Edit layout name**, **Copiar** e **Eliminar**: Cambian o nome do deseño, duplícano con outro nome ou bórrano.
+* **Renomear o deseño seleccionado**, **Copiar** e **Eliminar**: Cambian o nome do deseño, duplícano con outro nome ou bórrano.
 
 Sen abrir a lapela, `S` garda a disposición actual (pide un nome, novo ou existente) e `L` abre unha lista para cargar un deseño, que se pode ordenar por último uso, nome ou data de creación. Tamén se pode cargar escribindo `layout:/nome` na barra de busca ou na liña de comandos.
 
@@ -385,7 +385,7 @@ Unha rexión é un cadro con nome sobre unha cara, unha mascota, un corpo, un ob
 **Amosar e detectar**
 
 * **Amosar Rostros e outras rexións** (`F8`; `F7` desde a xanela principal): Amosa ou agocha os cadros e os seus nomes. A cor depende do tipo de rexión.
-* **Detectar caras** (`F`), **Detectar mascotas** (`P`) e **Detectar corpos** (`B`): Analizan a imaxe e engaden as rexións atopadas. A detección de corpos só está dispoñible co seu atallo.
+* **Detectar caras** (`F`) e **Detectar mascotas** (`P`): Analizan a imaxe e engaden as rexións atopadas.
 * **Nome das rexións detectadas**: Co recoñecemento de persoas activado, unha cara coñecida recibe a súa etiqueta sen preguntar. Para as demais pídese un nome ou asígnase a etiqueta de persoa non recoñecida, segundo as Opcións. Ao nomear unha cara, Bagheera apréndea para as seguintes imaxes.
 
 **Engadir á man**
@@ -422,7 +422,7 @@ Fai clic dereito sobre a selección para escoller:
 
 * **Ver**: Abre a imaxe actual noutro visor.
 * **Abrir**: Amosa as aplicacións instaladas para este tipo de ficheiro.
-* **Abrir e buscar na localización**: Abre o cartafol da imaxe no xestor de ficheiros.
+* **Abrir localización con Dolphin**: Abre o cartafol no xestor de ficheiros coa imaxe seleccionada.
 * **Busca inversa de imaxes**: Como no menú das miniaturas (sección 5.1).
 * **Renomear** (`F2`): Cambia o nome do ficheiro da imaxe actual.
 * **Portapapeis**: Copia a imaxe, a ruta do ficheiro ou a do seu cartafol.
@@ -434,7 +434,7 @@ Fai clic dereito sobre a selección para escoller:
 
 ![Bagheera Image Viewer - Propiedades dunha imaxe](BagheeraView%20-%20properties%20(gl).png)
 
-* **Xeral**: Nome, localización, tamaño, datas, dimensións, formato e outros datos do ficheiro. Se a data de modificación non coincide coa data de captura EXIF, podes axustar a data e a hora e premer **Assign exiv date** para aplicala ao ficheiro.
+* **Xeral**: Nome, localización, tamaño, datas, dimensións, formato e outros datos do ficheiro. Se a data de modificación non coincide coa data de captura EXIF, podes axustar a data e a hora e premer **Asignar data EXIF** para aplicala ao ficheiro.
 * **Metadatos**: Atributos estendidos do ficheiro (*xattr*), como as etiquetas, a valoración e o comentario.
 * **EXIF**: Metadatos EXIF, XMP e IPTC incluídos na imaxe (require a libraría `exiv2`).
 
@@ -522,7 +522,7 @@ As primeiras opcións abren cada lapela do panel lateral (sección 3). As demais
 * **Detectar na procura actual ignorando a caché**: Recalcula todas as pegadas dixitais (*hashes*) das imaxes visibles, sen usar os datos gardados.
 * **Detectar en todos os ficheiros**: Busca duplicados nas imaxes da biblioteca (o seu ámbito activo, ver [Biblioteca](#76-biblioteca)).
 * **Detectar en todos os ficheiros ignorando a caché**: Recalcula as pegadas de todas as imaxes da biblioteca.
-* **Revisar ignorados**: Abre unha xanela para xestionar as parellas marcadas previamente como ignoradas. Nela, o botón *Omitir* pasa a ser **Eliminar de ignorados**.
+* **Revisar parellas ignoradas**: Abre unha xanela para xestionar as parellas marcadas previamente como ignoradas. Nela, o botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar todas as parellas ignoradas**: Esquece todas as parellas ignoradas, despois de confirmar. Volveranse detectar na próxima análise.
 * **Mantemento de hashes**: Elimina rexistros antigos da base de datos de duplicados e reconstrúe a árbore de busca interna (*BK-Tree*). Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada.
 * **Limpar hashes (N elementos, N MB en disco)**: Elimina por completo os datos de análise de duplicados gardados. Esta acción non se pode desfacer.
@@ -638,7 +638,7 @@ As etiquetas visibles da árbore de **TÓDALAS ETIQUETAS** configúranse para ca
 Hai unha sublapela por tipo de rexión (**Cara**, **Mascota**, **Corpo**, **Obxecto** e **Lugar**), con estas opcións cando corresponden:
 
 * **Etiquetas de persoa, de mascota...**: Etiquetas raíz do tipo, separadas por comas. As etiquetas que colgan delas (por exemplo, `Person/Xan`) son os nomes das súas rexións. Só se admiten etiquetas de primeiro nivel, sen `/`, e cada unha pode pertencer a un único tipo.
-* **Motor de detección**: Libraría usada para procesar a imaxe. MediaPipe prefírese para rostros cando está dispoñible; as rexións detectadas automaticamente (rostros, mascotas e corpos) con menos de 126 píxeles de largo ou de alto descártanse para reducir os falsos positivos.
+* **Motor de detección**: Libraría usada para procesar a imaxe. MediaPipe prefírese para rostros cando está dispoñible; as rexións detectadas automaticamente (rostros e mascotas) con menos de 126 píxeles de largo ou de alto descártanse para reducir os falsos positivos.
 * **Descargar Modelo**: Descarga os modelos de IA que necesita MediaPipe.
 * **Cor do cadro**: Cor do marco co que se resaltan as rexións.
 * **Máximo historial**: Número de nomes recentes que se ofrecen ao nomear unha rexión.
@@ -657,7 +657,7 @@ A sublapela **Interface** contén:
 
 * **Nivel Máximo de Escaneo**: Profundidade dos subcartafoles que se exploran, de 0 a 10. Con `0` só se amosa o cartafol actual (ver [Navegación por cartafoles](#22-grella-de-miniaturas)).
 * **Tamaño do Lote de Escaneo**: Imaxes que se cargan en cada bloque, de 16 a 128.
-* **Fios de xeración**: Número máximo de fíos que crean miniaturas á vez, de 1 a 32.
+* **Fíos de xeración**: Número máximo de fíos que crean miniaturas á vez, de 1 a 32.
 * **Escanear directorios ocultos** e **Escanear ficheiros ocultos**: Inclúen os cartafoles e os ficheiros cuxo nome empeza por un punto.
 * **Motor de busca de ficheiros**: **Bagheera**, con toda a súa sintaxe, ou **Baloo**, que executa o comando `baloosearch`.
 
@@ -749,7 +749,7 @@ Os atallos do xestor de duplicados e das imaxes similares só entran en conflito
 | Barra de estado / tira de miniaturas | `F3`, `F4` |
 | Presentación / presentación inversa | `F6`, `Maiús+F6` |
 | Amosar caras e outras rexións | `F8` |
-| Detectar caras / mascotas / corpos | `F`, `P`, `B` |
+| Detectar caras / mascotas | `F`, `P` |
 | Etiquetas rápidas | `T` |
 | Valorar de 1 a 10 / eliminar valoración | `1`...`9`, `0` / `Ctrl+0` |
 | Xirar á dereita / esquerda | `Ctrl++`, `Ctrl+-` |
