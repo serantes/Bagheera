@@ -27,6 +27,9 @@ bagheerasearch "your query terms" [options]
 - `--year [YYYY]`: Filters results by the year they were modified.
 - `--month [MM]`: Filters results by the month they were modified (requires `--year`).
 - `--day [DD]`: Filters results by the day they were modified (requires `--year` and `--month`).
+- `--sort [order]`: Orders the results: `auto` or `modified` (the last modified
+  first), `filename` (by name), `size` (the largest first) or `none` (as they
+  are found).
 - `--no-aliases`: Searches the tags as written, not by their aliases (see
   [Tag Aliases](#tag-aliases)).
 - `--version`: Displays the current version of the **Bagheera Search**.
@@ -107,7 +110,7 @@ the search bar, and the rest is chosen with the controls.
 | --- | --- |
 | **Directory** | Searches only in that folder and those inside it. The **...** button chooses it. |
 | **Type** | Shows only one type of file. For the types not in the list, write `type:` in the query. |
-| **Order** | **Auto** shows the last modified files first. **None** keeps the order in which they are found. |
+| **Order** | Which results go first (see below). |
 | **Hide Icons** | Hides the thumbnails, which are then not read. |
 | **Having** | Adds a filter to the main query (see [Having](#9-having)). Write it without outer quotes: `NOT tags=Work`. |
 | **Max Results** | How many results each page has. With 0, all of them are shown. |
@@ -117,9 +120,18 @@ the search bar, and the rest is chosen with the controls.
 The command line options, such as `--type image`, cannot be written in the search
 bar: use the controls.
 
-In **Order**, **Modified**, **Filename** and **Size** currently give the same order
-as **Auto**. To sort the results by name, click the title of the **Path** column:
-it sorts the results of the page, and the next searches too.
+**Order** has these options:
+
+* **Auto** and **Modified**: the last modified first.
+* **Filename**: by name, from A to Z, whatever the folder. `IMG_9` goes before
+  `IMG_10`.
+* **Size**: the largest first. The sizes are read from the disk, so a search with
+  many results in a slow disk or a network folder takes longer.
+* **None**: as they are found.
+
+It orders all the results, not only those of the page. Clicking the title of a
+column sorts only the page shown, and those of the next searches, until you choose
+another **Order**.
 
 The buttons next to the fields:
 
@@ -554,8 +566,8 @@ over `OR` and `OR NOT`. Operators at the same precedence are evaluated left to
 right. Each search can have its own `HAVING`. The folders selected by the main
 query are not results, only what they hold (a selected folder inside another one
 is). Results are sorted by modification date, newest first, as Baloo sorts a
-search; with `--sort none` they keep the order in which the searches first found
-them. `--offset` and `--limit` apply after the set operations and the sorting.
+search, unless `--sort` asks for another order; with `--sort none` they keep the
+order in which the searches first found them. `--offset` and `--limit` apply after the set operations and the sorting.
 
 **Example:** Find documents modified last week inside folders matching "Project".
 

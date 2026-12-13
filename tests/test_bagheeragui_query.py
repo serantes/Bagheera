@@ -754,3 +754,24 @@ def test_hidden_icons_load_no_thumbnails_until_shown(window, tmp_path):
     window._load_visible_thumbnails()
     _wait_for_thumbnails(window)
     assert window._thumb_loaded == set(paths)
+
+
+def test_choosing_an_order_shows_it_over_the_sorted_column(window, searches):
+    paths = ["/b.jpg", "/a.jpg", "/c.jpg"]
+
+    def shown():
+        return [window.results_table.item(row, 1).text() for row in range(3)]
+
+    window.results_table.sortByColumn(1, gui.Qt.AscendingOrder)
+    window._display_results([{"path": path} for path in paths])
+    assert shown() == sorted(paths)
+
+    window.offset_spin.setValue(100)
+    window.sort_combo.setCurrentIndex(window.sort_combo.findData("size"))
+    assert window.offset_spin.value() == 0
+    window._display_results([{"path": path} for path in paths])
+    assert shown() == paths
+
+    window.query_input.setEditText("word")
+    window.perform_search()
+    assert searches[0][1]["sort"] == "size"

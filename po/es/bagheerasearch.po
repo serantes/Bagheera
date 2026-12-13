@@ -100,8 +100,8 @@ msgstr ""
 
 #: src/bagheerasearch/core/app.py:217
 msgctxt "@info:shell"
-msgid "sorting criteria <auto|none>"
-msgstr "criterio de ordenación <auto|none>"
+msgid "sorting criteria <auto|none|modified|filename|size>"
+msgstr "criterio de ordenación <auto|none|modified|filename|size>"
 
 #: src/bagheerasearch/core/app.py:218
 msgctxt "@info:shell"
