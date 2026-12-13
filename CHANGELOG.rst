@@ -105,6 +105,9 @@ Version 2.0.0
   changed since the last one, also when images outside the library had been
   analyzed or a threshold has changed. It searched again a large part of the
   library. The first detection with this version searches all of them.
+- Similar images window: the progress is shown during the whole search, while
+  the images are listed and checked, the vectors are loaded and the results
+  are verified, not only while new vectors are generated.
 - New components for BAGHEERA_COMPONENTS: "manager", with Bagheera Manager
   (it requires "view" and "gui"), and "info", with the tag information,
   aliases and names that the other components share, which is added when they
