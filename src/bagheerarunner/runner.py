@@ -2,7 +2,6 @@
 
 import argparse
 import configparser
-import csv
 import functools
 import os
 import re
@@ -89,35 +88,6 @@ def _legacy_properties(query):
     return _LEGACY_TERMS.sub(expand, query)
 
 
-def _legacy_aliases(query):
-    path = Path.home() / ".config/bagheera/aliases"
-    if not path.exists():
-        return query
-    aliases = {}
-    with path.open(newline="", encoding="utf-8") as source:
-        for line, row in enumerate(csv.reader(source), 1):
-            if not row:
-                continue
-            if len(row) != 2 or not row[0].strip():
-                raise ValueError(f"Invalid alias at {path}:{line}")
-            aliases[row[0].strip().strip("\"'")] = row[1].strip().strip("\"'")
-    token = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s():=<>!]+|[():=<>!]|\s+""")
-    parts = token.findall(query)
-    for index, part in enumerate(parts):
-        if part.isspace() or part in "():=<>!" or part in (
-                "AND", "OR", "NOT", "HAVING", "SUBQUERY", "EXCLUSIVE"):
-            continue
-        following = next((p for p in parts[index + 1:] if not p.isspace()), "")
-        if following in (":", "=", "<", ">", "!"):
-            continue
-        value = aliases.get(part.strip("\"'"))
-        if value is not None:
-            if '"' in value:
-                raise ValueError(f'Alias value in {path} contains a double quote')
-            parts[index] = f'"{value}"'
-    return "".join(parts)
-
-
 def _match(data, text, icon, category, subtext="", *, kind=30,
            actions="", multiline=False, urls=()):
     return (data, text, icon, kind, 1.0, {
@@ -176,8 +146,8 @@ def _help_matches(query):
                   "combine subqueries; HAVING can filter each search."),
             i18nc("@info", "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. "
                   "Tag aliases and person and musician names are expanded."),
-            i18nc("@info", "The old folder and resolution properties and aliases from ~/.config/bagheera/aliases "
-                  "are supported. Use search help full for complete details."),
+            i18nc("@info", "The old folder and resolution properties are supported. "
+                  "Use search help full for complete details."),
         ]
         return [_match("", text, "help-contents", category, kind=50, multiline=True)
                 for text in topics]
@@ -365,7 +335,7 @@ class Runner(dbus.service.Object):
                 links, search = timeline
                 return links + (self._search(search, MAX_RESULTS - len(links))
                                 if search else [])
-        query = _legacy_properties(_legacy_aliases(query))
+        query = _legacy_properties(query)
         results = self._search(query, MAX_RESULTS - 1)
         if not results:
             return []

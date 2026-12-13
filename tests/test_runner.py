@@ -19,7 +19,6 @@ def service(monkeypatch):
     monkeypatch.setattr(runner, "load_entity_index", lambda **kwargs: "entities")
     factory = Mock(return_value=searcher)
     monkeypatch.setattr(runner, "BagheeraSearcher", factory)
-    monkeypatch.setattr(runner, "_legacy_aliases", lambda query: query)
     instance = runner.Runner.__new__(runner.Runner)
     instance.full_search = "dolphin"
     return instance, searcher, factory
@@ -96,7 +95,6 @@ def test_other_errors_are_propagated(service):
 def test_having_limit_is_applied_after_real_library_filter(monkeypatch, tmp_path):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
-    monkeypatch.setattr(runner, "_legacy_aliases", lambda query: query)
     monkeypatch.setattr(runner, "load_alias_index", lambda: None)
     monkeypatch.setattr(runner, "load_entity_index", lambda **kwargs: None)
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda *args: None)
@@ -297,20 +295,6 @@ def test_legacy_properties_preserve_quoted_text():
     assert runner._legacy_properties(query) == (
         '(type:folder AND filename:"My photos") '
         '(width>=1920 AND height>=1080) tags:"resolution=1x2" tags:resolution=4x5')
-
-
-def test_legacy_aliases_expand_values_not_properties(monkeypatch, tmp_path):
-    monkeypatch.setattr(runner.Path, "home", lambda: tmp_path)
-    path = tmp_path / ".config/bagheera/aliases"
-    path.parent.mkdir(parents=True)
-    path.write_text('foo,Some Name\nfilename,not a property\nHAVING,no\n', encoding="utf-8")
-    assert runner._legacy_aliases('filename:foo AND tags:"foo"') == (
-        'filename:"Some Name" AND tags:"Some Name"')
-    assert runner._legacy_aliases('foo HAVING tags:foo') == (
-        '"Some Name" HAVING tags:"Some Name"')
-    path.write_text("invalid\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="Invalid alias"):
-        runner._legacy_aliases("foo")
 
 
 @pytest.mark.skipif(not shutil.which("dbus-run-session"), reason="D-Bus unavailable")

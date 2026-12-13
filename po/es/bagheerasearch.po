@@ -839,8 +839,8 @@ msgid "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. Tag
 msgstr "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS o MODIFICADO HACE 3 MESES. Se expanden los alias de etiquetas y los nombres de personas y músicos."
 
 msgctxt "@info"
-msgid "The old folder and resolution properties and aliases from ~/.config/bagheera/aliases are supported. Use search help full for complete details."
-msgstr "Se admiten las antiguas propiedades folder y resolution y los alias de ~/.config/bagheera/aliases. Use search help full para más detalles."
+msgid "The old folder and resolution properties are supported. Use search help full for complete details."
+msgstr "Se admiten las antiguas propiedades folder y resolution. Use search help full para más detalles."
 
 msgctxt "@info"
 msgid "Search with Bagheera: use HAVING for exclusions and SUBQUERY to combine searches inside folders. Dates, tag aliases and person names are supported."

@@ -109,8 +109,9 @@ Version 2.0.0
 - New KRunner plugin: Plasma's KRunner searches with Bagheera Search, with
   HAVING, SUBQUERY, dates and the aliases of tags and people, and opens the
   full search in Dolphin or in Bagheera GUI. "search help" shows its help,
-  and the shortcuts of the old runner remain. It has to be enabled in the
-  settings of KRunner; outside the system package, "bagheera-runner
+  and the shortcuts of the old runner remain, but not its files
+  ~/.config/bagheera/aliases and bagheerarc, which are not read. It has to be
+  enabled in the settings of KRunner; outside the system package, "bagheera-runner
   --install" registers it first. Its service stops after two minutes without
   use, to free its memory, and starts again with the next search.
 - The KRunner plugin is the new component "runner" of BAGHEERA_COMPONENTS (it
