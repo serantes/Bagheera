@@ -108,6 +108,8 @@ Version 2.0.0
 - Similar images window: the progress is shown during the whole search, while
   the images are listed and checked, the vectors are loaded and the results
   are verified, not only while new vectors are generated.
+- The similar images window and the duplicate detection tell when the AI model
+  is being downloaded, which happens the first time it is needed.
 - New components for BAGHEERA_COMPONENTS: "manager", with Bagheera Manager
   (it requires "view" and "gui"), and "info", with the tag information,
   aliases and names that the other components share, which is added when they

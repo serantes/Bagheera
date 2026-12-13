@@ -1661,6 +1661,36 @@ def test_similarity_search_reports_every_phase(qapp, tmp_path, monkeypatch):
     assert (200, 450, "Checking images 200/450") in updates
 
 
+@pytest.mark.parametrize("cached", [False, True])
+def test_similarity_search_reports_the_model_download(
+        qapp, tmp_path, monkeypatch, cached):
+    path = str(tmp_path / "a.jpg")
+    open(path, "wb").close()
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    monkeypatch.setattr(faiss_worker, "model_is_valid_cancellable",
+                        lambda *_args: cached)
+    updates = []
+
+    def download(*_args, **_kwargs):
+        # The message is shown before the download starts.
+        assert updates[-1] == (0, 0, "Downloading the AI model...")
+        raise OSError("no network")
+
+    monkeypatch.setattr(faiss_worker, "download_model", download)
+    monkeypatch.setattr(faiss_worker, "_generate_embeddings",
+                        Mock(side_effect=OSError("stop here")))
+    worker = faiss_worker.FAISSSimilarSearchWorker(
+        path, 50, "", "", visible_paths=[path])
+    errors = []
+    worker.progress_update.connect(lambda *args: updates.append(args))
+    worker.error.connect(errors.append)
+    worker.run()
+
+    assert errors == ["stop here" if cached else "no network"]
+    assert ("Downloading the AI model..."
+            in [message for *_, message in updates]) is not cached
+
+
 def test_vector_changed_after_stamp_check_is_reported(qapp, tmp_path, monkeypatch):
     path = str(tmp_path / "a.jpg")
     monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
