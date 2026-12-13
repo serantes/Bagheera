@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QApplication, QComboBox, QCompleter, QListView, QStyle, QStyledItemDelegate,
     QStyleOptionViewItem)
 
-from .i18n import i18nc
+from .i18n import current_language, i18nc
 from .querycompletion import HAVING, QUERY, apply_suggestion, complete
 
 _SUGGESTION_ROLE = Qt.UserRole + 1
@@ -48,6 +48,7 @@ def describe(suggestion, section):
         return i18nc("@info query clause", "searches inside the folders found")
     return {
         "property": i18nc("@info kind of suggestion", "property"),
+        "date": i18nc("@info kind of suggestion", "modification date"),
         "type": i18nc("@info kind of suggestion", "file type"),
         "history": i18nc("@info kind of suggestion", "previous search"),
     }[suggestion.kind]
@@ -166,7 +167,8 @@ class QueryCompleter(QObject):
         bagheera = self._engine is None or self._engine()
         completion = complete(
             line_edit.text(), line_edit.cursorPosition(), self._section,
-            self._clauses and bagheera, history, virtual=bagheera)
+            self._clauses and bagheera, history, virtual=bagheera,
+            language=current_language().split("_")[0])
         self._prefix = completion.prefix
         self._model.clear()
         for suggestion in completion.suggestions:
@@ -214,6 +216,8 @@ class QueryCompleter(QObject):
         if item is None or not self._prefix:
             return None
         suggestion = item.data(_SUGGESTION_ROLE)
+        if suggestion.kind == "date":
+            return suggestion  # It continues more than the last word.
         if suggestion.kind in ("operator", "history") or \
                 not suggestion.text.lower().startswith(self._prefix.lower()):
             return None

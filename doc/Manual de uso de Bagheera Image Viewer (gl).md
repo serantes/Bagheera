@@ -48,11 +48,11 @@ só os ordena cando a busca leva `--sort`, `--limit` ou `--offset`: cun límite
 ou un desprazamento, a súa orde decide que imaxes se amosan.
 
 Mentres escribes, a barra de busca suxire o que pode vir a continuación: propiedades,
-operadores de comparación, `AND`, `OR`, as cláusulas, tipos de ficheiro e buscas
-anteriores. Escolle unha suxestión coas frechas e **Intro**, ou co rato; **Tabulador**
+operadores de comparación, `AND`, `OR`, as cláusulas, tipos de ficheiro,
+expresións de data como `MODIFICADO HOXE` e buscas anteriores. Escolle unha suxestión coas frechas e **Intro**, ou co rato; **Tabulador**
 completa a palabra coa primeira. Se non hai ningunha seleccionada, **Intro** busca.
 **Ctrl+Espazo** abre as suxestións e **Esc** péchaas. A consulta dun marcador tamén as
-ten ao editalo. Co motor Baloo non se suxiren `HAVING`, `SUBQUERY` nin as propiedades que
+ten ao editalo. Co motor Baloo non se suxiren `HAVING`, `SUBQUERY`, as expresións de data nin as propiedades que
 só ten Bagheera (`folder`, `resolution`, `person` e `musician`). O
 [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20(gl).md#suxestións-ao-escribir)
 explícaas.

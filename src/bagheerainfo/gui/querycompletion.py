@@ -6,6 +6,7 @@ understands, and a HAVING expression also NOT, "!=", "!:" and "changed". This
 module does not use Qt; the popup is in querycompleter.py.
 """
 import re
+import unicodedata
 from typing import NamedTuple
 
 QUERY = "query"
@@ -59,6 +60,41 @@ _UNORDERED_PROPERTIES = frozenset(("folder", "type"))
 # Properties that HAVING can usefully compare with each other.
 _COMPARABLE = (("width", "height"), ("modified", "changed"))
 
+# Date expressions of Bagheera Search, understood whatever the language of the
+# system. "#" is a number: those with a default are offered before one is
+# written, the others only after it.
+_DATES = {
+    "en": (
+        "MODIFIED TODAY", "MODIFIED YESTERDAY", "MODIFIED THIS WEEK",
+        "MODIFIED THIS MONTH", "MODIFIED THIS YEAR", "MODIFIED LAST WEEK",
+        "MODIFIED LAST MONTH", "MODIFIED LAST YEAR", "MODIFIED LAST #7 DAYS",
+        "MODIFIED LAST # WEEKS", "MODIFIED LAST # MONTHS",
+        "MODIFIED LAST # YEARS", "MODIFIED #3 DAYS AGO",
+        "MODIFIED # WEEKS AGO", "MODIFIED # MONTHS AGO",
+        "MODIFIED # YEARS AGO"),
+    "es": (
+        "MODIFICADO HOY", "MODIFICADO AYER", "MODIFICADO ESTA SEMANA",
+        "MODIFICADO ESTE MES", "MODIFICADO ESTE AÑO",
+        "MODIFICADO LA SEMANA PASADA", "MODIFICADO EL MES PASADO",
+        "MODIFICADO EL AÑO PASADO", "MODIFICADO LOS ÚLTIMOS #7 DÍAS",
+        "MODIFICADO LAS ÚLTIMAS # SEMANAS", "MODIFICADO LOS ÚLTIMOS # MESES",
+        "MODIFICADO LOS ÚLTIMOS # AÑOS", "MODIFICADO HACE #3 DÍAS",
+        "MODIFICADO HACE # SEMANAS", "MODIFICADO HACE # MESES",
+        "MODIFICADO HACE # AÑOS"),
+    "gl": (
+        "MODIFICADO HOXE", "MODIFICADO ONTE", "MODIFICADO ESTA SEMANA",
+        "MODIFICADO ESTE MES", "MODIFICADO ESTE ANO",
+        "MODIFICADO A SEMANA PASADA", "MODIFICADO O MES PASADO",
+        "MODIFICADO O ANO PASADO", "MODIFICADO OS ÚLTIMOS #7 DÍAS",
+        "MODIFICADO AS ÚLTIMAS # SEMANAS", "MODIFICADO OS ÚLTIMOS # MESES",
+        "MODIFICADO OS ÚLTIMOS # ANOS", "MODIFICADO HAI #3 DÍAS",
+        "MODIFICADO HAI # SEMANAS", "MODIFICADO HAI # MESES",
+        "MODIFICADO HAI # ANOS"),
+}
+_DATE_WORDS = ("MODIFIED", "MODIFICADO")
+# They can be left out of an expression.
+_ARTICLES = frozenset(("EL", "LA", "LOS", "LAS", "O", "A", "OS", "AS"))
+
 _MAX_HISTORY = 10
 
 # An apostrophe only opens a quote where a token starts, as in the search
@@ -75,8 +111,8 @@ class Suggestion(NamedTuple):
 
     Attributes:
         text: The text to insert.
-        kind: "property", "type", "operator", "logical", "clause" or
-            "history".
+        kind: "property", "type", "operator", "logical", "clause",
+            "date" or "history".
         start: Where the text it replaces starts.
         end: Where the text it replaces ends.
     """
@@ -158,6 +194,13 @@ class _Context:
         """
         return word != "MODIFIED" and word.lower() in {
             name.lower() for name in self.properties()}
+
+    def admits_condition(self):
+        """Whether a condition can be written next."""
+        if self.state == "value" or self.logical == "OR EXCLUSIVE":
+            return False
+        # Baloo has no NOT: there it only precedes SUBQUERY.
+        return self.section == HAVING or not (self.logical or "").endswith("NOT")
 
     def _add_word(self, text, standalone):
         if standalone and text.startswith("-") and self.state != "value":
@@ -269,8 +312,65 @@ def _matching(candidates, prefix):
     return starting + containing
 
 
+def _without_accents(text):
+    return "".join(char for char in unicodedata.normalize("NFD", text.upper())
+                   if not unicodedata.combining(char))
+
+
+def _date_expression(template, written):
+    """Return a date expression if it continues the words written.
+
+    Args:
+        template: One of _DATES.
+        written: The words written, the last one "" after a space.
+
+    Returns:
+        The expression with the number written, or None.
+    """
+    words = template.split()
+    if len(written) > 2 and words[1] in _ARTICLES and \
+            _without_accents(written[1]) not in _ARTICLES:
+        # Written without the article: "MODIFICADO SEMANA PASADA".
+        del words[1]
+    elif len(written) == 2 and words[1] in _ARTICLES and not \
+            words[1].startswith(_without_accents(written[1])):
+        del words[1]
+    if len(written) > len(words):
+        return None
+    for i, word in enumerate(written):
+        last = i == len(written) - 1
+        if words[i].startswith("#"):
+            if word.isdecimal():
+                words[i] = word
+            elif word or not last:
+                return None
+        elif last:
+            if not _without_accents(words[i]).startswith(_without_accents(word)):
+                return None
+        elif _without_accents(words[i]) != _without_accents(word):
+            return None
+    if "#" in words:
+        return None  # Its number has not been written.
+    expression = " ".join(words).replace("#", "")
+    return None if expression == " ".join(written) else expression
+
+
+def _dates(written, language):
+    """Return the date expressions that continue a text, in the language of
+    the user or, if it is written in another one, in that one."""
+    words = written.split()
+    if written[-1].isspace():
+        words.append("")
+    for code in dict.fromkeys((language, "en", "es", "gl")):
+        found = [expression for template in _DATES.get(code, ())
+                 if (expression := _date_expression(template, words))]
+        if found:
+            return found
+    return []
+
+
 def complete(text, cursor, section=QUERY, clauses=True, history=(),
-             virtual=True):
+             virtual=True, language="en"):
     """Return what can be written at the cursor of a query.
 
     Args:
@@ -280,7 +380,8 @@ def complete(text, cursor, section=QUERY, clauses=True, history=(),
         clauses: Whether the field admits HAVING and SUBQUERY.
         history: Previous texts of the field; they replace the whole text.
         virtual: Whether the properties that only Bagheera Search has, such
-            as folder and person, can be used.
+            as folder and person, and the date expressions can be used.
+        language: Language code of the date expressions offered first.
 
     Returns:
         The Completion.
@@ -292,17 +393,35 @@ def complete(text, cursor, section=QUERY, clauses=True, history=(),
     if tokens and tokens[-1].lastgroup in ("word", "op"):
         current = tokens.pop()
     in_quotes = False
+    date_start = None  # Where a date expression being written starts.
     for token in tokens:
         if token.lastgroup == "open":
             in_quotes = True
             break
+        if token.lastgroup not in ("space", "word"):
+            date_start = None
+        elif token[0] in _DATE_WORDS and context.admits_condition():
+            date_start = token.start()
         if token.lastgroup != "space":
             context.add(token.lastgroup, token[0], _standalone(before, token))
+
+    if current is not None:
+        if current.lastgroup == "op":
+            date_start = None
+        elif current[0] in _DATE_WORDS and context.admits_condition():
+            date_start = current.start()
+    dates = [] if date_start is None or not virtual else \
+        _dates(before[date_start:], language)
 
     prefix = ""
     suggestions = []
     if in_quotes or text.lstrip().startswith(("/", "~")):
         pass  # A value, or the path of a file or folder.
+    elif dates:
+        # Nothing else continues an expression that has been started.
+        prefix = current[0] if current is not None else ""
+        suggestions = [Suggestion(date, "date", date_start, cursor)
+                       for date in dates]
     elif current is not None and current.lastgroup == "op":
         written = current[0]
         if context.state == "property":
@@ -335,6 +454,9 @@ def complete(text, cursor, section=QUERY, clauses=True, history=(),
                                for op in _operators(after_name)]
         suggestions += [Suggestion(value, kind, start, end)
                         for value, kind in _matching(candidates, prefix)]
+        if prefix and virtual and context.admits_condition():
+            suggestions += [Suggestion(date, "date", start, end)
+                            for date in _dates(prefix, language)]
 
     written = text.strip().lower()
     if written and cursor == len(text):
@@ -365,7 +487,7 @@ def apply_suggestion(text, suggestion):
     after = text[suggestion.end:]
     inserted = suggestion.text
     cursor = len(before) + len(inserted)
-    if suggestion.kind in ("logical", "clause", "type"):
+    if suggestion.kind in ("logical", "clause", "type", "date"):
         if not after.startswith(")"):
             if not after[:1].isspace():
                 inserted += " "

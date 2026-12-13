@@ -7,7 +7,8 @@ from PySide6.QtWidgets import (
 
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerainfo.gui.querycompletion import (
-    HAVING, HAVING_PROPERTIES, QUERY, QUERY_PROPERTIES, apply_suggestion, complete)
+    _DATES,    HAVING, HAVING_PROPERTIES, QUERY, QUERY_PROPERTIES, apply_suggestion, complete)
+from bagheerasearch.core.query_parser_lib import parse_date
 from bagheerasearch.tools.baloo_tools.baloo_tools import PROPERTIES_ID_MAP
 
 BALOO_OPERATORS = [":", "=", "==", ">", ">=", "<", "<="]
@@ -53,6 +54,7 @@ def test_every_property_of_baloo_is_offered():
     ("cat HAVING type", [":", "!:", "=", "==", "!="]),
     ("vacations ", []),
     ("MODIFIED ", []),
+    ("modified ", BALOO_OPERATORS),
 ])
 def test_comparison_operators_of_each_section(text, operators):
     assert offered(text, "operator") == operators
@@ -288,3 +290,57 @@ def test_enter_in_a_plain_field_reaches_its_dialog():
     dialog.show()
     QTest.keyClick(edit, Qt.Key_Return)
     assert dialog.result() == QDialog.Accepted
+
+
+@pytest.mark.parametrize("language", ["en", "es", "gl"])
+def test_every_date_expression_is_understood(language):
+    for template in _DATES[language]:
+        expression = template.replace("#7", "#").replace("#3", "#").replace("#", "5")
+        parsed = parse_date(expression)
+        assert parsed.strip("(").startswith("modified"), expression
+        assert "MODIFI" not in parsed, expression
+
+
+@pytest.mark.parametrize("text, language, expected", [
+    ("MODIFIED TO", "en", ["MODIFIED TODAY"]),
+    ("cat MODIFIED this w", "en", ["MODIFIED THIS WEEK"]),
+    ("cat HAVING MODIFIED LAST M", "en", ["MODIFIED LAST MONTH"]),
+    ("MODIFIED LAST 2 ", "en", ["MODIFIED LAST 2 DAYS", "MODIFIED LAST 2 WEEKS",
+                                "MODIFIED LAST 2 MONTHS", "MODIFIED LAST 2 YEARS"]),
+    ("MODIFIED 10 M", "en", ["MODIFIED 10 MONTHS AGO"]),
+    ("MODIFICADO ULT", "es", ["MODIFICADO ÚLTIMOS 7 DÍAS"]),
+    ("MODIFICADO LA", "es", ["MODIFICADO LA SEMANA PASADA"]),
+    ("MODIFICADO SEMANA ", "es", ["MODIFICADO SEMANA PASADA"]),
+    ("MODIFICADO HAI 2 A", "gl", ["MODIFICADO HAI 2 ANOS"]),
+    # Written in a language that is not that of the user.
+    ("MODIFIED Y", "es", ["MODIFIED YESTERDAY"]),
+    ("MODIFICADO HOX", "es", ["MODIFICADO HOXE"]),
+    ("NOT MODIFIED TO", "en", []),
+    ("tags=MODIFIED TO", "en", []),
+    ('"MODIFIED TO', "en", []),
+])
+def test_date_expressions(text, language, expected):
+    assert offered(text, "date", language=language) == expected
+
+
+def test_date_expressions_are_offered_after_their_first_word():
+    assert offered("cat MODIFIED ")[:2] == ["MODIFIED TODAY", "MODIFIED YESTERDAY"]
+    assert offered("mod", "date", language="es")[0] == "MODIFICADO HOY"
+    # The property comes first.
+    assert offered("mod")[0] == "modified"
+    assert offered("cat", "date") == offered("MODIFIED ", "date", virtual=False) == []
+
+
+def test_a_complete_date_expression_is_followed_by_operators():
+    assert accept("cat MODIFIED TO|", "MODIFIED TODAY") == "cat MODIFIED TODAY |"
+    for text in ("MODIFIED TODAY ", "MODIFIED LAST WEEK ", "MODIFIED LAST 7 DAYS ",
+                 "MODIFIED 3 DAYS AGO "):
+        assert offered(text)[:3] == ["AND", "OR", "HAVING"]
+
+
+def test_tab_completes_a_date_in_the_language_of_the_user(field, ui_language):
+    ui_language("es")
+    combo, completer, searches = field
+    type_text(completer, "MODIFICADO ult")
+    press(completer, Qt.Key_Tab)
+    assert combo.currentText() == "MODIFICADO ÚLTIMOS 7 DÍAS "

@@ -230,6 +230,9 @@ escribir donde está el cursor, con una breve descripción:
 * **AND**, **OR**, `HAVING` y `SUBQUERY` después de una palabra o de una condición.
 * En una consulta, solo lo que entiende **Baloo**. En una expresión `HAVING`, también
   `NOT`, `!=`, `!:` y la propiedad `changed`.
+* **Expresiones de fecha** como `MODIFICADO HOY`, en el idioma del sistema o en el que estés
+  escribiendo. Escribe un número para ver más: `MODIFICADO HACE 2` ofrece días, semanas,
+  meses y años.
 * **Búsquedas anteriores** que contienen lo escrito. Reemplazan todo el texto.
 
 Elige una sugerencia con las flechas e **Intro**, o con el ratón. **Tabulador** completa
