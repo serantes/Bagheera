@@ -2891,6 +2891,20 @@ class BookmarksWidget(QWidget):
             self.table.setItem(row2, col, item1)
 
 
+def rating_star_icons():
+    """
+    Returns the full, half and empty star icons.
+
+    Most icon themes, such as Breeze, do not have them: unless the theme has
+    the three, those of the application are used, so styles are never mixed.
+    """
+    names = ("rating_full", "rating_half", "rating_empty")
+    if all(QIcon.hasThemeIcon(name) for name in names):
+        return tuple(QIcon.fromTheme(name) for name in names)
+    assets = os.path.join(os.path.dirname(__file__), "..", "assets")
+    return tuple(QIcon(os.path.join(assets, f"{name}.svg")) for name in names)
+
+
 class RatingStar(QLabel):
     """An individual star label for the rating widget."""
     # Emits the star index (1-5)
@@ -2918,9 +2932,7 @@ class RatingWidget(QWidget):
         self._current_rating = 0
 
         # Icons and colors
-        self.star_full = QIcon.fromTheme("rating_full")
-        self.star_half = QIcon.fromTheme("rating_half")
-        self.star_empty = QIcon.fromTheme("rating_empty")
+        self.star_full, self.star_half, self.star_empty = rating_star_icons()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)

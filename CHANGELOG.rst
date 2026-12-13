@@ -154,6 +154,12 @@ Version 2.0.0
   keyboard, regions drawn by hand, the remaining settings and the default
   shortcuts are now described. They have new screenshots, in the language of
   each manual.
+- The context menu of the viewer names "Open location with Dolphin" the entry
+  that opens the folder of the image in Dolphin; it was called "Open and search
+  location". Some missing or wrong Spanish and Galician translations have been
+  corrected.
+- The stars of the Information tab are shown with any icon theme. With the
+  themes that do not have them, such as Breeze, they were invisible.
 
 Version 1.5.0
 =============

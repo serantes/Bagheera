@@ -681,12 +681,12 @@ msgstr "Detectar en todos os ficheiros ignorando a caché"
 #: src/bagheeraview/core/app.py:3486
 msgctxt "@action:inmenu"
 msgid "Review ignored pairs"
-msgstr "Revisar ignorados"
+msgstr "Revisar parellas ignoradas"
 
 #: src/bagheeraview/core/app.py:3490
 msgctxt "@action:inmenu"
 msgid "Delete all ignored pairs"
-msgstr "Borrar todas asparellas ignoradas"
+msgstr "Borrar todas as parellas ignoradas"
 
 #: src/bagheeraview/core/app.py:3496
 msgctxt "@action:inmenu"
@@ -1761,7 +1761,7 @@ msgstr "Abrir cartafol"
 #: src/bagheeraview/core/constants.py:743
 msgctxt "@action shortcut description"
 msgid "Move to Trash"
-msgstr "Mover ao lixo"
+msgstr "Mover á papeleira"
 
 #: src/bagheeraview/core/constants.py:744
 msgctxt "@action shortcut description"
@@ -3284,7 +3284,7 @@ msgstr "Creado:"
 #: src/bagheeraview/core/propertiesdialog.py:147
 msgctxt "@action:button"
 msgid "Assign exiv date"
-msgstr "Assign exiv date"
+msgstr "Asignar data EXIF"
 
 #: src/bagheeraview/core/propertiesdialog.py:154
 msgctxt "@label"
@@ -3833,12 +3833,12 @@ msgstr "Número de imaxes a cargar en cada lote."
 #: src/bagheeraview/core/settings.py:503
 msgctxt "@label"
 msgid "Generation threads:"
-msgstr "Fios de xeración:"
+msgstr "Fíos de xeración:"
 
 #: src/bagheeraview/core/settings.py:508 src/bagheeraview/core/settings.py:509
 msgctxt "@info:tooltip"
 msgid "Maximum number of simultaneous threads to generate thumbnails."
-msgstr "Número máximo de fios simultaneos para xerar miniaturas."
+msgstr "Número máximo de fíos simultáneos para xerar miniaturas."
 
 #: src/bagheeraview/core/settings.py:514
 msgctxt "@label"
@@ -4119,7 +4119,7 @@ msgstr "Usar o último nome por defecto"
 #: src/bagheeraview/core/settings.py:1109
 msgctxt "@info:tooltip"
 msgid "Automatically fill the assignment window with the last used name."
-msgstr "Rechea automáticamente a ventá de asignación có último nome utilizado."
+msgstr "Enche automaticamente a xanela de asignación co último nome usado."
 
 #: src/bagheeraview/core/settings.py:867
 msgctxt "@title:tab"
@@ -5005,7 +5005,7 @@ msgstr "Cargar"
 #: src/bagheeraview/core/widgets.py:2070
 msgctxt "@action:inmenu"
 msgid "Edit layout name"
-msgstr "Edit layout name"
+msgstr "Renomear o deseño seleccionado"
 
 #: src/bagheeraview/core/widgets.py:2148
 msgctxt "@title:window"
@@ -5025,7 +5025,7 @@ msgstr "Renomear Deseño"
 #: src/bagheeraview/core/widgets.py:2162
 msgctxt "@label:textbox"
 msgid "Edit layout name"
-msgstr "Edit layout name"
+msgstr "Renomear o deseño seleccionado"
 
 #: src/bagheeraview/core/widgets.py:2170 src/bagheeraview/core/widgets.py:2203
 msgctxt "@info"
@@ -5105,7 +5105,7 @@ msgstr "Data"
 #: src/bagheeraview/core/widgets.py:2357
 msgctxt "@action:inmenu"
 msgid "Clear All"
-msgstr "Limpiar Todo"
+msgstr "Limpar Todo"
 
 #: src/bagheeraview/core/widgets.py:2362
 msgctxt "@action:inmenu"
@@ -5190,7 +5190,7 @@ msgstr "Editar comentario, procura, grupo e orde do marcador"
 #: src/bagheeraview/core/widgets.py:2576
 msgctxt "@action:inmenu"
 msgid "Bookmark Shortcut"
-msgstr "Atajo de Marcador"
+msgstr "Atallo de Marcador"
 
 #: src/bagheeraview/core/widgets.py:2577
 msgctxt "@info:tooltip"

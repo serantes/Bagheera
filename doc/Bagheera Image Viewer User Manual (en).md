@@ -642,9 +642,8 @@ file (this requires the `exiv2` library).
 
 * **Show Faces & other regions** (`F8`; `F7` from the main window): Shows or
   hides the boxes and their names. The color depends on the type of region.
-* **Detect faces** (`F`), **Detect pets** (`P`) and **Detect bodies** (`B`):
-  Analyze the image and add the regions found. Body detection is only available
-  with its shortcut.
+* **Detect faces** (`F`) and **Detect pets** (`P`): Analyze the image and add the
+  regions found.
 * **Names of the detected regions**: With person recognition enabled, a known
   face gets its tag without asking. For the others a name is requested or the
   unrecognized person tag is assigned, depending on the Settings. When you name
@@ -700,8 +699,8 @@ Right-click on the selection to choose:
 
 * **View**: Opens the current image in another viewer.
 * **Open**: Lists the applications installed for this type of file.
-* **Open and search location**: Opens the folder of the image in the file
-  manager.
+* **Open location with Dolphin**: Opens the folder in the file manager with the
+  image selected.
 * **Reverse Image Search**: As in the thumbnail menu (section 5.1).
 * **Rename** (`F2`): Renames the file of the current image.
 * **Clipboard**: Copies the image, the path of the file or that of its folder.
@@ -1069,8 +1068,8 @@ There is a sub-tab for each type of region (**Face**, **Pet**, **Body**,
   Only top-level tags, without `/`, are allowed, and each one can belong to a
   single type.
 * **Detection Engine**: Library used to process the image. MediaPipe is
-  preferred for faces when available; automatically detected regions (faces,
-  pets and bodies) less than 126 pixels wide or high are discarded to reduce
+  preferred for faces when available; automatically detected regions (faces and
+  pets) less than 126 pixels wide or high are discarded to reduce
   false positives.
 * **Download Model**: Downloads the AI models needed by MediaPipe.
 * **Box color**: Color of the box drawn around the regions.
@@ -1243,7 +1242,7 @@ whether to replace it.
 | Status bar / filmstrip | `F3`, `F4` |
 | Slideshow / reverse slideshow | `F6`, `Shift+F6` |
 | Show faces and other regions | `F8` |
-| Detect faces / pets / bodies | `F`, `P`, `B` |
+| Detect faces / pets | `F`, `P` |
 | Quick tags | `T` |
 | Rate from 1 to 10 / delete rating | `1`...`9`, `0` / `Ctrl+0` |
 | Rotate right / left | `Ctrl++`, `Ctrl+-` |
