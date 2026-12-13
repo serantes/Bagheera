@@ -864,6 +864,59 @@ def test_dialog_stays_open_without_pairs(undo_dialog):
     assert dlg.left_pane.controller.get_current_path() in (xy.path1, xy.path2)
 
 
+def _assert_no_images_shown(dlg):
+    """Neither the panes nor the overlay show an image."""
+    dlg.main_tabs.setCurrentIndex(0)
+    for pane in (dlg.left_pane, dlg.right_pane):
+        assert pane.canvas.pixmap().isNull()
+    dlg.main_tabs.setCurrentIndex(1)
+    image = dlg.overlay_canvas.grab().toImage()
+    assert {image.pixelColor(x, y).name()
+            for x in range(0, image.width(), 4)
+            for y in range(0, image.height(), 4)} == {"#1e1e1e"}
+    assert dlg.overlay_legend_lbl.toolTip() == ""
+    dlg.main_tabs.setCurrentIndex(0)
+
+
+@pytest.mark.parametrize("tab", [0, 1])
+def test_empty_list_shows_no_images(undo_dialog, tab):
+    """The last images handled disappear with the last pair."""
+    dlg, dups, _paths = undo_dialog
+    dlg.show()
+    QApplication.processEvents()
+    assert not dlg.left_pane.canvas.pixmap().isNull()
+    dlg.main_tabs.setCurrentIndex(tab)
+    for dup in list(dups):  # The dialog empties this very list
+        _select(dlg, dup)
+        dlg._skip()
+    QApplication.processEvents()
+    _assert_no_images_shown(dlg)
+
+    dlg._undo_last_action()
+    QApplication.processEvents()
+    assert not dlg.left_pane.canvas.pixmap().isNull()
+
+
+def test_list_emptied_by_the_filter_shows_no_images(undo_dialog):
+    """A filter without pairs clears the images; hidden pairs stay unselected."""
+    dlg, (ab, bc, xy), _paths = undo_dialog
+    xy.method = "ai"
+    dlg._populate_list()
+    dlg.show()
+    dlg.filter_combo.setCurrentIndex(3)  # Both methods: no pair
+    QApplication.processEvents()
+    assert dlg._current_index() is None
+    _assert_no_images_shown(dlg)
+
+    dlg.filter_combo.setCurrentIndex(2)  # AI only: X-Y
+    assert dlg.current_dup_pair is xy
+    dlg._skip()
+    QApplication.processEvents()
+    assert dlg.duplicates == [ab, bc]
+    assert dlg._current_index() is None
+    _assert_no_images_shown(dlg)
+
+
 def test_undo_overwrite_restores_both_files_and_pairs(undo_dialog):
     dlg, (ab, bc, xy), paths = undo_dialog
     before = list(dlg.duplicates)

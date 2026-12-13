@@ -94,6 +94,7 @@ class OverlayCanvas(QWidget):
 
         self._top = QPixmap()
         self._bottom = QPixmap()
+        self._blank = False
         self._top_small = QPixmap()
         self._bottom_small = QPixmap()
 
@@ -130,7 +131,11 @@ class OverlayCanvas(QWidget):
         Args:
             top (QPixmap): Image displayed as the top layer.
             bottom (QPixmap): Image displayed as the bottom layer.
+
+        With None in both layers there is nothing to compare and the canvas
+        is left blank, without the "File not found" message.
         """
+        self._blank = top is None and bottom is None
         self._top = top if top is not None else QPixmap()
         self._bottom = bottom if bottom is not None else QPixmap()
         self._top_small = self._make_small(self._top)
@@ -500,6 +505,9 @@ class OverlayCanvas(QWidget):
             painter.fillRect(self.rect(), Qt.black)
         else:
             painter.fillRect(self.rect(), QColor("#1e1e1e"))
+
+        if self._blank:
+            return
 
         if self._bottom.isNull():
             painter.setPen(QColor("#bbbbbb"))
