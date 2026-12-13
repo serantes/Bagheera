@@ -2,7 +2,6 @@
 
 import argparse
 import configparser
-import functools
 import os
 import re
 import signal
@@ -25,7 +24,7 @@ from bagheerasearch.core.i18n import i18nc
 from bagheerasearch.core.query_parser_lib import parse_date
 from bagheerasearch.core.search_lib import BagheeraSearcher
 from bagheerasearch.tools.alias_tools import load_alias_index
-from bagheerasearch.tools.entity_tools import load_entity_index, load_harvest_catalog
+from bagheerasearch.tools.entity_tools import entity_loaders
 
 
 SERVICE = "org.kde.runners.bagheera"
@@ -256,10 +255,10 @@ class Runner(dbus.service.Object):
         if not limit:
             return []
         aliases = load_alias_index()
-        entities = load_entity_index(alias_index=aliases)
+        entity_index, entity_catalog = entity_loaders(aliases)
         searcher = BagheeraSearcher(
-            alias_index=aliases, entity_index=entities,
-            entity_catalog=functools.partial(load_harvest_catalog, entities))
+            alias_index=aliases, entity_index=entity_index,
+            entity_catalog=entity_catalog)
         main, having, subqueries = parse_query_clauses(query)
         options = {"having": having, "limit": limit}
         if subqueries:

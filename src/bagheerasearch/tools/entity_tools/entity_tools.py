@@ -30,12 +30,14 @@ Functions:
     load_entity_index: Read the stored entities.
     load_harvest_catalog: Join the names harvest with the entities.
     load_entity_catalog: Read the entities and the names harvest.
+    entity_loaders: Functions that read them when they are needed.
     mentions_entities: Whether a query has person or album terms.
     entity_query: The query that finds the files of an entity.
     album_query: The query that finds the files of an album.
     expand_entity_terms: Expand the person and album terms of a query.
     add_entity_names: Add the names of the entities to file properties.
 """
+import functools
 import logging
 import os
 import re
@@ -423,6 +425,32 @@ def load_entity_catalog(path=None, harvest_file=None, alias_index=None):
     """
     index = load_entity_index(path, alias_index)
     return index, load_harvest_catalog(index, harvest_file)
+
+
+def entity_loaders(alias_index=None):
+    """Return functions that read the entities and the names harvest.
+
+    Most searches have no person nor album terms, and reading the entities
+    took longer than some of them: BagheeraSearcher calls these functions the
+    first time a search needs what they return. Each one reads only once.
+
+    Args:
+        alias_index (AliasIndex | None): The tag aliases (names of the
+            linked tags).
+
+    Returns:
+        tuple[Callable[[], EntityIndex], Callable[[], Catalog | None]]: The
+        entity_index and entity_catalog arguments of BagheeraSearcher.
+    """
+    @functools.cache
+    def index():
+        return load_entity_index(alias_index=alias_index)
+
+    @functools.cache
+    def catalog():
+        return load_harvest_catalog(index())
+
+    return index, catalog
 
 
 def _read_entities(path):

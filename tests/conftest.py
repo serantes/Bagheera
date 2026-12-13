@@ -68,7 +68,8 @@ def _isolate_baloo_index(monkeypatch):
     the same time for every file, the results keep the order in which the
     searches found them. Tests of the order patch get_mtimes themselves.
     The folder of --directory is not looked for in the index either: the
-    folders are found by a query to the fake index of each test.
+    folders are found by a query to the fake index of each test. Nor are the
+    files counted whose width or height is in the range of a HAVING.
     """
     import importlib
     search_module = importlib.import_module(
@@ -76,6 +77,9 @@ def _isolate_baloo_index(monkeypatch):
     monkeypatch.setattr(search_module, "get_mtimes",
                         lambda file_ids: [0] * len(file_ids))
     monkeypatch.setattr(search_module, "folder_document_id", lambda path: 0)
+    # Every range of numbers is looked for by Baloo.
+    monkeypatch.setattr(search_module, "get_range_counts",
+                        lambda name, accepts: None)
 
 
 @pytest.fixture(autouse=True)

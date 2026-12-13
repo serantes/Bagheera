@@ -1,12 +1,13 @@
 """Names of people, groups and albums in Bagheera Search."""
 from .entity_tools import (
-    ROLE_BY_LOWER, add_entity_names, album_query, entity_query, entity_terms,
-    expand_entity_terms, find_entities, load_entity_catalog,
-    load_entity_index, load_harvest_catalog, mentions_entities)
+    ROLE_BY_LOWER, add_entity_names, album_query, entity_loaders,
+    entity_query, entity_terms, expand_entity_terms, find_entities,
+    load_entity_catalog, load_entity_index, load_harvest_catalog,
+    mentions_entities)
 
 __all__ = [
-    "ROLE_BY_LOWER", "add_entity_names", "album_query", "entity_query",
-    "entity_terms", "expand_entity_terms", "find_entities",
-    "load_entity_catalog", "load_entity_index", "load_harvest_catalog",
-    "mentions_entities",
+    "ROLE_BY_LOWER", "add_entity_names", "album_query", "entity_loaders",
+    "entity_query", "entity_terms", "expand_entity_terms",
+    "find_entities", "load_entity_catalog", "load_entity_index",
+    "load_harvest_catalog", "mentions_entities",
 ]

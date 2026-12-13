@@ -90,6 +90,15 @@ def test_having_filters_before_the_limit(searcher, sort, expected):
     assert found(searcher, "word HAVING rating=5", {"sort": sort}, limit=2) == expected[:2]
 
 
+def test_only_the_names_of_the_same_size_are_compared(searcher, monkeypatch):
+    read = []
+    name_key = search_module._name_key
+    monkeypatch.setattr(search_module, "_name_key",
+                        lambda path: read.append(path) or name_key(path))
+    assert found(searcher, "word", {"sort": "size"}) == BY_SIZE
+    assert sorted(read) == ["/f/a/Ábaco.jpg", "/f/b/IMG_10.jpg"]
+
+
 def test_the_folders_have_no_size(monkeypatch):
     monkeypatch.setattr(search_module, "stat_path", lambda path: SimpleNamespace(
         st_mode=FOLDER if path == "/folder" else REGULAR, st_size=4096 if path == "/folder" else 0))

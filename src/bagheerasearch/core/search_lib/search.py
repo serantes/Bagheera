@@ -13,6 +13,7 @@ import os
 import re
 import sys
 import threading
+from collections import Counter
 from operator import eq, ge, gt, le, lt, ne
 from os import stat as stat_path
 from pathlib import Path
@@ -25,19 +26,13 @@ from ...tools.entity_tools import (
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
     BalooTools, get_dates, get_mime_type, get_mtimes, get_properties,
-    get_xattr_terms)
+    get_range_counts, get_xattr_terms)
 from ...tools.baloo_tools.baloo_tools import (
     PROPERTIES_ID_MAP, normalize_text, property_keys)
 from ...tools.baloo_tools.file_show import folder_document_id
 from ..query_parser_lib import parse_date
 
 import lmdb
-from pyparsing import (
-    one_of, infix_notation, Group, opAssoc, ParserElement,
-    QuotedString, Regex, Optional as pyOptional, Forward, Suppress
-)
-
-ParserElement.enable_packrat()
 
 logger = logging.getLogger(__name__)
 _baloo_wrapper_lock = threading.Lock()
@@ -237,9 +232,9 @@ _BALOO_DATE_KEYS = frozenset(("modified",))
 _BALOO_ORDER_OPERATORS = frozenset(("=", "==", ">", "<", ">=", "<="))
 _INTEGER_VALUE = re.compile(r"\d+")
 _DATE_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}")
-# A tag word as Baloo stores it (letters and digits): a HAVING tag of that
-# form is one of the words Baloo indexes for the tags of the file.
-_TAG_WORD_VALUE = re.compile(r"[^\W_]+")
+# A word as Baloo stores it (letters and digits): a HAVING tag of that form
+# is one of the words Baloo indexes for the tags of the file.
+_WORD_VALUE = re.compile(r"[^\W_]+")
 # The names a HAVING value can refer to (see _get_item_info).
 _PROPERTY_NAMES = frozenset(
     [name.lower() for name in PROPERTIES_ID_MAP.values()]
@@ -266,8 +261,15 @@ def _baloo_term(key, op, value):
     # tags=X holds when a tag, a level or a word of a tag is X: Baloo
     # indexes every word of the tags, so tags:X finds the files with a word
     # X. Only for a single word, which is how Baloo splits the tags.
-    if key == "tags" and op in ("=", "==") and _TAG_WORD_VALUE.fullmatch(value):
+    if key == "tags" and op in ("=", "==") and _WORD_VALUE.fullmatch(value):
         return key, value, f"tags:{value}"
+    # The words of the mime type are the ones Baloo indexes. Not the one of
+    # the files without a type in the index (see get_mime_type_baloo_name),
+    # nor a number, which also equals other ways of writing it.
+    if key == "mimetype" and op in ("=", "==") \
+            and _WORD_VALUE.fullmatch(value) \
+            and value.lower() != "unknown" and _as_number(value) is None:
+        return key, value, f"mimetype={value}"
     return None
 
 
@@ -289,6 +291,33 @@ def _baloo_date_term(key, op, value):
     if op in ("<", "<="):
         return key, value, f"{key}<{after}"
     return key, value, f"{key}>={before} {key}<{after}"
+
+
+# A term that looks for a range of numbers (see _narrows). Not of ratings,
+# which have ten values.
+_RANGE_TERM = re.compile(r"(width|height)(>=|<=|>|<)(\d+)")
+# To find a range of numbers, Baloo goes through every value of the range for
+# each file it finds: about 3.5 ns for each value and file. Each file left out
+# saves about 10 us, the time to read its path and evaluate the expression.
+_VALUES_PER_FILE_LEFT_OUT = 2500
+
+
+def _narrows(term: str) -> bool:
+    """Whether looking for a Baloo term takes less time than evaluating the
+    HAVING expression on the files it leaves out.
+
+    "width>100" holds for almost every image, with thousands of different
+    widths: looking for it took twice as long as the search without it.
+    """
+    match = _RANGE_TERM.fullmatch(term)
+    if match is None:
+        return True
+    name, op, number = match[1], _ORDER_OPERATORS[match[2]], int(match[3])
+    counts = get_range_counts(name, lambda value: op(value, number))
+    if counts is None:
+        return True
+    values, files, every = counts
+    return values * files <= (every - files) * _VALUES_PER_FILE_LEFT_OUT
 
 
 def _with_baloo_terms(func, terms):
@@ -407,6 +436,13 @@ class EvaluateExpression:
         AND, OR or NOT is never a value or a word: "tags=AI OR" is a syntax
         error, not a search for the word "OR" in the path.
         """
+        # Imported here: most searches have no HAVING, and importing it took
+        # a third of the start of Bagheera Search.
+        from pyparsing import (
+            Forward, Group, Optional as pyOptional, ParserElement,
+            QuotedString, Regex, Suppress, infix_notation, one_of, opAssoc)
+        ParserElement.enable_packrat()
+
         operators = one_of(["==", ">=", "<=", "!=", "!:", "=", ">", "<", ":"])
 
         # A logical operator ends where a word would end, so "ORANGE" and
@@ -580,6 +616,15 @@ _MANY_FOLDERS_IN_DIRECTORY = 256
 _PROBE_RESULTS_PER_FOLDER = 50
 
 
+# How many results Baloo is asked for at first in a search with a limit (see
+# BagheeraSearcher._query_results): with HAVING, some for each file wanted and
+# never too few, as asking for a few thousand takes about the same. With more
+# than the last number, every result is asked for at once.
+_FIRST_RESULTS = 5000
+_RESULTS_PER_FILE = 20
+_MOST_FIRST_RESULTS = 100000
+
+
 # The operators of the SUBQUERY clauses, as (join, negated): how the results
 # join those of the preceding subquery, and whether they are complemented.
 # The join of the first subquery is ignored (see _combine_results).
@@ -699,9 +744,9 @@ def _name_key(path: str) -> tuple:
     return parts, path
 
 
-def _size_key(path: str) -> tuple:
-    """The key that sorts the files by size, largest first, and those of the
-    same size by name.
+def _size_key(path: str) -> int:
+    """The key that sorts the files by size, largest first (_sort_files sorts
+    those of the same size by name).
 
     The index has no sizes: they are read from the disk. The folders, and
     the files that cannot be read, go last.
@@ -713,15 +758,14 @@ def _size_key(path: str) -> tuple:
             size = info.st_size
     except OSError as error:
         logger.debug("Could not read the size of %s: %s", path, error)
-    return -size, _name_key(path)
+    return -size
 
 
 # The values of the sort option that Baloo does not know, which sort by the
 # path. "modified" (oldest first) is another one, sorted by the index. With
 # any other value, but "none", the results are sorted by modification date,
 # newest first, as Baloo does.
-_SORT_KEYS = {"filename": _name_key, "size": _size_key}
-_SORTS = frozenset(("modified", *_SORT_KEYS))
+_SORTS = frozenset(("modified", "filename", "size"))
 
 
 def _sort_files(sort: str, paths: Dict[str, str], check) -> list:
@@ -741,13 +785,21 @@ def _sort_files(sort: str, paths: Dict[str, str], check) -> list:
         check()
         times = dict(zip(paths, get_mtimes([int(doc_id, 16) for doc_id in paths])))
         return sorted(paths, key=lambda doc_id: times[doc_id] or float("inf"))
-    sort_key = _SORT_KEYS[sort]
+    if sort == "filename":
+        def name_key(doc_id: str) -> tuple:
+            check()
+            return _name_key(paths[doc_id])
+        return sorted(paths, key=name_key)
 
-    def key(doc_id: str) -> tuple:
+    sizes = {}
+    for doc_id, path in paths.items():
         check()  # A size is read from the disk, maybe a slow one.
-        return sort_key(paths[doc_id])
-
-    return sorted(paths, key=key)
+        sizes[doc_id] = _size_key(path)
+    # The names, which take longer than the sizes, only where they decide.
+    repeated = Counter(sizes.values())
+    return sorted(paths, key=lambda doc_id: (
+        sizes[doc_id],
+        _name_key(paths[doc_id]) if repeated[sizes[doc_id]] > 1 else ()))
 
 
 class _SearchCancelled(Exception):
@@ -783,6 +835,13 @@ class _Pagination:
 _WORD = re.compile(r"\w+")
 
 
+def _is_compared(name: str, expression: str) -> bool:
+    """Whether a HAVING expression may compare a property: its name is
+    before an operator, and not only a value ("tags=Person")."""
+    return re.search(rf"\b{name}\b[\"']?\s*[=!:<>]", expression,
+                     re.IGNORECASE) is not None
+
+
 def _having_filter(having):
     """Return the predicate and the data sources of a HAVING expression.
 
@@ -806,7 +865,7 @@ def _having_filter(having):
     # and musician name every property they look in (see add_entity_names).
     names = set(words)
     for group, roles in ROLE_GROUPS.items():
-        if group in words:
+        if group in words and _is_compared(group, expression):
             names.update(role.lower() for role in roles)
     needs['properties'] = property_keys(names)
     needs['entities'] = not names.isdisjoint(ROLE_BY_LOWER)
@@ -1029,8 +1088,9 @@ class BagheeraSearcher:
             alias_index: The aliases (see alias_tools.AliasIndex and
                 load_alias_index), or None to search the tags as written.
             entity_index: The stored entities (see
-                entity_tools.load_entity_catalog), or None to search the
-                names as written.
+                entity_tools.load_entity_index), None to search the names as
+                written, or a function returning them, called the first time
+                a search needs them (reading them takes a moment).
             entity_catalog: The names harvest joined with the entities
                 (it makes the expanded terms shorter), or a function
                 returning it, called the first time a query has a person
@@ -1040,13 +1100,24 @@ class BagheeraSearcher:
         # the files already seen.
         self.ids_processed: set[str] = set()
         self.alias_index = alias_index
-        self.entity_index = entity_index
+        self._entity_index = entity_index
         self.entity_catalog = entity_catalog
         # Tags of a file with the alias terms (see with_alias_tags), by tags.
         self._alias_tags = {}
         # Words of the aliases, normalized (see _narrowed_query).
         self._alias_words = None
         self.baloo_lib = self._load_baloo_wrapper(lib_path)
+
+    @property
+    def entity_index(self):
+        """The stored entities, read the first time they are needed."""
+        if callable(self._entity_index):
+            self._entity_index = self._entity_index()
+        return self._entity_index
+
+    @entity_index.setter
+    def entity_index(self, index) -> None:
+        self._entity_index = index
 
     def _load_baloo_wrapper(self, custom_path: Optional[Union[str, Path]]) \
             -> ctypes.CDLL:
@@ -1172,6 +1243,39 @@ class BagheeraSearcher:
                 "Baloo wrapper returned an invalid query response")
         return _QueryResults(fields[0:-1:2], fields[1::2])
 
+    def _query_results(self, options: Dict[str, Any],
+                       search_opts: Dict[str, Any],
+                       filtered: bool) -> Iterator[Dict[str, str]]:
+        """Yield the results of a query, in their order, asking Baloo only
+        for the first ones when they may be enough.
+
+        Reading the path of every result is most of the time of a search
+        with many: the limit of search_opts, which applies to the files that
+        pass the HAVING expression, tells how many are needed. When they are
+        not enough every result is asked for, and the first ones are given
+        again: the caller leaves out the files already seen.
+
+        Args:
+            options: The options of the Baloo query.
+            search_opts: The options of the search (see search).
+            filtered: Whether a HAVING expression may leave results out.
+        """
+        limit = search_opts.get("limit")
+        if limit is not None and "limit" not in options:
+            first = limit + max(0, search_opts.get("offset") or 0)
+            if filtered:
+                first = max(_FIRST_RESULTS, first * _RESULTS_PER_FILE)
+            # Those of the searches before this one are left out too.
+            first += len(self.ids_processed)
+            if first <= _MOST_FIRST_RESULTS:
+                files = self._execute_query(dict(options, limit=first))
+                yield from files
+                cancelled = search_opts.get("cancelled")
+                if len(files) < first or (
+                        cancelled is not None and cancelled()):
+                    return
+        yield from self._execute_query(options)
+
     def _is_alias_word(self, word: str) -> bool:
         """Whether a word is one of the words of an alias: HAVING sees the
         aliases of the tags of a file as tags (see with_alias_tags)."""
@@ -1193,7 +1297,8 @@ class BagheeraSearcher:
         the expression is still evaluated, on far fewer files.
         """
         terms = [term for key, value, term in _baloo_terms(predicate)
-                 if key != "tags" or not self._is_alias_word(value)]
+                 if (key != "tags" or not self._is_alias_word(value))
+                 and _narrows(term)]
         if not terms:
             return query
         if query and query.strip():
@@ -1627,15 +1732,17 @@ class BagheeraSearcher:
         options = dict(main_options)
         options["query"] = self._narrowed_query(
             self.parse_properties(parse_date(query_text)), having_evaluator)
-        files = self._execute_query(options)
-
         # limit/offset are applied here (after HAVING) when the caller kept
         # them out of the Baloo query options.
         page = _Pagination(search_opts)
+        if page.done():
+            return
+        files = self._query_results(options, search_opts,
+                                    having_evaluator is not None)
         processed = self.ids_processed
         cancelled = search_opts.get("cancelled")
         for item in files:
-            if page.done() or (cancelled is not None and cancelled()):
+            if cancelled is not None and cancelled():
                 break
 
             doc_id = item["id"]
@@ -1648,6 +1755,9 @@ class BagheeraSearcher:
                 continue
             if page.accept():
                 yield item
+                # Before the next result, which may need another query.
+                if page.done():
+                    break
 
     def reset_state(self) -> None:
         """Clears the processed IDs to allow for fresh consecutive searches."""

@@ -65,7 +65,10 @@ def normalize_name(text):
     Returns:
         str: The comparison form; empty for an empty name.
     """
-    text = unicodedata.normalize("NFKC", text or "").casefold()
+    text = text or ""
+    if text.isascii():  # Most of the names: only the case and the spaces.
+        return " ".join(text.lower().split())
+    text = unicodedata.normalize("NFKC", text).casefold()
     text = text.translate(_KATAKANA_TO_HIRAGANA)
     text = "".join(char for char in unicodedata.normalize("NFD", text)
                    if not _is_diacritic(char))

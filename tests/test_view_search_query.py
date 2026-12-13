@@ -218,9 +218,8 @@ def test_view_finds_the_tags_linked_to_a_person(monkeypatch):
     monkeypatch.setattr(BagheeraSearcher, "_execute_query", execute_query)
     monkeypatch.setitem(imagescanner.APP_CONFIG, "search_engine", "Bagheera")
     monkeypatch.setattr(imagescanner, "stored_alias_index", lambda: None)
-    monkeypatch.setattr(imagescanner, "load_entity_index",
-                        lambda alias_index=None: EntityIndex([clarke], {}, alias_index))
-    monkeypatch.setattr(imagescanner, "load_harvest_catalog", lambda index: None)
+    monkeypatch.setattr(imagescanner, "entity_loaders", lambda aliases: (
+        lambda: EntityIndex([clarke], {}, aliases), lambda: None))
     scanner = SimpleNamespace(
         _parse_query=lambda query: ImageScanner._parse_query(None, query),
         _is_running=True, _seen_files=set(), all_files=[],

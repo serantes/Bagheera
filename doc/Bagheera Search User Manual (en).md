@@ -1050,9 +1050,10 @@ outer quotes: `NOT tags=Work`.
 
 `HAVING` reads the index of every file **Baloo** returns, so it is slower than
 a **Baloo** term: give **Baloo** a query that narrows the search. **Bagheera**
-already sends **Baloo** the `HAVING` conditions it can look for itself (a tag
-word, and `rating`, `width`, `height` or `modified` against a number or a date,
-joined by `AND`), so `HAVING 'rating>=4'` is as fast as the **Baloo** term.
+already sends **Baloo** the `HAVING` conditions it can look for itself (a word
+of a tag or of the MIME type, such as `mimetype=png`, and `rating`, `width`,
+`height` or `modified` against a number or a date, joined by `AND`), so
+`HAVING 'rating>=4'` is as fast as the **Baloo** term.
 
 ---
 

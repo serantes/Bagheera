@@ -1082,9 +1082,10 @@ las conservan, así que escribe allí la expresión sin comillas exteriores:
 `HAVING` lee el índice de cada archivo que devuelve **Baloo**, así que es más
 lento que un término de **Baloo**: da a **Baloo** una consulta que acote la
 búsqueda. **Bagheera** ya envía a **Baloo** las condiciones de `HAVING` que
-puede buscar por sí mismo (una palabra de etiqueta, y `rating`, `width`,
-`height` o `modified` frente a un número o una fecha, unidas con `AND`), así
-que `HAVING 'rating>=4'` es tan rápido como el término de **Baloo**.
+puede buscar por sí mismo (una palabra de etiqueta o del tipo MIME, como
+`mimetype=png`, y `rating`, `width`, `height` o `modified` frente a un número o
+una fecha, unidas con `AND`), así que `HAVING 'rating>=4'` es tan rápido como
+el término de **Baloo**.
 
 ---
 
