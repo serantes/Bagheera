@@ -148,6 +148,12 @@ Version 2.0.0
 - The KRunner plugin is the new component "runner" of BAGHEERA_COMPONENTS (it
   requires "gui"). It needs dbus-python and PyGObject, now required to
   install the complete suite.
+- The manuals of Bagheera Image Viewer have been reviewed against the
+  application: wrong descriptions are corrected, and the comparison of
+  images, the search for similar images, quick tags, ratings from the
+  keyboard, regions drawn by hand, the remaining settings and the default
+  shortcuts are now described. They have new screenshots, in the language of
+  each manual.
 
 Version 1.5.0
 =============

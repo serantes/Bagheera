@@ -8,10 +8,14 @@ Benvido a Bagheera Image Viewer! Esta aplicación está deseñada para axudarche
 
 * **Grella de miniaturas**: Navega por grandes coleccións de imaxes cunha vista fluída e de alto rendemento.
 * **Filtros avanzados**: Filtra as imaxes por nome de ficheiro, extensión e etiquetas (incluídas as estruturas xerárquicas).
+* **Marcadores e historial**: Garda as buscas frecuentes, coa súa agrupación, a súa orde e un atallo de teclado.
 * **Integración con Baloo**: Aproveita a indexación de Baloo para xestionar etiquetas e metadatos ao momento.
 * **Detección de duplicados**: Localiza e xestiona imaxes repetidas con distintos algoritmos de comparación.
+* **Imaxes similares**: Atopa, a partir dunha imaxe ou dun recorte, as que máis se lle parecen.
+* **Comparación de imaxes**: Amosa dúas ou catro imaxes á vez no visor, co zoom e o desprazamento vencellados.
+* **Mapas**: Amosa onde se tomaron as fotos e permite asignarlles unha localización.
 * **Deseños de interface personalizados**: Garda e recupera a disposición das túas xanelas e paneis.
-* **Visor de imaxes avanzado**: Contorno dedicado con ferramentas de navegación, zoom, presentación de diapositivas e edición básica de imaxes.
+* **Visor de imaxes avanzado**: Contorno dedicado con ferramentas de navegación, zoom, presentación de diapositivas, recorte e valoración.
 * **Detección de rexións**: Identifica e etiqueta automaticamente rostros e mascotas. Tamén permite engadir rexións personalizadas de forma manual (corpos, obxectos, puntos de interese, etc.).
 * **Recoñecemento de persoas**: Recoñece as persoas das túas fotografías mediante vectores de recoñecemento facial (*embeddings*) e ofrece ferramentas sinxelas para etiquetar rostros.
 * **Atallos de teclado**: Atallos completamente configurables para axilizar o teu fluxo de traballo.
@@ -19,19 +23,36 @@ Benvido a Bagheera Image Viewer! Esta aplicación está deseñada para axudarche
 
 ## 2. Descrición xeral da interface principal
 
-A xanela principal de Bagheera Image Viewer divídese nas seguintes áreas:
+![Bagheera Image Viewer - Xanela principal](BagheeraView%20-%20main%20window%20(gl).png)
+
+A xanela principal divídese nas seguintes áreas:
+
+1. **Barra de busca**, cos botóns de navegación á esquerda (sección 2.1).
+2. **Menú principal** (sección 6).
+3. **Grella de miniaturas** (sección 2.2).
+4. **Liña de tempo dos grupos**, nas vistas agrupadas (sección 2.2).
+5. **Barra de estado** (sección 2.3).
+6. **Controis inferiores**: agrupación, orde e tamaño das miniaturas (sección 2.4).
+7. **Panel lateral** (sección 3).
+
+Ao iniciarse sen parámetros, a aplicación volve á última busca ou cartafol. Se se inicia directamente cunha imaxe, abre o visor coa xanela principal agochada (`Ctrl+H` amósaa), selecciona a lapela **Información** e usa a vista **Plano** ordenada por nome ascendente, sexan cales sexan os valores gardados.
 
 ### 2.1. Barra de busca
 
 Situada na parte superior, permíteche:
 
-* **Facer buscas**: Introduce palabras clave, etiquetas (por exemplo, `tags=landscape`) ou sintaxe específica de Bagheera.
+* **Facer buscas**: Introduce palabras clave, etiquetas (por exemplo, `tags=landscape`) ou sintaxe específica de Bagheera, e preme **Intro** ou o botón **Buscar**.
 * **Navegar por rutas**: Escribe directamente a ruta dun cartafol para escanealo ou dun ficheiro para abrilo no visor.
-* **Botón Explorar**: Abre o selector de ficheiros do sistema para escoller unha imaxe ou un directorio.
+* **Cargar un deseño**: `layout:/nome` restaura o deseño gardado con ese nome (ver [Deseños](#33-lapela-deseños)).
+* **Repetir unha busca anterior**: A frecha do final da barra desprega o historial de buscas, cartafoles e deseños.
 
-Ao introducir unha ruta ou imaxe na barra, seleccionala co botón Explorar ou
-pasala como parámetro, a agrupación inicial é **Plana**. Despois podes escoller
-outra agrupación. As buscas e os deseños non cambian por iso.
+Os botóns que a rodean son:
+
+* **Busca anterior / Busca seguinte**: Percorren as buscas, os cartafoles e os deseños visitados na sesión. Cada un recupera tamén a súa agrupación, a súa orde e os seus filtros. As repeticións seguidas contan como unha soa, unha busca nova despois de retroceder descarta as seguintes, e navegar non cambia a orde do historial.
+* **Actualizar busca actual** (`F5`): Repite a busca ou o escaneo actual. `Ctrl+F5` recárgaa por completo: volve ler os cartafoles e crear as miniaturas.
+* **Seleccionar**: Abre o selector de ficheiros do sistema para escoller unha imaxe, que se abre no visor; a grella amosa o seu cartafol. Para abrir un cartafol, escribe a súa ruta na barra.
+
+Ao introducir unha ruta ou imaxe na barra, escollela co botón **Seleccionar** ou pasala como parámetro, a agrupación inicial é **Plano**. Despois podes escoller outra agrupación. As buscas e os deseños non cambian por iso.
 
 Co motor de busca Bagheera pódense empregar as cláusulas `HAVING` e
 `SUBQUERY`, e os operadores `AND`, `AND NOT`, `OR`, `OR NOT` e `OR EXCLUSIVE`
@@ -46,6 +67,8 @@ cláusulas requiren o motor Bagheera; o motor Baloo externo usa a súa propia
 sintaxe de busca. A vista ordena os resultados pola súa conta, así que Baloo
 só os ordena cando a busca leva `--sort`, `--limit` ou `--offset`: cun límite
 ou un desprazamento, a súa orde decide que imaxes se amosan.
+
+![Bagheera Image Viewer - Suxestións da barra de busca](BagheeraView%20-%20query%20suggestions%20(gl).png)
 
 Mentres escribes, a barra de busca suxire o que pode vir a continuación: propiedades,
 operadores de comparación, `AND`, `OR`, as cláusulas, tipos de ficheiro,
@@ -100,44 +123,56 @@ explica cada limitación de Baloo con máis exemplos.
 
 O espazo central amosa as túas imaxes como miniaturas. Esta vista está virtualizada, o que permite manexar miles de ficheiros sen que se resinta a fluidez da aplicación.
 
-* **Selección de elementos**: Fai clic nunha miniatura para seleccionala. Usa `Ctrl+Clic` para seleccionar varias imaxes ou `Maiús+Clic` para seleccionar un intervalo continuo.
-* **Dobre clic**: Ao facer dobre clic nunha miniatura, ábrese a tamaño completo no visor dedicado.
-* **Navegación por cartafoles**: Se estableces o valor de `Nivel máximo de escaneo` en `0` nos Axustes, a busca en modo **Plana** (*Flat*) amosará os subdirectorios inmediatos xunto ás imaxes do cartafol actual (sen escanear o contido interno deses subcartafoles). A opción de cartafol superior permite subir de nivel na árbore de directorios. Os elementos de tipo directorio non se ven afectados polos filtros de imaxe e ocúltanse cando se activa calquera modo de agrupación. Fai dobre clic ou preme `Intro` sobre un cartafol para abrilo dentro do mesmo fluxo de busca.
+* **Selección de elementos**: Fai clic nunha miniatura para seleccionala. Usa `Ctrl+Clic` para seleccionar varias imaxes ou `Maiús+Clic` para seleccionar un intervalo continuo. `Ctrl+A` selecciona todo, `Ctrl+Maiús+A` nada e `Ctrl+I` inverte a selección.
+* **Dobre clic ou Intro**: Abre a imaxe no visor dedicado (sección 4).
+* **Teclado**: As frechas, `Inicio`, `Fin`, `Re Páx` e `Av Páx` percorren as miniaturas; `+` e `-` cambian o seu tamaño.
+* **Valorar sen abrir**: As teclas `1` a `9` e `0` asignan ás imaxes seleccionadas unha valoración de 1 a 10 (medias estrelas: `7` son tres estrelas e media, `0` son cinco). `Ctrl+0` elimínaa.
+* **Indicador de localización**: Unha icona na esquina da miniatura sinala as imaxes con datos GPS.
+* **Arrastrar e soltar**: Arrastra as miniaturas seleccionadas a outra aplicación para abrir ou copiar os ficheiros.
+* **Navegación por cartafoles**: Se estableces o valor de **Nivel Máximo de Escaneo** en `0` nas Opcións, a busca en modo **Plano** amosará os subdirectorios inmediatos xunto ás imaxes do cartafol actual (sen escanear o contido interno deses subcartafoles). A opción de cartafol superior permite subir de nivel na árbore de directorios. Os elementos de tipo directorio non se ven afectados polos filtros de imaxe e ocúltanse cando se activa calquera modo de agrupación. Fai dobre clic ou preme `Intro` sobre un cartafol para abrilo dentro do mesmo fluxo de busca. O seu menú contextual permite abrilo con outra aplicación, buscar nel ou abrilo con Dolphin.
 * **Miniaturas de ficheiros RAW**: Se o ficheiro RAW contén unha vista previa JPEG integrada, Bagheera úsaa para xerar a miniatura rapidamente antes de descodificar o ficheiro RAW completo.
+* **Grupos**: Nas vistas agrupadas, cada grupo ten unha cabeceira co seu nome e o seu número de imaxes. Os seus botóns contráeno ou expándeno (tamén cun dobre clic) e saltan ao grupo anterior ou seguinte.
+* **Liña de tempo dos grupos**: Barra situada á dereita da grella nas vistas agrupadas, cunha marca por grupo. Fai clic ou arrastra sobre ela para saltar a outra data, cartafol ou etiqueta. Pódese ocultar nas Opcións.
 * **Menú contextual**: Fai clic co botón dereito sobre unha miniatura ou sobre a cabeceira dun grupo para despregar un menú de accións rápidas (ver Sección 5).
 
 ### 2.3. Barra de estado
 
 Situada no bordo inferior da xanela, informa sobre a actividade da aplicación:
 
-* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito" ou avisos de erro.
-* **Barra de progreso**: Amosa a evolución das tarefas en segundo plano, como o escaneo de imaxes ou a busca de duplicados.
-* **Indicador de supervisión de ficheiros**: Unha pequena icona de cartafol indica se o sistema está a vixiar activamente os cambios no disco.
-* **Contador de elementos filtrados**: Amosa o número de imaxes visibles despois de aplicar os filtros de busca.
+* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito: 39 imaxes" ou avisos de erro.
+* **Progreso**: Un indicador circular amosa a evolución das tarefas en segundo plano, como o escaneo de imaxes, a busca de duplicados ou o mantemento das cachés. Vólvese verde ao rematar e vermello se a busca fallou.
+* **Indicador de supervisión de ficheiros**: Unha pequena icona de cartafol indica que se están a vixiar os cambios no disco.
+* **Contador de elementos filtrados**: Número de imaxes visibles despois de aplicar os filtros da lapela **Filtro**. Sen filtros activos amosa "Filtrados: 0".
 
 ### 2.4. Barra de controis inferiores
 
 Xunto á barra de estado atópanse os seguintes controis para xestionar a grella:
 
-* **Cargar máis imaxes**: (Visible cando hai máis resultados) Carga o seguinte bloque de imaxes do escaneo en curso.
-* **Cargar todas as imaxes**: (Visible cando hai máis resultados) Carga de forma continua todo o contido restante do escaneo.
+* **Cargar máis imaxes** (`Ctrl+D`): (Visible cando hai máis resultados) Carga o seguinte bloque de imaxes do escaneo en curso.
+* **Cargar todas as imaxes** (`Ctrl+Maiús+D`): (Visible cando hai máis resultados) Carga de forma continua todo o contido restante. Prémeo outra vez para deter a carga.
 * **Cancelar duplicados**: (Visible durante a análise de duplicados) Detén a busca de coincidencias.
 * **Modo de vista (Despregable)**: Cambia a agrupación das miniaturas na grella:
-  * **Plana**: Sen grupos; amosa todas as imaxes nunha lista continua.
-  * **Separar por cartafol**: Agrupa as imaxes segundo o cartafol no que están gardadas.
+  * **Plano**: Sen grupos; amosa todas as imaxes nunha lista continua.
+  * **Separar por Cartafol**: Agrupa as imaxes segundo o cartafol no que están gardadas.
   * **Separar por Día/Semana/Mes/Ano**: Agrupa as imaxes pola súa data de modificación.
-  * **Separar por valoración**: Agrupa as imaxes segundo a súa puntuación en estrelas.
+  * **Separar por Valoración**: Agrupa as imaxes por estrelas completas.
+  * **Separar por Persoa/Mascota/Corpo/Obxecto/Lugar**: Agrupa as imaxes polas etiquetas que colgan das etiquetas raíz dese tipo de rexión (ver [Rexións](#74-rexións)). Unha imaxe con varias delas aparece no grupo desa combinación, e as que non teñen ningunha, en **Sen clasificar**, ao final.
+  * **Separar pola etiqueta '...'**: Aparece ao escoller **Separar por esta etiqueta** no menú dunha etiqueta e agrupa do mesmo xeito polas etiquetas que colgan dela.
 * **Ordenación (Despregable)**: Define o criterio de ordenación:
   * **Nome ↑ / Nome ↓**: Ordena alfabeticamente polo nome de ficheiro (ascendente ou descendente).
   * **Data ↑ / Data ↓**: Ordena pola data de modificación (das máis antigas ás máis recentes ou viceversa). Nas vistas agrupadas por data, **Data ↑** amosa os grupos en orde cronolóxica ascendente; o resto de opcións sitúa os grupos máis recentes ao principio.
-* **Control de tamaño**: Cambia a escala visual das miniaturas.
-* **Indicador de tamaño**: Amosa a dimensión actual das miniaturas en píxeles.
+* **Control de tamaño**: Cambia o tamaño das miniaturas, de 64 a 512 píxeles. O valor actual amósase ao seu lado.
 
 ## 3. Paneis laterais (Docks)
 
-A aplicación inclúe un panel lateral acoplable (oculto por defecto) que dá acceso a ferramentas avanzadas. Podes activar ou desactivar a súa visibilidade desde o menú principal ou mediante atallos de teclado.
+A aplicación inclúe un panel lateral acoplable que dá acceso a ferramentas avanzadas. Ábreo pola lapela que necesites desde o menú principal ou co seu atallo de teclado, e péchao co botón da súa esquina. Pódese arrastrar ao outro lado da xanela ou deixalo flotando.
 
-As lapelas do panel lateral organízanse en: **Metadatos** (Etiquetas, Información), **Explorar** (Filtro, Marcadores, Historial), **Deseños** e **Mapas**. Os deseños pódense gardar e restaurar en X11 ou KDE Wayland. Os seus atallos de acceso directo son: `Ctrl+Shift+T` (Etiquetas), `Ctrl+Shift+I` (Información), `Ctrl+Shift+F` (Filtro), `Ctrl+Shift+B` (Marcadores), `Ctrl+Shift+H` (Historial), `Ctrl+Shift+L` (Deseños) e `Ctrl+Shift+M` (Mapas).
+| Lapela | Contén | Atallos |
+| --- | --- | --- |
+| **Metadatos** | Etiquetas, Información | `Ctrl+Maiús+T`, `Ctrl+Maiús+I` |
+| **Explorar** | Filtro, Marcadores, Historial, Rexións | `Ctrl+Maiús+F`, `Ctrl+Maiús+B`, `Ctrl+Maiús+H`, `Ctrl+Maiús+R` |
+| **Deseños** (só en X11 ou Wayland) | | `Ctrl+Maiús+L` |
+| **Mapas** | | `Ctrl+Maiús+M` |
 
 ### 3.1. Lapela Metadatos
 
@@ -147,33 +182,38 @@ Contén as seccións **Etiquetas** e **Información**.
 
 Permite consultar e modificar as etiquetas asignadas ás imaxes seleccionadas.
 
-![Bagheera Image Viewer - Lapela Etiquetas](BagheeraView%20-%20tags.png)
+![Bagheera Image Viewer - Lapela Etiquetas](BagheeraView%20-%20tags%20(gl).png)
 
-* **Resumo visual**: Na captura superior vese a lapela **Etiquetas** dentro do panel lateral de **Metadatos**. Despois de aplicar o filtro `tags=Travel AND tags=Xapón` na grella principal, seleccionáronse varias imaxes. Na árbore da dereita amósase a xerarquía de etiquetas (`Travel > Xapón > Kyoto`). As caixas marcadas indican etiquetas asignadas; cando unha etiqueta só está presente nalgunhas das imaxes seleccionadas, amósase en *texto en cursiva* (como *Fushimi Inari* ou *Kynkakuji*). Ao facer clic en "Aplicar cambios", gárdanse os cambios pendentes.
+Na captura hai catro imaxes seleccionadas. As etiquetas en *cursiva* só están nalgunhas delas, e as que aparecen en azul teñen cambios que se gardarán ao premer **Aplicar Cambios**.
 
 * **Árbore de etiquetas**: Estrutura xerárquica co catálogo de etiquetas.
   * **⭐ ETIQUETAS USADAS**: Amosa as etiquetas asociadas ás imaxes seleccionadas.
   * **📂 TÓDALAS ETIQUETAS**: Amosa as etiquetas indexadas por Baloo,
     filtrables mediante as expresións regulares de etiquetas visibles do
-    ámbito activo da biblioteca (ver [Biblioteca](#77-biblioteca)). Se se
+    ámbito activo da biblioteca (ver [Biblioteca](#76-biblioteca)). Se se
     oculta unha etiqueta pai, tamén se ocultan as súas descendentes. Ao cambiar
     de ámbito, a árbore actualízase ao momento.
 * **Buscador de etiquetas**: Filtra as etiquetas dispoñibles na árbore.
-* **Engadir etiqueta (`+`)**: Abre un cadro de diálogo para crear unha etiqueta nova. Podes crear estruturas xerárquicas coa barra inclinada (por exemplo, `Natureza/Animais`).
+* **Engadir etiqueta (`+`)**: Abre un cadro de diálogo para crear unha etiqueta nova. Podes crear estruturas xerárquicas coa barra inclinada (por exemplo, `Natureza/Animais`). Se hai unha etiqueta seleccionada na árbore, proponse como etiqueta pai.
 * **Actualizar etiquetas**: Recarga a lista de etiquetas desde a base de datos de Baloo.
-* **Aplicar cambios**: Garda no ficheiro as modificacións de etiquetas feitas.
+* **Aplicar Cambios**: Garda nos ficheiros as modificacións de etiquetas feitas.
 * **Ctrl+Clic nunha caixa**: Forza o cambio de estado dunha caixa, o que permite marcar ou desmarcar unha etiqueta aínda que os ficheiros seleccionados teñan estados mixtos.
 * **Menú contextual de etiqueta**: Ao facer clic dereito sobre unha etiqueta da árbore ofrécense as seguintes opcións:
-  * **Buscar por esta etiqueta**: Inicia unha busca filtrando por esa etiqueta.
-  * **Engadir á busca con AND**: Engade a etiqueta á busca activa e esixe que se cumpra xunto cos criterios actuais.
-  * **Engadir á busca con OR**: Engade a etiqueta á busca activa como alternativa opcional.
+  * **Buscar por esta etiqueta** e **Buscar por esta etiqueta en unha nova sesión**: Inician unha busca con esa etiqueta, nesta xanela ou noutra.
+  * **Engadir AND esta etiqueta á busca**: Engade a etiqueta á busca activa e esixe que se cumpra xunto cos criterios actuais.
+  * **Engadir OR esta etiqueta á busca**: Engade a etiqueta á busca activa como alternativa opcional.
+  * **Separar por esta etiqueta**: Agrupa as miniaturas polas etiquetas que colgan dela (ver sección 2.4).
+  * **Engadir etiqueta aos accesos rápidos** / **Eliminar etiqueta dos accesos rápidos**: Engade ou quita a etiqueta do menú **Etiquetas rápidas** (ver sección 4.11).
+  * **Renomear etiqueta en todos os ficheiros** / **só nos ficheiros visibles**: Cambia o nome en todas as imaxes indexadas que a teñen ou só nas que se están a amosar.
+  * **Editar a información da etiqueta**: Abre a ficha da etiqueta, un texto con notas sobre ela. Un dobre clic nunha etiqueta que xa ten ficha tamén a abre.
+  * As opcións de alias, descritas máis abaixo.
 * **Códigos de formato e indicación visual**:
   * *Texto en cursiva*: Indica unha asignación parcial (a etiqueta non está presente en todos os ficheiros seleccionados).
   * Texto en azul: Indica que a etiqueta se modificou localmente pero os cambios aínda non se gardaron no ficheiro.
 * **Alias de etiquetas**: Calquera etiqueta pode ter outros nomes: o alcume dunha persoa, o seu nome anterior ou artístico ou o seu nome noutro alfabeto, o nome oficial e o común dun lugar (Kinkaku-ji e Rokuon-ji), sinónimos... Os demais nomes son alias da etiqueta: gárdaos Bagheera e non se escriben nas imaxes.
   * Aparecen debaixo da súa etiqueta, tras **↪** e en cursiva atenuada. **★** marca o nome escollido como nome real, na etiqueta ou nun dos seus alias. Marcar un alias aplica a súa etiqueta.
   * A barra de busca atopa as etiquetas por calquera dos seus nomes, sen distinguir maiúsculas, acentos (*Kono* atopa *Kōno*) nin katakana de hiragana.
-  * Menú dunha etiqueta: **Engadir alias...**, **Marcar como nome real** (se a etiqueta ten alias) e **Converter en alias de...**, que fusiona a etiqueta con outra e conserva o seu nome como alias. Menú dun alias: **Renomear alias...**, **Eliminar alias**, **Marcar como nome real** e **Usar como nome da etiqueta...**, que renomea a etiqueta ao alias e conserva o nome anterior como alias.
+  * Menú dunha etiqueta: **Engadir alias...**, **Marcar como nome real** ou **Desmarcar como nome real** (se a etiqueta ten alias) e **Converter en alias de...**, que fusiona a etiqueta con outra e conserva o seu nome como alias. Menú dun alias: **Renomear alias...**, **Eliminar alias**, **Marcar como nome real** e **Usar como nome da etiqueta...**, que renomea a etiqueta ao alias e conserva o nome anterior como alias. Desde un alias tamén se pode buscar e editar a información da súa etiqueta.
   * Ao renomear unha etiqueta ofrécese **Conservar o nome anterior como alias**. Renomear sobre unha etiqueta que xa existe fusiona as dúas; se ambas teñen información distinta, escóllese cal conservar ou xúntanse.
   * **Editar a información da etiqueta** amosa os alias, separados por punto e coma, e o nome real enriba do texto. As buscas na web e na Wikipedia poden usar calquera dos nomes.
   * Ao nomear unha cara, escribir un alias dá a súa etiqueta, e a lista ofrece *alias → nome*. A lapela **Rexións** e Bagheera Search tamén atopan as etiquetas polos seus alias.
@@ -183,9 +223,12 @@ Permite consultar e modificar as etiquetas asignadas ás imaxes seleccionadas.
 
 Permite consultar e editar os datos xerais das imaxes seleccionadas.
 
-* **Valoración**: Asigna unha puntuación de 0 a 5 estrelas. Fai clic nas estrelas para cambiar o estado (Sen valoración -> Completa -> Media -> Sen valoración).
+![Bagheera Image Viewer - Lapela Información](BagheeraView%20-%20information%20(gl).png)
+
+* **Puntuación**: Asigna unha valoración de 0 a 5 estrelas, con medias estrelas. Cada clic nunha estrela cambia o seu estado (Completa -> Media -> Sen valoración).
 * **Comentario**: Campo de texto para engadir ou editar observacións.
-* **Aplicar cambios**: Garda a valoración ou os comentarios modificados. O botón só se amosa cando hai cambios pendentes.
+* **Aplicar Cambios**: Garda a valoración ou os comentarios modificados. O botón só se amosa cando hai algo que gardar.
+* **Valores distintos**: Se as imaxes seleccionadas teñen valoracións ou comentarios diferentes, o nome do campo amósase en vermello. Ao aplicar, todas reciben o valor amosado.
 
 ### 3.2. Lapela Explorar
 
@@ -195,35 +238,38 @@ Agrupa as lapelas **Filtro**, **Marcadores**, **Historial** e **Rexións**.
 
 Permite acoutar os resultados amosados na grella de miniaturas.
 
-![Bagheera Image Viewer - Lapela Filtro](BagheeraView%20-%20filter.png)
+![Bagheera Image Viewer - Lapela Filtro](BagheeraView%20-%20filter%20(gl).png)
 
-* **Resumo visual**: A imaxe amosa a sección **Filtro** dentro do panel **Explorar**. Na parte superior pódense activar ou desactivar formatos concretos (`.jpg`, `.nef`, `.nrw`). Na lista inferior seleccionáronse etiquetas concretas (`Travel/Xapón/Kyoto/Fushimi Inari` e `Travel/Xapón/Kyoto/Kynkakuji`), o que reduce a vista central a 324 imaxes dun total de 5.767, como confirma a barra de estado ("5474 elementos ocultos, 324 elementos visibles").
+Na captura amósanse as imaxes coa etiqueta de solpor e exclúense as de praia coa columna **NON**. Debaixo indícase cantos elementos quedan ocultos e cantos visibles.
 
 * **Filtrar por nome de ficheiro**: Campo para buscar ficheiros por texto (non distingue entre maiúsculas e minúsculas).
-* **Filtrar por extensión**: Amosa as extensións detectadas durante o escaneo. Podes desmarcar formatos para ocultalos da vista.
+* **Amosar ficheiros por extensión**: Amosa as extensións detectadas durante o escaneo. Podes desmarcar formatos para ocultalos da vista.
 * **Buscador de etiquetas**: Filtra a listaxe de etiquetas da parte inferior.
-* **Modo de combinación de etiquetas (AND/OR)**:
-  * **AND**: Amosa unicamente as imaxes que conteñan **todas** as etiquetas seleccionadas.
-  * **OR**: Amosa as imaxes que conteñan **polo menos unha** das etiquetas seleccionadas.
+* **Modo de combinación de etiquetas (E / OU)**:
+  * **E**: Amosa unicamente as imaxes que conteñan **todas** as etiquetas seleccionadas.
+  * **OU**: Amosa as imaxes que conteñan **polo menos unha** das etiquetas seleccionadas.
   * Os filtros de nome, extensión e etiqueta actúan de forma acumulativa (unha imaxe debe cumprir todos os criterios activos para amosarse).
-* **Inverter**: Inverte a selección das caixas de etiquetas.
-* **Limpar**: Restablece os filtros de etiquetas e volve activar todas as extensións.
+* **Inverter**: Inverte as caixas de inclusión das etiquetas. Non cambia as da columna **NON**.
+* **Limpar**: Restablece os filtros de etiquetas e volve activar todas as extensións. O texto do filtro por nome non se borra.
 * **Estatísticas do filtro**: Amosa cantas imaxes quedan ocultas polos filtros activos.
-* **Táboa de etiquetas**: Listaxe coas etiquetas detectadas na colección.
+* **Táboa de etiquetas**: Listaxe coas etiquetas das imaxes amosadas e o seu número de imaxes.
   * **Columna Etiqueta**: Marca a caixa para incluír as imaxes con esta etiqueta.
-  * **Columna NOT**: Marca a caixa para **excluír** as imaxes que teñan esta etiqueta (activar unha caixa desmarca automaticamente a oposta).
+  * **Columna NON**: Marca a caixa para **excluír** as imaxes que teñan esta etiqueta (activar unha caixa desmarca automaticamente a oposta).
   * **Clic dereito sobre unha etiqueta de rexión** (unha etiqueta baixo as etiquetas raíz dun tipo de rexión, como `Person/Xan`): a opción **Amosar rexións de '...'** abre as miniaturas das rexións desa etiqueta.
 
 #### Marcadores
 
 Permite gardar e administrar buscas frecuentes.
 
+![Bagheera Image Viewer - Lapela Marcadores](BagheeraView%20-%20bookmarks%20(gl).png)
+
 * **Buscador**: Filtra a lista de marcadores gardados.
-* **Táboa de marcadores**: Amosa as túas buscas gardadas xunto coa súa descrición, a sintaxe empregada e o atallo de teclado asignado.
-* **Cargar**: Executa a busca do marcador seleccionado.
-* **Engadir**: Garda a busca actual da barra superior como un marcador novo (pide un comentario descritivo).
-* **Renomear**: Modifica o comentario do marcador seleccionado.
-* **Atallo**: Asigna unha combinación de teclas rápida para activar o marcador.
+* **Táboa de marcadores**: Amosa o comentario, a consulta, o atallo de teclado, a agrupación e a orde de cada marcador. Un dobre clic cárgao.
+* **Cargar**: Executa a busca do marcador seleccionado, coa súa agrupación e a súa orde.
+* **Engadir**: Garda a busca actual como un marcador novo, xunto coa agrupación e a orde en uso (pide un comentario descritivo).
+* **Sobrescribir**: Substitúe a consulta, a agrupación e a orde do marcador seleccionado polas actuais.
+* **Editar**: Modifica o comentario, a consulta, o grupo e a orde. Con **(Manter actual)**, o marcador non cambia esa opción ao cargalo; os marcadores antigos sen estes datos funcionan igual.
+* **Atallo**: Asigna unha combinación de teclas para cargar o marcador desde calquera xanela da aplicación.
 * **Eliminar**: Borra o marcador seleccionado.
 * **Subir / Baixar**: Reordena a posición dos marcadores na lista.
 
@@ -233,15 +279,17 @@ Garda un rexistro das buscas e dos cartafoles abertos recentemente.
 
 * **Táboa de historial**: Amosa o historial coas consultas executadas e a data de acceso.
 * **Dobre clic**: Volve executar a busca do historial seleccionada.
-* **Borrar todo**: Baleira o historial por completo.
-* **Eliminar seleccionado**: Elimina o rexistro seleccionado.
-* **Eliminar anteriores**: Elimina a entrada seleccionada e todos os rexistros máis antigos.
+* **Limpiar Todo**: Baleira o historial por completo.
+* **Eliminar Seleccionados**: Elimina a entrada seleccionada. Tamén está no menú contextual.
+* **Eliminar Antiguos**: Elimina a entrada seleccionada e todas as máis antigas.
 
 #### Rexións
 
 Amosa como miniaturas as rexións (rostros, mascotas, corpos, obxectos e lugares) gardadas nas imaxes do cartafol ou da busca actual, en lugar das miniaturas das imaxes. Só se usan as imaxes que pasan os filtros activos.
 
-* **Só nas imaxes amosadas**: Marcada por defecto, as rexións saen das imaxes do cartafol ou da busca actual, como se describe arriba. Se se desmarca, amósanse as rexións de todas as imaxes da biblioteca: as do seu ámbito activo (ver [Biblioteca](#77-biblioteca)), cos ficheiros e cartafoles ocultos só se o indican as opcións do Escáner. Os cartafoles percórrense de novo cada vez que se desmarca a opción, cambia o ámbito activo ou cambian esas opcións; a opción lémbrase entre sesións.
+![Bagheera Image Viewer - Lapela Rexións](BagheeraView%20-%20regions%20(gl).png)
+
+* **Só nas imaxes amosadas**: Marcada por defecto, as rexións saen das imaxes do cartafol ou da busca actual, como se describe arriba. Se se desmarca, amósanse as rexións de todas as imaxes da biblioteca: as do seu ámbito activo (ver [Biblioteca](#76-biblioteca)), cos ficheiros e cartafoles ocultos só se o indican as opcións do Escáner. Os cartafoles percórrense de novo cada vez que se desmarca a opción, cambia o ámbito activo ou cambian esas opcións; a opción lémbrase entre sesións.
 * **Árbore de rexións**: Amosa cada tipo de rexión co seu número de rexións. Debaixo aparecen as etiquetas ás que pertencen, seguindo a xerarquía de etiquetas, e unha entrada **Sen nome** coas rexións que non teñen nome ou cuxo nome non coincide con ningunha etiqueta da imaxe. A primeira vez as rexións lense en segundo plano e quedan na caché, así que as visitas seguintes son inmediatas; o progreso amósase baixo a árbore.
 * **Buscar rexións**: Filtra a árbore por etiqueta.
 * **Ao seleccionar unha entrada**, a grella amosa as miniaturas das súas rexións (512 píxeles como máximo, mantendo a proporción). Ao seleccionar un tipo de rexión ou unha etiqueta con etiquetas por debaixo, as rexións agrúpanse por etiqueta. As miniaturas seguen o control de tamaño e a orde da xanela principal; o despregable de agrupación da barra de estado non se lles aplica e queda desactivado.
@@ -254,170 +302,250 @@ Amosa como miniaturas as rexións (rostros, mascotas, corpos, obxectos e lugares
 
 ### 3.3. Lapela Deseños
 
-Os deseños pódense gardar, editar e restaurar en X11 ou KDE Wayland. En Wayland, KWin proporciona a xeometría real do marco de cada xanela ao gardar e os scripts de KWin aplícana ao restaurar. As coordenadas gardadas con outra configuración de pantallas ou de servidor gráfico poden requirir axustes manuais.
+Un deseño garda o tamaño e a posición da xanela principal e dos visores abertos, coa busca e as imaxes que amosaban. Pódense gardar, editar e restaurar en X11 ou KDE Wayland. En Wayland, KWin proporciona a xeometría real do marco de cada xanela ao gardar e os scripts de KWin aplícana ao restaurar. As coordenadas gardadas con outra configuración de pantallas ou de servidor gráfico poden requirir axustes manuais.
 
-* **Táboa de deseños**: Lista os deseños gardados co seu nome e data de edición.
-* **Cargar**: Aplica a disposición de xanelas seleccionada.
+![Bagheera Image Viewer - Lapela Deseños](BagheeraView%20-%20layouts%20(gl).png)
+
+* **Táboa de deseños**: Lista os deseños gardados co seu nome e data de modificación.
+* **Cargar**: Aplica o deseño seleccionado.
 * **Crear**: Garda a disposición de xanelas actual cun nome novo.
-* **Gardar**: Actualiza o deseño seleccionado coa disposición de xanelas actual.
-* **Renomear**: Cambia o nome do deseño seleccionado.
-* **Copiar**: Duplica o deseño seleccionado con outro nome.
-* **Eliminar**: Elimina o ficheiro do deseño.
+* **Gardar**: Actualiza o deseño seleccionado coa disposición de xanelas actual, despois de confirmar.
+* **Edit layout name**, **Copiar** e **Eliminar**: Cambian o nome do deseño, duplícano con outro nome ou bórrano.
+
+Sen abrir a lapela, `S` garda a disposición actual (pide un nome, novo ou existente) e `L` abre unha lista para cargar un deseño, que se pode ordenar por último uso, nome ou data de creación. Tamén se pode cargar escribindo `layout:/nome` na barra de busca ou na liña de comandos.
 
 ### 3.4. Lapela Mapas
 
 Amosa nun mapa interactivo a localización GPS das imaxes seleccionadas. Require QtWebEngine e conexión a Internet.
 
-![Bagheera Image Viewer - Lapela Mapas](BagheeraView%20-%20maps.png)
+![Bagheera Image Viewer - Lapela Mapas](BagheeraView%20-%20maps%20(gl).png)
 
-* **Resumo visual**: Na imaxe vese a lapela **Mapas** en funcionamento. Ao buscar "Kinkakuji" na barra do mapa, este céntrase nas coordenadas atopadas e amosa un marcador azul. As marcas vermellas indican a posición xeográfica das fotos seleccionadas na grella central.
+As marcas vermellas indican onde se tomaron as fotos seleccionadas na grella. Un clic nunha marca selecciona a súa foto. Enriba do mapa indícase cantas das fotos seleccionadas teñen datos GPS e debaixo, cales non os teñen.
 
-* **Campo de busca de mapas**: Acepta coordenadas decimais (`38.199083, 128.466750`), coordenadas sesaxesimais DMS (`38°11'56.7"N 128°28'00.3"E`), códigos Google Plus Code ou nomes de lugares (mediante a API de Nominatim). Preme `Intro` ou o botón da lupa para buscar.
+* **Campo de busca de mapas**: Acepta coordenadas decimais (`38.199083, 128.466750`), coordenadas sesaxesimais DMS (`38°11'56.7"N 128°28'00.3"E`), códigos Google Plus Code ou nomes de lugares (mediante a API de Nominatim). Preme `Intro` ou o botón do marcador para buscar.
 * **Marcador de resultado**: As buscas engaden un marcador temporal no mapa. Fai clic sobre el para eliminalo. Se a edición de localización non está activa, facer clic en calquera punto do mapa crea tamén un marcador temporal.
 * **Abrir en Google Maps**: Abre a localización na web de Google Maps. Se as imaxes seleccionadas teñen coordenadas distintas, amósase un diálogo para escoller cal abrir.
-* **Establecer / editar localización**: Permite asignar a localización marcada no mapa a todas as imaxes seleccionadas cun clic.
+* **Establecer / editar localización**: Activa a edición: fai clic no mapa para asignar ese punto a todas as imaxes seleccionadas, ou clic dereito para cancelar. Require a libraría `exiv2`.
 * **Copiar localización**: Copia a posición dunha imaxe ou dun marcador temporal a outras imaxes seleccionadas (podendo escoller se aplicar os cambios a todas ou só ás fotos sen coordenadas GPS).
-* **Eliminar localización GPS**: Elimina os datos de xeolocalización da foto seleccionada.
+* **Eliminar localización GPS**: Elimina os datos de xeolocalización da foto. Actúa sobre unha soa foto seleccionada.
 
 Se existe un marcador temporal, pódese usar como orixe para copiar coordenadas. Ao buscar unha localización, o mapa reencádrase a un radio aproximado de 1 km (unicamente se a vista actual era máis ampla, para non afastar o zoom se xa estabas máis preto).
 
 ## 4. Visor de imaxes
 
-O visor ábrese nunha xanela independente ao facer dobre clic sobre calquera miniatura ou ao abrir unha imaxe directamente.
+O visor ábrese nunha xanela independente ao facer dobre clic sobre calquera miniatura ou ao abrir unha imaxe directamente. Pódense ter varios visores abertos á vez; `Maiús+Q` péchaos todos.
+
+![Bagheera Image Viewer - Visor con rexións e tira de imaxes](BagheeraView%20-%20viewer%20(gl).png)
+
+Case todas as funcións están no seu menú contextual (clic dereito sobre a imaxe) e teñen un atallo de teclado, que se pode cambiar (ver [Atallos de teclado](#8-atallos-de-teclado)).
+
+![Bagheera Image Viewer - Menú contextual do visor](BagheeraView%20-%20viewer%20menu%20(gl).png)
+
+A barra de estado inferior amosa a posición na lista, as dimensións da imaxe, o zoom e as etiquetas. `F3` amósaa ou agóchaa.
 
 ### 4.1. Navegación
 
-* **Imaxe anterior / seguinte**: Usa as teclas de frecha, a roda do rato ou os botóns da pantalla para desprazarte pola lista de imaxes.
-* **Primeira / Última imaxe**: Salta directamente ao inicio ou ao final do catálogo actual.
+* **Imaxe seguinte / anterior**: `Espazo` e `Retroceso`, `Av Páx` e `Re Páx`, ou a roda do rato. A selección da grella segue a imaxe amosada.
+* **Primeira / Última imaxe**: `Inicio` e `Fin`.
+* **Desprazar a imaxe**: Cando non cabe na xanela, arrástraa co rato.
+* **Pausar Animación** (`Maiús+P`): Detén ou continúa as imaxes animadas.
+* **Amosar/Ocultar xanela principal** (`Ctrl+H`): Útil cando o visor se abriu directamente cunha imaxe.
 
 ### 4.2. Zoom
 
-* **Achegar / Afastar**: Usa os atallos `+` / `-`, a roda do rato xunto coa tecla `Ctrl`, ou as opcións do menú.
-* **Restablecer zoom**: Axusta a imaxe ao 100% do seu tamaño real ou encádraa na pantalla.
+* **Achegar / Afastar**: Usa os atallos `+` / `-`, a roda do rato xunto coa tecla `Ctrl`, ou as opcións do menú **Zoom**.
+* **Restablecer zoom** (`Z`): Amosa a imaxe ao 100 % do seu tamaño real.
+* **Axustar á Pantalla / Tamaño Real**: No menú **Zoom**, alterna entre encadrar a imaxe completa e o seu tamaño real.
+* **Dobre clic sobre unha rexión**: Amplía e centra esa rexión.
 
 ### 4.3. Pantalla completa
 
-Activa o modo de pantalla completa para ver as imaxes sen elementos de interface que distraian.
+`F11`, ou un dobre clic sobre a imaxe fóra dunha rexión, activa e desactiva a pantalla completa. O cursor e a barra de estado agóchanse despois duns segundos de inactividade. `Esc` sae da pantalla completa e, se non está activa, pecha o visor.
 
 ### 4.4. Presentación de diapositivas
 
-* **Iniciar / Deter presentación**: Avanza automaticamente polas imaxes segundo o intervalo configurado.
-* **Presentación en orde inversa**: Reproduce a secuencia de imaxes cara atrás.
-* **Establecer intervalo**: Axusta o tempo que permanece cada imaxe na pantalla.
+* **Iniciar Presentación** (`F6`): Avanza automaticamente polas imaxes segundo o intervalo configurado. O título da xanela amosa **[Presentación]**.
+* **Iniciar Presentación Inversa** (`Maiús+F6`): Percorre as imaxes cara atrás.
+* **Establecer Intervalo...**: Axusta o tempo de cada imaxe na pantalla, de 1 a 3600 segundos (3 por defecto).
+
+Durante a presentación só funcionan as teclas que a deteñen, a pantalla completa e `Esc`. Non está dispoñible ao comparar varias imaxes.
 
 ### 4.5. Tira de miniaturas (Filmstrip)
 
-Panel flotante con miniaturas situado no bordo inferior, superior ou lateral do visor que amosa as fotos contiguas.
+Franxa de miniaturas nun bordo do visor coas imaxes da lista. Fai clic nunha para amosala, ou arrástraa a outra aplicación. Ao abrir unha imaxe directamente, a tira complétase coas demais do seu cartafol.
 
-* **Amosar / Ocultar tira**: Activa ou desactiva a visibilidade da franxa.
-* **Posición**: Define a súa localización desde o menú de Axustes.
+* **Amosar Tira de Imaxes** (`F4`): Activa ou desactiva a franxa.
+* **Menú contextual**: Copia ao portapapeis a imaxe ou a súa ruta.
+* **Posición**: Escóllese nas Opcións (Abaixo, Esquerda, Arriba ou Dereita) e aplícase aos visores que se abran despois.
 
 ### 4.6. Detección de rexións
 
-Permite identificar e marcar áreas de interese dentro da fotografía.
+Unha rexión é un cadro con nome sobre unha cara, unha mascota, un corpo, un obxecto ou un lugar. O seu nome é unha etiqueta da imaxe, e as rexións gárdanse nos metadatos do ficheiro (require a libraría `exiv2`).
 
-* **Detectar rostros e mascotas**: Analiza a imaxe e detecta caras ou animais automaticamente.
-* **Escaneo por lotes de rexións**: Coa opción de imaxes amosadas activada, ao iniciarse toma unha copia desa lista; os cambios posteriores de vista non alteran o lote en curso. Omite as imaxes que xa conteñen unha rexión do tipo seleccionado (rostro ou mascota).
-* **Engadir rexión manualmente**: Permite delimitar e etiquetar áreas concretas (rostros, mascotas, corpos, obxectos ou puntos de interese).
-* **Amosar / Ocultar rexións**: Amosa ou oculta os rectángulos delimitadores das rexións detectadas.
-* **Renomear rexión**: Cambia a etiqueta asignada a unha rexión.
-* **Eliminar rexión**: Borra unha marca de rexión.
-* **Amosar todas as rexións de '...'**: Abre na xanela principal as miniaturas das rexións da etiqueta da rexión (ver [Rexións](#rexións)).
-* **Ampliar a rexión resaltada** (Maiús+Z): Cando o visor se abriu desde as miniaturas de rexións, amplía e centra a vista na rexión resaltada.
+**Amosar e detectar**
+
+* **Amosar Rostros e outras rexións** (`F8`; `F7` desde a xanela principal): Amosa ou agocha os cadros e os seus nomes. A cor depende do tipo de rexión.
+* **Detectar caras** (`F`), **Detectar mascotas** (`P`) e **Detectar corpos** (`B`): Analizan a imaxe e engaden as rexións atopadas. A detección de corpos só está dispoñible co seu atallo.
+* **Nome das rexións detectadas**: Co recoñecemento de persoas activado, unha cara coñecida recibe a súa etiqueta sen preguntar. Para as demais pídese un nome ou asígnase a etiqueta de persoa non recoñecida, segundo as Opcións. Ao nomear unha cara, Bagheera apréndea para as seguintes imaxes.
+
+**Engadir á man**
+
+* **Arrastrar co botón esquerdo**, coas rexións á vista: Debuxa unha rexión. O tipo é **Cara**, salvo que escollas antes **Engadir mascota**, **Engadir corpo**, **Engadir obxecto** ou **Engadir lugar** no menú **Xestión de rexións**; a barra de estado indica o tipo da próxima rexión.
+* **Arrastrar co botón central**, en calquera momento: Debuxa unha rexión e pregunta o tipo. Con `Ctrl` premido tamén se pregunta ao usar o botón esquerdo.
+* **`Maiús` ao debuxar**: Reutiliza o último nome, sen preguntar.
+
+**Modificar**
+
+* **Mover ou cambiar o tamaño**: Arrastra a rexión ou os seus bordos.
+* **Renomear rexión**: Cambia a etiqueta asignada a unha rexión. Tamén se abre cun clic no seu nome.
+* **Eliminar rexión**: Borra a rexión.
+* **Amosar todas as rexións de '...'**: Abre na xanela principal as miniaturas das rexións desa etiqueta (ver [Rexións](#rexións)).
 * **Eliminar datos de recoñecemento de persoas** (só rostros): Elimina o rexistro asociado á rexión. Se non está vinculado directamente, volve identificar o rostro e só o elimina se coincide co nome asignado.
+* **Ampliar a rexión resaltada** (`Maiús+Z`): Cando o visor se abriu desde as miniaturas de rexións, amplía e centra a vista na rexión resaltada.
+
+Para detectar rexións en moitas imaxes á vez, usa **Buscar persoas e mascotas** no menú principal (ver sección 6.3).
 
 ### 4.7. Edición e manipulación
 
-* **Xirar á esquerda / dereita**: Xira a orientación visual da imaxe 90° (sen modificar os píxeles do ficheiro no disco).
-* **Volteo horizontal / vertical**: Inverte a imaxe no seu eixe horizontal ou vertical.
-* **Modo recorte**: Permite seleccionar unha zona para recortar a imaxe. Mantén premida a tecla `Maiús` mentres arrastras co rato para conservar a relación de aspecto.
-* **Gardar recorte**: Garda a área seleccionada como unha imaxe nova independente.
-* **Buscar imaxes similares**: No menú contextual da selección, busca usando só a área seleccionada. O seu vector de busca calcúlase cada vez e non se garda.
+* **Xirar á esquerda / dereita** (`Ctrl+-` / `Ctrl++`) e **Voltear** en horizontal ou vertical: No menú **Manipular vista**. Só cambian a imaxe na pantalla, non o ficheiro. Para modificar o ficheiro, usa **Modificar imaxe** no menú das miniaturas (sección 5.1).
+* **Modo Recorte** (`C`): Permite seleccionar unha zona da imaxe arrastrando co rato. A selección pódese mover e axustar cos seus tiradores; mantén premida a tecla `Maiús` para conservar a relación de aspecto. A barra de estado amosa **[RECORTE]**.
+
+![Bagheera Image Viewer - Modo recorte](BagheeraView%20-%20crop%20(gl).png)
+
+Fai clic dereito sobre a selección para escoller:
+
+* **Gardar Selección...** (`Ctrl+S`): Garda a área seleccionada como unha imaxe nova independente.
+* **Buscar imaxes similares**: Busca usando só a área seleccionada (ver sección 5.3). O seu vector de busca calcúlase cada vez e non se garda.
+* **Pechar**: Sae do modo recorte.
 
 ### 4.8. Operacións con ficheiros
 
-* **Renomear**: Cambia o nome do ficheiro da imaxe actual.
-* **Mover á papeleira**: Envía o ficheiro á papeleira do sistema.
-* **Eliminar permanentemente**: Elimina o ficheiro do disco de forma definitiva.
-* **Copiar imaxe**: Copia a imaxe ao portapapeis do sistema.
-* **Copiar ruta**: Copia a ruta absoluta do ficheiro no portapapeis.
-* **Abrir con outra aplicación**: Desprega un menú para abrir a imaxe cun programa externo.
+* **Ver**: Abre a imaxe actual noutro visor.
+* **Abrir**: Amosa as aplicacións instaladas para este tipo de ficheiro.
+* **Abrir e buscar na localización**: Abre o cartafol da imaxe no xestor de ficheiros.
+* **Busca inversa de imaxes**: Como no menú das miniaturas (sección 5.1).
+* **Renomear** (`F2`): Cambia o nome do ficheiro da imaxe actual.
+* **Portapapeis**: Copia a imaxe, a ruta do ficheiro ou a do seu cartafol.
+* **Mover á papeleira** (`Supr`) e **eliminar permanentemente** (`Maiús+Supr`): Non están no menú, pero os atallos da xanela principal actúan sobre a imaxe seleccionada nela, que é a que amosa o visor.
 
 ### 4.9. Diálogo de propiedades
 
-Amosa unha xanela detallada coa información do ficheiro, os metadatos e as etiquetas EXIF, e permite ademais editar atributos estendidos (*xattr*).
+Ábrese con `Alt+Intro` e ten tres lapelas:
 
-Na lapela **Xeral**, se a data de modificación do ficheiro non coincide coa
-data de captura EXIF, podes axustar a data e a hora e premer **Assign exiv
-date** para aplicala ao ficheiro.
+![Bagheera Image Viewer - Propiedades dunha imaxe](BagheeraView%20-%20properties%20(gl).png)
+
+* **Xeral**: Nome, localización, tamaño, datas, dimensións, formato e outros datos do ficheiro. Se a data de modificación non coincide coa data de captura EXIF, podes axustar a data e a hora e premer **Assign exiv date** para aplicala ao ficheiro.
+* **Metadatos**: Atributos estendidos do ficheiro (*xattr*), como as etiquetas, a valoración e o comentario.
+* **EXIF**: Metadatos EXIF, XMP e IPTC incluídos na imaxe (require a libraría `exiv2`).
+
+En **Metadatos** e **EXIF**, un dobre clic edita un valor, e os botóns engaden unha propiedade, eliminan as seleccionadas, bórranas todas, gardan os cambios ou cancélanos.
+
+### 4.10. Comparar imaxes
+
+O visor pode amosar dúas ou catro imaxes á vez: a actual e as seguintes da lista. Para cambiar a dun panel, fai clic nel e pasa á seguinte ou á anterior.
+
+![Bagheera Image Viewer - Comparación de catro imaxes](BagheeraView%20-%20compare%20(gl).png)
+
+* **Vista única** (`Alt+1`), **Comparar 2 imaxes** (`Alt+2`) e **Comparar 4 imaxes** (`Alt+4`): Cambian o número de paneis. Os atallos e o menú actúan sobre o panel activo, o último no que fixeses clic.
+* **Vincular Paneis** (`Alt+L`): O zoom e o desprazamento aplícanse a todos os paneis á vez. A barra de estado amosa **[Vencellado]** ou **[Desvencellado]**.
+
+### 4.11. Etiquetas rápidas e valoración
+
+* **Etiquetas rápidas** (`T`): Abre un menú coas etiquetas usadas recentemente e as engadidas aos accesos rápidos. As que xa ten a imaxe aparecen marcadas. Un clic ou `Espazo` ponas ou quítaas e o menú segue aberto para escoller varias. **Engadir etiqueta** permite escribir outra.
+* **Valoración**: As teclas `1` a `9` e `0` asignan de 1 a 10 (medias estrelas) e `Ctrl+0` elimínaa. Tamén está no menú contextual.
 
 ## 5. Menús contextuais
 
 ### 5.1. Menú contextual de miniaturas (Clic dereito sobre unha miniatura)
 
-* **Ver**: Abre a imaxe no visor dedicado.
-* **Submenú Selección**:
-  * **Seleccionar todo**: Selecciona todas as miniaturas visibles.
-  * **Non seleccionar nada**: Limpa a selección actual.
-  * **Inverter selección**: Inverte os elementos seleccionados.
-* **Submenú Abrir**:
-  * **Abrir a pantalla completa**: Abre a imaxe no visor a pantalla completa.
-  * **Abrir con outra aplicación...**: Amosa as aplicacións compatibles co tipo de ficheiro.
+![Bagheera Image Viewer - Menú contextual de miniaturas](BagheeraView%20-%20context%20menu%20(gl).png)
+
+**Renomear**, **Mover a**, **Copiar a**, **Mover á Papeleira**, **Eliminar** e **Etiquetas rápidas** actúan sobre todas as imaxes seleccionadas; as demais accións, sobre a primeira delas.
+
+* **Ver**: Abre a imaxe no visor, que permite percorrer todas as da grella.
+* **Submenú Seleccionar**: **Seleccionar Todo** (`Ctrl+A`), **Non Seleccionar Nada** (`Ctrl+Maiús+A`) e **Inverter Selección** (`Ctrl+I`).
+* **Submenú Abrir**: Amosa as aplicacións instaladas para o tipo de ficheiro.
+* **Abrir con Visor a Pantalla Completa**: Abre a imaxe no visor a pantalla completa.
 * **Abrir e buscar na localización**: Escanea o cartafol que a contén e establéceo como a busca activa.
-* **Abrir localización con Dolphin**: Abre o cartafol da imaxe no xestor de ficheiros.
-* **Busca inversa de imaxes**: Envía a imaxe directamente a todos os motores dispoñibles ou a Bing, Google, TinEye ou Yandex, e abre os seus resultados no navegador, sen pasar por ningún aloxamento intermedio. Google Lens recibe a imaxe desde o propio navegador, mediante unha pequena páxina local. Está dispoñible nos menús contextuais de miniaturas e do visor.
-* **Renomear...**: Permite cambiar o nome do ficheiro.
-* **Mover a...**: Traslada a imaxe a outro cartafol.
-* **Copiar a...**: Duplica a imaxe noutra localización.
-* **Submenú Xirar**:
-  * **Esquerda**: Xira a imaxe 90° en sentido contrario ás agullas do reloxo.
-  * **Dereita**: Xira a imaxe 90° no sentido das agullas do reloxo.
-* **Mover á papeleira**: Envía o ficheiro á papeleira.
-* **Eliminar**: Borra o ficheiro de forma permanente.
-* **Submenú Portapapeis**:
-  * **Copiar imaxe ao portapapeis**: Copia o contido da imaxe.
-  * **Copiar ruta do ficheiro**: Copia a ruta do ficheiro.
-  * **Copiar ruta do cartafol**: Copia a ruta do cartafol que a contén.
-* **Rexenerar miniatura**: Forza a recreación da miniatura da imaxe.
-* **Propiedades**: Abre o panel de información e metadatos.
+* **Abrir localización con Dolphin**: Abre o cartafol no xestor de ficheiros coa imaxe seleccionada.
+* **Busca inversa de imaxes**: Envía a imaxe directamente a todos os motores dispoñibles ou a Bing, Google, TinEye ou Yandex, e abre os seus resultados no navegador, sen pasar por ningún aloxamento intermedio. Antes pide confirmación, porque os buscadores poden conservar a imaxe. Google Lens recibe a imaxe desde o propio navegador, mediante unha pequena páxina local. Está dispoñible nos menús contextuais de miniaturas e do visor.
+* **Etiquetas rápidas**: Pon ou quita as etiquetas usadas recentemente (ver sección 4.11).
+* **Buscar imaxes similares**: Ver sección 5.3.
+* **Renomear...** (`F2`): Cambia o nome do ficheiro. Con varias imaxes seleccionadas, pídeo para cada unha.
+* **Mover a...** e **Copiar a...**: Trasladan ou duplican as imaxes noutro cartafol.
+* **Submenú Modificar imaxe**: **Xirar** á esquerda ou á dereita e **Voltear** en horizontal ou vertical. Cambian o ficheiro no disco. Funciona con ficheiros JPEG (require `exiftool`), PNG, BMP e TIFF, non con RAW; se non é seguro modificar unha imaxe, avísase e non se toca.
+* **Mover á Papeleira** (`Supr`): Envía os ficheiros á papeleira.
+* **Eliminar** (`Maiús+Supr`): Borra os ficheiros de forma permanente, despois de confirmar.
+* **Submenú Portapapeis**: Copia a imaxe, a ruta do ficheiro ou a ruta do seu cartafol.
+* **Rexenerar Miniatura**: Forza a recreación da miniatura da imaxe.
+* **Propiedades**: Abre o diálogo de propiedades (ver sección 4.9).
+
+Ao renomear, mover ou copiar sobre un ficheiro que xa existe, pregúntase antes de sobrescribilo.
 
 ### 5.2. Menú contextual de grupo (Clic dereito sobre a cabeceira dun grupo)
 
-* **Contraer / Expandir grupo**: Amosa ou oculta as miniaturas que pertencen a ese grupo.
+* **Contraer/Expandir Grupo**: Amosa ou oculta as miniaturas que pertencen a ese grupo.
+* **Seleccionar Todo**, **Non Seleccionar Nada** e **Inverter Selección**: Actúan só sobre as imaxes do grupo, sen cambiar a selección dos demais.
+
+### 5.3. Buscar imaxes similares
+
+Busca as imaxes que máis se parecen á escollida segundo un modelo de IA. Ábrese desde o menú dunha miniatura ou, para buscar só cunha parte da imaxe, desde o menú do recorte do visor. Necesita as librarías `faiss` e `mediapipe`; a primeira vez descárgase o modelo.
+
+![Bagheera Image Viewer - Imaxes similares](BagheeraView%20-%20similar%20images%20(gl).png)
+
+* **Umbral de similitude**: Parecido mínimo dos resultados, do 40 ao 100 % (65 % por defecto). Preme **Buscar de novo** despois de cambialo.
+* **Buscar só nas imaxes mostradas**: Marcada por defecto, busca nas imaxes da grella. Se se desmarca, busca na biblioteca (o seu ámbito activo, ver [Biblioteca](#76-biblioteca)).
+* **Resultados**: A táboa amosa a porcentaxe de similitude de cada imaxe. Ao seleccionar unha, vese á dereita; os nomes longos acúrtanse e amósanse enteiros ao pasar o rato.
+* **Menú contextual**: Ver ou abrir a imaxe, abrir a súa localización, etiquetas rápidas, valoración, rexións, portapapeis, papeleira, eliminar e propiedades.
+* **Zoom**: `+`, `-` ou `Ctrl` + roda; `Z` restabléceo e `Ctrl+Z` alterna o axuste á pantalla.
+
+Os vectores calculados gárdanse, así que as buscas seguintes sobre as mesmas imaxes son moito máis rápidas.
 
 ## 6. Menú principal
 
-Accédese mediante a icona de menú (tres puntos ou barras horizontais) situada na barra de ferramentas superior.
+Accédese mediante o botón de menú (tres barras horizontais) situado ao final da barra de busca.
+
+![Bagheera Image Viewer - Menú principal](BagheeraView%20-%20main%20menu%20(gl).png)
+
+As primeiras opcións abren cada lapela do panel lateral (sección 3). As demais descríbense a continuación. **Configurar Atallos de Teclado...** explícase na [sección 8](#8-atallos-de-teclado).
 
 ### 6.1. Xestión da caché
 
-* **Borrar caché**: Elimina todas as miniaturas gardadas na memoria RAM e no disco duro. Esta acción non se pode desfacer.
+* **Limpar caché (N elementos, N MB, N MB en disco)**: Elimina todas as miniaturas gardadas na memoria RAM e no disco duro. Esta acción non se pode desfacer.
 * **Mantemento de caché**: Elimina as miniaturas orfas de ficheiros que se borraron ou se moveron fóra da aplicación, xunto cos datos antigos de metadatos e cartafoles. Faise en segundo plano, co progreso na barra de estado. Consérvanse as entradas de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada.
 
 ### 6.2. Detección de duplicados
 
 *(Require que a libraría `imagehash` estea instalada no sistema)*
 
-* **Detectar na busca actual**: Analiza unicamente as imaxes visibles na grella nese momento.
-* **Forzar análise completa da busca**: Recalcula todas as pegadas dixitais das imaxes visibles, ignorando os datos gardados na caché.
-* **Detectar en todo**: Busca duplicados nas imaxes da biblioteca (o seu ámbito activo, ver [Biblioteca](#77-biblioteca)).
-* **Forzar análise completa de todo**: Recalcula as pegadas de todas as imaxes da biblioteca.
-* **Revisar ignorados**: Abre unha xanela para xestionar as parellas de duplicados marcadas previamente como "ignoradas".
+* **Detectar na procura actual**: Analiza unicamente as imaxes visibles na grella nese momento.
+* **Detectar na procura actual ignorando a caché**: Recalcula todas as pegadas dixitais (*hashes*) das imaxes visibles, sen usar os datos gardados.
+* **Detectar en todos os ficheiros**: Busca duplicados nas imaxes da biblioteca (o seu ámbito activo, ver [Biblioteca](#76-biblioteca)).
+* **Detectar en todos os ficheiros ignorando a caché**: Recalcula as pegadas de todas as imaxes da biblioteca.
+* **Revisar ignorados**: Abre unha xanela para xestionar as parellas marcadas previamente como ignoradas. Nela, o botón *Omitir* pasa a ser **Eliminar de ignorados**.
+* **Borrar todas as parellas ignoradas**: Esquece todas as parellas ignoradas, despois de confirmar. Volveranse detectar na próxima análise.
 * **Mantemento de hashes**: Elimina rexistros antigos da base de datos de duplicados e reconstrúe a árbore de busca interna (*BK-Tree*). Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada.
-* **Borrar a base de datos de pegadas**: Elimina por completo os datos de análise de duplicados gardados. Esta acción non se pode desfacer.
+* **Limpar hashes (N elementos, N MB en disco)**: Elimina por completo os datos de análise de duplicados gardados. Esta acción non se pode desfacer.
 
-### 6.2.1. Xestor de duplicados
+#### 6.2.1. Xestor de duplicados
 
-Cando se abre a xanela de resolución de duplicados, a interface ofrece dous modos de comparación:
+![Bagheera Image Viewer - Xestor de duplicados, lado a lado](BagheeraView%20-%20duplicates%20(gl).png)
+
+A lista da esquerda amosa as parellas atopadas, con estas columnas: o tipo (**Duplicado** pola súa pegada, **Similar** por IA ou **Ambos**), as porcentaxes **% Hash** e **% IA**, o **Grupo** e os nomes dos ficheiros. O despregable que hai sobre ela limítaa a **Só duplicados**, **Só similares** ou **Confirmados por ambos**. Cada imaxe ten un menú contextual coas accións habituais.
+
+A interface ofrece dous modos de comparación:
 
 * **Lado a lado** (*Side by Side*): Amosa as dúas imaxes en paneis paralelos con zoom e desprazamento sincronizados se o botón **Vincular paneis** está activo (pódese alternar coa tecla `L`).
 * **Superposición** (*Overlay*): Amosa ambas as imaxes integradas na mesma vista mediante 4 submodos:
   * **Alternar** (*Toggle*): Amosa unha imaxe de cada vez; preme `Tab` ou fai dobre clic para alternar entre elas.
-  * **Dividir** (*Split*): Un separador vertical que se pode arrastrar permite descubrir unha imaxe a cada lado.
-  * **Diferenza** (*Difference*): Resalta en tempo real a diferenza de píxeles entre as dúas tomas.
+  * **Cortinilla** (*Split*): Un separador vertical que se pode arrastrar permite descubrir unha imaxe a cada lado.
+  * **Diferencia** (*Difference*): Resalta en tempo real a diferenza de píxeles entre as dúas tomas.
   * **Opacidade** (*Opacity*): Un control desprazable regula a transparencia da capa superior (0-100%).
 
+![Bagheera Image Viewer - Xestor de duplicados, superposición](BagheeraView%20-%20duplicates%20overlay%20(gl).png)
+
 Controis no modo superposición:
+
 * **Roda do rato / Arrastrar**: Despraza as dúas imaxes ao mesmo tempo.
 * **Maiús + Roda / Arrastrar**: Despraza só a imaxe superior.
 * **Ctrl + Roda / Arrastrar**: Despraza só a imaxe inferior.
@@ -426,20 +554,21 @@ Controis no modo superposición:
 * **Tecla S**: Intercambia a posición das dúas capas (superior/inferior).
 
 Barra de accións inferior:
-* **Enviar esquerda/dereita á papeleira** (`U` / `I`): Envía a imaxe do panel correspondente á papeleira.
-* **Sobrescribir** (`W`): Substitúe un ficheiro polo outro renomeándoo (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
-* **Conservar ambas** (`O`) e **Omitir** (`P`): Dan por resolta a parella de imaxes actual e avanzan á seguinte. *Conservar ambas* marca a parella como ignorada para que non volva aparecer en análises posteriores.
-  * **Ctrl + clic** en *Conservar ambas*: ignora dunha vez todas as parellas da lista.
-  * **Ignorados deducidos**: se se conservan dúas parellas que comparten unha imaxe (A-B e B-C), a terceira parella (A-C) tamén se ignora, sempre que non sexa máis parecida que as outras dúas nin un duplicado exacto. Contan tamén as parellas ignoradas en sesións anteriores e as deducións encadéanse. Un aviso baixo a lista indica cantas parellas se deduciron; *Desfacer* revérteas xunto coa parella que as provocou. Pódese desactivar nos Axustes (ver sección 7.6).
-* **Manter grupo** (`G`): ignora dunha vez todas as parellas do grupo da parella actual que estean visibles co filtro de tipo activo. Só está activo se o grupo ten máis dunha parella.
+
+* **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira.
+* **Sobrescribir** (`W`): A imaxe do panel activo toma o nome da outra e substitúea (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
+* **Manter Ambas (Ignorar)** (`O`) e **Omitir** (`P`): Dan por resolta a parella de imaxes actual e avanzan á seguinte. *Manter Ambas* marca a parella como ignorada para que non volva aparecer en análises posteriores.
+  * **Ctrl + clic** en *Manter Ambas*: ignora dunha vez todas as parellas da lista.
+  * **Ignorados deducidos**: se se conservan dúas parellas que comparten unha imaxe (A-B e B-C), a terceira parella (A-C) tamén se ignora, sempre que non sexa máis parecida que as outras dúas nin un duplicado exacto. Contan tamén as parellas ignoradas en sesións anteriores e as deducións encadéanse. Un aviso baixo a lista indica cantas parellas se deduciron; *Desfacer* revérteas xunto coa parella que as provocou. Pódese desactivar nas Opcións (ver sección 7.7).
+* **Manter Grupo** (`G`): ignora dunha vez todas as parellas do grupo da parella actual que estean visibles co filtro de tipo activo. Só está activo se o grupo ten máis dunha parella.
 * **Desfacer** (`Retroceso`), no menú despregable do botón *Omitir*: reverte a última acción feita mentres a xanela segue aberta, e pódese repetir para reverter as anteriores. A entrada do menú indica que acción vai reverter. As parellas volven á lista no seu sitio:
   * **Omitir**: a parella volve á lista.
-  * **Conservar ambas / Manter grupo** (incluídas as parellas deducidas e todo un bloque ignorado con Ctrl + clic): as parellas retíranse de ignorados e volven quedar pendentes.
+  * **Manter Ambas / Manter Grupo** (incluídas as parellas deducidas e todo un bloque ignorado con Ctrl + clic): as parellas retíranse de ignorados e volven quedar pendentes.
   * **Enviar á papeleira** (botóns ou menú contextual): a imaxe recupérase da papeleira ao seu cartafol orixinal e volven todas as parellas das que formaba parte. Unha imaxe borrada permanentemente non se pode recuperar.
   * **Sobrescribir**: a imaxe renomeada recupera o seu nome anterior (se se usou unha copia, a copia elimínase) e a imaxe substituída recupérase da papeleira.
-  * **Eliminar de ignorados** (modo *Revisar ignorados*): a parella volve quedar ignorada.
+  * **Eliminar de ignorados** (ao revisar as parellas ignoradas): a parella volve quedar ignorada.
 
-  **Maiús + clic** en *Conservar ambas* tamén desfai a última acción. A xanela segue aberta ao resolver a última parella, para que tamén esa acción se poida desfacer.
+  **Maiús + clic** en *Manter Ambas* tamén desfai a última acción. A xanela segue aberta ao resolver a última parella, para que tamén esa acción se poida desfacer.
 
 A columna **Grupo** reúne as imaxes parecidas entre si (A-B, B-C, A-C...) en grupos numerados, ordenados pola súa parella máis parecida, e mantén xuntas na lista as parellas de cada grupo. As parellas que non forman parte dun grupo maior amosan un guión. Os grupos limítanse a 20 imaxes (`duplicate_group_max_size` no ficheiro de configuración, 0 = sen límite), unindo primeiro as parellas máis parecidas, para que unha cadea de imaxes lixeiramente distintas non acabe nun único grupo enorme.
 
@@ -447,87 +576,96 @@ As etiquetas de resolución e tamaño amosan con distinta cor cal dos dous fiche
 
 ### 6.3. Rexións
 
-* **Buscar persoas e mascotas**: Abre o diálogo de detección por lotes, que detecta rexións de rostros e mascotas en varias imaxes á vez: as amosadas ou, se se desmarca **Buscar só nas imaxes mostradas**, as da biblioteca (o seu ámbito activo).
+![Bagheera Image Viewer - Detección de rexións por lotes](BagheeraView%20-%20batch%20regions%20(gl).png)
+
+* **Buscar persoas e mascotas**: Abre o diálogo de detección por lotes, que detecta rostros ou mascotas en varias imaxes á vez.
+  * **Rexión**: **Caras** ou **Mascotas**.
+  * **Buscar só nas imaxes mostradas**: Se se desmarca, búscanse na biblioteca (o seu ámbito activo). Debaixo indícase o número de imaxes. Coa opción marcada, o lote usa a lista do momento en que empeza; os cambios posteriores de vista non o alteran.
+  * **Etiqueta forzada**: Nome que reciben todas as rexións detectadas. É obrigatoria para as mascotas. Sen ela, as caras coñecidas noméanse soas e para as demais pídese o nome ou asígnase a etiqueta de persoa non recoñecida.
+  * Omítense as imaxes que xa teñen unha rexión dese tipo. Require a libraría `exiv2`.
 * **Mantemento do recoñecemento de persoas**: Revisa as caras de referencia do recoñecemento de persoas (as caras con nome que se usan para recoñecer a xente) e propón eliminar as que pertencen a imaxes que xa non existen, por exemplo porque se borraron ou se moveron con outro programa. As caras de imaxes en cartafoles non dispoñibles, como unha unidade desconectada, indícanse á parte e consérvanse salvo que escollas eliminalas tamén. A comprobación faise en segundo plano e non se elimina nada sen confirmación. Ao renomear, mover ou borrar imaxes desde Bagheera, as súas caras de referencia actualízanse soas.
 
 ### 6.4. Ámbito da biblioteca
 
-Escolle o ámbito activo da biblioteca (ver [Biblioteca](#77-biblioteca)): **Biblioteca completa** ou un dos ámbitos con nome. O cambio aplícase ao momento, sen reiniciar: a detección de duplicados, a detección de rexións, o navegador de rexións e a busca de imaxes similares usan o novo ámbito, e o editor de etiquetas amosa as súas etiquetas visibles. O traballo que xa estea en marcha conserva a biblioteca coa que empezou. **Editar ámbitos da biblioteca...** abre os Axustes na lapela Biblioteca.
+Escolle o ámbito activo da biblioteca (ver [Biblioteca](#76-biblioteca)): **Biblioteca completa** ou un dos ámbitos con nome. O cambio aplícase ao momento, sen reiniciar: a detección de duplicados, a detección de rexións, o navegador de rexións e a busca de imaxes similares usan o novo ámbito, e o editor de etiquetas amosa as súas etiquetas visibles. O traballo que xa estea en marcha conserva a biblioteca coa que empezou. **Editar ámbitos da biblioteca...** abre as Opcións na lapela Biblioteca.
 
-### 6.5. Axustes
+### 6.5. Opcións
 
-Abre o panel de configuración xeral (ver Sección 7).
+Abre o diálogo de configuración (ver Sección 7).
 
 ### 6.6. Idioma
 
-Permite cambiar o idioma da aplicación. Require reiniciar Bagheera para aplicar os cambios de forma completa.
+Cambia o idioma da aplicación: **Sistema**, English, Español ou Galego. Hai que reiniciar Bagheera para aplicar o cambio por completo.
 
 ### 6.7. Acerca de
 
 Amosa a versión da aplicación e a información do autor.
 
-## 7. Configuración e Axustes
+## 7. Opcións
 
-O cadro de diálogo de Axustes permite personalizar o funcionamento da aplicación:
+O diálogo **Opcións** permite personalizar o funcionamento da aplicación. As súas lapelas son:
 
-### 7.1. Escáner
+### 7.1. Miniaturas
 
-* **Nivel máximo de escaneo**: Profundidade máxima de subcartafoles que se exploran ao escanear de forma recursiva.
-* **Tamaño do lote de escaneo**: Cantidade de imaxes que se procesan en cada bloque durante a lectura de directorios.
-* **Escaneo completo ao iniciar**: Inicia automaticamente a lectura de todas as imaxes ao abrir a aplicación.
-* **Fíos de xeración**: Número máximo de núcleos de procesador dedicados simultaneamente a crear miniaturas.
-* **Motor de busca de ficheiros**: Permite escoller entre o motor interno de Bagheera (`BagheeraSearch`) ou o motor do sistema (`baloosearch`).
+![Bagheera Image Viewer - Opcións, lapela Miniaturas](BagheeraView%20-%20settings%20thumbnails%20(gl).png)
 
-### 7.2. Etiquetas
+* **Intervalo refresco miniaturas (ms)**: Pausa antes de redebuxar as miniaturas ao cambiar o seu tamaño.
+* **Cor de fondo de miniaturas**: Cor do fondo sobre o que se amosan.
+* **Cor do nome de ficheiro**, **das etiquetas** e **da valoración**: Cores dos textos baixo cada miniatura.
+* **Tamaño da fonte** do nome de ficheiro e das etiquetas.
+* **Liñas** para o nome de ficheiro, para o nome de cartafol e para as etiquetas.
+* **Cor de fondo** e **do texto do tooltip**: Aspecto das mensaxes flotantes das miniaturas.
+* **Amosar nome de ficheiro**, **valoración** e **etiquetas**: Elementos visibles baixo cada miniatura.
+* **Amosar liña de tempo dos grupos**: Amosa a barra lateral das vistas agrupadas (sección 2.2).
 
-Configura as etiquetas rápidas (as usadas recentemente). As etiquetas visibles
-da árbore de **TÓDALAS ETIQUETAS** configúranse para cada ámbito da biblioteca
-na lapela [Biblioteca](#77-biblioteca).
+### 7.2. Visor de imaxes
 
-### 7.3. Rexións
+* **Velocidade da roda do rato no visor**: Rapidez coa que a roda cambia de imaxe, de 1 a 10.
+* **Redimensionar xanela automaticamente**: Adapta a xanela do visor ao contido ao facer zoom ou cambiar de imaxe.
+* **Posición da Tira de Imaxes**: Abaixo, Esquerda, Arriba ou Dereita, para os visores que se abran despois.
 
-Configuración para a detección de rostros, mascotas, corpos ou obxectos:
+### 7.3. Etiquetas
 
-* **Etiquetas de [Tipo de Rexión]**: Etiquetas asignadas por defecto ao detectar unha rexión (por exemplo, `Person` para rostros).
-* **Motor de detección**: Libraría usada para procesar a imaxe. MediaPipe prefírese para rostros cando está dispoñible; as rexións detectadas automaticamente (rostros, mascotas e corpos) con menos de 126 píxeles de largo ou de alto descártanse para reducir os falsos positivos. Tamén podes cambiar o motor aquí.
-* **Cor do cadro**: Cor do marco co que se resaltan as rexións detectadas.
-* **Historial de nomes**: Número de nomes recentes gardados no autocompletado.
-* **Usar o último nome por defecto**: Enche o cadro de nome automaticamente coa última etiqueta usada.
-* **Volver a 'Cara' despois da selección**: Volve ao modo predeterminado de selección de rostros despois de engadir manualmente outro tipo de rexión (mascota, obxecto, etc.).
-* **Marxe das miniaturas de rexión**: Espazo engadido arredor de cada rexión nas miniaturas da lapela Rexións, como porcentaxe do tamaño da rexión (0 % por defecto). Ao cambialo vólvense crear as miniaturas das rexións.
-* **Descargar modelo**: Botón para descargar os modelos de IA que necesita MediaPipe.
+* **Máximo número de etiquetas recentes**: Cantas etiquetas lembra o menú **Etiquetas rápidas**.
+* **Lista de etiquetas rápidas**: Permite engadir (**Crear**) e quitar (**Eliminar**) etiquetas dese menú.
 
-### 7.4. Miniaturas
+As etiquetas visibles da árbore de **TÓDALAS ETIQUETAS** configúranse para cada ámbito na lapela [Biblioteca](#76-biblioteca).
 
-* **Intervalo de refresco (ms)**: Pausa de espera antes de redebuxar as miniaturas ao cambiar a escala.
-* **Cor de fondo da grella**: Cor do fondo sobre o que se amosan as miniaturas.
-* **Cor do texto**: Cores personalizadas para os nomes de ficheiro, as etiquetas e os indicadores de puntuación.
-* **Tamaño da fonte**: Tamaño da letra do texto baixo as miniaturas.
-* **Liñas de texto**: Axusta cantas liñas de texto se permiten para amosar o nome do ficheiro e as etiquetas.
-* **Estilo das axudas emerxentes**: Personalización do fondo e da cor do texto das mensaxes flotantes (*tooltips*).
-* **Elementos visibles**: Caixas para activar ou ocultar a valoración, o nome ou as etiquetas baixo cada miniatura.
+### 7.4. Rexións
 
-### 7.5. Visor de imaxes
+![Bagheera Image Viewer - Opcións, lapela Rexións](BagheeraView%20-%20settings%20regions%20(gl).png)
 
-* **Velocidade do zoom coa roda**: Sensibilidade do desprazamento co rato ao facer zoom.
-* **Redimensionar xanela automaticamente**: Redimensiona a xanela da aplicación de forma automática para adaptarse á escala da imaxe.
-* **Posición da tira de miniaturas**: Define a localización por defecto do panel flotante de miniaturas (Inferior, Esquerda, Superior ou Dereita).
+Hai unha sublapela por tipo de rexión (**Cara**, **Mascota**, **Corpo**, **Obxecto** e **Lugar**), con estas opcións cando corresponden:
 
-### 7.6. Duplicados
+* **Etiquetas de persoa, de mascota...**: Etiquetas raíz do tipo, separadas por comas. As etiquetas que colgan delas (por exemplo, `Person/Xan`) son os nomes das súas rexións. Só se admiten etiquetas de primeiro nivel, sen `/`, e cada unha pode pertencer a un único tipo.
+* **Motor de detección**: Libraría usada para procesar a imaxe. MediaPipe prefírese para rostros cando está dispoñible; as rexións detectadas automaticamente (rostros, mascotas e corpos) con menos de 126 píxeles de largo ou de alto descártanse para reducir os falsos positivos.
+* **Descargar Modelo**: Descarga os modelos de IA que necesita MediaPipe.
+* **Cor do cadro**: Cor do marco co que se resaltan as rexións.
+* **Máximo historial**: Número de nomes recentes que se ofrecen ao nomear unha rexión.
+* **Usar o último nome por defecto**: Enche o cadro de nome co último usado.
+* **Activar recoñecemento de persoas** (só **Cara**): Identifica as caras detectadas comparándoas coas que xa teñen nome.
+* **Acción persoa non recoñecida** e **Etiqueta de persoa non recoñecida** (só **Cara**): Que facer coas caras que non se identifican: **Preguntar** o nome ou **Asignar etiqueta de persoa non recoñecida**.
 
-* **Algoritmo de análise**: Permite escoller entre **Histograma + Hashing** ou **ResNet (Baseado en IA)**. *(ResNet require librarías adicionais de IA)*.
-* **Umbral de similitude por hash**: Axusta a tolerancia da análise de duplicados (do 50% ao 100%). Canto máis alta sexa a porcentaxe, máis idénticas deberán ser as imaxes.
-* **Similitude mediante IA**: Activa a comparación visual baseada en modelos de IA (MediaPipe/FAISS).
-* **Umbral de similitude IA**: Tolerancia do modelo de intelixencia artificial (do 70% ao 100%).
-* **Confirmar borrado**: Pide confirmación antes de enviar un ficheiro duplicado á papeleira.
-* **Deducir parellas ignoradas**: Se se conservan A-B e B-C, ignora tamén A-C salvo que sexa máis parecida ca elas ou un duplicado exacto (activado por defecto).
-* **Enviar á papeleira por defecto**: Define se a tecla `Supr` move as fotos á papeleira ou as elimina definitivamente do disco duro.
+A sublapela **Interface** contén:
 
-Os cartafoles que usa **Detectar en todo** son os da biblioteca (ver [Biblioteca](#77-biblioteca)).
+* **Volver a 'Cara' despois da selección**: Despois de engadir unha rexión doutro tipo, a seguinte volve ser unha cara.
+* **Marxe das miniaturas de rexión**: Espazo engadido arredor de cada rexión na lapela Rexións, do 0 ao 50 % do seu tamaño (0 % por defecto). Ao cambialo vólvense crear esas miniaturas.
 
-### 7.7. Biblioteca
+### 7.5. Escáner
 
-A biblioteca é o conxunto de cartafoles que usan a detección de duplicados (**Detectar en todo**), a detección de rexións por lotes, o navegador de rexións (con **Só nas imaxes amosadas** desmarcada) e a busca de imaxes similares. Un **ámbito da biblioteca** limítaa a unha parte das túas imaxes, por exemplo unha viaxe ou o arquivo familiar, e pode amosar outras etiquetas no editor de etiquetas. Todos os ámbitos comparten as cachés, así que cambiar de ámbito non volve calcular nada.
+![Bagheera Image Viewer - Opcións, lapela Escáner](BagheeraView%20-%20settings%20scanner%20(gl).png)
+
+* **Nivel Máximo de Escaneo**: Profundidade dos subcartafoles que se exploran, de 0 a 10. Con `0` só se amosa o cartafol actual (ver [Navegación por cartafoles](#22-grella-de-miniaturas)).
+* **Tamaño do Lote de Escaneo**: Imaxes que se cargan en cada bloque, de 16 a 128.
+* **Fios de xeración**: Número máximo de fíos que crean miniaturas á vez, de 1 a 32.
+* **Escanear directorios ocultos** e **Escanear ficheiros ocultos**: Inclúen os cartafoles e os ficheiros cuxo nome empeza por un punto.
+* **Motor de busca de ficheiros**: **Bagheera**, con toda a súa sintaxe, ou **Baloo**, que executa o comando `baloosearch`.
+
+### 7.6. Biblioteca
+
+![Bagheera Image Viewer - Opcións, lapela Biblioteca](BagheeraView%20-%20settings%20library%20(gl).png)
+
+A biblioteca é o conxunto de cartafoles que usan a detección de duplicados (**Detectar en todos os ficheiros**), a detección de rexións por lotes, o navegador de rexións (con **Só nas imaxes amosadas** desmarcada) e a busca de imaxes similares. Un **ámbito da biblioteca** limítaa a unha parte das túas imaxes, por exemplo unha viaxe ou o arquivo familiar, e pode amosar outras etiquetas no editor de etiquetas. Todos os ámbitos comparten as cachés, así que cambiar de ámbito non volve calcular nada.
 
 * **Ámbito da biblioteca**: Escolle o ámbito cuxos axustes se amosan: **Biblioteca completa** ou un ámbito con nome. O ámbito escollido pasa a ser o activo ao aceptar o diálogo. Os botóns do lado crean un ámbito novo (empeza cos cartafoles amosados), renomean o escollido e elimínano (os seus cartafoles non se tocan). O ámbito activo tamén se pode cambiar desde o menú principal (ver [Ámbito da biblioteca](#64-ámbito-da-biblioteca)) ou coa opción `--library`.
 
@@ -546,32 +684,123 @@ A sublapela **Etiquetas visibles** configura as expresións regulares (unha por 
 * **ETIQUETAS USADAS** amosa sempre todas as etiquetas asignadas ás imaxes seleccionadas, sen aplicar estes filtros.
 * Un ámbito con nome escolle como filtra as etiquetas en **Etiquetas visibles**: **Usar as da biblioteca completa** (por defecto; amósanse sen poder editalas), **Engadir estas ás da biblioteca completa** ou **Usar só estas**.
 
+### 7.7. Duplicados
+
+![Bagheera Image Viewer - Opcións, lapela Duplicados](BagheeraView%20-%20settings%20duplicates%20(gl).png)
+
+* **Método**: **Histograma + Hashing** ou **ResNet (Baseado en IA)**. *(ResNet require librarías adicionais de IA)*.
+* **Umbral de similitude de duplicados**: Tolerancia da comparación de pegadas, do 50 ao 100 %. Canto máis alta sexa a porcentaxe, máis idénticas deberán ser as imaxes. Ao cambialo bórranse os resultados gardados, despois de confirmar.
+* **Umbral de similitude de imaxes similares**: Valor inicial da busca de imaxes similares (sección 5.3), do 40 ao 100 %.
+* **Usar similitude por IA (FAISS/MediaPipe) para a detección de duplicados**: Engade a comparación visual baseada en modelos de IA.
+* **Umbral de similitude IA**: Tolerancia desa comparación, do 70 ao 100 %.
+* **Confirmar antes de borrar duplicados**: Pide confirmación antes de enviar un ficheiro duplicado á papeleira.
+* **Deducir parellas ignoradas**: Se se conservan A-B e B-C, ignora tamén A-C salvo que sexa máis parecida ca elas ou un duplicado exacto (activado por defecto).
+* **A tecla Supr envía á papeleira por defecto**: Se se desmarca, `Supr` elimina as imaxes definitivamente.
+
+Os cartafoles que usa **Detectar en todos os ficheiros** son os da biblioteca (ver [Biblioteca](#76-biblioteca)).
+
 ## 8. Atallos de teclado
 
-Podes consultar e editar os atallos de teclado da aplicación desde o menú principal (`Menú > Configurar atallos de teclado...`).
+Podes consultar e editar os atallos de teclado da aplicación desde o menú principal (**Configurar Atallos de Teclado...**).
 
-Os atallos están divididos en dúas categorías: **Globais** (afectan á xanela principal) e **Visor** (afectan ao visor de imaxes).
+![Bagheera Image Viewer - Atallos de teclado](BagheeraView%20-%20shortcuts%20(gl).png)
+
+Os atallos están organizados en categorías: os da xanela principal, os do visor, os do xestor de duplicados e os das imaxes similares. O buscador da parte superior filtra a lista. Os atallos dunha soa tecla non actúan mentres escribes nun campo nin cando o teclado está nunha árbore ou nunha lista.
 
 ### 8.1. Personalizar atallos
 
 1. Fai dobre clic sobre a acción que queiras modificar.
 2. Preme a nova combinación de teclas no teu teclado.
-3. Se a combinación entra en conflito con outra función, amósase un aviso que che permite reasignala ou cancelar.
+3. Se a combinación xa está asignada a outra acción, amósase un aviso e non se cambia nada. Escolle outra, ou cambia antes a da outra acción.
+
+Os atallos do xestor de duplicados e das imaxes similares só entran en conflito cos da súa mesma categoría. Os dos marcadores asígnanse na súa lapela (ver [Marcadores](#marcadores)); ao repetir un xa usado, pregúntase se queres substituílo.
+
+### 8.2. Atallos por defecto
+
+**Xanela principal**
+
+| Acción | Atallo |
+| --- | --- |
+| Saír da aplicación | `Ctrl+Q` |
+| Amosar/agochar a xanela principal | `Ctrl+H` |
+| Pechar todos os visores | `Maiús+Q` |
+| Cargar máis imaxes / todas as imaxes | `Ctrl+D`, `Ctrl+Maiús+D` |
+| Gardar / cargar disposición | `S`, `L` |
+| Abrir o cartafol no xestor de ficheiros | `Ctrl+F` |
+| Mover á papeleira / eliminar permanentemente | `Supr`, `Maiús+Supr` |
+| Renomear | `F2` |
+| Actualizar contido / recargar por completo | `F5`, `Ctrl+F5` |
+| Primeira / última imaxe | `Inicio`, `Fin` |
+| Páxina anterior / seguinte | `Re Páx`, `Av Páx` |
+| Aumentar / reducir as miniaturas | `+`, `-` |
+| Valorar de 1 a 10 / eliminar valoración | `1`...`9`, `0` / `Ctrl+0` |
+| Amosar caras | `F7` |
+| Lapelas Etiquetas, Información, Filtro, Marcadores | `Ctrl+Maiús+T`, `Ctrl+Maiús+I`, `Ctrl+Maiús+F`, `Ctrl+Maiús+B` |
+| Lapelas Historial, Rexións, Deseños, Mapas | `Ctrl+Maiús+H`, `Ctrl+Maiús+R`, `Ctrl+Maiús+L`, `Ctrl+Maiús+M` |
+| Seleccionar todo / nada / inverter | `Ctrl+A`, `Ctrl+Maiús+A`, `Ctrl+I` |
+
+**Visor**
+
+| Acción | Atallo |
+| --- | --- |
+| Pechar o visor / saír da pantalla completa | `Esc` |
+| Imaxe seguinte / anterior | `Espazo`, `Retroceso` |
+| Pantalla completa | `F11` |
+| Barra de estado / tira de miniaturas | `F3`, `F4` |
+| Presentación / presentación inversa | `F6`, `Maiús+F6` |
+| Amosar caras e outras rexións | `F8` |
+| Detectar caras / mascotas / corpos | `F`, `P`, `B` |
+| Etiquetas rápidas | `T` |
+| Valorar de 1 a 10 / eliminar valoración | `1`...`9`, `0` / `Ctrl+0` |
+| Xirar á dereita / esquerda | `Ctrl++`, `Ctrl+-` |
+| Achegar / afastar / 100 % | `+`, `-`, `Z` |
+| Ampliar a rexión resaltada | `Maiús+Z` |
+| Pausar/continuar animación | `Maiús+P` |
+| Modo recorte / gardar recorte | `C`, `Ctrl+S` |
+| Vista única / comparar 2 / comparar 4 | `Alt+1`, `Alt+2`, `Alt+4` |
+| Vincular paneis | `Alt+L` |
+| Renomear | `F2` |
+| Propiedades | `Alt+Intro` |
+| Amosar/agochar a xanela principal | `Ctrl+H` |
+| Copiar imaxe / copiar ruta | Sen asignar |
+
+**Xestor de duplicados**
+
+| Acción | Atallo |
+| --- | --- |
+| Papeleira esquerda / dereita | `U`, `I` |
+| Manter ambas / manter grupo | `O`, `G` |
+| Omitir | `P` |
+| Sobrescribir | `W` |
+| Desfacer a última acción | `Retroceso` |
+| Achegar / afastar / restablecer zoom | `+`, `-`, `Z` |
+| Alternar axuste / 1:1 | `Ctrl+Z` |
+| Intercambiar capas superpostas | `S` |
+| Vincular paneis | `L` |
+
+Na xanela de imaxes similares: `+`, `-`, `Z` e `Ctrl+Z`, co mesmo significado.
 
 ## 9. Uso desde a liña de comandos
 
 Bagheera Image Viewer pódese iniciar directamente desde a consola pasando parámetros de ruta ou de busca:
 
 ```bash
-bagheeraview [file:/ruta_ao_ficheiro | file:/directorio | search:/consulta]
-bagheeraview --x11 [file:/ruta_ao_ficheiro | file:/directorio | search:/consulta] # Forza o servidor X11 (necesario para gardar deseños)
-bagheeraview --resolution 1920x1080 [file:/ruta_ao_ficheiro | file:/directorio | search:/consulta] # Establece unha resolución de xanela fixa
+bagheeraview                              # Volve á última busca
+bagheeraview /ruta/a/unha/imaxe.jpg       # Abre a imaxe no visor
+bagheeraview /ruta/a/un/cartafol          # Amosa o cartafol
+bagheeraview "search:/tags=landscape"     # Fai unha busca
+bagheeraview layout:/NOME                 # Restaura un deseño gardado
+bagheeraview --x11 [...]                  # Usa X11 (XWayland) nunha sesión Wayland
+bagheeraview --resolution 1920x1080 [...] # Tamaño inicial da xanela, LARGOxALTO
 bagheeraview --library NOME [...]     # Empeza nun ámbito da biblioteca
 bagheeraview --config-dir RUTA [...]  # Usa outro cartafol de configuración
 bagheeraview --data-dir RUTA [...]    # Usa outro cartafol de datos
 ```
 
-* **`--library NOME`** (ou `--library=NOME`): Empeza nun ámbito da biblioteca (ver [Biblioteca](#77-biblioteca)). O nome ten que coincidir exactamente ou, se non hai ningún así, sen distinguir maiúsculas; un nome baleiro é a biblioteca completa. Só vale para esa execución: o ámbito activo gardado non cambia salvo que se escolla outro durante a sesión. Cun nome descoñecido remata amosando os ámbitos dispoñibles.
+As rutas tamén se poden escribir co prefixo `file:/`.
+
+* **`--x11`**: Non é necesario para gardar deseños en KDE Wayland, que tamén os admite.
+* **`--library NOME`** (ou `--library=NOME`): Empeza nun ámbito da biblioteca (ver [Biblioteca](#76-biblioteca)). O nome ten que coincidir exactamente ou, se non hai ningún así, sen distinguir maiúsculas; un nome baleiro é a biblioteca completa. Só vale para esa execución: o ámbito activo gardado non cambia salvo que se escolla outro durante a sesión. Cun nome descoñecido remata amosando os ámbitos dispoñibles.
 * **`--config-dir RUTA`** e **`--data-dir RUTA`**: Escollen o cartafol da configuración e o das cachés e os datos (miniaturas, pegadas, rexións, información de etiquetas...), para ter configuracións separadas, por exemplo unha cunha biblioteca máis pequena. As variables de contorno `BAGHEERA_CONFIG_DIR` e `BAGHEERA_DATA_DIR` fan o mesmo; as opcións establéceas, así que as ferramentas de alias de Bagheera Search usan os mesmos cartafoles. Os modelos de detección descargados quedan no cartafol de datos por defecto e compárteos todas as configuracións.
 
 Por defecto a configuración gárdase en `$XDG_CONFIG_HOME/iserantes/bagheeraview` (`~/.config/iserantes/bagheeraview`) e os datos en `$XDG_DATA_HOME/iserantes/bagheeraview` (`~/.local/share/iserantes/bagheeraview`). Se `XDG_DATA_HOME` apunta a outro sitio, séguese usando un cartafol `~/.local/share/iserantes/bagheeraview` existente ata que exista o de `XDG_DATA_HOME`.
@@ -599,6 +828,6 @@ Instalar PySide6 desde PyPI (`pip install PySide6`) non é unha solución: trae 
 seu propio Qt, que non se pode mesturar nun mesmo proceso co Qt do sistema que
 usa o wrapper de Baloo, e o motor de busca «Bagheera» falla cun erro como
 ``version `Qt_6.12.1_PRIVATE_API' not found``. Se mentres tanto precisas
-usalo, escolle o motor de busca de ficheiros «Baloo» en Axustes > Escáner.
+usalo, escolle o motor de busca de ficheiros «Baloo» en Opcións > Escáner.
 Executa `baloosearch` no seu propio proceso, pero non admite a sintaxe de
 consultas de Bagheera (cláusulas `HAVING`, alias de persoas).
