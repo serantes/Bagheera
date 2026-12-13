@@ -885,7 +885,7 @@ def test_stopping_similarity_search_abandons_blocked_path_checks(
 
         monkeypatch.setattr(faiss_worker.os.path, "exists", exists)
     else:
-        def check_paths(_paths, _stopped):
+        def check_paths(_paths, _stopped, _progress=None):
             wait_for_release()
             return SimpleNamespace(gone={outside})
 
@@ -1620,6 +1620,45 @@ def test_similarity_index_is_reused_until_its_records_change(
     faiss_worker.release_similar_index()
     search()
     assert loads.call_count == 5
+
+
+def test_similarity_search_reports_every_phase(qapp, tmp_path, monkeypatch):
+    paths = [str(tmp_path / f"{index:03}.jpg") for index in range(450)]
+    for path in paths:
+        open(path, "wb").close()
+    monkeypatch.setattr(faiss_worker, "DB_PATH", str(tmp_path / "vectors.db"))
+    monkeypatch.setattr(faiss_worker, "_PROGRESS_INTERVAL", 0)
+    vector = np.zeros(1024, dtype=np.float32)
+    vector[0] = 1
+    conn = faiss_worker._open_embeddings_db()
+    conn.executemany("INSERT INTO embeddings VALUES (?, 1, ?)",
+                     [(path, vector.tobytes()) for path in paths])
+    _mark_embeddings_current(conn, paths)
+    conn.commit()
+    conn.close()
+    faiss_worker.release_similar_index()
+    worker = faiss_worker.FAISSSimilarSearchWorker(
+        paths[0], 50, [str(tmp_path)], [])
+    updates, results, errors = [], [], []
+    worker.progress_update.connect(lambda *args: updates.append(args))
+    worker.results_found.connect(results.append)
+    worker.error.connect(errors.append)
+    try:
+        worker.run()
+    finally:
+        faiss_worker.release_similar_index()
+
+    assert not errors and len(results[0]) == 449
+    messages = [message for _done, _total, message in updates]
+    phases = [
+        "Listing images: 450 found", "Checking images 200/450",
+        "Checking images 400/450", "Reading the AI cache 400/450",
+        "Reading the AI cache 450/450", "Loading AI vectors 400/450",
+        "Loading AI vectors 450/450", "Searching similar images...",
+        "Verifying the results 400/450", "Verifying the results 450/450"]
+    positions = [messages.index(phase) for phase in phases]
+    assert positions == sorted(positions)
+    assert (200, 450, "Checking images 200/450") in updates
 
 
 def test_vector_changed_after_stamp_check_is_reported(qapp, tmp_path, monkeypatch):

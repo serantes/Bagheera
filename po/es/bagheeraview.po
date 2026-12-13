@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeraview\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-10 13:22+0100\n"
+"POT-Creation-Date: 2026-12-13 10:18+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -142,7 +142,7 @@ msgctxt "@title:column"
 msgid "Action"
 msgstr "Acción"
 
-#: src/bagheeraview/core/app.py:588 src/bagheeraview/core/widgets.py:2521
+#: src/bagheeraview/core/app.py:588 src/bagheeraview/core/widgets.py:2536
 msgctxt "@title:column"
 msgid "Shortcut"
 msgstr "Atajo"
@@ -163,13 +163,13 @@ msgid "Enter new shortcut for '%1'"
 msgstr "Nuevo atajo para '%1'"
 
 #: src/bagheeraview/core/app.py:771 src/bagheeraview/core/app.py:780
-#: src/bagheeraview/core/widgets.py:2832
+#: src/bagheeraview/core/widgets.py:2847
 msgctxt "@title:window"
 msgid "Shortcut Conflict"
 msgstr "Conflicto de Atajos"
 
 #: src/bagheeraview/core/app.py:774 src/bagheeraview/core/app.py:783
-#: src/bagheeraview/core/widgets.py:2835
+#: src/bagheeraview/core/widgets.py:2850
 msgctxt "@info"
 msgid "The shortcut '%1' is already assigned to '%2'."
 msgstr "El atajo '%1' ya está asignado a '%2'."
@@ -489,9 +489,9 @@ msgstr "Es necesario indicar un nombre para el diseño."
 #: src/bagheeraview/core/app.py:10033 src/bagheeraview/core/app.py:10054
 #: src/bagheeraview/core/batchregions.py:375
 #: src/bagheeraview/core/batchregions.py:410
-#: src/bagheeraview/core/duplicatedialog.py:2027
-#: src/bagheeraview/core/duplicatedialog.py:2336
-#: src/bagheeraview/core/duplicatedialog.py:2547
+#: src/bagheeraview/core/duplicatedialog.py:2057
+#: src/bagheeraview/core/duplicatedialog.py:2366
+#: src/bagheeraview/core/duplicatedialog.py:2577
 #: src/bagheeraview/core/imageviewer.py:393
 #: src/bagheeraview/core/imageviewer.py:3020
 #: src/bagheeraview/core/imageviewer.py:3075
@@ -508,11 +508,11 @@ msgstr "Es necesario indicar un nombre para el diseño."
 #: src/bagheeraview/core/regionbrowser.py:2240
 #: src/bagheeraview/core/similardialog.py:878
 #: src/bagheeraview/core/similardialog.py:1080
-#: src/bagheeraview/core/widgets.py:743 src/bagheeraview/core/widgets.py:790
-#: src/bagheeraview/core/widgets.py:1923 src/bagheeraview/core/widgets.py:1928
-#: src/bagheeraview/core/widgets.py:2155 src/bagheeraview/core/widgets.py:2183
-#: src/bagheeraview/core/widgets.py:2188 src/bagheeraview/core/widgets.py:3023
-#: src/bagheeraview/core/widgets.py:3504
+#: src/bagheeraview/core/widgets.py:742 src/bagheeraview/core/widgets.py:789
+#: src/bagheeraview/core/widgets.py:1935 src/bagheeraview/core/widgets.py:1940
+#: src/bagheeraview/core/widgets.py:2170 src/bagheeraview/core/widgets.py:2198
+#: src/bagheeraview/core/widgets.py:2203 src/bagheeraview/core/widgets.py:3038
+#: src/bagheeraview/core/widgets.py:3519
 msgctxt "@title:window"
 msgid "Error"
 msgstr "Error"
@@ -528,13 +528,13 @@ msgctxt "@info:status"
 msgid "Layout '%1' saved."
 msgstr "Diseño '%1' guardado."
 
-#: src/bagheeraview/core/app.py:3137 src/bagheeraview/core/widgets.py:2184
+#: src/bagheeraview/core/app.py:3137 src/bagheeraview/core/widgets.py:2199
 msgctxt "@info"
 msgid "Could not save layout: %1"
 msgstr "No se pudo guardar el diseño: %1"
 
 #: src/bagheeraview/core/app.py:3145 src/bagheeraview/core/app.py:3150
-#: src/bagheeraview/core/duplicatedialog.py:2174
+#: src/bagheeraview/core/duplicatedialog.py:2204
 msgctxt "@title:window"
 msgid "Info"
 msgstr "Información"
@@ -747,12 +747,12 @@ msgstr "Ámbito de la biblioteca: %1"
 #: src/bagheeraview/core/batchregions.py:330
 #: src/bagheeraview/core/batchregions.py:361
 #: src/bagheeraview/core/batchregions.py:365
-#: src/bagheeraview/core/duplicatedialog.py:1983
-#: src/bagheeraview/core/duplicatedialog.py:2184
-#: src/bagheeraview/core/duplicatedialog.py:2194
-#: src/bagheeraview/core/duplicatedialog.py:2207
-#: src/bagheeraview/core/duplicatedialog.py:2235
-#: src/bagheeraview/core/widgets.py:717
+#: src/bagheeraview/core/duplicatedialog.py:2013
+#: src/bagheeraview/core/duplicatedialog.py:2214
+#: src/bagheeraview/core/duplicatedialog.py:2224
+#: src/bagheeraview/core/duplicatedialog.py:2237
+#: src/bagheeraview/core/duplicatedialog.py:2265
+#: src/bagheeraview/core/widgets.py:716
 msgctxt "@title:window"
 msgid "Warning"
 msgstr "Advertencia"
@@ -984,14 +984,14 @@ msgid "Shutting down..."
 msgstr "Cerrando..."
 
 #: src/bagheeraview/core/app.py:4717
-#: src/bagheeraview/core/duplicatedialog.py:1801
+#: src/bagheeraview/core/duplicatedialog.py:1831
 #: src/bagheeraview/core/similardialog.py:586
 msgctxt "@info"
 msgid "Do you want to permanently delete this image?"
 msgstr "¿Deseas eliminar permanentemente esta imagen?"
 
 #: src/bagheeraview/core/app.py:4719
-#: src/bagheeraview/core/duplicatedialog.py:1803
+#: src/bagheeraview/core/duplicatedialog.py:1833
 #: src/bagheeraview/core/similardialog.py:587
 msgctxt "@info"
 msgid ""
@@ -1022,7 +1022,7 @@ msgid "System Error"
 msgstr "Error de Sistema"
 
 #: src/bagheeraview/core/app.py:4741 src/bagheeraview/core/app.py:4811
-#: src/bagheeraview/core/duplicatedialog.py:2548
+#: src/bagheeraview/core/duplicatedialog.py:2578
 msgctxt "@info"
 msgid ""
 "Error trying to delete file:\n"
@@ -1221,7 +1221,7 @@ msgid "Invert Selection"
 msgstr "Invertir Selección"
 
 #: src/bagheeraview/core/app.py:8739
-#: src/bagheeraview/core/duplicatedialog.py:1547
+#: src/bagheeraview/core/duplicatedialog.py:1577
 #: src/bagheeraview/core/imageviewer.py:3581
 #: src/bagheeraview/core/similardialog.py:372
 msgctxt "@action:inmenu"
@@ -1234,7 +1234,7 @@ msgid "Select"
 msgstr "Seleccionar"
 
 #: src/bagheeraview/core/app.py:8758 src/bagheeraview/core/app.py:8986
-#: src/bagheeraview/core/duplicatedialog.py:1554
+#: src/bagheeraview/core/duplicatedialog.py:1584
 #: src/bagheeraview/core/similardialog.py:378
 msgctxt "@title:menu"
 msgid "Open"
@@ -1252,7 +1252,7 @@ msgid "Open and search location"
 msgstr "Abrir y buscar en ubicación"
 
 #: src/bagheeraview/core/app.py:8779
-#: src/bagheeraview/core/duplicatedialog.py:1567
+#: src/bagheeraview/core/duplicatedialog.py:1597
 #: src/bagheeraview/core/similardialog.py:388
 msgctxt "@action:inmenu"
 msgid "Open location with Dolphin"
@@ -1288,58 +1288,58 @@ msgctxt "@title:menu"
 msgid "Modify Image"
 msgstr "Modificar imagen"
 
-#: src/bagheeraview/core/app.py:8828 src/bagheeraview/core/overlaycanvas.py:711
+#: src/bagheeraview/core/app.py:8828 src/bagheeraview/core/overlaycanvas.py:719
 msgctxt "@title:menu"
 msgid "Rotate"
 msgstr "Girar"
 
 #: src/bagheeraview/core/app.py:8831 src/bagheeraview/core/imageviewer.py:3692
-#: src/bagheeraview/core/overlaycanvas.py:713
+#: src/bagheeraview/core/overlaycanvas.py:721
 msgctxt "@action:inmenu"
 msgid "Left"
 msgstr "Izquierda"
 
 #: src/bagheeraview/core/app.py:8835 src/bagheeraview/core/imageviewer.py:3694
-#: src/bagheeraview/core/overlaycanvas.py:715
+#: src/bagheeraview/core/overlaycanvas.py:723
 msgctxt "@action:inmenu"
 msgid "Right"
 msgstr "Derecha"
 
-#: src/bagheeraview/core/app.py:8838 src/bagheeraview/core/overlaycanvas.py:721
+#: src/bagheeraview/core/app.py:8838 src/bagheeraview/core/overlaycanvas.py:729
 msgctxt "@title:menu"
 msgid "Flip"
 msgstr "Voltear"
 
 #: src/bagheeraview/core/app.py:8841 src/bagheeraview/core/imageviewer.py:3699
-#: src/bagheeraview/core/overlaycanvas.py:722
+#: src/bagheeraview/core/overlaycanvas.py:730
 msgctxt "@action:inmenu"
 msgid "Horizontal"
 msgstr "Horizontal"
 
 #: src/bagheeraview/core/app.py:8845 src/bagheeraview/core/imageviewer.py:3701
-#: src/bagheeraview/core/overlaycanvas.py:723
+#: src/bagheeraview/core/overlaycanvas.py:731
 msgctxt "@action:inmenu"
 msgid "Vertical"
 msgstr "Vertical"
 
 #: src/bagheeraview/core/app.py:8851
-#: src/bagheeraview/core/duplicatedialog.py:1601
+#: src/bagheeraview/core/duplicatedialog.py:1631
 #: src/bagheeraview/core/similardialog.py:497
 msgctxt "@action:inmenu"
 msgid "Move to Trash"
 msgstr "Mover a la Papelera"
 
 #: src/bagheeraview/core/app.py:8854
-#: src/bagheeraview/core/duplicatedialog.py:1607
+#: src/bagheeraview/core/duplicatedialog.py:1637
 #: src/bagheeraview/core/propertiesdialog.py:265
 #: src/bagheeraview/core/similardialog.py:503
-#: src/bagheeraview/core/widgets.py:2065 src/bagheeraview/core/widgets.py:2418
+#: src/bagheeraview/core/widgets.py:2080 src/bagheeraview/core/widgets.py:2433
 msgctxt "@action:inmenu"
 msgid "Delete"
 msgstr "Eliminar"
 
 #: src/bagheeraview/core/app.py:8860
-#: src/bagheeraview/core/duplicatedialog.py:1584
+#: src/bagheeraview/core/duplicatedialog.py:1614
 #: src/bagheeraview/core/imageviewer.py:791
 #: src/bagheeraview/core/similardialog.py:461
 msgctxt "@title:menu"
@@ -1347,7 +1347,7 @@ msgid "Clipboard"
 msgstr "Portapapeles"
 
 #: src/bagheeraview/core/app.py:8863
-#: src/bagheeraview/core/duplicatedialog.py:1587
+#: src/bagheeraview/core/duplicatedialog.py:1617
 #: src/bagheeraview/core/imageviewer.py:795
 #: src/bagheeraview/core/imageviewer.py:3723
 #: src/bagheeraview/core/similardialog.py:465
@@ -1356,7 +1356,7 @@ msgid "Copy Image to Clipboard"
 msgstr "Copiar Imagen al Portapapeles"
 
 #: src/bagheeraview/core/app.py:8869
-#: src/bagheeraview/core/duplicatedialog.py:1592
+#: src/bagheeraview/core/duplicatedialog.py:1622
 #: src/bagheeraview/core/imageviewer.py:802
 #: src/bagheeraview/core/imageviewer.py:3725
 #: src/bagheeraview/core/regionbrowser.py:2295
@@ -1378,7 +1378,7 @@ msgid "Regenerate Thumbnail"
 msgstr "Regenerar Miniatura"
 
 #: src/bagheeraview/core/app.py:8884
-#: src/bagheeraview/core/duplicatedialog.py:1616
+#: src/bagheeraview/core/duplicatedialog.py:1646
 #: src/bagheeraview/core/imageviewer.py:3769
 #: src/bagheeraview/core/similardialog.py:512
 msgctxt "@action:inmenu"
@@ -1401,8 +1401,8 @@ msgid "Open with Dolphin"
 msgstr "Abrir con Dolphin"
 
 #: src/bagheeraview/core/app.py:9009
-#: src/bagheeraview/core/duplicatedialog.py:1492
-#: src/bagheeraview/core/overlaycanvas.py:507
+#: src/bagheeraview/core/duplicatedialog.py:1522
+#: src/bagheeraview/core/overlaycanvas.py:515
 #: src/bagheeraview/core/similardialog.py:307
 msgctxt "@info"
 msgid "File not found"
@@ -1604,8 +1604,8 @@ msgid "Starting duplicate detection..."
 msgstr "Iniciando detección de duplicados..."
 
 #: src/bagheeraview/core/app.py:10028
-#: src/bagheeraview/core/duplicatecache.py:3781
-#: src/bagheeraview/core/duplicatecache.py:3971
+#: src/bagheeraview/core/duplicatecache.py:3887
+#: src/bagheeraview/core/duplicatecache.py:4066
 msgctxt "@label"
 msgid "Duplicate detection finished."
 msgstr "Detección de duplicados finalizada."
@@ -1724,496 +1724,499 @@ msgctxt "@title:window"
 msgid "Add Face"
 msgstr "Añadir Rostro"
 
-#: src/bagheeraview/core/constants.py:736
+#: src/bagheeraview/core/constants.py:735
 msgctxt "@action shortcut description"
 msgid "Quit Application"
 msgstr "Salir de la aplicación"
 
-#: src/bagheeraview/core/constants.py:737
+#: src/bagheeraview/core/constants.py:736
 msgctxt "@action shortcut description"
 msgid "Toggle Visibility"
 msgstr "Mostrar/ocultar"
 
-#: src/bagheeraview/core/constants.py:738
+#: src/bagheeraview/core/constants.py:737
 msgctxt "@action shortcut description"
 msgid "Close All Viewers"
 msgstr "Cerrar todos los visores"
 
-#: src/bagheeraview/core/constants.py:739
+#: src/bagheeraview/core/constants.py:738
 msgctxt "@action shortcut description"
 msgid "Load More Images"
 msgstr "Cargar más imágenes"
 
-#: src/bagheeraview/core/constants.py:740
+#: src/bagheeraview/core/constants.py:739
 msgctxt "@action shortcut description"
 msgid "Load All Images"
 msgstr "Cargar todas las imágenes"
 
-#: src/bagheeraview/core/constants.py:741
+#: src/bagheeraview/core/constants.py:740
 msgctxt "@action shortcut description"
 msgid "Save Layout"
 msgstr "Guardar disposición"
 
-#: src/bagheeraview/core/constants.py:742
+#: src/bagheeraview/core/constants.py:741
 msgctxt "@action shortcut description"
 msgid "Load Layout"
 msgstr "Cargar disposición"
 
-#: src/bagheeraview/core/constants.py:743
+#: src/bagheeraview/core/constants.py:742
 msgctxt "@action shortcut description"
 msgid "Open Folder"
 msgstr "Abrir carpeta"
 
-#: src/bagheeraview/core/constants.py:744
+#: src/bagheeraview/core/constants.py:743
 msgctxt "@action shortcut description"
 msgid "Move to Trash"
 msgstr "Mover a la papelera"
 
-#: src/bagheeraview/core/constants.py:745
+#: src/bagheeraview/core/constants.py:744
 msgctxt "@action shortcut description"
 msgid "Delete Permanently"
 msgstr "Eliminar permanentemente"
 
-#: src/bagheeraview/core/constants.py:746
-#: src/bagheeraview/core/constants.py:808
+#: src/bagheeraview/core/constants.py:745
+#: src/bagheeraview/core/constants.py:807
 msgctxt "@action shortcut description"
 msgid "Rename Image"
 msgstr "Renombrar imagen"
 
-#: src/bagheeraview/core/constants.py:747
+#: src/bagheeraview/core/constants.py:746
 msgctxt "@action shortcut description"
 msgid "Hard Refresh Content"
 msgstr "Recargar contenido por completo"
 
-#: src/bagheeraview/core/constants.py:748
+#: src/bagheeraview/core/constants.py:747
 msgctxt "@action shortcut description"
 msgid "Refresh Content"
 msgstr "Actualizar contenido"
 
-#: src/bagheeraview/core/constants.py:749
+#: src/bagheeraview/core/constants.py:748
 msgctxt "@action shortcut description"
 msgid "First Image"
 msgstr "Primera imagen"
 
-#: src/bagheeraview/core/constants.py:750
+#: src/bagheeraview/core/constants.py:749
 msgctxt "@action shortcut description"
 msgid "Last Image"
 msgstr "Última imagen"
 
-#: src/bagheeraview/core/constants.py:751
+#: src/bagheeraview/core/constants.py:750
 msgctxt "@action shortcut description"
 msgid "Previous Page"
 msgstr "Página anterior"
 
-#: src/bagheeraview/core/constants.py:752
+#: src/bagheeraview/core/constants.py:751
 msgctxt "@action shortcut description"
 msgid "Next Page"
 msgstr "Página siguiente"
+
+#: src/bagheeraview/core/constants.py:752
+#: src/bagheeraview/core/constants.py:825
+#: src/bagheeraview/core/constants.py:912
+#: src/bagheeraview/core/constants.py:919
+msgctxt "@action shortcut description"
+msgid "Zoom In"
+msgstr "Acercar"
 
 #: src/bagheeraview/core/constants.py:753
 #: src/bagheeraview/core/constants.py:826
 #: src/bagheeraview/core/constants.py:913
 #: src/bagheeraview/core/constants.py:920
 msgctxt "@action shortcut description"
-msgid "Zoom In"
-msgstr "Acercar"
-
-#: src/bagheeraview/core/constants.py:754
-#: src/bagheeraview/core/constants.py:827
-#: src/bagheeraview/core/constants.py:914
-#: src/bagheeraview/core/constants.py:921
-msgctxt "@action shortcut description"
 msgid "Zoom Out"
 msgstr "Alejar"
 
-#: src/bagheeraview/core/constants.py:755
-#: src/bagheeraview/core/constants.py:813
+#: src/bagheeraview/core/constants.py:754
+#: src/bagheeraview/core/constants.py:812
 msgctxt "@action shortcut description"
 msgid "Show Faces"
 msgstr "Mostrar caras"
 
-#: src/bagheeraview/core/constants.py:756
+#: src/bagheeraview/core/constants.py:755
 msgctxt "@action shortcut description"
 msgid "Show Tags Tab"
 msgstr "Mostrar pestaña de etiquetas"
 
-#: src/bagheeraview/core/constants.py:757
+#: src/bagheeraview/core/constants.py:756
 msgctxt "@action shortcut description"
 msgid "Show Information Tab"
 msgstr "Mostrar pestaña de información"
 
-#: src/bagheeraview/core/constants.py:758
+#: src/bagheeraview/core/constants.py:757
 msgctxt "@action shortcut description"
 msgid "Show Filter Tab"
 msgstr "Mostrar pestaña de filtros"
 
-#: src/bagheeraview/core/constants.py:759
+#: src/bagheeraview/core/constants.py:758
 msgctxt "@action shortcut description"
 msgid "Show Bookmarks Tab"
 msgstr "Mostrar pestaña de marcadores"
 
-#: src/bagheeraview/core/constants.py:760
+#: src/bagheeraview/core/constants.py:759
 msgctxt "@action shortcut description"
 msgid "Show History Tab"
 msgstr "Mostrar pestaña de historial"
 
-#: src/bagheeraview/core/constants.py:761
+#: src/bagheeraview/core/constants.py:760
 msgctxt "@action shortcut description"
 msgid "Show Layouts Tab"
 msgstr "Mostrar pestaña de disposiciones"
 
-#: src/bagheeraview/core/constants.py:762
+#: src/bagheeraview/core/constants.py:761
 msgctxt "@action shortcut description"
 msgid "Show Maps Tab"
 msgstr "Mostrar pestaña de mapas"
 
-#: src/bagheeraview/core/constants.py:763
+#: src/bagheeraview/core/constants.py:762
 msgctxt "@action shortcut description"
 msgid "Show Regions Tab"
 msgstr "Mostrar pestaña de regiones"
 
-#: src/bagheeraview/core/constants.py:764
+#: src/bagheeraview/core/constants.py:763
 msgctxt "@action shortcut description"
 msgid "Select All"
 msgstr "Seleccionar todo"
 
-#: src/bagheeraview/core/constants.py:765
+#: src/bagheeraview/core/constants.py:764
 msgctxt "@action shortcut description"
 msgid "Select None"
 msgstr "No seleccionar nada"
 
-#: src/bagheeraview/core/constants.py:766
+#: src/bagheeraview/core/constants.py:765
 msgctxt "@action shortcut description"
 msgid "Invert Selection"
 msgstr "Invertir selección"
 
-#: src/bagheeraview/core/constants.py:805
+#: src/bagheeraview/core/constants.py:804
 msgctxt "@action shortcut description"
 msgid "Close Viewer / Exit Fullscreen"
 msgstr "Cerrar visor / salir de pantalla completa"
 
-#: src/bagheeraview/core/constants.py:806
+#: src/bagheeraview/core/constants.py:805
 msgctxt "@action shortcut description"
 msgid "Next Image"
 msgstr "Imagen siguiente"
 
-#: src/bagheeraview/core/constants.py:807
+#: src/bagheeraview/core/constants.py:806
 msgctxt "@action shortcut description"
 msgid "Previous Image"
 msgstr "Imagen anterior"
 
-#: src/bagheeraview/core/constants.py:809
+#: src/bagheeraview/core/constants.py:808
 msgctxt "@action shortcut description"
 msgid "Toggle Status Bar"
 msgstr "Mostrar/ocultar barra de estado"
 
-#: src/bagheeraview/core/constants.py:810
+#: src/bagheeraview/core/constants.py:809
 msgctxt "@action shortcut description"
 msgid "Toggle Filmstrip"
 msgstr "Mostrar/ocultar tira de miniaturas"
 
-#: src/bagheeraview/core/constants.py:811
+#: src/bagheeraview/core/constants.py:810
 msgctxt "@action shortcut description"
 msgid "Toggle Slideshow"
 msgstr "Iniciar/detener presentación"
 
-#: src/bagheeraview/core/constants.py:812
+#: src/bagheeraview/core/constants.py:811
 msgctxt "@action shortcut description"
 msgid "Toggle Reverse Slideshow"
 msgstr "Iniciar/detener presentación inversa"
 
-#: src/bagheeraview/core/constants.py:814
+#: src/bagheeraview/core/constants.py:813
 msgctxt "@action shortcut description"
 msgid "Toggle Fullscreen"
 msgstr "Pantalla completa sí/no"
 
-#: src/bagheeraview/core/constants.py:815
+#: src/bagheeraview/core/constants.py:814
 msgctxt "@action shortcut description"
 msgid "Detect Faces"
 msgstr "Detectar caras"
 
-#: src/bagheeraview/core/constants.py:816
+#: src/bagheeraview/core/constants.py:815
 msgctxt "@action shortcut description"
 msgid "Detect Pets"
 msgstr "Detectar mascotas"
 
-#: src/bagheeraview/core/constants.py:817
+#: src/bagheeraview/core/constants.py:816
 msgctxt "@action shortcut description"
 msgid "Quick Tags"
 msgstr "Etiquetas rápidas"
 
-#: src/bagheeraview/core/constants.py:819
+#: src/bagheeraview/core/constants.py:818
 msgctxt "@action shortcut description"
 msgid "Set rating to %1"
 msgstr "Establecer valoración a %1"
 
-#: src/bagheeraview/core/constants.py:822
+#: src/bagheeraview/core/constants.py:821
 msgctxt "@action shortcut description"
 msgid "Delete rating"
 msgstr "Eliminar valoración"
 
-#: src/bagheeraview/core/constants.py:823
+#: src/bagheeraview/core/constants.py:822
 msgctxt "@action shortcut description"
 msgid "Detect Bodies"
 msgstr "Detectar cuerpos"
 
-#: src/bagheeraview/core/constants.py:824
+#: src/bagheeraview/core/constants.py:823
 msgctxt "@action shortcut description"
 msgid "Rotate Right"
 msgstr "Girar a la derecha"
 
-#: src/bagheeraview/core/constants.py:825
+#: src/bagheeraview/core/constants.py:824
 msgctxt "@action shortcut description"
 msgid "Rotate Left"
 msgstr "Girar a la izquierda"
 
-#: src/bagheeraview/core/constants.py:828
+#: src/bagheeraview/core/constants.py:827
 msgctxt "@action shortcut description"
 msgid "Reset Zoom (100%)"
 msgstr "Restablecer zoom (100%)"
 
-#: src/bagheeraview/core/constants.py:829
+#: src/bagheeraview/core/constants.py:828
 msgctxt "@action shortcut description"
 msgid "Zoom to Highlighted Region"
 msgstr "Ampliar la región resaltada"
 
-#: src/bagheeraview/core/constants.py:830
+#: src/bagheeraview/core/constants.py:829
 msgctxt "@action shortcut description"
 msgid "Pause/Resume Animation"
 msgstr "Pausar/reanudar animación"
 
-#: src/bagheeraview/core/constants.py:831
+#: src/bagheeraview/core/constants.py:830
 msgctxt "@action shortcut description"
 msgid "Properties"
 msgstr "Propiedades"
 
-#: src/bagheeraview/core/constants.py:832
+#: src/bagheeraview/core/constants.py:831
 msgctxt "@action shortcut description"
 msgid "Show/Hide Main Window"
 msgstr "Mostrar/ocultar ventana principal"
 
-#: src/bagheeraview/core/constants.py:833
+#: src/bagheeraview/core/constants.py:832
 msgctxt "@action shortcut description"
 msgid "Toggle Crop Mode"
 msgstr "Activar/desactivar modo recorte"
 
-#: src/bagheeraview/core/constants.py:834
+#: src/bagheeraview/core/constants.py:833
 msgctxt "@action shortcut description"
 msgid "Save Cropped Image"
 msgstr "Guardar imagen recortada"
 
-#: src/bagheeraview/core/constants.py:835
+#: src/bagheeraview/core/constants.py:834
 msgctxt "@action shortcut description"
 msgid "Copy Image to Clipboard"
 msgstr "Copiar imagen al portapapeles"
 
-#: src/bagheeraview/core/constants.py:836
+#: src/bagheeraview/core/constants.py:835
 msgctxt "@action shortcut description"
 msgid "Copy File Path"
 msgstr "Copiar ruta del archivo"
 
-#: src/bagheeraview/core/constants.py:837
+#: src/bagheeraview/core/constants.py:836
 msgctxt "@action shortcut description"
 msgid "Single View"
 msgstr "Vista única"
 
-#: src/bagheeraview/core/constants.py:838
+#: src/bagheeraview/core/constants.py:837
 msgctxt "@action shortcut description"
 msgid "Compare 2 Images"
 msgstr "Comparar 2 imágenes"
 
-#: src/bagheeraview/core/constants.py:839
+#: src/bagheeraview/core/constants.py:838
 msgctxt "@action shortcut description"
 msgid "Compare 4 Images"
 msgstr "Comparar 4 imágenes"
 
-#: src/bagheeraview/core/constants.py:840
-#: src/bagheeraview/core/constants.py:918
+#: src/bagheeraview/core/constants.py:839
+#: src/bagheeraview/core/constants.py:917
 msgctxt "@action shortcut description"
 msgid "Link Panes"
 msgstr "Vincular paneles"
 
-#: src/bagheeraview/core/constants.py:907
+#: src/bagheeraview/core/constants.py:906
 msgctxt "@action shortcut description"
 msgid "Delete Left Image"
 msgstr "Eliminar imagen izquierda"
 
-#: src/bagheeraview/core/constants.py:908
+#: src/bagheeraview/core/constants.py:907
 msgctxt "@action shortcut description"
 msgid "Delete Right Image"
 msgstr "Eliminar imagen derecha"
 
-#: src/bagheeraview/core/constants.py:909
+#: src/bagheeraview/core/constants.py:908
 msgctxt "@action shortcut description"
 msgid "Keep Both"
 msgstr "Conservar ambas"
 
-#: src/bagheeraview/core/constants.py:910
+#: src/bagheeraview/core/constants.py:909
 msgctxt "@action shortcut description"
 msgid "Keep Whole Group"
 msgstr "Conservar todo el grupo"
 
-#: src/bagheeraview/core/constants.py:911
+#: src/bagheeraview/core/constants.py:910
 msgctxt "@action shortcut description"
 msgid "Skip"
 msgstr "Omitir"
 
-#: src/bagheeraview/core/constants.py:912
+#: src/bagheeraview/core/constants.py:911
 msgctxt "@action shortcut description"
 msgid "Undo Last Action"
 msgstr "Deshacer la última acción"
 
-#: src/bagheeraview/core/constants.py:915
-#: src/bagheeraview/core/constants.py:922
+#: src/bagheeraview/core/constants.py:914
+#: src/bagheeraview/core/constants.py:921
 msgctxt "@action shortcut description"
 msgid "Reset Zoom"
 msgstr "Restablecer zoom"
 
-#: src/bagheeraview/core/constants.py:916
+#: src/bagheeraview/core/constants.py:915
 msgctxt "@action shortcut description"
 msgid "Toggle Fit / 1:1"
 msgstr "Alternar ajuste / 1:1"
 
-#: src/bagheeraview/core/constants.py:917
+#: src/bagheeraview/core/constants.py:916
 msgctxt "@action shortcut description"
 msgid "Swap Overlay Layers"
 msgstr "Intercambiar capas superpuestas"
 
-#: src/bagheeraview/core/constants.py:919
+#: src/bagheeraview/core/constants.py:918
 msgctxt "@action shortcut description"
 msgid "Overwrite Selected Over Other"
 msgstr "Sobrescribir la otra con la seleccionada"
 
-#: src/bagheeraview/core/constants.py:923
+#: src/bagheeraview/core/constants.py:922
 msgctxt "@action shortcut description"
 msgid "Toggle Fit to Screen"
 msgstr "Alternar ajuste a pantalla"
 
-#: src/bagheeraview/core/constants.py:927
+#: src/bagheeraview/core/constants.py:926
 msgctxt "@title:group shortcut category"
 msgid "Global"
 msgstr "Global"
 
-#: src/bagheeraview/core/constants.py:928
+#: src/bagheeraview/core/constants.py:927
 msgctxt "@title:group shortcut category"
 msgid "File"
 msgstr "Archivo"
 
-#: src/bagheeraview/core/constants.py:929
+#: src/bagheeraview/core/constants.py:928
 msgctxt "@title:group shortcut category"
 msgid "Actions"
 msgstr "Acciones"
 
-#: src/bagheeraview/core/constants.py:930
+#: src/bagheeraview/core/constants.py:929
 msgctxt "@title:group shortcut category"
 msgid "Navigation"
 msgstr "Navegación"
 
-#: src/bagheeraview/core/constants.py:931
+#: src/bagheeraview/core/constants.py:930
 msgctxt "@title:group shortcut category"
 msgid "View"
 msgstr "Ver"
 
-#: src/bagheeraview/core/constants.py:932
+#: src/bagheeraview/core/constants.py:931
 msgctxt "@title:group shortcut category"
 msgid "Tabs"
 msgstr "Pestañas"
 
-#: src/bagheeraview/core/constants.py:933
+#: src/bagheeraview/core/constants.py:932
 msgctxt "@title:group shortcut category"
 msgid "Selection"
 msgstr "Selección"
 
-#: src/bagheeraview/core/constants.py:934
+#: src/bagheeraview/core/constants.py:933
 msgctxt "@title:group shortcut category"
 msgid "Window"
 msgstr "Ventana"
 
-#: src/bagheeraview/core/constants.py:935
+#: src/bagheeraview/core/constants.py:934
 msgctxt "@title:group shortcut category"
 msgid "Transform"
 msgstr "Transformar"
 
-#: src/bagheeraview/core/constants.py:936
+#: src/bagheeraview/core/constants.py:935
 msgctxt "@title:group shortcut category"
 msgid "Playback"
 msgstr "Reproducción"
 
-#: src/bagheeraview/core/constants.py:937
+#: src/bagheeraview/core/constants.py:936
 msgctxt "@title:group shortcut category"
 msgid "Edit"
 msgstr "Editar"
 
-#: src/bagheeraview/core/constants.py:938
+#: src/bagheeraview/core/constants.py:937
 msgctxt "@title:group shortcut category"
 msgid "Duplicates"
 msgstr "Duplicados"
 
-#: src/bagheeraview/core/constants.py:939
+#: src/bagheeraview/core/constants.py:938
 msgctxt "@title:group shortcut category"
 msgid "Similar"
 msgstr "Similares"
 
-#: src/bagheeraview/core/constants.py:940
+#: src/bagheeraview/core/constants.py:939
 msgctxt "@title:group shortcut category"
 msgid "Viewer"
 msgstr "Visor"
 
-#: src/bagheeraview/core/constants.py:969
+#: src/bagheeraview/core/constants.py:968
 msgctxt "@item:inmenu Follow the system language"
 msgid "System"
 msgstr "Sistema"
 
-#: src/bagheeraview/core/duplicatecache.py:1931
-#: src/bagheeraview/core/duplicatecache.py:2568
+#: src/bagheeraview/core/duplicatecache.py:2011
+#: src/bagheeraview/core/duplicatecache.py:2648
 msgctxt "@info"
 msgid "Ignored pairs changed while being checked; retry."
 msgstr ""
 "Los pares ignorados cambiaron durante la comprobación; inténtalo de nuevo."
 
-#: src/bagheeraview/core/duplicatecache.py:2354
+#: src/bagheeraview/core/duplicatecache.py:2434
 msgctxt "@info"
 msgid "Duplicate pairs changed while being checked; retry."
 msgstr ""
 "Los pares duplicados cambiaron durante la comprobación; inténtalo de nuevo."
 
-#: src/bagheeraview/core/duplicatecache.py:3164
-#: src/bagheeraview/core/duplicatecache.py:3176
+#: src/bagheeraview/core/duplicatecache.py:3243
+#: src/bagheeraview/core/duplicatecache.py:3255
+#: src/bagheeraview/core/faiss_worker.py:524
 msgctxt "@info:status"
 msgid "Generating AI vectors %1/%2"
 msgstr "Generando vectores IA %1/%2"
 
-#: src/bagheeraview/core/duplicatecache.py:3172
-#: src/bagheeraview/core/duplicatecache.py:3193
+#: src/bagheeraview/core/duplicatecache.py:3251
+#: src/bagheeraview/core/duplicatecache.py:3280
+#: src/bagheeraview/core/faiss_worker.py:1137
 msgctxt "@info:status"
 msgid "Searching similar images..."
 msgstr "Buscando imágenes similares..."
 
-#: src/bagheeraview/core/duplicatecache.py:3280
+#: src/bagheeraview/core/duplicatecache.py:3367
+#: src/bagheeraview/core/faiss_worker.py:1174
 msgctxt "@info:status"
 msgid "Listing the library images..."
 msgstr "Listando las imágenes de la biblioteca..."
 
-#: src/bagheeraview/core/duplicatecache.py:3521
-#: src/bagheeraview/core/duplicatecache.py:3627
+#: src/bagheeraview/core/duplicatecache.py:3618
+#: src/bagheeraview/core/duplicatecache.py:3727
 msgctxt "@info:status"
 msgid "Checking %1"
 msgstr "Comprobando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3576
-#: src/bagheeraview/core/duplicatecache.py:3616
+#: src/bagheeraview/core/duplicatecache.py:3676
+#: src/bagheeraview/core/duplicatecache.py:3716
 msgctxt "@info:status"
 msgid "Hashing %1"
 msgstr "Procesando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3662
+#: src/bagheeraview/core/duplicatecache.py:3762
 msgctxt "@info:status"
 msgid "Loading pending duplicates: %1"
 msgstr "Cargando duplicados pendientes: %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3820
-#: src/bagheeraview/core/duplicatecache.py:3847
-#: src/bagheeraview/core/duplicatecache.py:3963
+#: src/bagheeraview/core/duplicatecache.py:3926
+#: src/bagheeraview/core/duplicatecache.py:3953
+#: src/bagheeraview/core/duplicatecache.py:4058
 msgctxt "@info:status"
 msgid "Analyzing %1"
 msgstr "Analizando %1"
@@ -2276,7 +2279,7 @@ msgid "AI %"
 msgstr "% IA"
 
 #: src/bagheeraview/core/duplicatedialog.py:204
-#: src/bagheeraview/core/widgets.py:2521
+#: src/bagheeraview/core/widgets.py:2536
 msgctxt "@title:column"
 msgid "Group"
 msgstr "Grupo"
@@ -2368,7 +2371,7 @@ msgid "Skip"
 msgstr "Omitir"
 
 #: src/bagheeraview/core/duplicatedialog.py:311
-#: src/bagheeraview/core/duplicatedialog.py:2132
+#: src/bagheeraview/core/duplicatedialog.py:2162
 msgctxt "@action:inmenu"
 msgid "Undo"
 msgstr "Deshacer"
@@ -2380,67 +2383,67 @@ msgid "Remove from ignored"
 msgstr "Eliminar de ignorados"
 
 #: src/bagheeraview/core/duplicatedialog.py:678
-#: src/bagheeraview/core/duplicatedialog.py:1517
+#: src/bagheeraview/core/duplicatedialog.py:1547
 msgctxt "@label"
 msgid "Size: %1"
 msgstr "Tamaño: %1"
 
 #: src/bagheeraview/core/duplicatedialog.py:681
-#: src/bagheeraview/core/duplicatedialog.py:1520
+#: src/bagheeraview/core/duplicatedialog.py:1550
 msgctxt "@label"
 msgid "Resolution: %1x%2"
 msgstr "Resolución: %1x%2"
 
-#: src/bagheeraview/core/duplicatedialog.py:881
+#: src/bagheeraview/core/duplicatedialog.py:884
 msgctxt "@action:button"
 msgid "Swap Layers"
 msgstr "Intercambiar capas"
 
-#: src/bagheeraview/core/duplicatedialog.py:884
+#: src/bagheeraview/core/duplicatedialog.py:887
 msgctxt "@info:tooltip"
 msgid "Swap which image acts as top and bottom layer"
 msgstr "Intercambia qué imagen actúa como capa superior e inferior"
 
-#: src/bagheeraview/core/duplicatedialog.py:889
+#: src/bagheeraview/core/duplicatedialog.py:892
 msgctxt "@action:button"
 msgid "Reset View / Alignment"
 msgstr "Restablecer vista / alineación"
 
-#: src/bagheeraview/core/duplicatedialog.py:892
-#: src/bagheeraview/core/duplicatedialog.py:1001
+#: src/bagheeraview/core/duplicatedialog.py:895
+#: src/bagheeraview/core/duplicatedialog.py:1004
 msgctxt "@info:tooltip"
 msgid "Reset zoom and position of the top layer"
 msgstr "Restablece el zoom y la posición de la capa superior"
 
-#: src/bagheeraview/core/duplicatedialog.py:905
-#: src/bagheeraview/core/duplicatedialog.py:1029
-#: src/bagheeraview/core/duplicatedialog.py:1112
+#: src/bagheeraview/core/duplicatedialog.py:908
+#: src/bagheeraview/core/duplicatedialog.py:1032
+#: src/bagheeraview/core/duplicatedialog.py:1118
 #, python-format
 msgctxt "@label"
 msgid "Top layer opacity: %1%"
 msgstr "Opacidad de la capa superior: %1%"
 
-#: src/bagheeraview/core/duplicatedialog.py:914
+#: src/bagheeraview/core/duplicatedialog.py:917
 msgctxt "@title:tab"
 msgid "Toggle"
 msgstr "Alternar"
 
-#: src/bagheeraview/core/duplicatedialog.py:915
+#: src/bagheeraview/core/duplicatedialog.py:918
 msgctxt "@title:tab"
 msgid "Split"
 msgstr "Cortinilla"
 
-#: src/bagheeraview/core/duplicatedialog.py:917
+#: src/bagheeraview/core/duplicatedialog.py:920
 msgctxt "@title:tab"
 msgid "Difference"
 msgstr "Diferencia"
 
-#: src/bagheeraview/core/duplicatedialog.py:918
+#: src/bagheeraview/core/duplicatedialog.py:921
 msgctxt "@title:tab"
 msgid "Opacity"
 msgstr "Opacidad"
 
-#: src/bagheeraview/core/duplicatedialog.py:925
+#: src/bagheeraview/core/duplicatedialog.py:928
 msgctxt "@info:tooltip"
 msgid ""
 "Wheel/drag: both layers · Shift: top layer only · Ctrl: bottom layer only · "
@@ -2449,50 +2452,50 @@ msgstr ""
 "Rueda/arrastrar: ambas capas · Shift: solo la superior · Ctrl: solo la "
 "inferior · Doble clic: ajustar / 1:1"
 
-#: src/bagheeraview/core/duplicatedialog.py:997
+#: src/bagheeraview/core/duplicatedialog.py:1000
 msgctxt "@info:tooltip"
 msgid "Reset zoom/position and center the splitter"
 msgstr "Restablece zoom/posición y centra el divisor"
 
-#: src/bagheeraview/core/duplicatedialog.py:999
+#: src/bagheeraview/core/duplicatedialog.py:1002
 msgctxt "@info:tooltip"
 msgid "Reset zoom/position and set opacity to 50%"
 msgstr "Restablece zoom/posición y pone la opacidad al 50 %"
 
-#: src/bagheeraview/core/duplicatedialog.py:1144
+#: src/bagheeraview/core/duplicatedialog.py:1157
 msgctxt "@label"
 msgid "Top: %1"
 msgstr "Superior: %1"
 
-#: src/bagheeraview/core/duplicatedialog.py:1148
+#: src/bagheeraview/core/duplicatedialog.py:1161
 msgctxt "@label"
 msgid "Bottom: %1"
 msgstr "Inferior: %1"
 
-#: src/bagheeraview/core/duplicatedialog.py:1226
+#: src/bagheeraview/core/duplicatedialog.py:1239
 msgctxt "@label"
 msgid "—"
 msgstr "—"
 
-#: src/bagheeraview/core/duplicatedialog.py:1267
+#: src/bagheeraview/core/duplicatedialog.py:1280
 msgctxt "@label"
 msgid "Both"
 msgstr "Ambos"
 
-#: src/bagheeraview/core/duplicatedialog.py:1269
+#: src/bagheeraview/core/duplicatedialog.py:1282
 msgctxt "@label"
 msgid "Similar"
 msgstr "Similar"
 
-#: src/bagheeraview/core/duplicatedialog.py:1270
+#: src/bagheeraview/core/duplicatedialog.py:1283
 msgctxt "@label"
 msgid "Duplicate"
 msgstr "Duplicado"
 
-#: src/bagheeraview/core/duplicatedialog.py:1493
-#: src/bagheeraview/core/duplicatedialog.py:1496
-#: src/bagheeraview/core/duplicatedialog.py:1498
-#: src/bagheeraview/core/duplicatedialog.py:1522
+#: src/bagheeraview/core/duplicatedialog.py:1523
+#: src/bagheeraview/core/duplicatedialog.py:1526
+#: src/bagheeraview/core/duplicatedialog.py:1528
+#: src/bagheeraview/core/duplicatedialog.py:1552
 #: src/bagheeraview/core/similardialog.py:309
 #: src/bagheeraview/core/similardialog.py:312
 #: src/bagheeraview/core/similardialog.py:325
@@ -2500,18 +2503,18 @@ msgctxt "@label not available"
 msgid "N/A"
 msgstr "N/D"
 
-#: src/bagheeraview/core/duplicatedialog.py:1560
+#: src/bagheeraview/core/duplicatedialog.py:1590
 #: src/bagheeraview/core/similardialog.py:383
 msgctxt "@action:inmenu"
 msgid "Open location with BagheeraView"
 msgstr "Abrir ubicación con BagheeraView"
 
-#: src/bagheeraview/core/duplicatedialog.py:1983
+#: src/bagheeraview/core/duplicatedialog.py:2013
 msgctxt "@info"
 msgid "Both images must exist to overwrite."
 msgstr "Ambas imágenes deben existir para sobrescribir."
 
-#: src/bagheeraview/core/duplicatedialog.py:1995
+#: src/bagheeraview/core/duplicatedialog.py:2025
 msgctxt "@info"
 msgid ""
 "The image:\n"
@@ -2530,7 +2533,7 @@ msgstr ""
 "\n"
 "¿Continuar?"
 
-#: src/bagheeraview/core/duplicatedialog.py:2005
+#: src/bagheeraview/core/duplicatedialog.py:2035
 msgctxt "@info"
 msgid ""
 "Note: the extensions differ. The final file will be:\n"
@@ -2539,47 +2542,47 @@ msgstr ""
 "Nota: las extensiones difieren. El fichero final será:\n"
 "%1"
 
-#: src/bagheeraview/core/duplicatedialog.py:2008
+#: src/bagheeraview/core/duplicatedialog.py:2038
 msgctxt "@title:window"
 msgid "Confirm overwrite"
 msgstr "Confirmar sobrescritura"
 
-#: src/bagheeraview/core/duplicatedialog.py:2028
+#: src/bagheeraview/core/duplicatedialog.py:2058
 msgctxt "@info"
 msgid "Could not overwrite the image: %1"
 msgstr "No se pudo sobrescribir la imagen: %1"
 
-#: src/bagheeraview/core/duplicatedialog.py:2126
+#: src/bagheeraview/core/duplicatedialog.py:2156
 msgctxt "@action:inmenu"
 msgid "Undo Skip"
 msgstr "Deshacer Omitir"
 
-#: src/bagheeraview/core/duplicatedialog.py:2127
+#: src/bagheeraview/core/duplicatedialog.py:2157
 msgctxt "@action:inmenu"
 msgid "Undo Keep Both (Ignore)"
 msgstr "Deshacer Mantener Ambas (Ignorar)"
 
-#: src/bagheeraview/core/duplicatedialog.py:2128
+#: src/bagheeraview/core/duplicatedialog.py:2158
 msgctxt "@action:inmenu"
 msgid "Undo Remove from Ignored"
 msgstr "Deshacer Eliminar de ignorados"
 
-#: src/bagheeraview/core/duplicatedialog.py:2129
+#: src/bagheeraview/core/duplicatedialog.py:2159
 msgctxt "@action:inmenu"
 msgid "Undo Trash"
 msgstr "Deshacer Mover a la Papelera"
 
-#: src/bagheeraview/core/duplicatedialog.py:2130
+#: src/bagheeraview/core/duplicatedialog.py:2160
 msgctxt "@action:inmenu"
 msgid "Undo Overwrite"
 msgstr "Deshacer Sobrescribir"
 
-#: src/bagheeraview/core/duplicatedialog.py:2175
+#: src/bagheeraview/core/duplicatedialog.py:2205
 msgctxt "@info"
 msgid "There is no action to undo."
 msgstr "No hay ninguna acción que deshacer."
 
-#: src/bagheeraview/core/duplicatedialog.py:2185
+#: src/bagheeraview/core/duplicatedialog.py:2215
 msgctxt "@info"
 msgid ""
 "The image was deleted permanently and cannot be restored:\n"
@@ -2588,7 +2591,7 @@ msgstr ""
 "La imagen se borró permanentemente y no se puede recuperar:\n"
 "%1"
 
-#: src/bagheeraview/core/duplicatedialog.py:2195
+#: src/bagheeraview/core/duplicatedialog.py:2225
 msgctxt "@info"
 msgid ""
 "Could not restore the image from the trash:\n"
@@ -2597,7 +2600,7 @@ msgstr ""
 "No se pudo recuperar la imagen de la papelera:\n"
 "%1"
 
-#: src/bagheeraview/core/duplicatedialog.py:2208
+#: src/bagheeraview/core/duplicatedialog.py:2238
 msgctxt "@info"
 msgid ""
 "Could not undo the overwrite:\n"
@@ -2606,7 +2609,7 @@ msgstr ""
 "No se pudo deshacer la sobrescritura:\n"
 "%1"
 
-#: src/bagheeraview/core/duplicatedialog.py:2236
+#: src/bagheeraview/core/duplicatedialog.py:2266
 msgctxt "@info"
 msgid ""
 "Some pairs could not be restored because one of their files no longer exists."
@@ -2614,50 +2617,75 @@ msgstr ""
 "Algunas parejas no se pudieron restaurar porque uno de sus ficheros ya no "
 "existe."
 
-#: src/bagheeraview/core/duplicatedialog.py:2337
+#: src/bagheeraview/core/duplicatedialog.py:2367
 msgctxt "@info"
 msgid "Could not save the ignored pair. Check that both files are accessible."
 msgstr ""
 "No se pudo guardar la pareja ignorada. Comprueba que ambos archivos sean "
 "accesibles."
 
-#: src/bagheeraview/core/duplicatedialog.py:2350
+#: src/bagheeraview/core/duplicatedialog.py:2380
 msgctxt "@label"
 msgid "%1 more pairs ignored by deduction"
 msgstr "%1 parejas más ignoradas por deducción"
 
-#: src/bagheeraview/core/duplicatedialog.py:2376
+#: src/bagheeraview/core/duplicatedialog.py:2406
 msgctxt "@label"
 msgid "Reading the images..."
 msgstr "Leyendo las imágenes..."
 
-#: src/bagheeraview/core/duplicatedialog.py:2477
+#: src/bagheeraview/core/duplicatedialog.py:2507
 msgctxt "@info:tooltip"
 msgid "Group %1: %2 images, %3 pairs"
 msgstr "Grupo %1: %2 imágenes, %3 parejas"
 
-#: src/bagheeraview/core/duplicatedialog.py:2536
+#: src/bagheeraview/core/duplicatedialog.py:2566
 #: src/bagheeraview/core/similardialog.py:607
 msgctxt "@title:window"
 msgid "Move to Trash"
 msgstr "Mover a la papelera"
 
-#: src/bagheeraview/core/duplicatedialog.py:2537
+#: src/bagheeraview/core/duplicatedialog.py:2567
 #: src/bagheeraview/core/similardialog.py:607
 msgctxt "@info"
 msgid "Do you want to move this image to the trash?"
 msgstr "¿Deseas mover esta imagen a la papelera?"
 
-#: src/bagheeraview/core/faiss_worker.py:145
+#: src/bagheeraview/core/faiss_worker.py:148
 msgctxt "@info"
 msgid "Image changed during similarity analysis; retry: %1"
 msgstr ""
 "La imagen cambió durante el análisis de similitud; inténtalo de nuevo: %1"
 
-#: src/bagheeraview/core/faiss_worker.py:479
+#: src/bagheeraview/core/faiss_worker.py:508
 msgctxt "@info"
 msgid "Could not calculate image embedding: %1 (%2)"
 msgstr "No se pudo calcular el vector de la imagen: %1 (%2)"
+
+#: src/bagheeraview/core/faiss_worker.py:1109
+msgctxt "@info:status"
+msgid "Listing images: %1 found"
+msgstr "Listando imágenes: %1 encontradas"
+
+#: src/bagheeraview/core/faiss_worker.py:1123
+msgctxt "@info:status"
+msgid "Checking images %1/%2"
+msgstr "Comprobando imágenes %1/%2"
+
+#: src/bagheeraview/core/faiss_worker.py:1128
+msgctxt "@info:status"
+msgid "Reading the AI cache %1/%2"
+msgstr "Leyendo la caché de IA %1/%2"
+
+#: src/bagheeraview/core/faiss_worker.py:1133
+msgctxt "@info:status"
+msgid "Loading AI vectors %1/%2"
+msgstr "Cargando vectores IA %1/%2"
+
+#: src/bagheeraview/core/faiss_worker.py:1142
+msgctxt "@info:status"
+msgid "Verifying the results %1/%2"
+msgstr "Verificando los resultados %1/%2"
 
 #: src/bagheeraview/core/geomapwidget.py:408
 msgctxt "@info:tooltip"
@@ -2825,12 +2853,12 @@ msgctxt "@info:status"
 msgid "Scanning directories..."
 msgstr "Escaneando directorios..."
 
-#: src/bagheeraview/core/imagescanner.py:3760
+#: src/bagheeraview/core/imagescanner.py:3763
 msgctxt "@label"
 msgid "Loaded %1 / %2"
 msgstr "Cargadas %1 / %2"
 
-#: src/bagheeraview/core/imagescanner.py:3780
+#: src/bagheeraview/core/imagescanner.py:3783
 msgctxt "@info:status"
 msgid "Loading... %1 / %2"
 msgstr "Cargando... %1 / %2"
@@ -3216,7 +3244,7 @@ msgstr ""
 "No se pudieron actualizar los metadatos; el archivo original puede haber "
 "quedado parcialmente modificado: %1 (%2)"
 
-#: src/bagheeraview/core/metadatamanager.py:398
+#: src/bagheeraview/core/metadatamanager.py:382
 #: src/bagheeraview/core/xmpmanager.py:243
 msgctxt "@info"
 msgid ""
@@ -3226,7 +3254,7 @@ msgstr ""
 "Límite de metadatos excedido para '%1'. Este archivo JPEG ya tiene "
 "demasiados metadatos (XMP) para guardar más."
 
-#: src/bagheeraview/core/overlaycanvas.py:730
+#: src/bagheeraview/core/overlaycanvas.py:738
 msgctxt "@action:inmenu"
 msgid "Fit 1:1"
 msgstr "Ajustar 1:1"
@@ -3314,7 +3342,7 @@ msgid "EXIF"
 msgstr "EXIF"
 
 #: src/bagheeraview/core/propertiesdialog.py:264
-#: src/bagheeraview/core/widgets.py:2044
+#: src/bagheeraview/core/widgets.py:2059
 msgctxt "@action:inmenu"
 msgid "Create"
 msgstr "Crear"
@@ -3325,7 +3353,7 @@ msgid "Delete All"
 msgstr "Borrar Todo"
 
 #: src/bagheeraview/core/propertiesdialog.py:270
-#: src/bagheeraview/core/widgets.py:2049
+#: src/bagheeraview/core/widgets.py:2064
 msgctxt "@action:inmenu"
 msgid "Save"
 msgstr "Guardar"
@@ -3382,7 +3410,7 @@ msgstr "Añadir Atributo"
 
 #: src/bagheeraview/core/propertiesdialog.py:556
 #: src/bagheeraview/core/propertiesdialog.py:576
-#: src/bagheeraview/core/widgets.py:2060
+#: src/bagheeraview/core/widgets.py:2075
 msgctxt "@action:inmenu"
 msgid "Copy"
 msgstr "Copiar"
@@ -3989,7 +4017,7 @@ msgctxt "@info:tooltip"
 msgid "Maximum number of recently used tags to remember."
 msgstr "Número máximo de etiquetas usadas recientemente para recordar."
 
-#: src/bagheeraview/core/settings.py:746 src/bagheeraview/core/widgets.py:3642
+#: src/bagheeraview/core/settings.py:746 src/bagheeraview/core/widgets.py:3657
 msgctxt "@action:button"
 msgid "Create"
 msgstr "Crear"
@@ -4636,7 +4664,7 @@ msgctxt "@label:textbox"
 msgid "Enter tag name (use / for hierarchy):"
 msgstr "Introduce el nombre de la etiqueta (usa / para jerarquía):"
 
-#: src/bagheeraview/core/settings.py:2206 src/bagheeraview/core/widgets.py:1945
+#: src/bagheeraview/core/settings.py:2206 src/bagheeraview/core/widgets.py:1957
 msgctxt "@title:window"
 msgid "New Tag"
 msgstr "Nueva Etiqueta"
@@ -4832,7 +4860,7 @@ msgctxt "@action:inmenu"
 msgid "Use as tag name..."
 msgstr "Usar como nombre de la etiqueta..."
 
-#: src/bagheeraview/core/widgets.py:551 src/bagheeraview/core/widgets.py:748
+#: src/bagheeraview/core/widgets.py:551 src/bagheeraview/core/widgets.py:747
 msgctxt "@title:window"
 msgid "Rename Tag"
 msgstr "Renombrar Etiqueta"
@@ -4847,33 +4875,33 @@ msgctxt "@option:check"
 msgid "Keep the old name as an alias"
 msgstr "Conservar el nombre anterior como alias"
 
-#: src/bagheeraview/core/widgets.py:574 src/bagheeraview/core/widgets.py:654
+#: src/bagheeraview/core/widgets.py:574 src/bagheeraview/core/widgets.py:653
 msgctxt "@label"
 msgid "Number of elements with this tag: %1"
 msgstr "Nº de elementos con este tag: %1"
 
-#: src/bagheeraview/core/widgets.py:675
+#: src/bagheeraview/core/widgets.py:674
 msgctxt "@info"
 msgid ""
 "'%1' and '%2' have different information. Which one do you want to keep?"
 msgstr "'%1' y '%2' tienen información distinta. ¿Cuál quieres conservar?"
 
-#: src/bagheeraview/core/widgets.py:678 src/bagheeraview/core/widgets.py:680
+#: src/bagheeraview/core/widgets.py:677 src/bagheeraview/core/widgets.py:679
 msgctxt "@action:button"
 msgid "Keep '%1'"
 msgstr "Conservar '%1'"
 
-#: src/bagheeraview/core/widgets.py:681
+#: src/bagheeraview/core/widgets.py:680
 msgctxt "@action:button"
 msgid "Join Both"
 msgstr "Unir Ambas"
 
-#: src/bagheeraview/core/widgets.py:718
+#: src/bagheeraview/core/widgets.py:717
 msgctxt "@info"
 msgid "Tag path cannot be empty."
 msgstr "La ruta de la etiqueta no puede estar vacía."
 
-#: src/bagheeraview/core/widgets.py:751
+#: src/bagheeraview/core/widgets.py:750
 msgctxt "@info"
 msgid ""
 "This partial rename will update %1 person recognition record(s) for '%2' to "
@@ -4894,73 +4922,73 @@ msgctxt "@info:tooltip"
 msgid "Refresh available tags from Baloo database"
 msgstr "Refrescar etiquetas disponibles desde el base de datos de Baloo"
 
-#: src/bagheeraview/core/widgets.py:963 src/bagheeraview/core/widgets.py:2923
-#: src/bagheeraview/core/widgets.py:3449
+#: src/bagheeraview/core/widgets.py:963 src/bagheeraview/core/widgets.py:2938
+#: src/bagheeraview/core/widgets.py:3464
 msgctxt "@action:button"
 msgid "Apply Changes"
 msgstr "Aplicar Cambios"
 
-#: src/bagheeraview/core/widgets.py:1204
+#: src/bagheeraview/core/widgets.py:1205
 msgctxt "@label"
 msgid "⭐ USED TAGS"
 msgstr "⭐ ETIQUETAS USADAS"
 
-#: src/bagheeraview/core/widgets.py:1205
+#: src/bagheeraview/core/widgets.py:1206
 msgctxt "@label"
 msgid "📂 ALL TAGS"
 msgstr "📂 TODAS LAS ETIQUETAS"
 
-#: src/bagheeraview/core/widgets.py:1694
+#: src/bagheeraview/core/widgets.py:1706
 msgctxt "@title:window"
 msgid "Aliases"
 msgstr "Alias"
 
-#: src/bagheeraview/core/widgets.py:1695
+#: src/bagheeraview/core/widgets.py:1707
 msgctxt "@info"
 msgid "Could not save the aliases of '%1': %2"
 msgstr "No se han podido guardar los alias de '%1': %2"
 
-#: src/bagheeraview/core/widgets.py:1705
+#: src/bagheeraview/core/widgets.py:1717
 msgctxt "@title:window"
 msgid "Add Alias"
 msgstr "Añadir Alias"
 
-#: src/bagheeraview/core/widgets.py:1706
+#: src/bagheeraview/core/widgets.py:1718
 msgctxt "@label"
 msgid "Another name of '%1':"
 msgstr "Otro nombre de '%1':"
 
-#: src/bagheeraview/core/widgets.py:1716
+#: src/bagheeraview/core/widgets.py:1728
 msgctxt "@title:window"
 msgid "Rename Alias"
 msgstr "Renombrar Alias"
 
-#: src/bagheeraview/core/widgets.py:1717
+#: src/bagheeraview/core/widgets.py:1729
 msgctxt "@label"
 msgid "Alias of '%1':"
 msgstr "Alias de '%1':"
 
-#: src/bagheeraview/core/widgets.py:1760
+#: src/bagheeraview/core/widgets.py:1772
 msgctxt "@title:window"
 msgid "Convert into Alias"
 msgstr "Convertir en Alias"
 
-#: src/bagheeraview/core/widgets.py:1827
+#: src/bagheeraview/core/widgets.py:1839
 msgctxt "@label"
 msgid "Tag '%1' added to quick tags."
 msgstr "Etiqueta '%1' añadida a los accesos rápidos."
 
-#: src/bagheeraview/core/widgets.py:1841
+#: src/bagheeraview/core/widgets.py:1853
 msgctxt "@label"
 msgid "Tag '%1' removed from quick tags."
 msgstr "Etiqueta '%1' eliminada de los accesos rápidos."
 
-#: src/bagheeraview/core/widgets.py:1844
+#: src/bagheeraview/core/widgets.py:1856
 msgctxt "@info"
 msgid "Tag '%1' was not in quick tags."
 msgstr "La etiqueta '%1' no estaba en los accesos rápidos."
 
-#: src/bagheeraview/core/widgets.py:1929
+#: src/bagheeraview/core/widgets.py:1941
 msgctxt "@info"
 msgid ""
 "The tags of %1 file could not be saved:\n"
@@ -4975,393 +5003,393 @@ msgstr[1] ""
 "No se pudieron guardar las etiquetas de %1 archivos:\n"
 "%2"
 
-#: src/bagheeraview/core/widgets.py:1946
+#: src/bagheeraview/core/widgets.py:1958
 msgctxt "@label"
 msgid "Enter tag name (use / for hierarchy):"
 msgstr "Introduce el nombre de la etiqueta (usa / para jerarquía):"
 
-#: src/bagheeraview/core/widgets.py:2025
+#: src/bagheeraview/core/widgets.py:2040
 msgctxt "@title:column"
 msgid "Last Modified"
 msgstr "Última Modificación"
 
-#: src/bagheeraview/core/widgets.py:2025 src/bagheeraview/core/widgets.py:2244
-#: src/bagheeraview/core/widgets.py:2325
+#: src/bagheeraview/core/widgets.py:2040 src/bagheeraview/core/widgets.py:2259
+#: src/bagheeraview/core/widgets.py:2340
 msgctxt "@title:column"
 msgid "Name"
 msgstr "Nombre"
 
-#: src/bagheeraview/core/widgets.py:2039
+#: src/bagheeraview/core/widgets.py:2054
 msgctxt "@action:inmenu"
 msgid "Load"
 msgstr "Cargar"
 
-#: src/bagheeraview/core/widgets.py:2055
+#: src/bagheeraview/core/widgets.py:2070
 msgctxt "@action:inmenu"
 msgid "Edit layout name"
 msgstr "Renombrar el diseño seleccionado"
 
-#: src/bagheeraview/core/widgets.py:2133
+#: src/bagheeraview/core/widgets.py:2148
 msgctxt "@title:window"
 msgid "Confirm Delete"
 msgstr "Confirmar Eliminación"
 
-#: src/bagheeraview/core/widgets.py:2134
+#: src/bagheeraview/core/widgets.py:2149
 msgctxt "@info"
 msgid "Delete layout '%1'?"
 msgstr "¿Eliminar el diseño '%1'?"
 
-#: src/bagheeraview/core/widgets.py:2146
+#: src/bagheeraview/core/widgets.py:2161
 msgctxt "@title:window"
 msgid "Rename Layout"
 msgstr "Renombrar Diseño"
 
-#: src/bagheeraview/core/widgets.py:2147
+#: src/bagheeraview/core/widgets.py:2162
 msgctxt "@label:textbox"
 msgid "Edit layout name"
 msgstr "Renombrar el diseño seleccionado"
 
-#: src/bagheeraview/core/widgets.py:2155 src/bagheeraview/core/widgets.py:2188
+#: src/bagheeraview/core/widgets.py:2170 src/bagheeraview/core/widgets.py:2203
 msgctxt "@info"
 msgid "Layout already exists."
 msgstr "El diseño ya existe."
 
-#: src/bagheeraview/core/widgets.py:2164
+#: src/bagheeraview/core/widgets.py:2179
 msgctxt "@title:window"
 msgid "Copy Layout"
 msgstr "Copiar Diseño"
 
-#: src/bagheeraview/core/widgets.py:2165
+#: src/bagheeraview/core/widgets.py:2180
 msgctxt "@label:textbox"
 msgid "New Name:"
 msgstr "Nuevo Nombre:"
 
-#: src/bagheeraview/core/widgets.py:2196
+#: src/bagheeraview/core/widgets.py:2211
 msgctxt "@title:window"
 msgid "Load Layout"
 msgstr "Cargar Diseño"
 
-#: src/bagheeraview/core/widgets.py:2221
+#: src/bagheeraview/core/widgets.py:2236
 msgctxt "@label"
 msgid "Select layout:"
 msgstr "Seleccionar diseño:"
 
-#: src/bagheeraview/core/widgets.py:2224
+#: src/bagheeraview/core/widgets.py:2239
 msgctxt "@label"
 msgid "Sort by:"
 msgstr "Ordenar por:"
 
-#: src/bagheeraview/core/widgets.py:2227
+#: src/bagheeraview/core/widgets.py:2242
 msgctxt "@item:inlistbox"
 msgid "Last used"
 msgstr "Último uso"
 
-#: src/bagheeraview/core/widgets.py:2228
+#: src/bagheeraview/core/widgets.py:2243
 msgctxt "@item:inlistbox"
 msgid "Name"
 msgstr "Nombre"
 
-#: src/bagheeraview/core/widgets.py:2230
+#: src/bagheeraview/core/widgets.py:2245
 msgctxt "@item:inlistbox"
 msgid "Creation date"
 msgstr "Fecha de creación"
 
-#: src/bagheeraview/core/widgets.py:2233
+#: src/bagheeraview/core/widgets.py:2248
 msgctxt "@label"
 msgid "Order:"
 msgstr "Orden:"
 
-#: src/bagheeraview/core/widgets.py:2236
+#: src/bagheeraview/core/widgets.py:2251
 msgctxt "@item:inlistbox"
 msgid "Descending"
 msgstr "Descendente"
 
-#: src/bagheeraview/core/widgets.py:2238
+#: src/bagheeraview/core/widgets.py:2253
 msgctxt "@item:inlistbox"
 msgid "Ascending"
 msgstr "Ascendente"
 
-#: src/bagheeraview/core/widgets.py:2244
+#: src/bagheeraview/core/widgets.py:2259
 msgctxt "@title:column"
 msgid "Last used"
 msgstr "Último uso"
 
-#: src/bagheeraview/core/widgets.py:2245
+#: src/bagheeraview/core/widgets.py:2260
 msgctxt "@title:column"
 msgid "Created"
 msgstr "Creado"
 
-#: src/bagheeraview/core/widgets.py:2325
+#: src/bagheeraview/core/widgets.py:2340
 msgctxt "@title:column"
 msgid "Date"
 msgstr "Fecha"
 
-#: src/bagheeraview/core/widgets.py:2342
+#: src/bagheeraview/core/widgets.py:2357
 msgctxt "@action:inmenu"
 msgid "Clear All"
 msgstr "Limpiar Todo"
 
-#: src/bagheeraview/core/widgets.py:2347
+#: src/bagheeraview/core/widgets.py:2362
 msgctxt "@action:inmenu"
 msgid "Delete Selected"
 msgstr "Eliminar Seleccionados"
 
-#: src/bagheeraview/core/widgets.py:2352
+#: src/bagheeraview/core/widgets.py:2367
 msgctxt "@action:inmenu"
 msgid "Delete Older"
 msgstr "Eliminar Antiguos"
 
-#: src/bagheeraview/core/widgets.py:2428
+#: src/bagheeraview/core/widgets.py:2443
 msgctxt "@title:window"
 msgid "Confirm"
 msgstr "Confirmar"
 
-#: src/bagheeraview/core/widgets.py:2429
+#: src/bagheeraview/core/widgets.py:2444
 msgctxt "@info"
 msgid "Clear entire history?"
 msgstr "¿Limpiar todo el historial?"
 
-#: src/bagheeraview/core/widgets.py:2512
+#: src/bagheeraview/core/widgets.py:2527
 msgctxt "@info:placeholder"
 msgid "Search bookmarks..."
 msgstr "Buscar marcadores..."
 
-#: src/bagheeraview/core/widgets.py:2520
+#: src/bagheeraview/core/widgets.py:2535
 msgctxt "@title:column"
 msgid "Comment"
 msgstr "Comentario"
 
-#: src/bagheeraview/core/widgets.py:2520
+#: src/bagheeraview/core/widgets.py:2535
 msgctxt "@title:column"
 msgid "Query"
 msgstr "Consulta"
 
-#: src/bagheeraview/core/widgets.py:2522
+#: src/bagheeraview/core/widgets.py:2537
 msgctxt "@title:column"
 msgid "Sort"
 msgstr "Orden"
 
-#: src/bagheeraview/core/widgets.py:2538
+#: src/bagheeraview/core/widgets.py:2553
 msgctxt "@action:inmenu"
 msgid "Load Bookmark"
 msgstr "Cargar Marcador"
 
-#: src/bagheeraview/core/widgets.py:2539
+#: src/bagheeraview/core/widgets.py:2554
 msgctxt "@info:tooltip"
 msgid "Load bookmark"
 msgstr "Cargar marcador"
 
-#: src/bagheeraview/core/widgets.py:2543
+#: src/bagheeraview/core/widgets.py:2558
 msgctxt "@action:inmenu"
 msgid "Add Bookmark"
 msgstr "Añadir Marcador"
 
-#: src/bagheeraview/core/widgets.py:2544
+#: src/bagheeraview/core/widgets.py:2559
 msgctxt "@info:tooltip"
 msgid "Add current search to bookmarks"
 msgstr "Añadir búsqueda actual a marcadores"
 
-#: src/bagheeraview/core/widgets.py:2548
+#: src/bagheeraview/core/widgets.py:2563
 msgctxt "@action:inmenu"
 msgid "Overwrite Bookmark"
 msgstr "Sobrescribir Marcador"
 
-#: src/bagheeraview/core/widgets.py:2549
+#: src/bagheeraview/core/widgets.py:2564
 msgctxt "@info:tooltip"
 msgid "Overwrite bookmark with current search"
 msgstr "Sobrescribir marcador con la búsqueda actual"
 
-#: src/bagheeraview/core/widgets.py:2554
+#: src/bagheeraview/core/widgets.py:2569
 msgctxt "@action:inmenu"
 msgid "Edit Bookmark"
 msgstr "Editar marcador"
 
-#: src/bagheeraview/core/widgets.py:2555
+#: src/bagheeraview/core/widgets.py:2570
 msgctxt "@info:tooltip"
 msgid "Edit bookmark comment, query, group and sort"
 msgstr "Editar comentario, consulta, grupo y orden del marcador"
 
-#: src/bagheeraview/core/widgets.py:2561
+#: src/bagheeraview/core/widgets.py:2576
 msgctxt "@action:inmenu"
 msgid "Bookmark Shortcut"
 msgstr "Atajo de Marcador"
 
-#: src/bagheeraview/core/widgets.py:2562
+#: src/bagheeraview/core/widgets.py:2577
 msgctxt "@info:tooltip"
 msgid "Assign a shortcut to this bookmark"
 msgstr "Asignar un atallo ao marcador"
 
-#: src/bagheeraview/core/widgets.py:2566
+#: src/bagheeraview/core/widgets.py:2581
 msgctxt "@action:inmenu"
 msgid "Delete Bookmark"
 msgstr "Borrar Marcador"
 
-#: src/bagheeraview/core/widgets.py:2567
+#: src/bagheeraview/core/widgets.py:2582
 msgctxt "@info:tooltip"
 msgid "Delete bookmark"
 msgstr "Borrar marcador"
 
-#: src/bagheeraview/core/widgets.py:2573
+#: src/bagheeraview/core/widgets.py:2588
 msgctxt "@action:inmenu"
 msgid "Move Bookmark Up"
 msgstr "Mover Marcador Arriba"
 
-#: src/bagheeraview/core/widgets.py:2574
+#: src/bagheeraview/core/widgets.py:2589
 msgctxt "@info:tooltip"
 msgid "Move bookmark up"
 msgstr "Mover marcador arriba"
 
-#: src/bagheeraview/core/widgets.py:2578
+#: src/bagheeraview/core/widgets.py:2593
 msgctxt "@action:inmenu"
 msgid "Move Bookmark Down"
 msgstr "Mover Marcador Abaixo"
 
-#: src/bagheeraview/core/widgets.py:2579
+#: src/bagheeraview/core/widgets.py:2594
 msgctxt "@info:tooltip"
 msgid "Move bookmark down"
 msgstr "Mover marcador abaixo"
 
-#: src/bagheeraview/core/widgets.py:2686 src/bagheeraview/core/widgets.py:2719
+#: src/bagheeraview/core/widgets.py:2701 src/bagheeraview/core/widgets.py:2734
 msgctxt "@title:window"
 msgid "Edit Comment"
 msgstr "Editar Comentario"
 
-#: src/bagheeraview/core/widgets.py:2687 src/bagheeraview/core/widgets.py:2720
+#: src/bagheeraview/core/widgets.py:2702 src/bagheeraview/core/widgets.py:2735
 msgctxt "@label:textbox"
 msgid "Comment for '%1':"
 msgstr "Comentario para '%1':"
 
-#: src/bagheeraview/core/widgets.py:2749
+#: src/bagheeraview/core/widgets.py:2764
 msgctxt "@title:window"
 msgid "Edit Bookmark"
 msgstr "Editar marcador"
 
-#: src/bagheeraview/core/widgets.py:2754 src/bagheeraview/core/widgets.py:3440
+#: src/bagheeraview/core/widgets.py:2769 src/bagheeraview/core/widgets.py:3455
 msgctxt "@label"
 msgid "Comment:"
 msgstr "Comentario:"
 
-#: src/bagheeraview/core/widgets.py:2755
+#: src/bagheeraview/core/widgets.py:2770
 msgctxt "@label"
 msgid "Query:"
 msgstr "Consulta:"
 
-#: src/bagheeraview/core/widgets.py:2759
+#: src/bagheeraview/core/widgets.py:2774
 msgctxt "@label"
 msgid "Group:"
 msgstr "Grupo:"
 
-#: src/bagheeraview/core/widgets.py:2760
+#: src/bagheeraview/core/widgets.py:2775
 msgctxt "@label"
 msgid "Sort:"
 msgstr "Orden:"
 
-#: src/bagheeraview/core/widgets.py:2762
+#: src/bagheeraview/core/widgets.py:2777
 msgctxt "@item:inlistbox"
 msgid "(Keep current)"
 msgstr "(Mantener actual)"
 
-#: src/bagheeraview/core/widgets.py:2805
+#: src/bagheeraview/core/widgets.py:2820
 msgctxt "@title:window"
 msgid "Assign Shortcut"
 msgstr "Asignar Atajo"
 
-#: src/bagheeraview/core/widgets.py:2807
+#: src/bagheeraview/core/widgets.py:2822
 msgctxt "@label"
 msgid "Press keys for '%1':"
 msgstr "Pulsa las teclas para '%1':"
 
-#: src/bagheeraview/core/widgets.py:2839
+#: src/bagheeraview/core/widgets.py:2854
 msgctxt "@info"
 msgid "Do you want to override it?"
 msgstr "¿Deseas sobrescribirlo?"
 
-#: src/bagheeraview/core/widgets.py:2911
+#: src/bagheeraview/core/widgets.py:2926
 msgctxt "@label"
 msgid "Rating:"
 msgstr "Puntuación:"
 
-#: src/bagheeraview/core/widgets.py:2957 src/bagheeraview/core/widgets.py:3478
-#: src/bagheeraview/core/widgets.py:3482
+#: src/bagheeraview/core/widgets.py:2972 src/bagheeraview/core/widgets.py:3493
+#: src/bagheeraview/core/widgets.py:3497
 msgctxt "@info:tooltip"
 msgid "Selected files have different values."
 msgstr "Los archivos seleccionados tienen valores diferentes."
 
-#: src/bagheeraview/core/widgets.py:3174
+#: src/bagheeraview/core/widgets.py:3189
 msgctxt "@info:tooltip"
 msgid "Type a name or select from history."
 msgstr "Escribe un nombre o selecciónalo del historial."
 
-#: src/bagheeraview/core/widgets.py:3213
+#: src/bagheeraview/core/widgets.py:3228
 msgctxt "@title:window"
 msgid "Create Tag"
 msgstr "Crear Etiqueta"
 
-#: src/bagheeraview/core/widgets.py:3214
+#: src/bagheeraview/core/widgets.py:3229
 msgctxt "@info"
 msgid "The tag for '%1' does not exist. Do you want to create a new one?"
 msgstr "La etiqueta para '%1' no existe. ¿Deseas crear una nueva?"
 
-#: src/bagheeraview/core/widgets.py:3222
+#: src/bagheeraview/core/widgets.py:3237
 msgctxt "@title:window"
 msgid "New Pet Tag"
 msgstr "Nueva Etiqueta de Mascota"
 
-#: src/bagheeraview/core/widgets.py:3223 src/bagheeraview/core/widgets.py:3229
-#: src/bagheeraview/core/widgets.py:3235 src/bagheeraview/core/widgets.py:3241
-#: src/bagheeraview/core/widgets.py:3247
+#: src/bagheeraview/core/widgets.py:3238 src/bagheeraview/core/widgets.py:3244
+#: src/bagheeraview/core/widgets.py:3250 src/bagheeraview/core/widgets.py:3256
+#: src/bagheeraview/core/widgets.py:3262
 msgctxt "@info"
 msgid "Enter the full path for the tag:"
 msgstr "Introduce la ruta completa de la etiqueta:"
 
-#: src/bagheeraview/core/widgets.py:3228
+#: src/bagheeraview/core/widgets.py:3243
 msgctxt "@title:window"
 msgid "New Body Tag"
 msgstr "Nueva Etiqueta de Cuerpo"
 
-#: src/bagheeraview/core/widgets.py:3234
+#: src/bagheeraview/core/widgets.py:3249
 msgctxt "@title:window"
 msgid "New Object Tag"
 msgstr "Nueva Etiqueta de Objeto"
 
-#: src/bagheeraview/core/widgets.py:3240
+#: src/bagheeraview/core/widgets.py:3255
 msgctxt "@title:window"
 msgid "New Landmark Tag"
 msgstr "Nueva Etiqueta de Lugar"
 
-#: src/bagheeraview/core/widgets.py:3246
+#: src/bagheeraview/core/widgets.py:3261
 msgctxt "@title:window"
 msgid "New Person Tag"
 msgstr "Nueva Etiqueta de Persona"
 
-#: src/bagheeraview/core/widgets.py:3260
+#: src/bagheeraview/core/widgets.py:3275
 msgctxt "@title:window"
 msgid "Select Tag"
 msgstr "Seleccionar Etiqueta"
 
-#: src/bagheeraview/core/widgets.py:3261
+#: src/bagheeraview/core/widgets.py:3276
 msgctxt "@label:listbox"
 msgid "Multiple tags found for '%1'. Please select the correct one:"
 msgstr ""
 "Se encontraron múltiples etiquetas para '%1'. Por favor, selecciona la "
 "correcta:"
 
-#: src/bagheeraview/core/widgets.py:3445
+#: src/bagheeraview/core/widgets.py:3460
 msgctxt "@info:placeholder"
 msgid "Enter comment..."
 msgstr "Escribe un comentario..."
 
-#: src/bagheeraview/core/widgets.py:3562
+#: src/bagheeraview/core/widgets.py:3577
 msgctxt "@info:placeholder"
 msgid "Filter or enter tag (e.g., Parent/Child)..."
 msgstr "Filtra o introduce una etiqueta (p. ej., Padre/Hijo)..."
 
-#: src/bagheeraview/core/widgets.py:3640
+#: src/bagheeraview/core/widgets.py:3655
 msgctxt "@action:button"
 msgid "Select"
 msgstr "Seleccionar"
 
-#: src/bagheeraview/core/widgets.py:3659
+#: src/bagheeraview/core/widgets.py:3674
 msgctxt "@title:window"
 msgid "Tag Selector"
 msgstr "Selector de etiquetas"

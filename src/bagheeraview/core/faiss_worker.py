@@ -42,6 +42,8 @@ DB_PATH = FAISS_EMBEDDINGS_DB_PATH
 
 # MediaPipe MobileNet V3 Small embedding dimension.
 _EMBEDDING_DIM = 1024
+# Seconds between two progress reports of the similar-image search.
+_PROGRESS_INTERVAL = 0.05
 # FAISS GPU k-selection limit for CUDA execution.
 _GPU_MAX_K = 2048
 
@@ -146,11 +148,13 @@ def _embedding_changed(path):
         "@info", "Image changed during similarity analysis; retry: %1", path))
 
 
-def _read_embedding_stamps(paths, stopped):
+def _read_embedding_stamps(paths, stopped, progress=None):
     stamps = {}
-    for path in paths:
+    for done, path in enumerate(paths):
         if stopped():
             return None
+        if progress is not None and done and done % 200 == 0:
+            progress(done)
         try:
             stamps[path] = _embedding_stamp_text(_embedding_file_stamp(path))
         except OSError as error:
@@ -158,7 +162,8 @@ def _read_embedding_stamps(paths, stopped):
     return stamps, None, None
 
 
-def _embedding_stamps(paths, is_running_callback):
+def _embedding_stamps(paths, is_running_callback, progress_callback=None):
+    """Read the file stamps; ``progress_callback`` gets the files read."""
     paths = tuple(paths)
     if not paths:
         return {} if is_running_callback is None or is_running_callback() else None
@@ -166,8 +171,10 @@ def _embedding_stamps(paths, is_running_callback):
         result = _read_embedding_stamps(paths, lambda: False)
     else:
         completed, result = call_abandonable(
-            lambda stopped, _progress: _read_embedding_stamps(paths, stopped),
-            lambda: not is_running_callback(), name="EmbeddingFileStamps",
+            lambda stopped, progress: _read_embedding_stamps(
+                paths, stopped, progress if progress_callback else None),
+            lambda: not is_running_callback(), progress_callback,
+            name="EmbeddingFileStamps",
             wait_for_slot=True)
         if not completed:
             return None
@@ -203,8 +210,11 @@ def _existing_files(paths, stopped, extensions=None):
 
 
 def _load_current_embeddings(conn, paths, is_running_callback=None,
-                             include_vectors=True):
-    """Load only records whose stored file identity still matches."""
+                             include_vectors=True, progress_callback=None):
+    """Load only records whose stored file identity still matches.
+
+    ``progress_callback`` is called with the paths done and their total.
+    """
     records = []
     paths = list(dict.fromkeys(paths))
     remaining = set(paths)
@@ -232,15 +242,18 @@ def _load_current_embeddings(conn, paths, is_running_callback=None,
                 raise _embedding_changed(path)
             remaining.discard(path)
             records.append((path, embedding, stored_stamp, generation))
+        if progress_callback is not None:
+            progress_callback(start + len(chunk), len(paths))
     if remaining:
         raise _embedding_changed(next(iter(remaining)))
     return records
 
 
-def _check_embedding_snapshot(conn, records, is_running_callback):
+def _check_embedding_snapshot(conn, records, is_running_callback,
+                              progress_callback=None):
     current = _load_current_embeddings(
         conn, [row[0] for row in records], is_running_callback,
-        include_vectors=False)
+        include_vectors=False, progress_callback=progress_callback)
     if current is None:
         return False
     expected = {path: (stamp, generation)
@@ -296,7 +309,8 @@ def _store_embedding_batch(conn, entries, is_running_callback=None,
 
 
 def _refresh_embeddings(conn, disk_images, progress_callback=None,
-                        is_running_callback=None, existing_embeddings=None):
+                        is_running_callback=None, existing_embeddings=None,
+                        check_progress_callback=None):
     """
     Updates the embedding cache with the current state of the disk images.
 
@@ -317,6 +331,9 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
             when it returns False the generation aborts early.
         existing_embeddings (dict, optional): Retained for compatibility; a
             stored file stamp is required even for previously read entries.
+        check_progress_callback (callable, optional): Called as
+            ``(checked, total)`` while the files are checked, before any
+            vector is generated. Needs ``is_running_callback``.
 
     Returns:
         set | None: Paths regenerated, or None when cancelled.
@@ -339,13 +356,22 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
     # displayed images changes.
     candidates = [path for path in db_mapping if path not in disk_images_set]
     stale_paths = set()
+    check_total = len(candidates) + len(disk_images)
+
+    def check_progress(done, offset):
+        if check_progress_callback is not None:
+            check_progress_callback(offset + done, check_total)
+
     if candidates:
         if is_running_callback is None:
             checked = check_paths(candidates)
         else:
             completed, checked = call_abandonable(
-                lambda stopped, _progress: check_paths(candidates, stopped),
-                lambda: not is_running_callback(), name="EmbeddingCacheCheck",
+                lambda stopped, progress: check_paths(
+                    candidates, stopped, progress),
+                lambda: not is_running_callback(),
+                lambda done, _total: check_progress(done, 0),
+                name="EmbeddingCacheCheck",
                 wait_for_slot=True)
             if not completed:
                 return
@@ -367,7 +393,9 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
         logger.info(f"Removed {len(stale_paths)} stale images from index.")
 
     # Identify images to add or update.
-    stamps = _embedding_stamps(disk_images, is_running_callback)
+    stamps = _embedding_stamps(
+        disk_images, is_running_callback,
+        lambda done: check_progress(done, len(candidates)))
     if stamps is None:
         return
     images_to_process = []
@@ -492,8 +520,9 @@ def _generate_embedding_batch(conn, cursor, images_to_process, mp, vision, optio
                 pending.clear()
             if progress_callback is not None:
                 progress_callback(processed, total,
-                                  f"Generating vectors... "
-                                  f"{processed}/{total}")
+                                  i18nc("@info:status",
+                                        "Generating AI vectors %1/%2",
+                                        processed, total))
     if pending:
         if not _store_embedding_batch(conn, pending, is_running_callback, file_worker):
             return
@@ -641,12 +670,14 @@ def release_similar_index():
         _similar_index = None
 
 
-def _load_embedding_vectors(conn, signature, is_running_callback=None):
+def _load_embedding_vectors(conn, signature, is_running_callback=None,
+                            progress_callback=None):
     """Load the vectors of ``signature``'s paths, as validated before.
 
     ``signature`` maps each path to the ``(stamp, generation)`` checked
     against its file; a vector whose record changed since is an error, as in
     _load_current_embeddings, so the files are not checked again.
+    ``progress_callback`` is called with the paths done and their total.
 
     Returns:
         list | None: ``(path, embedding bytes)`` pairs, or None if stopped.
@@ -673,6 +704,8 @@ def _load_embedding_vectors(conn, signature, is_running_callback=None):
             if signature[path] != (stamp, generation):
                 raise _embedding_changed(path)
             records.append((path, embedding))
+        if progress_callback is not None:
+            progress_callback(start + len(chunk), len(paths))
     return records
 
 
@@ -1004,6 +1037,7 @@ class FAISSSimilarSearchWorker(QThread):
         self.query_image = query_image
         self.threshold = threshold
         self._is_running = True
+        self._last_progress = 0.0
         self.scan_hidden_dirs = APP_CONFIG.get(
             "scan_hidden_dirs", SCANNER_SETTINGS_DEFAULTS["scan_hidden_dirs"])
         self.scan_hidden_files = APP_CONFIG.get(
@@ -1064,10 +1098,48 @@ class FAISSSimilarSearchWorker(QThread):
 
         # The background walk lets stop() return at once, even while a
         # folder of a slow mount is being listed.
-        return list(iter_library_images_background(
-            (self.whitelist, self.blacklist, self.scan_hidden_dirs,
-             self.scan_hidden_files),
-            lambda: not self._is_running))
+        images = []
+        for path in iter_library_images_background(
+                (self.whitelist, self.blacklist, self.scan_hidden_dirs,
+                 self.scan_hidden_files),
+                lambda: not self._is_running):
+            images.append(path)
+            if self._progress_due():
+                self.progress_update.emit(0, 0, i18nc(
+                    "@info:status", "Listing images: %1 found", len(images)))
+        return images
+
+    def _progress_due(self):
+        """Whether enough time has passed to report the progress again."""
+        now = time.monotonic()
+        if now - self._last_progress < _PROGRESS_INTERVAL:
+            return False
+        self._last_progress = now
+        return True
+
+    def _report_checked(self, done, total):
+        if done >= total or self._progress_due():
+            self.progress_update.emit(done, total, i18nc(
+                "@info:status", "Checking images %1/%2", done, total))
+
+    def _report_cache_read(self, done, total):
+        if done >= total or self._progress_due():
+            self.progress_update.emit(done, total, i18nc(
+                "@info:status", "Reading the AI cache %1/%2", done, total))
+
+    def _report_vectors_loaded(self, done, total):
+        if done >= total or self._progress_due():
+            self.progress_update.emit(done, total, i18nc(
+                "@info:status", "Loading AI vectors %1/%2", done, total))
+
+    def _report_searching(self):
+        self.progress_update.emit(0, 0, i18nc(
+            "@info:status", "Searching similar images..."))
+
+    def _report_verified(self, done, total):
+        if done >= total or self._progress_due():
+            self.progress_update.emit(done, total, i18nc(
+                "@info:status", "Verifying the results %1/%2", done, total))
 
     def _init_db(self):
         """
@@ -1098,7 +1170,8 @@ class FAISSSimilarSearchWorker(QThread):
         try:
             conn = _open_embeddings_db(lambda: self._is_running)
             # 1. Scan filesystem for allowed images
-            self.progress_update.emit(0, 0, "Scanning files...")
+            self.progress_update.emit(0, 0, i18nc(
+                "@info:status", "Listing the library images..."))
             disk_images = self._get_all_images()
             if not self._is_running:
                 return
@@ -1122,7 +1195,8 @@ class FAISSSimilarSearchWorker(QThread):
                 conn, disk_images,
                 progress_callback=lambda cur, total, msg:
                 self.progress_update.emit(cur, total, msg),
-                is_running_callback=lambda: self._is_running)
+                is_running_callback=lambda: self._is_running,
+                check_progress_callback=self._report_checked)
             if not self._is_running:
                 return
 
@@ -1138,7 +1212,8 @@ class FAISSSimilarSearchWorker(QThread):
             # index of this scope has to be built again.
             all_db_records = _load_current_embeddings(
                 conn, validated_paths, lambda: self._is_running,
-                include_vectors=False)
+                include_vectors=False,
+                progress_callback=self._report_cache_read)
             if all_db_records is None:
                 return
             versions = {path: (stamp, generation)
@@ -1148,15 +1223,18 @@ class FAISSSimilarSearchWorker(QThread):
             entry = _cached_similar_index(signature)
             if entry is None:
                 records = _load_embedding_vectors(
-                    conn, signature, lambda: self._is_running)
+                    conn, signature, lambda: self._is_running,
+                    self._report_vectors_loaded)
                 if records is None:
                     return
+                self._report_searching()
                 entry = _build_similar_index(signature, records)
                 del records
                 _remember_similar_index(entry)
             if not self._is_running:
                 return
 
+            self._report_searching()
             target_emb = None
             if self.query_image is not None:
                 target_emb = _embed_single_image(
@@ -1211,7 +1289,8 @@ class FAISSSimilarSearchWorker(QThread):
 
             results.sort(key=lambda x: x[1], reverse=True)
             if not _check_embedding_snapshot(
-                    conn, all_db_records, lambda: self._is_running):
+                    conn, all_db_records, lambda: self._is_running,
+                    self._report_verified):
                 return
             self.results_found.emit(results)
 
