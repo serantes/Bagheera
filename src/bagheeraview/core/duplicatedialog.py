@@ -698,9 +698,12 @@ class DuplicateManagerDialog(QDialog):
             resize_win (bool): Ignored in this context.
         """
         pixmap = pane.controller.get_display_pixmap()
-        if not pixmap.isNull():
+        if pixmap.isNull():
+            # Without an image the previous one must not stay on screen.
+            pane.canvas.clear()
+        else:
             pane.canvas.setPixmap(pixmap)
-            pane.canvas.adjustSize()
+        pane.canvas.adjustSize()
 
     def load_and_fit_image_for_pane(self, pane, restore_config=None):
         """
@@ -719,7 +722,7 @@ class DuplicateManagerDialog(QDialog):
                 QTimer.singleShot(0, lambda: self.load_and_fit_image_for_pane(pane))
                 return
             pane.zoom_manager.calculate_initial_zoom(w, h, True)
-            self.update_view_for_pane(pane)
+        self.update_view_for_pane(pane)
 
     def reset_inactivity_timer(self):
         """Required by ImagePane API, no-op in this dialog."""
@@ -1036,9 +1039,12 @@ class DuplicateManagerDialog(QDialog):
         pixmaps) and are only updated when their tab becomes active again.
         """
         if self.main_tabs.currentIndex() == 1 and self._dirty["overlay"]:
-            p_l = self.left_pane.controller.pixmap_original
-            p_r = self.right_pane.controller.pixmap_original
-            self.overlay_canvas.set_pixmaps(p_l, p_r)
+            if self.current_dup_pair is None:
+                self.overlay_canvas.set_pixmaps(None, None)
+            else:
+                self.overlay_canvas.set_pixmaps(
+                    self.left_pane.controller.pixmap_original,
+                    self.right_pane.controller.pixmap_original)
             self.overlay_canvas.set_mode(self.overlay_tabs.currentIndex())
             self.overlay_canvas.set_opacity(self.opacity_slider.value())
             self._update_overlay_legend()
@@ -1117,8 +1123,15 @@ class DuplicateManagerDialog(QDialog):
         Refreshes the overlay legend with the current top and bottom layers.
 
         In Toggle mode the visible layer is highlighted; after a swap the
-        names follow the swapped roles.
+        names follow the swapped roles. Without a pair it is empty.
         """
+        if self.current_dup_pair is None:
+            for label in (self.overlay_legend_lbl,
+                          self.overlay_bottom_legend_lbl):
+                label.setText("")
+                label.setToolTip("")
+            return
+
         left_path = self.left_pane.controller.get_current_path()
         right_path = self.right_pane.controller.get_current_path()
         left_name = os.path.basename(left_path) if left_path else "N/A"
@@ -1317,10 +1330,27 @@ class DuplicateManagerDialog(QDialog):
                 1=hash, 2=ai, 3=both).
         """
         self._apply_filter_row_visibility()
-        for r in range(self.table_widget.rowCount()):
-            if not self.table_widget.isRowHidden(r):
-                self.table_widget.setCurrentCell(r, 0)
-                break
+        self._select_visible_row(0)
+
+    def _select_visible_row(self, row):
+        """
+        Selects the first visible row from ``row`` on, or the last visible one.
+
+        Without visible rows nothing is selected and the comparison is cleared.
+
+        Args:
+            row (int): The preferred row.
+        """
+        visible = [r for r in range(self.table_widget.rowCount())
+                   if not self.table_widget.isRowHidden(r)]
+        if visible:
+            new_row = next((r for r in visible if r >= row), visible[-1])
+            self.table_widget.selectRow(new_row)
+            self.table_widget.setCurrentCell(new_row, 0)
+        else:
+            # The window stays open, so the last action can still be undone.
+            self.table_widget.setCurrentCell(-1, -1)
+            self._show_empty_state()
 
     def _apply_filter_row_visibility(self):
         """Shows or hides each row depending on the active filter."""
@@ -2586,16 +2616,10 @@ class DuplicateManagerDialog(QDialog):
             current_row (int): The row that was selected before the change.
         """
         self._populate_list()
-        if self.duplicates:
-            new_row = min(current_row, self.table_widget.rowCount() - 1)
-            self.table_widget.selectRow(new_row)
-            self.table_widget.setCurrentCell(new_row, 0)
-        else:
-            # The window stays open, so the last action can still be undone.
-            self._show_empty_state()
+        self._select_visible_row(current_row)
 
     def _show_empty_state(self):
-        """Clears the comparison when no pair is left in the list."""
+        """Clears the comparison when the list shows no pair."""
         self.current_dup_pair = None
         for pane_widget in (self.left_pane_widget, self.right_pane_widget):
             pane_widget.pane.controller.update_list([], 0)
