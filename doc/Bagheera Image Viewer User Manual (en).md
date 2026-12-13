@@ -12,14 +12,23 @@ detection, and a feature-rich image viewer.
 
 * **Thumbnail Grid**: Browse large image collections with a responsive,
   virtualized view.
-* **Advanced Filtering**: Filter images by filename, tags (including hierarchical
-  tags), and file extension.
+* **Advanced Filtering**: Filter images by filename, tags (including
+  hierarchical tags), and file extension.
+* **Bookmarks and History**: Keep your frequent searches, with their grouping,
+  sort order and a keyboard shortcut.
 * **Baloo Integration**: Leverage Baloo's indexing for quick tag management and
   metadata retrieval.
-* **Duplicate Detection**: Find and manage duplicate images using various methods.
-* **Customizable Layouts**: Save and restore your window and viewer arrangements.
-* **Image Viewer**: A dedicated viewer with navigation, zoom, slideshow, and
-  image manipulation tools.
+* **Duplicate Detection**: Find and manage duplicate images using various
+  methods.
+* **Similar Images**: Find the images that look most like a given image, or like
+  a cropped part of it.
+* **Image Comparison**: Show two or four images at once in the viewer, with
+  linked zoom and scroll.
+* **Maps**: See where your photos were taken and assign them a location.
+* **Customizable Layouts**: Save and restore your window and viewer
+  arrangements.
+* **Image Viewer**: A dedicated viewer with navigation, zoom, slideshow, crop
+  and rating tools.
 * **Region Detection**: Automatically detects and tags faces and pets. Users can
   also manually add custom regions (e.g., bodies, objects, landmarks) to
   enhance categorization.
@@ -31,31 +40,54 @@ detection, and a feature-rich image viewer.
 
 ## 2. Main Interface Overview
 
-The main window of Bagheera Image Viewer consists of several key areas:
+![Bagheera Image Viewer - Main window](BagheeraView%20-%20main%20window%20(en).png)
 
-When the application starts directly with an image, it selects the Information
-tab and flat view, and sorts images by name in ascending order, regardless of
-the saved selection, grouping and sort order.
+The main window consists of these areas:
+
+1. **Search bar**, with the navigation buttons on its left (section 2.1).
+2. **Main menu** (section 6).
+3. **Thumbnail grid** (section 2.2).
+4. **Grouping timeline**, in the grouped views (section 2.2).
+5. **Status bar** (section 2.3).
+6. **Bottom controls**: grouping, sort order and thumbnail size (section 2.4).
+7. **Sidebar** (section 3).
+
+When started without arguments, the application goes back to the last search or
+folder. When it is started directly with an image, it opens the viewer with the
+main window hidden (`Ctrl+H` shows it), selects the **Information** tab and uses
+the **Flat** view sorted by name in ascending order, regardless of the saved
+values.
 
 ### 2.1. Search Bar
 
 Located at the top of the window, the search bar allows you to:
 
 * **Enter Search Queries**: Type keywords, tags (e.g., `tags=landscape`), or
-  specific Bagheera queries.
-* **Enter File Paths**: Directly type a directory path to scan, or a file path to
-  open it in the viewer.
-* **Browse Button**: Opens a file dialog to select an image to scan.
-* **Previous / Next**: Navigate searches, paths and layouts visited in the
-  current session. Consecutive repetitions are combined; starting a new
-  search after going back discards the forward navigation entries. Navigating
-  does not reorder the search bar history.
-* **Refresh**: Run the current search or scan again without changing history.
+  specific Bagheera queries, and press **Enter** or the **Search** button.
+* **Enter File Paths**: Directly type a directory path to scan, or a file path
+  to open it in the viewer.
+* **Load a layout**: `layout:/name` restores the layout saved with that name
+  (see [Layouts](#33-layouts-tab)).
+* **Repeat an earlier search**: The arrow at the end of the bar drops down the
+  history of searches, folders and layouts.
 
-Entering an image or directory path in the search bar, selecting one with
-Browse, or passing one as a command-line argument initially selects **Flat**
-grouping. You can change the grouping afterwards. Searches and layouts are not
-affected by this default.
+The buttons around it are:
+
+* **Previous search / Next search**: Navigate searches, paths and layouts
+  visited in the current session. Each one also recovers its grouping, sort
+  order and filters. Consecutive repetitions are combined; starting a new search
+  after going back discards the forward navigation entries. Navigating does not
+  reorder the search bar history.
+* **Refresh current search** (`F5`): Runs the current search or scan again.
+  `Ctrl+F5` reloads it completely: the folders are read and the thumbnails
+  created again.
+* **Select**: Opens a file dialog to choose an image, which is opened in the
+  viewer; the grid shows its folder. To open a folder, type its path in the bar.
+
+Entering an image or directory path in the search bar, choosing an image with
+**Select**, or passing a path as a command-line argument initially selects
+**Flat** grouping. You can change the grouping afterwards. Searches and layouts
+are not affected by this default.
 
 With the Bagheera search engine, queries support `HAVING` and `SUBQUERY`
 clauses, including `AND`, `AND NOT`, `OR`, `OR NOT` and `OR EXCLUSIVE`
@@ -63,22 +95,32 @@ between subqueries. For example:
 `tags=album HAVING rating=5 SUBQUERY tags=cat OR SUBQUERY tags=dog --type image`.
 An empty `SUBQUERY` searches the contents of the selected folders; an empty
 `HAVING` is ignored. With subqueries, `--type`, `--year`, `--month` and `--day`
-filter only the items found inside those folders. See the [Bagheera Search manual](Bagheera%20Search%20User%20Manual%20(en).md)
+filter only the items found inside those folders. See the [Bagheera Search
+manual](Bagheera%20Search%20User%20Manual%20(en).md)
 for the complete syntax and operator precedence. These clauses require the
 Bagheera engine; the external Baloo engine uses its own query syntax.
 The view sorts the results itself, so Baloo only sorts them when the search
 has `--sort`, `--limit` or `--offset`: with a limit or an offset, its order
 chooses which images are shown.
 
-While you write, the search bar suggests what can come next: properties, comparison
+![Bagheera Image Viewer - Search bar suggestions](BagheeraView%20-%20query%20suggestions%20(en).png)
+
+While you write, the search bar suggests what can come next: properties,
+comparison
 operators, `AND`, `OR`, the clauses, file types, date expressions such as
 `MODIFIED TODAY` and previous searches. Choose a
-suggestion with the arrows and **Enter**, or with the mouse; **Tab** completes the word
-with the first one. With none selected, **Enter** searches. **Ctrl+Space** opens the
-suggestions and **Esc** closes them. The query of a bookmark has them too when it is
-edited. With the Baloo engine, `HAVING`, `SUBQUERY`, the date expressions and the properties that only
-Bagheera has (`folder`, `resolution`, `person` and `musician`) are not suggested. The
-[Bagheera Search manual](Bagheera%20Search%20User%20Manual%20(en).md#suggestions-while-writing)
+suggestion with the arrows and **Enter**, or with the mouse; **Tab** completes
+the word
+with the first one. With none selected, **Enter** searches. **Ctrl+Space** opens
+the
+suggestions and **Esc** closes them. The query of a bookmark has them too when
+it is
+edited. With the Baloo engine, `HAVING`, `SUBQUERY`, the date expressions and
+the properties that only
+Bagheera has (`folder`, `resolution`, `person` and `musician`) are not
+suggested. The
+[Bagheera Search
+manual](Bagheera%20Search%20User%20Manual%20(en).md#suggestions-while-writing)
 explains them.
 
 Some searches cannot be written in the Baloo syntax, but can with the
@@ -115,7 +157,8 @@ Bagheera clauses. Type them in the search bar as shown, without extra quotes:
   `(a OR b) AND c`), while `HAVING` gives `AND` precedence. Write parentheses
   when you mix them.
 
-The [Bagheera Search manual](Bagheera%20Search%20User%20Manual%20(en).md#11-baloo-limitations-and-how-to-overcome-them)
+The [Bagheera Search
+manual](Bagheera%20Search%20User%20Manual%20(en).md#11-baloo-limitations-and-how-to-overcome-them)
 explains every limitation of Baloo with more examples.
 
 ### 2.2. Thumbnail Grid
@@ -124,10 +167,21 @@ The central area displays your images as thumbnails. This view is virtualized,
 meaning it can handle thousands of images without performance degradation.
 
 * **Selection**: Click on a thumbnail to select it. Use `Ctrl+Click` for
-  multiple selections, and `Shift+Click` for range selection.
-* **Double-Click**: Double-clicking a thumbnail opens it in the dedicated Image
-  Viewer, optimizing the display for full-size viewing.
-* **Directory Navigation**: When `Scan Max Level` in configuration is set to `0`,
+  multiple selections, and `Shift+Click` for range selection. `Ctrl+A` selects
+  everything, `Ctrl+Shift+A` nothing and `Ctrl+I` inverts the selection.
+* **Double-click or Enter**: Opens the image in the dedicated viewer (section
+  4).
+* **Keyboard**: The arrow keys, `Home`, `End`, `Page Up` and `Page Down` move
+  through the thumbnails; `+` and `-` change their size.
+* **Rate without opening**: The keys `1` to `9` and `0` give the selected images
+  a rating from 1 to 10 (half stars: `7` is three and a half stars, `0` is
+  five). `Ctrl+0` deletes it.
+* **Location badge**: An icon in the corner of the thumbnail marks the images
+  with GPS data.
+* **Drag and drop**: Drag the selected thumbnails to another application to open
+  or copy the files.
+* **Directory Navigation**: When **Scan Max Level** in the Settings is set to
+  `0`,
   a directory search in Flat mode shows its immediate subdirectories alongside
   the images in the current directory; images inside those subdirectories are
   not scanned.
@@ -135,10 +189,18 @@ meaning it can handle thousands of images without performance degradation.
   image filters and are hidden in grouped view modes. Double-click or Enter
   opens the selected directory in the same search flow. Grouped views retain
   their normal image-scanning behavior; switching between Flat and grouped
-  views refreshes the current directory accordingly.
+  views refreshes the current directory accordingly. The context menu of a
+  folder can open it with another application, search in it or open it with
+  Dolphin.
 * **RAW Thumbnails**: For supported RAW formats with an embedded JPEG preview,
   Bagheera uses that preview to generate thumbnails before falling back to
   decoding the full RAW image.
+* **Groups**: In the grouped views, each group has a header with its name and
+  number of images. Its buttons collapse or expand it (so does a double-click)
+  and jump to the previous or next group.
+* **Grouping timeline**: A bar on the right of the grid in the grouped views,
+  with one mark per group. Click or drag on it to jump to another date, folder
+  or tag. It can be hidden in the Settings.
 * **Context Menu**: Right-clicking on a thumbnail or a group header brings up a
   context menu with various actions (see Section 5).
 
@@ -147,47 +209,61 @@ meaning it can handle thousands of images without performance degradation.
 At the bottom of the window, the status bar provides feedback on application
 activity:
 
-* **Status Label**: Displays messages like "Ready", "Loading...", "Done", or
-  error messages.
-* **Progress Bar**: Shows the progress of ongoing operations like scanning or
-  duplicate detection, including AI vector generation and similarity search
-  when enabled. Cached vectors are reused without regenerating them.
-* **File System Watcher Indicator**: A small icon (e.g., folder-open) indicates
-  if the file system watcher is actively monitoring directories.
-* **Filtered Count**: Shows how many images are currently visible after applying
-  filters.
+* **Status Label**: Displays messages like "Ready", "Loading...", "Done: 39
+  images", or error messages.
+* **Progress**: A circular indicator shows the progress of the background tasks,
+  such as scanning, duplicate detection (including AI vector generation, which
+  reuses the cached vectors) or cache maintenance. It turns green when they
+  finish and red when a search has failed.
+* **File System Watcher Indicator**: A small folder icon indicates that changes
+  on disk are being watched.
+* **Filtered Count**: Number of images visible after applying the filters of the
+  **Filter** tab. Without active filters it shows "Filtered: 0".
 
 ### 2.4. Bottom Controls
 
 Next to the status bar, you'll find controls for managing the thumbnail view:
 
+* **Load more images** (`Ctrl+D`): (Visible when there are more results) Loads
+  the next batch of the current scan.
+* **Load all images** (`Ctrl+Shift+D`): (Visible when there are more results)
+  Loads all the remaining results. Press it again to stop loading.
 * **Cancel Duplicates Button**: (Only visible during duplicate detection) Stops
   the ongoing duplicate detection process.
 * **View Mode Dropdown**: Changes how images are grouped in the grid:
   * **Flat**: No grouping, all images displayed in a single list.
   * **Separate by Folder**: Groups images by their parent directory.
-  * **Separate by Day/Week/Month/Year**: Groups images by their modification date.
-  * **Separate by Rating**: Groups images by their star rating.
+  * **Separate by Day/Week/Month/Year**: Groups images by their modification
+    date.
+  * **Separate by Rating**: Groups images by whole stars.
+  * **Separate by Person/Pet/Body/Object/Landmark**: Groups images by the tags
+    below the root tags of that region type (see [Regions](#74-regions)). An
+    image with several of them goes to the group of that combination, and images
+    with none to **Unclassified**, at the end.
+  * **Separate by Tag '...'**: Appears after choosing **Separate by this tag**
+    in the menu of a tag, and groups in the same way by the tags below it.
 * **Sort Dropdown**: Changes the sorting order of images:
-  * **Name ↑ / Name ↓**: Sorts alphabetically by filename (ascending/descending).
+  * **Name ↑ / Name ↓**: Sorts alphabetically by filename
+    (ascending/descending).
   * **Date ↑ / Date ↓**: Sorts by modification date (oldest first / newest
     first). In date-grouped views, **Date ↑** orders groups from oldest to
     newest; all other sort choices keep date groups newest-first.
-* **Thumbnail Size Slider**: Adjusts the size of the thumbnails in the grid.
-* **Size Label**: Displays the current thumbnail size in pixels.
+* **Thumbnail Size Slider**: Changes the size of the thumbnails, from 64 to 512
+  pixels. The current value is shown next to it.
 
 ## 3. Sidebar Docks
 
-The main window features a dockable sidebar (initially hidden) that provides
-access to various tools and information. You can toggle its visibility via the
-main menu or keyboard shortcut.
+The main window features a dockable sidebar that provides access to various
+tools and information. Open it at the tab you need from the main menu or with
+its keyboard shortcut, and close it with the button in its corner. It can be
+dragged to the other side of the window or left floating.
 
-The sidebar tabs are ordered as follows: **Metadata** (Tags, Information),
-**Browse** (Filter, Bookmarks, History), **Layouts**, and **Maps**. Layouts can
-be saved and restored on X11 or KDE Wayland, but they are not interchangeable.
-The configurable shortcuts for these sub-tabs are Ctrl+Shift+T (Tags), Ctrl+Shift+I
-(Information), Ctrl+Shift+F (Filter), Ctrl+Shift+B (Bookmarks), Ctrl+Shift+H
-(History), Ctrl+Shift+L (Layouts), and Ctrl+Shift+M (Maps).
+| Tab | Contains | Shortcuts |
+| --- | --- | --- |
+| **Metadata** | Tags, Information | `Ctrl+Shift+T`, `Ctrl+Shift+I` |
+| **Browse** | Filter, Bookmarks, History, Regions | `Ctrl+Shift+F`, `Ctrl+Shift+B`, `Ctrl+Shift+H`, `Ctrl+Shift+R` |
+| **Layouts** (only on X11 or Wayland) | | `Ctrl+Shift+L` |
+| **Maps** | | `Ctrl+Shift+M` |
 
 ### 3.1. Metadata Tab
 
@@ -198,25 +274,22 @@ The Metadata tab contains Tags and Information, in that order.
 This tab allows you to view and edit tags associated with the currently
 selected images.
 
-![Bagheera Image Viewer - Tags Tab Overview](./BagheeraView%20-%20tags.png)
+![Bagheera Image Viewer - Tags tab](BagheeraView%20-%20tags%20(en).png)
 
-* **Visual Overview**: The screenshot above shows the **Tags** tab in action under
-  the **Metadata** dock panel. In the central grid, multiple images are selected
-  across a search (`tags=Travel AND tags=Xapón`). On the right, the hierarchical
-  tag tree displays parent tags (e.g., `Travel > Xapón > Kyoto`) with checked
-  boxes indicating applied tags. Partially applied tags across multiple selected
-  files are shown in *italic text* (e.g., *Fushimi Inari* and *Kynkakuji*).
-  Clicking "Apply Changes" at the bottom commits any tag modifications.
+Four images are selected in the screenshot. The tags in *italics* are only in
+some of them, and those shown in blue have changes that will be saved with
+**Apply Changes**.
 
 * **Tag Tree View**: Displays a hierarchical list of tags.
   * **⭐ USED TAGS**: Shows tags currently applied to the selected images.
   * **📂 ALL TAGS**: Shows available tags from your Baloo index, optionally
     filtered by the visible tag regular expressions of the active library
-    scope (see [Library](#77-library)). A hidden parent also hides its
+    scope (see [Library](#76-library)). A hidden parent also hides its
     descendants. Switching scopes updates the tree at once.
 * **Search Bar**: Filters the tags displayed in the tree view.
 * **Add Tag Button (`+`)**: Opens a dialog to create a new tag. You can use `/`
-  to create hierarchical tags (e.g., `Nature/Animals`).
+  to create hierarchical tags (e.g., `Nature/Animals`). When a tag is selected
+  in the tree, it is offered as the parent tag.
 * **Refresh Tags Button**: Reloads the list of available tags from the Baloo
   database.
 * **Apply Changes Button**: Saves any changes made to the tags of the selected
@@ -225,11 +298,21 @@ selected images.
   you to mark it as added or removed even if it's already in that state for
   some files.
 * **Tag Context Menu**: Right-click on a tag in the tree view for options:
-  * **Search by this tag**: Performs a search for images with this specific tag.
+  * **Search by this tag** and **Search by this tag on a new session**: Search
+    for images with this specific tag, in this window or in another one.
   * **Add AND this tag to search**: Adds the tag to your current search query
     using an `AND` operator.
   * **Add OR this tag to search**: Adds the tag to your current search query
     using an `OR` operator.
+  * **Separate by this tag**: Groups the thumbnails by the tags below it (see
+    section 2.4).
+  * **Add tag to quick tags** / **Remove tag from quick tags**: Adds the tag to
+    the **Quick tags** menu or removes it (see section 4.11).
+  * **Rename tag in all files** / **in viewed files only**: Renames it in every
+    indexed image that has it, or only in the images being shown.
+  * **Edit tag information**: Opens the information card of the tag, a text with
+    notes about it. Double-clicking a tag that already has a card also opens it.
+  * The alias options, described below.
 * The text font style and color convey specific information about the state of
   each tag:
   * Italic Font: Indicates that the tag is not applied to all currently
@@ -245,12 +328,13 @@ selected images.
     aliases. Checking an alias applies its tag.
   * The search bar finds tags by any of their names, ignoring case, accents
     (*Kono* finds *Kōno*) and katakana versus hiragana.
-  * Tag context menu: **Add alias...**, **Mark as real name** (when the tag
-    has aliases) and **Convert into alias of...**, which merges the tag into
-    another one and keeps its name as an alias. Alias context menu: **Rename
-    alias...**, **Delete alias**, **Mark as real name** and **Use as tag
-    name...**, which renames the tag to the alias and keeps the old name as an
-    alias.
+  * Tag context menu: **Add alias...**, **Mark as real name** or **Unmark as
+    real name** (when the tag has aliases) and **Convert into alias of...**,
+    which merges the tag into another one and keeps its name as an alias. Alias
+    context menu: **Rename alias...**, **Delete alias**, **Mark as real name**
+    and **Use as tag name...**, which renames the tag to the alias and keeps the
+    old name as an alias. The searches and the tag information are also
+    available from an alias.
   * Renaming a tag offers **Keep the old name as an alias**. Renaming onto an
     existing tag merges both tags; when both have different information, you
     choose which one to keep or join them.
@@ -270,11 +354,16 @@ selected images.
 This tab displays and allows editing of general information for the selected
 images.
 
-* **Rating**: Assign a star rating (0-5 stars) to your images. Click on a star to
-  cycle its state (Off -> Full -> Half -> Off).
+![Bagheera Image Viewer - Information tab](BagheeraView%20-%20information%20(en).png)
+
+* **Rating**: Assign a rating of 0 to 5 stars, with half stars. Each click on a
+  star changes its state (Full -> Half -> Off).
 * **Comment**: Add or edit a user comment for the selected images.
-* **Apply Changes Button**: Saves any changes made to the rating or comment. This
-  button is hidden if there are no changes.
+* **Apply Changes Button**: Saves the rating or comment. It is only shown when
+  there is something to save.
+* **Different values**: When the selected images have different ratings or
+  comments, the name of the field is shown in red. Applying gives all of them
+  the value shown.
 
 ### 3.2. Browse Tab
 
@@ -284,13 +373,17 @@ The Browse tab contains Filter, Bookmarks, History, and Regions, in that order.
 
 This tab helps you filter the images displayed in the thumbnail grid.
 
-![Bagheera Image Viewer - Filter Tab Overview](./BagheeraView%20-%20filter.png)
+![Bagheera Image Viewer - Filter tab](BagheeraView%20-%20filter%20(en).png)
 
-* **Visual Overview**: The screenshot above shows the **Filter** tab inside the
+The screenshot shows the images with the sunset tag and leaves out those of the
+beach with the **NOT** column. The number of hidden and visible items is shown
+below.
+
   **Browse** dock panel. In the file extension filter panel, `.jpg`, `.nef`, and
   `.nrw` formats are toggleable. In the tag list below, specific tags
   (`Travel/Xapón/Kyoto/Fushimi Inari` and `Travel/Xapón/Kyoto/Kynkakuji`) are
-  selected, dynamically updating the thumbnail view to display 324 matching items
+  selected, dynamically updating the thumbnail view to display 324 matching
+  items
   out of 5,767 total images, as shown in the bottom status summary ("5474 items
   hidden, 324 items shown").
 * **Filter by Filename Input**: Type text to filter images by their filename
@@ -306,10 +399,14 @@ This tab helps you filter the images displayed in the thumbnail grid.
   * **OR**: Images must have AT LEAST ONE of the selected tags to be shown.
   * Filename, extension, and tag filters are combined: an image must pass each
     active filter. AND/OR controls how included tags are matched.
-* **Invert Button**: Inverts the selection of included tags in the list below.
-* **Clear Button**: Clears tag selections and restores all file extensions.
-* **Filter Stats Label**: Shows how many items are hidden by the current filters.
-* **Tags List**: A table listing all unique tags found in your collection.
+* **Invert Button**: Inverts the inclusion boxes of the tags. Those of the
+  **NOT** column do not change.
+* **Clear Button**: Clears tag selections and restores all file extensions. The
+  text of the filename filter is kept.
+* **Filter Stats Label**: Shows how many items are hidden by the current
+  filters.
+* **Tags List**: A table with the tags of the images shown and their number of
+  images.
   * **Tag Column**: Check the box to include images with this tag.
   * **NOT Column**: Check the box to exclude images with this tag. (Checking one
     will uncheck the other in the same row).
@@ -321,31 +418,36 @@ This tab helps you filter the images displayed in the thumbnail grid.
 
 Save and manage your frequently used search queries.
 
+![Bagheera Image Viewer - Bookmarks tab](BagheeraView%20-%20bookmarks%20(en).png)
+
 * **Search Bar**: Filters your list of bookmarked queries.
-* **Bookmarks Table**: Lists your saved queries with a comment, the query itself,
-  an optional keyboard shortcut, grouping and sort order.
-* **Load Button**: Executes the selected bookmarked query.
-* **Add Button**: Adds the current search bar content as a new bookmark. You'll
-  be prompted for a comment; the current grouping and sort order are saved.
-* **Overwrite Button**: Replaces the selected bookmark's query, grouping and
-  sort order with the current settings.
-* **Edit Button**: Edits the comment, query, grouping and sort order. Set either
-  option to **Keep current** to leave that setting unchanged when the bookmark
-  is loaded. Existing bookmarks without these options behave the same way.
-* **Shortcut Button**: Assigns a global keyboard shortcut to the selected
-  bookmarked query.
-* **Delete Button**: Removes the selected bookmark.
-* **Move Up/Down Buttons**: Reorders your bookmarked queries in the list.
+* **Bookmarks Table**: Lists the comment, query, keyboard shortcut, grouping and
+  sort order of each bookmark. A double-click loads it.
+* **Load**: Runs the query of the selected bookmark, with its grouping and sort
+  order.
+* **Add**: Adds the current search as a new bookmark, with the grouping and sort
+  order in use. You'll be prompted for a comment.
+* **Overwrite**: Replaces the selected bookmark's query, grouping and sort order
+  with the current ones.
+* **Edit**: Edits the comment, query, group and sort order. With **(Keep
+  current)**, the bookmark leaves that setting unchanged when it is loaded;
+  older bookmarks without these options behave the same way.
+* **Shortcut**: Assigns a key combination that loads the bookmark from any
+  window of the application.
+* **Delete**: Removes the selected bookmark.
+* **Move Up / Down**: Reorders your bookmarks in the list.
 
 #### History
 
 Keeps a record of your past searches and opened files/directories.
 
-* **History Table**: Lists your browsing history with the query/path and the date
+* **History Table**: Lists your browsing history with the query/path and the
+  date
   it was accessed.
 * **Double-Click**: Re-executes the selected history entry.
 * **Clear All Button**: Clears the entire history.
-* **Delete Selected Button**: Removes the selected entry from history.
+* **Delete Selected Button**: Removes the selected entry from history. It is
+  also in the context menu.
 * **Delete Older Button**: Removes the selected entry and all older entries from
   history.
 
@@ -355,10 +457,12 @@ Shows the regions (faces, pets, bodies, objects and landmarks) stored in the
 images of the current folder or search as thumbnails, instead of the image
 thumbnails. Only the images that pass the current filters are used.
 
+![Bagheera Image Viewer - Regions tab](BagheeraView%20-%20regions%20(en).png)
+
 * **Only in displayed images**: Checked by default, the regions come from the
   images of the current folder or search, as described above. When unchecked,
   the regions of all the images of the library are shown: the images of its
-  active scope (see [Library](#77-library)), including hidden files and
+  active scope (see [Library](#76-library)), including hidden files and
   folders only when the Scanner settings say so. The folders are searched
   again each time the option is unchecked, the active scope changes or those
   settings change; the option is remembered between sessions.
@@ -399,38 +503,41 @@ thumbnails. Only the images that pass the current filters are used.
 
 ### 3.3. Layouts Tab
 
-Layouts can be saved, edited, and restored on X11 or KDE Wayland. On Wayland,
-KWin provides the actual frame geometry when saving and KWin scripting applies
-it when restoring the main window and image viewers. Coordinates saved under
-different display-server or monitor configurations may need manual adjustment.
+A layout keeps the size and position of the main window and of the open viewers,
+with the search and the images they were showing. Layouts can be saved, edited,
+and restored on X11 or KDE Wayland. On Wayland, KWin provides the actual frame
+geometry when saving and KWin scripting applies it when restoring. Coordinates
+saved under different display-server or monitor configurations may need manual
+adjustment.
+
+![Bagheera Image Viewer - Layouts tab](BagheeraView%20-%20layouts%20(en).png)
 
 * **Layouts Table**: Lists your saved layouts with their names and last modified
   dates.
-* **Load Button**: Restores the selected layout.
-* **Create Button**: Saves the current window arrangement as a new layout. You'll
-  be prompted for a name.
-* **Save Button**: Overwrites the selected layout with the current window
-  arrangement.
-* **Rename Button**: Renames the selected layout.
-* **Copy Button**: Creates a copy of the selected layout with a new name.
-* **Delete Button**: Deletes the selected layout file.
+* **Load**: Restores the selected layout.
+* **Create**: Saves the current window arrangement as a new layout. You'll be
+  prompted for a name.
+* **Save**: Overwrites the selected layout with the current window arrangement,
+  after confirmation.
+* **Edit layout name**, **Copy** and **Delete**: Rename the layout, duplicate it
+  with another name or delete it.
+
+Without opening the tab, `S` saves the current arrangement (it asks for a new or
+existing name) and `L` opens a list to load a layout, which can be sorted by
+last use, name or creation date. A layout can also be loaded by typing
+`layout:/name` in the search bar or on the command line.
 
 ### 3.4. Maps Tab
 
 The Maps tab displays GPS locations for the currently selected images. It
 requires QtWebEngine and an internet connection to load the map.
 
-![Bagheera Image Viewer - Maps tab and main interface overview](./BagheeraView%20-%20maps.png)
+![Bagheera Image Viewer - Maps tab](BagheeraView%20-%20maps%20(en).png)
 
-* **Visual Overview**: The screenshot above demonstrates Bagheera Image Viewer in
-  action. At the top, the search bar displays an active filter (`tags=Travel
-  tags=Xapón`). The central grid shows images grouped by date (e.g., `2018-08-30`),
-  displaying thumbnails complete with star ratings and tag names. On the
-  right sidebar, the **Maps** tab is active with "Kinkakuji" entered in the
-  search field, highlighting its matching blue location marker on the
-  interactive map below. Red markers highlight the selected picture locations.
-  The status bar at the bottom reflects the total processed image count and
-  filtered items.
+The red markers show where the photos selected in the grid were taken. Clicking
+a marker selects its photo. The number of selected photos with GPS data is shown
+above the map, and those without it are listed below.
+
 * **Search field**: Enter decimal coordinates (`38.199083, 128.466750`), DMS
   coordinates (`38°11'56.7"N 128°28'00.3"E`), a complete Google Plus Code, or a
   place name. Press Enter or click the map-marker button to search. Place names
@@ -442,14 +549,15 @@ requires QtWebEngine and an internet connection to load the map.
   the selected images have different locations, a chooser lets you select one.
   A temporary search or map-click marker is offered first as a location without
   an associated photo.
-* **Set / edit location**: Enables map-click assignment of the clicked
-  coordinates to all selected images. This action is available when images are
-  selected and the required metadata support is installed.
+* **Set / edit location**: Starts editing: click on the map to assign that point
+  to all the selected images, or right-click to cancel. It requires the `exiv2`
+  library.
 * **Copy location**: Copies a location from a selected image or a temporary
   marker to the selected images. When locations differ, choose which location
   to copy; then choose all selected images or only those without a location.
   Cancel leaves the images unchanged.
-* **Clear GPS location**: Removes GPS coordinates from the selected image.
+* **Clear GPS location**: Removes the GPS coordinates of the photo. It works on
+  a single selected photo.
 
 When a temporary marker exists, it can also be used as the source for copying
 coordinates, including when only one image is selected. Searching recenters the
@@ -460,126 +568,235 @@ Assigning GPS coordinates preserves the current map view.
 ## 4. Image Viewer
 
 The Image Viewer is a separate window that opens when you double-click a
-thumbnail or open a single image file.
+thumbnail or open a single image file. Several viewers can be open at once;
+`Shift+Q` closes them all.
+
+![Bagheera Image Viewer - Viewer with regions and filmstrip](BagheeraView%20-%20viewer%20(en).png)
+
+Almost all its features are in its context menu (right-click on the image) and
+have a keyboard shortcut, which can be changed (see [Keyboard
+Shortcuts](#8-keyboard-shortcuts)).
+
+![Bagheera Image Viewer - Context menu of the viewer](BagheeraView%20-%20viewer%20menu%20(en).png)
+
+The status bar at the bottom shows the position in the list, the dimensions of
+the image, the zoom and the tags. `F3` shows or hides it.
 
 ### 4.1. Navigation
 
-* **Next/Previous Image**: Use the arrow keys, mouse wheel, or dedicated
-  buttons/shortcuts to move through images in the current list.
-* **First/Last Image**: Jump to the beginning or end of the image list.
+* **Next / Previous Image**: `Space` and `Backspace`, `Page Down` and `Page Up`,
+  or the mouse wheel. The selection of the grid follows the image shown.
+* **First / Last Image**: `Home` and `End`.
+* **Pan the image**: When it does not fit in the window, drag it with the mouse.
+* **Pause Animation** (`Shift+P`): Stops or resumes animated images.
+* **Show/Hide Main Window** (`Ctrl+H`): Useful when the viewer was opened
+  directly with an image.
 
 ### 4.2. Zooming
 
-* **Zoom In/Out**: Use `+`/`-` keys, mouse wheel (with `Ctrl`), or menu
-  options.
-* **Reset Zoom**: Resets the image to 100% or fits it to the screen.
+* **Zoom In / Out**: Use the `+` / `-` keys, the mouse wheel with `Ctrl`, or the
+  options of the **Zoom** menu.
+* **Reset Zoom** (`Z`): Shows the image at 100% of its actual size.
+* **Fit to Screen / Actual Size**: In the **Zoom** menu, switches between
+  fitting the whole image and its actual size.
+* **Double-click on a region**: Zooms in and centers that region.
 
 ### 4.3. Fullscreen Mode
 
-Toggle fullscreen mode to view images without distractions.
+`F11`, or a double-click on the image outside any region, turns fullscreen on
+and off. The cursor and the status bar hide after a few seconds of inactivity.
+`Esc` leaves fullscreen and, when it is not active, closes the viewer.
 
 ### 4.4. Slideshow
 
-* **Start/Stop Slideshow**: Automatically cycles through images at a configurable
-  interval.
-* **Reverse Slideshow**: Cycles through images in reverse order.
-* **Set Interval**: Configure the delay between images in the slideshow.
+* **Start Slideshow** (`F6`): Automatically cycles through the images at the
+  configured interval. The window title shows **[Slideshow]**.
+* **Start Reverse Slideshow** (`Shift+F6`): Cycles through the images in reverse
+  order.
+* **Set Interval...**: Sets the time each image is shown, from 1 to 3600 seconds
+  (3 by default).
+
+During the slideshow only the keys that stop it, fullscreen and `Esc` work. It
+is not available when comparing several images.
 
 ### 4.5. Filmstrip
 
-A small strip of thumbnails at the bottom, left, top, or right of the viewer,
-showing nearby images in the list. When an image is opened directly, the strip
-fills with the other images in its directory. Cached thumbnails are loaded and
-missing ones are generated in the background, prioritizing those currently visible.
+A strip of thumbnails along one edge of the viewer, with the images of the list.
+Click one to show it, or drag it to another application. When an image is opened
+directly, the strip fills with the other images in its directory. Cached
+thumbnails are loaded and missing ones are generated in the background,
+prioritizing those currently visible.
 
-* **Toggle Filmstrip**: Show or hide the filmstrip.
-* **Filmstrip Position**: Configure its position in the Settings.
+* **Show Filmstrip** (`F4`): Shows or hides the strip.
+* **Context menu**: Copies the image or its path to the clipboard.
+* **Position**: Chosen in the Settings (Bottom, Left, Top or Right); it applies
+  to the viewers opened afterwards.
 
 ### 4.6. Region Detection
 
-Bagheera can detect and tag specific areas within your images.
+A region is a named box on a face, a pet, a body, an object or a landmark. Its
+name is a tag of the image, and the regions are stored in the metadata of the
+file (this requires the `exiv2` library).
 
-* **Detect Faces/Pets**: Automatically identifies these features.
-* **Add Face/Pet/Body/Object/Landmark**: Manually define and name an area.
-* **Show Faces & other areas**: Toggles the visibility of bounding boxes around
-  detected regions.
-* **Rename Region**: Rename an existing detected region.
-* **Delete Region**: Remove a detected region.
-* **Show All Regions of '...'**: Opens the region thumbnails of the region's
-  tag in the main window (see [Regions](#regions)).
-* **Zoom to Highlighted Region** (Shift+Z): When the viewer was opened from the
-  region thumbnails, zooms and centers the view on the highlighted region.
+**Show and detect**
+
+* **Show Faces & other regions** (`F8`; `F7` from the main window): Shows or
+  hides the boxes and their names. The color depends on the type of region.
+* **Detect faces** (`F`), **Detect pets** (`P`) and **Detect bodies** (`B`):
+  Analyze the image and add the regions found. Body detection is only available
+  with its shortcut.
+* **Names of the detected regions**: With person recognition enabled, a known
+  face gets its tag without asking. For the others a name is requested or the
+  unrecognized person tag is assigned, depending on the Settings. When you name
+  a face, Bagheera learns it for the next images.
+
+**Add by hand**
+
+* **Drag with the left button**, while the regions are shown: Draws a region.
+  Its type is **Face** unless you first choose **Add pet**, **Add body**, **Add
+  object** or **Add landmark** in the **Regions management** menu; the status
+  bar shows the type of the next region.
+* **Drag with the middle button**, at any time: Draws a region and asks for its
+  type. Holding `Ctrl` also asks for it with the left button.
+* **`Shift` while drawing**: Uses the last name again, without asking.
+
+**Change**
+
+* **Move or resize**: Drag the region or its edges.
+* **Rename region**: Changes the tag assigned to a region. Clicking its name
+  does the same.
+* **Delete region**: Removes the region.
+* **Show All Regions of '...'**: Opens the region thumbnails of that tag in the
+  main window (see [Regions](#regions)).
+* **Delete person recognition data** (faces only): Deletes the record linked to
+  the region. When there is no direct link, the face is identified again and the
+  record is only deleted if it matches the assigned name.
+* **Zoom to Highlighted Region** (`Shift+Z`): When the viewer was opened from
+  the region thumbnails, zooms and centers the view on the highlighted region.
+
+To detect regions in many images at once, use **Scan for persons & pets** in the
+main menu (see section 6.3).
 
 ### 4.7. Image Manipulation
 
-* **Rotate Right/Left**: Rotates the displayed image by 90 degrees clockwise or
-  counter-clockwise without modifying the image file.
-* **Flip Horizontal/Vertical**: Flips the image along its horizontal or vertical
-  axis.
-* **Crop Mode**: Enter cropping mode to select a region of the image. Use Shift +
-  mouse to maintain selection aspect ratio.
-* **Save Cropped Image**: Saves the selected cropped region as a new image.
-* **Find similar images**: In the selection's context menu, searches using only
-  the selected region. Its search vector is calculated each time and is not saved.
+* **Rotate Left / Right** (`Ctrl+-` / `Ctrl++`) and **Flip** horizontally or
+  vertically: In the **Manipulate view** menu. They only change the image on
+  screen, not the file. To change the file, use **Modify Image** in the
+  thumbnail menu (section 5.1).
+* **Crop Mode** (`C`): Select an area of the image by dragging the mouse. The
+  selection can be moved and adjusted with its handles; hold `Shift` to keep its
+  aspect ratio. The status bar shows **[CROP]**.
+
+![Bagheera Image Viewer - Crop mode](BagheeraView%20-%20crop%20(en).png)
+
+Right-click on the selection to choose:
+
+* **Save Selection...** (`Ctrl+S`): Saves the selected area as a new image.
+* **Find similar images**: Searches using only the selected area (see section
+  5.3). Its search vector is calculated each time and is not saved.
+* **Close**: Leaves crop mode.
 
 ### 4.8. File Operations
 
-* **Rename**: Renames the currently viewed image.
-* **Move to Trash**: Moves the image to the system trash.
-* **Delete Permanently**: Deletes the image permanently (bypassing trash).
-* **Copy Image to Clipboard**: Copies the image data to the clipboard.
-* **Copy File Path**: Copies the full path of the image to the clipboard.
-* **Open with other application**: Opens a submenu to choose an external
-  application to open the image.
+* **View**: Opens the current image in another viewer.
+* **Open**: Lists the applications installed for this type of file.
+* **Open and search location**: Opens the folder of the image in the file
+  manager.
+* **Reverse Image Search**: As in the thumbnail menu (section 5.1).
+* **Rename** (`F2`): Renames the file of the current image.
+* **Clipboard**: Copies the image, the path of the file or that of its folder.
+* **Move to Trash** (`Delete`) and **delete permanently** (`Shift+Delete`): They
+  are not in the menu, but the shortcuts of the main window act on the image
+  selected in it, which is the one the viewer shows.
 
 ### 4.9. Properties Dialog
 
-Opens a dialog displaying detailed information about the image, including
-general file properties, metadata, and EXIF data. You can also add/edit
-extended attributes here.
+It is opened with `Alt+Enter` and has three tabs:
 
-On the **General** tab, if the file modification time differs from the EXIF
-capture time, you can adjust the date and time and select **Assign exiv date**
-to apply it to the file.
+![Bagheera Image Viewer - Properties of an image](BagheeraView%20-%20properties%20(en).png)
+
+* **General**: Name, location, size, dates, dimensions, format and other data of
+  the file. If the file modification time differs from the EXIF capture time,
+  you can adjust the date and time and select **Assign exiv date** to apply it
+  to the file.
+* **Metadata**: Extended attributes of the file (*xattr*), such as the tags, the
+  rating and the comment.
+* **EXIF**: EXIF, XMP and IPTC metadata included in the image (requires the
+  `exiv2` library).
+
+In **Metadata** and **EXIF**, a double-click edits a value, and the buttons add
+a property, delete the selected ones, delete them all, and save or cancel the
+changes.
+
+### 4.10. Comparing Images
+
+The viewer can show two or four images at once: the current one and the next
+ones in the list. To change the one in a pane, click on it and go to the next or
+the previous image.
+
+![Bagheera Image Viewer - Comparison of four images](BagheeraView%20-%20compare%20(en).png)
+
+* **Single View** (`Alt+1`), **Compare 2 Images** (`Alt+2`) and **Compare 4
+  Images** (`Alt+4`): Change the number of panes. The shortcuts and the menu act
+  on the active pane, the last one you clicked.
+* **Link Panes** (`Alt+L`): Zoom and scroll apply to all the panes at once. The
+  status bar shows **[Linked]** or **[Unlinked]**.
+
+### 4.11. Quick Tags and Rating
+
+* **Quick Tags** (`T`): Opens a menu with the recently used tags and those added
+  to the quick tags. The ones the image already has are checked. A click or
+  `Space` sets or removes them, and the menu stays open so that you can choose
+  several. **Add tag** lets you type another one.
+* **Rating**: The keys `1` to `9` and `0` set a rating from 1 to 10 (half stars)
+  and `Ctrl+0` deletes it. It is also in the context menu.
 
 ## 5. Context Menus
 
 ### 5.1. Thumbnail Grid Context Menu (Right-click on a thumbnail)
 
-* **View**: Opens the selected image in the Image Viewer.
-* **Selection Submenu**:
-  * **Select All**: Selects all visible thumbnails.
-  * **Select None**: Clears the current selection.
-  * **Invert Selection**: Inverts the current selection.
-* **Open Submenu**:
-  * **Open in Fullscreen Viewer**: Opens the image in the viewer in fullscreen.
-  * **Open with other application...**: Provides a list of applications
-    associated with the image's MIME type.
+![Bagheera Image Viewer - Thumbnail context menu](BagheeraView%20-%20context%20menu%20(en).png)
+
+**Rename**, **Move to**, **Copy to**, **Move to Trash**, **Delete** and **Quick
+Tags** act on all the selected images; the other actions, on the first of them.
+
+* **View**: Opens the image in the viewer, which can go through all the images
+  of the grid.
+* **Select Submenu**: **Select All** (`Ctrl+A`), **Select None**
+  (`Ctrl+Shift+A`) and **Invert Selection** (`Ctrl+I`).
+* **Open Submenu**: Lists the applications installed for the type of file.
+* **Open in Fullscreen Viewer**: Opens the image in the viewer in fullscreen.
 * **Open and search location**: Scans the directory containing the image and
   applies it as the current search.
-* **Open location with Dolphin**: Opens the image's directory in the file
-  manager.
+* **Open location with Dolphin**: Opens the folder in the file manager with the
+  image selected.
 * **Reverse Image Search**: Sends the selected image straight to all
   available engines or to Bing, Google, TinEye, or Yandex, and opens their
-  results in the browser. No intermediate image host is used. Google Lens
+  results in the browser. No intermediate image host is used. It asks for
+  confirmation first, since the search engines may keep the image. Google Lens
   receives the image from the browser itself, through a small local page.
   This option is available in both the thumbnail and image viewer context
   menus.
-* **Rename...**: Renames the selected image.
-* **Move to...**: Moves the selected image to a new location.
-* **Copy to...**: Copies the selected image to a new location.
-* **Rotate Submenu**:
-  * **Left**: Rotates the image file 90 degrees counter-clockwise.
-  * **Right**: Rotates the image file 90 degrees clockwise.
-* **Move to Trash**: Moves the image to the system trash.
-* **Delete**: Deletes the image permanently.
-* **Clipboard Submenu**:
-  * **Copy Image to Clipboard**: Copies the image data.
-  * **Copy File Path**: Copies the full path of the image.
-  * **Copy Directory Path**: Copies the path of the image's directory.
-* **Regenerate Thumbnail**: Forces the regeneration of the thumbnail for the
-  selected image.
-* **Properties**: Opens the Properties dialog for the selected image.
+* **Quick Tags**: Sets or removes the recently used tags (see section 4.11).
+* **Find similar images**: See section 5.3.
+* **Rename...** (`F2`): Renames the file. With several images selected, it asks
+  for the name of each one.
+* **Move to...** and **Copy to...**: Move or copy the images to another folder.
+* **Modify Image Submenu**: **Rotate** left or right and **Flip** horizontally
+  or vertically. These change the file on disk. They work with JPEG (requires
+  `exiftool`), PNG, BMP and TIFF files, not with RAW ones; when an image cannot
+  be modified safely, you are told so and it is not changed.
+* **Move to Trash** (`Delete`): Moves the files to the system trash.
+* **Delete** (`Shift+Delete`): Deletes the files permanently, after
+  confirmation.
+* **Clipboard Submenu**: Copies the image, the path of the file or the path of
+  its folder.
+* **Regenerate Thumbnail**: Forces the regeneration of the thumbnail of the
+  image.
+* **Properties**: Opens the Properties dialog (see section 4.9).
+
+When renaming, moving or copying onto an existing file, you are asked before it
+is overwritten.
 
 ### 5.2. Group Header Context Menu (Right-click on a group header)
 
@@ -591,10 +808,41 @@ to apply it to the file.
 * **Invert Selection**: Inverts the selection of images in the group without
   changing the selection in other groups.
 
+### 5.3. Find Similar Images
+
+Finds the images that look most like the chosen one according to an AI model. It
+is opened from the menu of a thumbnail or, to search with only a part of the
+image, from the crop menu of the viewer. It needs the `faiss` and `mediapipe`
+libraries; the model is downloaded the first time.
+
+![Bagheera Image Viewer - Similar images](BagheeraView%20-%20similar%20images%20(en).png)
+
+* **Similarity Threshold**: Minimum similarity of the results, from 40 to 100%
+  (65% by default). Click **Rescan** after changing it.
+* **Search only in displayed images**: Checked by default, it searches the
+  images of the grid. When unchecked, it searches the library (its active scope,
+  see [Library](#76-library)).
+* **Results**: The table shows the similarity percentage of each image. The
+  selected one is shown on the right; long names are shortened, and shown in
+  full when hovering over them.
+* **Context menu**: View or open the image, open its location, quick tags,
+  rating, regions, clipboard, trash, delete and properties.
+* **Zoom**: `+`, `-` or `Ctrl` + wheel; `Z` resets it and `Ctrl+Z` toggles
+  fitting to the screen.
+
+The calculated vectors are kept, so the next searches over the same images are
+much faster.
+
 ## 6. Main Menu Options
 
-The main menu is accessed via the application menu button (usually a  three
-points icon or similar) in the top bar.
+The main menu is opened with the menu button (three horizontal bars) at the end
+of the search bar.
+
+![Bagheera Image Viewer - Main menu](BagheeraView%20-%20main%20menu%20(en).png)
+
+Its first options open each tab of the sidebar (section 3). The others are
+described below. **Configure Keyboard Shortcuts...** is explained in [section
+8](#8-keyboard-shortcuts).
 
 ### 6.1. Cache Management
 
@@ -609,16 +857,18 @@ points icon or similar) in the top bar.
 
 (Requires `imagehash` library to be installed)
 
-* **Detect in current search**: Finds duplicate images only among the images
+* **Current search detection**: Finds duplicate images only among the images
   currently displayed in the thumbnail grid.
-* **Force full analysis**: Forces a complete re-analysis of hashes for the
-  current search, even if cached data exists.
-* **Detect all**: Scans the images of the library (its active scope, see
-  [Library](#77-library)) for duplicates.
-* **Force full all analysis**: Forces a complete re-analysis of hashes for all
-  the images of the library.
-* **Review ignored**: Opens a dialog to review and manage previously ignored
-  duplicate pairs.
+* **Current search detection ignoring cache**: Calculates again the hashes of
+  the images displayed, even if cached data exists.
+* **All files detection**: Scans the images of the library (its active scope,
+  see [Library](#76-library)) for duplicates.
+* **All files detection ignoring cache**: Calculates again the hashes of all the
+  images of the library.
+* **Review ignored pairs**: Opens a window to manage the pairs previously marked
+  as ignored.
+* **Delete all ignored pairs**: Forgets all the ignored pairs, after
+  confirmation. They will be detected again in the next scan.
 * **Hashes maintenance**: Removes stale hash entries from the duplicate database
   and rebuilds the internal index (BK-Tree) used for duplicate detection. It
   runs in the background, with its progress in the status bar. The entries of
@@ -627,7 +877,15 @@ points icon or similar) in the top bar.
 * **Clear hashes (X items, Y MB on disk)**: Deletes the entire duplicate hash
   database. This action is irreversible.
 
-### 6.2.1. Duplicate Manager dialog
+#### 6.2.1. Duplicate Manager dialog
+
+![Bagheera Image Viewer - Duplicate manager, side by side](BagheeraView%20-%20duplicates%20(en).png)
+
+The list on the left shows the pairs found, with these columns: the type
+(**Duplicate** by its hash, **Similar** by AI, or **Both**), the percentages
+**Hash %** and **AI %**, the **Group** and the names of the files. The dropdown
+above it limits it to **Duplicates only**, **Similar only** or **Confirmed by
+both**. Each image has a context menu with the usual actions.
 
 Long filenames are shortened in the middle when needed; hover over a filename
 label to see the complete name. The same applies to the similar-image preview.
@@ -643,6 +901,8 @@ When a duplicate pair is open for resolution, the dialog presents two tabs:
   * **Difference**: real-time pixel difference between the two images.
   * **Opacity**: a slider (0-100 %) controls the transparency of the top layer.
 
+![Bagheera Image Viewer - Duplicate manager, overlay](BagheeraView%20-%20duplicates%20overlay%20(en).png)
+
 Overlay navigation:
 
 * **Mouse wheel / drag**: moves both layers together.
@@ -655,7 +915,8 @@ Overlay navigation:
 Bottom action bar (always visible):
 
 * **Trash Left / Trash Right** (U / I): sends the image of the pane to trash.
-* **Overwrite** (W): renames the selected image to the name of the other one,
+* **Overwrite** (W): renames the image of the active pane to the name of the
+  other one,
   replacing it (a copy is used when the rename is not possible). The replaced
   file is always sent to the trash before the move, so it can be recovered. A
   confirmation dialog always shows both full paths first.
@@ -668,7 +929,7 @@ Bottom action bar (always visible):
     earlier sessions count as well, and deductions chain. A notice below the
     list shows how many pairs were deduced; Undo reverts them together with
     the pair that triggered them. This can be disabled in Settings (see
-    Section 7.6).
+    Section 7.7).
 * **Keep Group** (G): ignores at once every pair of the current pair's group
   that is visible with the current type filter. It is only enabled when the
   group has more than one pair.
@@ -686,11 +947,13 @@ Bottom action bar (always visible):
   * **Overwrite**: the renamed image gets its old name back (when a copy was
     used, the copy is removed) and the replaced image is restored from the
     trash.
-  * **Remove from ignored** (Review ignored mode): the pair is ignored again.
+  * **Remove from ignored** (when reviewing the ignored pairs): the pair is
+    ignored again.
 
   Shift + click on Keep Both also undoes the last action. The window stays
   open when the last pair is resolved, so that action can be undone too.
-* In **Review ignored** mode, the Skip button becomes **Remove from ignored**.
+* When reviewing the ignored pairs, the Skip button becomes **Remove from
+  ignored**.
 
 The size and resolution labels below each image are colored independently to
 show which file wins each comparison, and the percentage column of the list
@@ -705,10 +968,20 @@ chain of slightly different images does not end up in a single huge group.
 
 ### 6.3. Regions
 
+![Bagheera Image Viewer - Batch region detection](BagheeraView%20-%20batch%20regions%20(en).png)
+
 * **Scan for persons & pets**: Opens the batch detection dialog, which detects
-  face and pet regions in several images at once: those displayed or, with
-  **Search only in displayed images** unchecked, those of the library (its
-  active scope).
+  faces or pets in several images at once.
+  * **Region**: **Faces** or **Pets**.
+  * **Search only in displayed images**: When unchecked, the library (its active
+    scope) is searched. The number of images is shown below. When checked, the
+    batch uses the list as it is when it starts; later changes of view do not
+    alter it.
+  * **Forced tag**: Name given to all the detected regions. It is required for
+    pets. Without it, known faces are named automatically and for the others the
+    name is requested or the unrecognized person tag is assigned.
+  * Images that already have a region of that type are skipped. It requires the
+    `exiv2` library.
 * **Person recognition maintenance**: Checks the reference faces of person
   recognition (the named faces used to recognize people) and offers to delete
   the ones whose image no longer exists, for example because it was deleted or
@@ -720,7 +993,7 @@ chain of slightly different images does not end up in a single huge group.
 
 ### 6.4. Library Scope
 
-Chooses the active library scope (see [Library](#77-library)): **Full
+Chooses the active library scope (see [Library](#76-library)): **Full
 library** or one of the named scopes. The change applies at once, without
 restarting: duplicate detection, region scans, the region browser and
 similar image searches use the new scope, and the tag editor shows its
@@ -733,8 +1006,8 @@ Opens the Settings dialog (see Section 7).
 
 ### 6.6. Language
 
-Allows you to change the application's display language. A restart is required
-for changes to take full effect.
+Changes the language of the application: **System**, English, Español or Galego.
+A restart is required for the change to take full effect.
 
 ### 6.7. About
 
@@ -743,101 +1016,103 @@ author.
 
 ## 7. Settings
 
-The Settings dialog (accessible via the main menu) allows you to customize
-various aspects of Bagheera's behavior.
+The **Settings** dialog, opened from the main menu, lets you customize the
+application. Its tabs are:
 
-### 7.1. Scanner
+### 7.1. Thumbnails
 
-* **Scan Max Level**: Maximum directory depth to scan recursively.
-* **Scan Batch Size**: Number of images to load in each batch during scanning.
-* The scan adds placeholders for all discovered images before generating their
-  thumbnails. Visible thumbnails take priority, and generation continues in
-  the background when they are ready.
-* **Generation Threads**: Maximum number of simultaneous threads to generate
-  thumbnails.
-* **Scan hidden directories / files**: Include directories or files whose names
-  begin with a dot when enabled.
-* **File search engine**: Engine to use for finding files. 'Bagheera' uses the
-  BagheeraSearch library. 'Baloo' uses the 'baloosearch' command.
-
-### 7.2. Tags
-
-Configures the quick tags (the recently used tags). The visible tags of the
-**ALL TAGS** tree are set for each library scope in the
-[Library](#77-library) tab.
-
-### 7.3. Regions
-
-Configure settings related to face, pet, body, object, and landmark detection.
-
-* **[Region Name] tags**: Default tags to apply for detected regions (e.g.,
-  `Person` for faces).
-* **[Region Name] Detection Engine**: Library used for detection (e.g.,
-  MediaPipe for faces).
-* **[Region Name] box color**: Color of the bounding box drawn around detected
-  regions.
-* **Max [Region Name] history**: Maximum number of recently used names to
-  remember for autocompletion.
-* **Use last name by default**: Automatically fill the assignment window with the
-  last used name.
-* **Reset to 'Face' after selection**: Automatically switch back to 'Face' mode
-  after adding a different region type (Pet, Body, etc.).
-* **Region thumbnail margin**: Space added around each region in the thumbnails
-  of the Regions tab, as a percentage of the region size (0% by default).
-  Changing it creates the region thumbnails again.
-* **Download Model**: Button to download required models for MediaPipe detection.
-
-### 7.4. Thumbnails
+![Bagheera Image Viewer - Settings, Thumbnails tab](BagheeraView%20-%20settings%20thumbnails%20(en).png)
 
 * **Thumbs refresh interval (ms)**: Delay before refreshing thumbnails after
   resizing.
-* **Thumbnails background color**: Background color of the thumbnail grid view.
-* **Thumbnails filename color**: Font color for filenames in thumbnails.
-* **Thumbnails tags color**: Font color for tags in thumbnails.
-* **Thumbnails rating color**: Color for rating stars in thumbnails.
-* **Thumbnails filename font size**: Font size for filenames in thumbnails.
-* **Thumbnails tags font size**: Font size for tags in thumbnails.
-* **Filename lines**: Number of lines for the filename text under the thumbnail.
-* **Tag lines**: Number of lines for the tags text under the thumbnail.
-* **Tooltip background color**: Background color for tooltips on thumbnails.
-* **Tooltip text color**: Text color for tooltips on thumbnails.
-* **Show filename/rating/tags**: Toggle visibility of these elements under
+* **Thumbnails background color**: Background color of the thumbnail grid.
+* **Thumbnails filename, tags and rating color**: Colors of the texts under each
+  thumbnail.
+* **Thumbnails filename and tags font size**.
+* **Filename lines**, **Folder name lines** and **Tag lines**: Number of lines
+  of each text.
+* **Tooltip background color** and **text color**: Look of the tooltips of the
   thumbnails.
+* **Show filename**, **rating** and **tags**: Elements visible under each
+  thumbnail.
+* **Show grouping timeline**: Shows the side bar of the grouped views (section
+  2.2).
 
-### 7.5. Image Viewer
+### 7.2. Image Viewer
 
-* **Viewer mouse wheel speed**: Adjusts how fast scrolling the mouse wheel
-  changes images in the viewer.
-* **Auto resize window on zoom**: Automatically resize the window when zooming or
-  changing images, fitting to the content.
-* **Filmstrip Position**: Sets the default position of the filmstrip in new
-  viewer windows (Bottom, Left, Top, Right).
+* **Viewer mouse wheel speed**: How fast the mouse wheel changes images, from 1
+  to 10.
+* **Auto resize window on zoom**: Fits the viewer window to the content when
+  zooming or changing images.
+* **Filmstrip Position**: Bottom, Left, Top or Right, for the viewers opened
+  afterwards.
 
-### 7.6. Duplicates
+### 7.3. Tags
 
-* **Method**: Choose **Histogram + Hashing** or **ResNet (AI Based)**. ResNet is
-  disabled unless its required libraries are installed.
-* **Similarity Threshold**: Set the perceptual-hash similarity threshold
-  (50-100%). Higher values require images to be more similar to be considered
-  duplicates.
-* **Use AI similarity (FAISS/MediaPipe) for duplicate detection**: Enables the
-  optional AI-based comparison when its required libraries are available.
-* **AI similarity threshold**: Set the AI similarity threshold (70-100%),
-  independently of the hash threshold.
-* **Confirm before deleting duplicates**: Show a confirmation dialog before
-  moving a duplicate image to the trash.
-* **Deduce ignored pairs**: When A-B and B-C are kept, also ignore A-C unless it
-  is more similar than them or an exact duplicate (enabled by default).
-* **Delete button sends to trash by default**: If checked, pressing the Delete
-  key will move files to the trash. If unchecked, it will permanently delete
-  them.
+* **Max MRU tags**: How many recently used tags the **Quick tags** menu
+  remembers.
+* **List of quick tags**: Adds (**Create**) and removes (**Delete**) tags of
+  that menu.
 
-The folders used by **Detect all** are those of the library (see
-[Library](#77-library)).
+The visible tags of the **ALL TAGS** tree are set for each library scope in the
+[Library](#76-library) tab.
 
-### 7.7. Library
+### 7.4. Regions
 
-The library is the set of folders used by duplicate detection ('Detect all'),
+![Bagheera Image Viewer - Settings, Regions tab](BagheeraView%20-%20settings%20regions%20(en).png)
+
+There is a sub-tab for each type of region (**Face**, **Pet**, **Body**,
+**Object** and **Landmark**), with these options where they apply:
+
+* **Person tags, Pet tags...**: Root tags of the type, separated by commas. The
+  tags below them (for example, `Person/John`) are the names of its regions.
+  Only top-level tags, without `/`, are allowed, and each one can belong to a
+  single type.
+* **Detection Engine**: Library used to process the image. MediaPipe is
+  preferred for faces when available; automatically detected regions (faces,
+  pets and bodies) less than 126 pixels wide or high are discarded to reduce
+  false positives.
+* **Download Model**: Downloads the AI models needed by MediaPipe.
+* **Box color**: Color of the box drawn around the regions.
+* **Max history**: Number of recent names offered when naming a region.
+* **Use last name by default**: Fills the name box with the last name used.
+* **Enable person recognition** (**Face** only): Identifies the detected faces
+  by comparing them with those already named.
+* **Unrecognized person action** and **Unrecognized person tag** (**Face**
+  only): What to do with the faces that are not identified: **Ask for name** or
+  **Assign unrecognized tag**.
+
+The **Interface** sub-tab contains:
+
+* **Reset to 'Face' after selection**: After adding a region of another type,
+  the next one is a face again.
+* **Region thumbnail margin**: Space added around each region in the Regions
+  tab, from 0 to 50% of its size (0% by default). Changing it creates those
+  thumbnails again.
+
+### 7.5. Scanner
+
+![Bagheera Image Viewer - Settings, Scanner tab](BagheeraView%20-%20settings%20scanner%20(en).png)
+
+* **Scan Max Level**: Depth of the subfolders that are scanned, from 0 to 10.
+  With `0` only the current folder is shown (see [Directory
+  Navigation](#22-thumbnail-grid)).
+* **Scan Batch Size**: Number of images loaded in each batch, from 16 to 128.
+  The scan adds placeholders for the images before generating their thumbnails;
+  the visible ones take priority.
+* **Generation threads**: Maximum number of simultaneous threads to generate
+  thumbnails, from 1 to 32.
+* **Scan hidden directories** and **Scan hidden files**: Include the folders and
+  files whose names begin with a dot.
+* **File search engine**: **Bagheera**, with its whole syntax, or **Baloo**,
+  which runs the `baloosearch` command.
+
+### 7.6. Library
+
+![Bagheera Image Viewer - Settings, Library tab](BagheeraView%20-%20settings%20library%20(en).png)
+
+The library is the set of folders used by duplicate detection (**All files
+detection**),
 region scans, the region browser (with **Only in displayed images**
 unchecked) and similar image searches. A **library scope** limits it to a
 part of your images, for example a single trip or a family archive, and can
@@ -885,39 +1160,143 @@ filter the **ALL TAGS** tree of the tag editor:
   those of the full library** (the default; they are shown read-only), **Add
   these to those of the full library**, or **Use only these**.
 
+### 7.7. Duplicates
+
+![Bagheera Image Viewer - Settings, Duplicates tab](BagheeraView%20-%20settings%20duplicates%20(en).png)
+
+* **Method**: **Histogram + Hashing** or **ResNet (AI Based)**. ResNet is
+  disabled unless its required libraries are installed.
+* **Duplicates Similarity Threshold**: Tolerance of the hash comparison, from 50
+  to 100%. Higher values require images to be more similar to be considered
+  duplicates. Changing it deletes the stored results, after confirmation.
+* **Similarity Threshold**: Initial value of the search for similar images
+  (section 5.3), from 40 to 100%.
+* **Use AI similarity (FAISS/MediaPipe) for duplicate detection**: Adds the
+  visual comparison based on AI models.
+* **AI similarity threshold**: Tolerance of that comparison, from 70 to 100%.
+* **Confirm before deleting duplicates**: Asks for confirmation before moving a
+  duplicate image to the trash.
+* **Deduce ignored pairs**: When A-B and B-C are kept, also ignore A-C unless it
+  is more similar than them or an exact duplicate (enabled by default).
+* **Delete key sends to trash by default**: When unchecked, `Delete` removes the
+  images permanently.
+
+The folders used by **All files detection** are those of the library (see
+[Library](#76-library)).
+
 ## 8. Keyboard Shortcuts
 
-Bagheera Image Viewer provides extensive keyboard shortcuts for efficient
-navigation and operation. You can view and customize these shortcuts via the
-main menu: `Menu Button > Configure Keyboard Shortcuts...`.
+You can view and edit the keyboard shortcuts of the application from the main
+menu (**Configure Keyboard Shortcuts...**).
 
-The shortcuts are categorized into "Global" (affecting the main window) and
-"Viewer" (affecting the image viewer).
+![Bagheera Image Viewer - Keyboard shortcuts](BagheeraView%20-%20shortcuts%20(en).png)
+
+The shortcuts are organized in categories: those of the main window, the viewer,
+the duplicate manager and the similar images. The search box at the top filters
+the list. Single-key shortcuts do not act while you type in a field or when the
+keyboard is in a tree or a list.
 
 ### 8.1. Customizing Shortcuts
 
-In the "Keyboard Shortcuts" dialog:
+1. Double-click on the action you want to change.
+2. Press the new key combination.
+3. If the combination is already assigned to another action, you are told so and
+   nothing changes. Choose another one, or change that of the other action
+   first.
 
-1. Double-click on an action's shortcut to edit it.
-2. Press the desired key combination.
-3. If a conflict is detected, you will be warned and can choose to override
-    the existing shortcut.
+The shortcuts of the duplicate manager and of the similar images only conflict
+with those of their own category. Those of the bookmarks are assigned in their
+tab (see [Bookmarks](#bookmarks)); if one is already in use, you are asked
+whether to replace it.
+
+### 8.2. Default Shortcuts
+
+**Main window**
+
+| Action | Shortcut |
+| --- | --- |
+| Quit the application | `Ctrl+Q` |
+| Show/hide the main window | `Ctrl+H` |
+| Close all viewers | `Shift+Q` |
+| Load more images / all images | `Ctrl+D`, `Ctrl+Shift+D` |
+| Save / load layout | `S`, `L` |
+| Open the folder in the file manager | `Ctrl+F` |
+| Move to trash / delete permanently | `Delete`, `Shift+Delete` |
+| Rename | `F2` |
+| Refresh content / hard refresh | `F5`, `Ctrl+F5` |
+| First / last image | `Home`, `End` |
+| Previous / next page | `Page Up`, `Page Down` |
+| Larger / smaller thumbnails | `+`, `-` |
+| Rate from 1 to 10 / delete rating | `1`...`9`, `0` / `Ctrl+0` |
+| Show faces | `F7` |
+| Tags, Information, Filter, Bookmarks tabs | `Ctrl+Shift+T`, `Ctrl+Shift+I`, `Ctrl+Shift+F`, `Ctrl+Shift+B` |
+| History, Regions, Layouts, Maps tabs | `Ctrl+Shift+H`, `Ctrl+Shift+R`, `Ctrl+Shift+L`, `Ctrl+Shift+M` |
+| Select all / none / invert | `Ctrl+A`, `Ctrl+Shift+A`, `Ctrl+I` |
+
+**Viewer**
+
+| Action | Shortcut |
+| --- | --- |
+| Close the viewer / leave fullscreen | `Esc` |
+| Next / previous image | `Space`, `Backspace` |
+| Fullscreen | `F11` |
+| Status bar / filmstrip | `F3`, `F4` |
+| Slideshow / reverse slideshow | `F6`, `Shift+F6` |
+| Show faces and other regions | `F8` |
+| Detect faces / pets / bodies | `F`, `P`, `B` |
+| Quick tags | `T` |
+| Rate from 1 to 10 / delete rating | `1`...`9`, `0` / `Ctrl+0` |
+| Rotate right / left | `Ctrl++`, `Ctrl+-` |
+| Zoom in / out / 100% | `+`, `-`, `Z` |
+| Zoom to highlighted region | `Shift+Z` |
+| Pause/resume animation | `Shift+P` |
+| Crop mode / save crop | `C`, `Ctrl+S` |
+| Single view / compare 2 / compare 4 | `Alt+1`, `Alt+2`, `Alt+4` |
+| Link panes | `Alt+L` |
+| Rename | `F2` |
+| Properties | `Alt+Enter` |
+| Show/hide the main window | `Ctrl+H` |
+| Copy image / copy path | Not assigned |
+
+**Duplicate manager**
+
+| Action | Shortcut |
+| --- | --- |
+| Trash left / right | `U`, `I` |
+| Keep both / keep group | `O`, `G` |
+| Skip | `P` |
+| Overwrite | `W` |
+| Undo the last action | `Backspace` |
+| Zoom in / out / reset | `+`, `-`, `Z` |
+| Toggle fit / 1:1 | `Ctrl+Z` |
+| Swap overlay layers | `S` |
+| Link panes | `L` |
+
+In the similar images window: `+`, `-`, `Z` and `Ctrl+Z`, with the same meaning.
 
 ## 9. Command Line Usage
 
 You can launch Bagheera Image Viewer with specific arguments:
 
 ```bash
-bagheeraview [file:/path_to_file | file:/directory | search:/query]
-bagheeraview --x11 [file:/path_to_file | file:/directory | search:/query] # Force X11 platform (for layouts)
-bagheeraview --resolution 1920x1080 [file:/path_to_file | file:/directory | search:/query] # Force window resolution
+bagheeraview                              # Go back to the last search
+bagheeraview /path/to/image.jpg           # Open the image in the viewer
+bagheeraview /path/to/folder              # Show the folder
+bagheeraview "search:/tags=landscape"     # Run a search
+bagheeraview layout:/NAME                 # Restore a saved layout
+bagheeraview --x11 [...]                  # Use X11 (XWayland) in a Wayland session
+bagheeraview --resolution 1920x1080 [...] # Initial window size, WIDTHxHEIGHT
 bagheeraview --library NAME [...]   # Start in a library scope
 bagheeraview --config-dir PATH [...] # Use another configuration folder
 bagheeraview --data-dir PATH [...]   # Use another data folder
 ```
 
+Paths can also be written with the `file:/` prefix.
+
+* **`--x11`**: Not needed to save layouts on KDE Wayland, which also supports
+  them.
 * **`--library NAME`** (or `--library=NAME`): Starts in a library scope (see
-  [Library](#77-library)). The name is matched exactly or, failing that,
+  [Library](#76-library)). The name is matched exactly or, failing that,
   ignoring case; an empty name is the full library. It only applies to that
   run: the saved active scope does not change unless another one is chosen
   during the session. An unknown name stops with the list of the available
@@ -931,9 +1310,11 @@ bagheeraview --data-dir PATH [...]   # Use another data folder
   downloaded detection models stay in the default data folder and are shared
   by all the setups.
 
-By default the configuration is kept in `$XDG_CONFIG_HOME/iserantes/bagheeraview`
+By default the configuration is kept in
+`$XDG_CONFIG_HOME/iserantes/bagheeraview`
 (`~/.config/iserantes/bagheeraview`) and the data in
-`$XDG_DATA_HOME/iserantes/bagheeraview` (`~/.local/share/iserantes/bagheeraview`).
+`$XDG_DATA_HOME/iserantes/bagheeraview`
+(`~/.local/share/iserantes/bagheeraview`).
 When `XDG_DATA_HOME` points elsewhere, an existing
 `~/.local/share/iserantes/bagheeraview` folder keeps being used until the
 `XDG_DATA_HOME` one exists.

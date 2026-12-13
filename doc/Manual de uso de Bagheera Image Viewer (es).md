@@ -8,10 +8,14 @@
 
 * **Cuadrícula de miniaturas**: Navega por grandes colecciones de imágenes mediante una vista fluida y de alto rendimiento.
 * **Filtros avanzados**: Filtra imágenes por nombre de archivo, extensión y etiquetas (incluyendo estructuras jerárquicas).
+* **Marcadores e historial**: Guarda las búsquedas frecuentes, con su agrupación, su orden y un atajo de teclado.
 * **Integración con Baloo**: Aprovecha la indexación de Baloo para gestionar etiquetas y metadatos al instante.
 * **Detección de duplicados**: Localiza y gestiona imágenes repetidas utilizando distintos algoritmos de comparación.
+* **Imágenes similares**: Encuentra, a partir de una imagen o de un recorte, las que más se le parecen.
+* **Comparación de imágenes**: Muestra dos o cuatro imágenes a la vez en el visor, con el zoom y el desplazamiento vinculados.
+* **Mapas**: Muestra dónde se tomaron las fotos y permite asignarles una ubicación.
 * **Diseños de interfaz personalizados**: Guarda y recupera la disposición de tus ventanas y paneles.
-* **Visor de imágenes avanzado**: Entorno dedicado con herramientas de navegación, zoom, presentación de diapositivas y edición básica de imágenes.
+* **Visor de imágenes avanzado**: Entorno dedicado con herramientas de navegación, zoom, presentación de diapositivas, recorte y valoración.
 * **Detección de regiones**: Identifica y etiqueta automáticamente rostros y mascotas. También permite añadir regiones personalizadas de forma manual (cuerpos, objetos, puntos de interés, etc.).
 * **Reconocimiento de personas**: Reconoce a personas en tus fotografías mediante vectores de reconocimiento facial (*embeddings*) y ofrece herramientas sencillas para etiquetar rostros.
 * **Atajos de teclado**: Atajos completamente configurables para agilizar tu flujo de trabajo.
@@ -19,19 +23,36 @@
 
 ## 2. Descripción general de la interfaz principal
 
-La ventana principal de Bagheera Image Viewer se divide en las siguientes áreas:
+![Bagheera Image Viewer - Ventana principal](BagheeraView%20-%20main%20window%20(es).png)
+
+La ventana principal se divide en las siguientes áreas:
+
+1. **Barra de búsqueda**, con los botones de navegación a la izquierda (sección 2.1).
+2. **Menú principal** (sección 6).
+3. **Cuadrícula de miniaturas** (sección 2.2).
+4. **Línea de tiempo de grupos**, en las vistas agrupadas (sección 2.2).
+5. **Barra de estado** (sección 2.3).
+6. **Controles inferiores**: agrupación, orden y tamaño de las miniaturas (sección 2.4).
+7. **Panel lateral** (sección 3).
+
+Al iniciarse sin parámetros, la aplicación vuelve a la última búsqueda o carpeta. Si se inicia directamente con una imagen, abre el visor con la ventana principal oculta (`Ctrl+H` la muestra), selecciona la pestaña **Información** y usa la vista **Plano** ordenada por nombre ascendente, sean cuales sean los valores guardados.
 
 ### 2.1. Barra de búsqueda
 
 Ubicada en la parte superior, te permite:
 
-* **Realizar búsquedas**: Introduce palabras clave, etiquetas (por ejemplo, `tags=landscape`) o sintaxis específica de Bagheera.
+* **Realizar búsquedas**: Introduce palabras clave, etiquetas (por ejemplo, `tags=landscape`) o sintaxis específica de Bagheera, y pulsa **Intro** o el botón **Buscar**.
 * **Navegar por rutas**: Escribe directamente la ruta de una carpeta para escanearla o de un archivo para abrirlo en el visor.
-* **Botón Explorar**: Abre el selector de archivos del sistema para elegir una imagen o directorio.
+* **Cargar un diseño**: `layout:/nombre` restaura el diseño guardado con ese nombre (ver [Diseños](#33-pestaña-diseños)).
+* **Repetir una búsqueda anterior**: La flecha del final de la barra despliega el historial de búsquedas, carpetas y diseños.
 
-Al introducir una ruta o imagen en la barra, seleccionarla con el botón
-Explorar o pasarla como parámetro, la agrupación inicial es **Plana**. Después
-puedes elegir otra agrupación. Las búsquedas y los layouts no cambian por ello.
+Los botones que la rodean son:
+
+* **Búsqueda anterior / Búsqueda siguiente**: Recorren las búsquedas, carpetas y diseños visitados en la sesión. Cada uno recupera también su agrupación, su orden y sus filtros. Las repeticiones seguidas cuentan como una sola, una búsqueda nueva después de retroceder descarta las siguientes, y navegar no cambia el orden del historial.
+* **Refrescar búsqueda actual** (`F5`): Repite la búsqueda o el escaneo actual. `Ctrl+F5` la recarga por completo: vuelve a leer las carpetas y a crear las miniaturas.
+* **Seleccionar**: Abre el selector de archivos del sistema para elegir una imagen, que se abre en el visor; la cuadrícula muestra su carpeta. Para abrir una carpeta, escribe su ruta en la barra.
+
+Al introducir una ruta o imagen en la barra, elegirla con el botón **Seleccionar** o pasarla como parámetro, la agrupación inicial es **Plano**. Después puedes elegir otra agrupación. Las búsquedas y los diseños no cambian por ello.
 
 Con el motor de búsqueda Bagheera se pueden utilizar las cláusulas `HAVING` y
 `SUBQUERY`, y los operadores `AND`, `AND NOT`, `OR`, `OR NOT` y `OR EXCLUSIVE`
@@ -47,6 +68,8 @@ sintaxis de búsqueda. La vista ordena los resultados por su cuenta, así que
 Baloo solo los ordena cuando la búsqueda lleva `--sort`, `--limit` u
 `--offset`: con un límite o un desplazamiento, su orden decide qué imágenes se
 muestran.
+
+![Bagheera Image Viewer - Sugerencias de la barra de búsqueda](BagheeraView%20-%20query%20suggestions%20(es).png)
 
 Mientras escribes, la barra de búsqueda sugiere lo que puede venir a continuación:
 propiedades, operadores de comparación, `AND`, `OR`, las cláusulas, tipos de archivo,
@@ -103,44 +126,56 @@ explica cada limitación de Baloo con más ejemplos.
 
 El espacio central muestra tus imágenes como miniaturas. Esta vista está virtualizada, lo que permite manejar miles de archivos sin resentir la fluidez de la aplicación.
 
-* **Selección de elementos**: Haz clic en una miniatura para seleccionarla. Utiliza `Ctrl+Clic` para seleccionar múltiples imágenes o `Mayús+Clic` para seleccionar un rango continuo.
-* **Doble clic**: Al hacer doble clic en una miniatura, esta se abre a tamaño completo en el visor dedicado.
-* **Navegación por carpetas**: Si estableces el valor de `Nivel máximo de escaneo` en `0` dentro de los Ajustes, la búsqueda en modo **Plana** (*Flat*) mostrará los subdirectorios inmediatos junto a las imágenes de la carpeta actual (sin escanear el contenido interno de dichas subcarpetas). La opción de carpeta superior permite subir de nivel en el árbol de directorios. Los elementos de tipo directorio no se ven afectados por los filtros de imagen y se ocultan cuando se activa cualquier modo de agrupación. Haz doble clic o pulsa `Intro` sobre una carpeta para abrirla dentro del mismo flujo de búsqueda.
+* **Selección de elementos**: Haz clic en una miniatura para seleccionarla. Utiliza `Ctrl+Clic` para seleccionar múltiples imágenes o `Mayús+Clic` para seleccionar un rango continuo. `Ctrl+A` selecciona todo, `Ctrl+Mayús+A` nada y `Ctrl+I` invierte la selección.
+* **Doble clic o Intro**: Abre la imagen en el visor dedicado (sección 4).
+* **Teclado**: Las flechas, `Inicio`, `Fin`, `Re Pág` y `Av Pág` recorren las miniaturas; `+` y `-` cambian su tamaño.
+* **Valorar sin abrir**: Las teclas `1` a `9` y `0` asignan a las imágenes seleccionadas una valoración de 1 a 10 (medias estrellas: `7` son tres estrellas y media, `0` son cinco). `Ctrl+0` la elimina.
+* **Indicador de ubicación**: Un icono en la esquina de la miniatura señala las imágenes con datos GPS.
+* **Arrastrar y soltar**: Arrastra las miniaturas seleccionadas a otra aplicación para abrir o copiar los archivos.
+* **Navegación por carpetas**: Si estableces el valor de **Nivel Máximo de Escaneo** en `0` dentro de las Opciones, la búsqueda en modo **Plano** mostrará los subdirectorios inmediatos junto a las imágenes de la carpeta actual (sin escanear el contenido interno de dichas subcarpetas). La opción de carpeta superior permite subir de nivel en el árbol de directorios. Los elementos de tipo directorio no se ven afectados por los filtros de imagen y se ocultan cuando se activa cualquier modo de agrupación. Haz doble clic o pulsa `Intro` sobre una carpeta para abrirla dentro del mismo flujo de búsqueda. Su menú contextual permite abrirla con otra aplicación, buscar en ella o abrirla con Dolphin.
 * **Miniaturas de archivos RAW**: Si el archivo RAW contiene una vista previa JPEG integrada, Bagheera la utiliza para generar la miniatura rápidamente antes de decodificar el archivo RAW completo.
+* **Grupos**: En las vistas agrupadas, cada grupo tiene un encabezado con su nombre y su número de imágenes. Sus botones lo contraen o expanden (también con un doble clic) y saltan al grupo anterior o siguiente.
+* **Línea de tiempo de grupos**: Barra situada a la derecha de la cuadrícula en las vistas agrupadas, con una marca por grupo. Haz clic o arrastra sobre ella para saltar a otra fecha, carpeta o etiqueta. Se puede ocultar en las Opciones.
 * **Menú contextual**: Haz clic con el botón derecho sobre una miniatura o sobre el encabezado de un grupo para desplegar un menú de acciones rápidas (ver Sección 5).
 
 ### 2.3. Barra de estado
 
 Situada en el borde inferior de la ventana, informa sobre la actividad de la aplicación:
 
-* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho" o avisos de error.
-* **Barra de progreso**: Muestra la evolución de tareas en segundo plano, como el escaneo de imágenes o la búsqueda de duplicados.
-* **Indicador de supervisión de archivos**: Un pequeño icono de carpeta indica si el sistema está monitoreando activamente los cambios en el disco.
-* **Contador de elementos filtrados**: Muestra el número de imágenes visibles tras aplicar los filtros de búsqueda.
+* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho: 39 imágenes" o avisos de error.
+* **Progreso**: Un indicador circular muestra la evolución de las tareas en segundo plano, como el escaneo de imágenes, la búsqueda de duplicados o el mantenimiento de las cachés. Se vuelve verde al terminar y rojo si la búsqueda ha fallado.
+* **Indicador de supervisión de archivos**: Un pequeño icono de carpeta indica que se están vigilando los cambios en el disco.
+* **Contador de elementos filtrados**: Número de imágenes visibles tras aplicar los filtros de la pestaña **Filtro**. Sin filtros activos muestra "Filtrados: 0".
 
 ### 2.4. Barra de controles inferiores
 
 Junto a la barra de estado se encuentran los siguientes controles para gestionar la cuadrícula:
 
-* **Cargar más imágenes**: (Visible cuando hay más resultados) Carga el siguiente bloque de imágenes del escaneo en curso.
-* **Cargar todas las imágenes**: (Visible cuando hay más resultados) Carga de forma continua todo el contenido restante del escaneo.
+* **Cargar más imágenes** (`Ctrl+D`): (Visible cuando hay más resultados) Carga el siguiente bloque de imágenes del escaneo en curso.
+* **Cargar todas las imágenes** (`Ctrl+Mayús+D`): (Visible cuando hay más resultados) Carga de forma continua todo el contenido restante. Púlsalo otra vez para detener la carga.
 * **Cancelar duplicados**: (Visible durante el análisis de duplicados) Detiene la búsqueda de coincidencias.
 * **Modo de vista (Desplegable)**: Cambia la agrupación de las miniaturas en la cuadrícula:
-  * **Plana**: Sin grupos; muestra todas las imágenes en una lista continua.
-  * **Separar por carpeta**: Agrupa las imágenes según la carpeta en la que están guardadas.
+  * **Plano**: Sin grupos; muestra todas las imágenes en una lista continua.
+  * **Separar por Carpeta**: Agrupa las imágenes según la carpeta en la que están guardadas.
   * **Separar por Día/Semana/Mes/Año**: Agrupa las imágenes por su fecha de modificación.
-  * **Separar por valoración**: Agrupa las imágenes según su puntuación por estrellas.
+  * **Separar por Valoración**: Agrupa las imágenes por estrellas completas.
+  * **Separar por Persona/Mascota/Cuerpo/Objeto/Lugar**: Agrupa las imágenes por las etiquetas que cuelgan de las etiquetas raíz de ese tipo de región (ver [Regiones](#74-regiones)). Una imagen con varias de ellas aparece en el grupo de esa combinación, y las que no tienen ninguna, en **Sin clasificar**, al final.
+  * **Separar por la etiqueta '...'**: Aparece al elegir **Separar por esta etiqueta** en el menú de una etiqueta y agrupa del mismo modo por las etiquetas que cuelgan de ella.
 * **Ordenación (Desplegable)**: Define el criterio de ordenación:
   * **Nombre ↑ / Nombre ↓**: Ordena alfabéticamente por nombre de archivo (ascendente o descendente).
   * **Fecha ↑ / Fecha ↓**: Ordena por fecha de modificación (de más antiguas a más recientes o viceversa). En las vistas agrupadas por fecha, **Fecha ↑** muestra los grupos en orden cronológico ascendente; el resto de opciones sitúa los grupos más recientes al principio.
-* **Deslizador de tamaño**: Cambia la escala visual de las miniaturas.
-* **Indicador de tamaño**: Muestra la dimensión actual de las miniaturas en píxeles.
+* **Deslizador de tamaño**: Cambia el tamaño de las miniaturas, de 64 a 512 píxeles. El valor actual se muestra a su lado.
 
 ## 3. Paneles laterales (Docks)
 
-La aplicación incluye un panel lateral acoplable (oculto por defecto) que da acceso a herramientas avanzadas. Puedes activar o desactivar su visibilidad desde el menú principal o mediante atajos de teclado.
+La aplicación incluye un panel lateral acoplable que da acceso a herramientas avanzadas. Ábrelo por la pestaña que necesites desde el menú principal o con su atajo de teclado, y ciérralo con el botón de su esquina. Se puede arrastrar al otro lado de la ventana o dejarlo flotando.
 
-Las pestañas del panel lateral se organizan en: **Metadatos** (Etiquetas, Información), **Explorar** (Filtro, Marcadores, Historial), **Diseños** y **Mapas**. Los diseños se pueden guardar y restaurar en X11 o KDE Wayland. Sus atajos de acceso directo son: `Ctrl+Shift+T` (Etiquetas), `Ctrl+Shift+I` (Información), `Ctrl+Shift+F` (Filtro), `Ctrl+Shift+B` (Marcadores), `Ctrl+Shift+H` (Historial), `Ctrl+Shift+L` (Diseños) y `Ctrl+Shift+M` (Mapas).
+| Pestaña | Contiene | Atajos |
+| --- | --- | --- |
+| **Metadatos** | Etiquetas, Información | `Ctrl+Mayús+T`, `Ctrl+Mayús+I` |
+| **Explorar** | Filtro, Marcadores, Historial, Regiones | `Ctrl+Mayús+F`, `Ctrl+Mayús+B`, `Ctrl+Mayús+H`, `Ctrl+Mayús+R` |
+| **Diseños** (solo en X11 o Wayland) | | `Ctrl+Mayús+L` |
+| **Mapas** | | `Ctrl+Mayús+M` |
 
 ### 3.1. Pestaña Metadatos
 
@@ -150,33 +185,38 @@ Contiene las secciones **Etiquetas** e **Información**.
 
 Permite consultar y modificar las etiquetas asignadas a las imágenes seleccionadas.
 
-![Bagheera Image Viewer - Pestaña Etiquetas](BagheeraView%20-%20tags.png)
+![Bagheera Image Viewer - Pestaña Etiquetas](BagheeraView%20-%20tags%20(es).png)
 
-* **Resumen visual**: En la captura superior se aprecia la pestaña **Etiquetas** dentro del panel lateral de **Metadatos**. Tras aplicar el filtro `tags=Travel AND tags=Xapón` en la cuadrícula principal, se han seleccionado varias imágenes. En el árbol de la derecha se muestra la jerarquía de etiquetas (`Travel > Xapón > Kyoto`). Las casillas marcadas indican etiquetas asignadas; cuando una etiqueta solo está presente en algunas de las imágenes seleccionadas, se muestra en *texto en cursiva* (como *Fushimi Inari* o *Kynkakuji*). Al hacer clic en "Aplicar cambios", se guardan los cambios pendientes.
+En la captura hay cuatro imágenes seleccionadas. Las etiquetas en *cursiva* solo están en algunas de ellas, y las que aparecen en azul tienen cambios que se guardarán al pulsar **Aplicar Cambios**.
 
 * **Árbol de etiquetas**: Estructura jerárquica con el catálogo de etiquetas.
   * **⭐ ETIQUETAS USADAS**: Muestra las etiquetas asociadas a las imágenes seleccionadas.
   * **📂 TODAS LAS ETIQUETAS**: Muestra las etiquetas indexadas por Baloo,
     filtrables mediante las expresiones regulares de etiquetas visibles del
-    ámbito activo de la biblioteca (ver [Biblioteca](#77-biblioteca)). Si se
+    ámbito activo de la biblioteca (ver [Biblioteca](#76-biblioteca)). Si se
     oculta una etiqueta padre, también se ocultan sus descendientes. Al cambiar
     de ámbito, el árbol se actualiza al momento.
 * **Buscador de etiquetas**: Filtra las etiquetas disponibles en el árbol.
-* **Añadir etiqueta (`+`)**: Abre un cuadro de diálogo para crear una nueva etiqueta. Puedes crear estructuras jerárquicas usando la barra diagonal (por ejemplo, `Naturaleza/Animales`).
+* **Añadir etiqueta (`+`)**: Abre un cuadro de diálogo para crear una nueva etiqueta. Puedes crear estructuras jerárquicas usando la barra diagonal (por ejemplo, `Naturaleza/Animales`). Si hay una etiqueta seleccionada en el árbol, se propone como etiqueta padre.
 * **Actualizar etiquetas**: Recarga la lista de etiquetas desde la base de datos de Baloo.
-* **Aplicar cambios**: Guarda en el archivo las modificaciones de etiquetas realizadas.
+* **Aplicar Cambios**: Guarda en los archivos las modificaciones de etiquetas realizadas.
 * **Ctrl+Clic en una casilla**: Fuerza el cambio del estado de una casilla, permitiendo marcar o desmarcar una etiqueta aunque los archivos seleccionados tengan estados mixtos.
 * **Menú contextual de etiqueta**: Al hacer clic derecho sobre una etiqueta del árbol se ofrecen las siguientes opciones:
-  * **Buscar por esta etiqueta**: Inicia una búsqueda filtrando por dicha etiqueta.
-  * **Añadir a la búsqueda con AND**: Añade la etiqueta a la búsqueda activa exigiendo que se cumpla junto a los criterios actuales.
-  * **Añadir a la búsqueda con OR**: Añade la etiqueta a la búsqueda activa como alternativa opcional.
+  * **Buscar por esta etiqueta** y **Buscar por esta etiqueta en una nueva sesión**: Inician una búsqueda con dicha etiqueta, en esta ventana o en otra.
+  * **Añadir AND esta etiqueta a la búsqueda**: Añade la etiqueta a la búsqueda activa exigiendo que se cumpla junto a los criterios actuales.
+  * **Añadir OR esta etiqueta a la búsqueda**: Añade la etiqueta a la búsqueda activa como alternativa opcional.
+  * **Separar por esta etiqueta**: Agrupa las miniaturas por las etiquetas que cuelgan de ella (ver sección 2.4).
+  * **Añadir etiqueta a accesos rápidos** / **Eliminar etiqueta de accesos rápidos**: Añade o quita la etiqueta del menú **Etiquetas rápidas** (ver sección 4.11).
+  * **Renombrar etiqueta en todos los archivos** / **sólo en archivos visibles**: Cambia el nombre en todas las imágenes indexadas que la tienen o solo en las que se están mostrando.
+  * **Editar la información de la etiqueta**: Abre la ficha de la etiqueta, un texto con notas sobre ella. Un doble clic en una etiqueta que ya tiene ficha también la abre.
+  * Las opciones de alias, descritas más abajo.
 * **Códigos de formato e indicación visual**:
   * *Texto en cursiva*: Indica una asignación parcial (la etiqueta no está presente en todos los archivos seleccionados).
   * Texto en azul: Indica que la etiqueta se ha modificado localmente pero los cambios aún no se han guardado en el archivo.
 * **Alias de etiquetas**: Cualquier etiqueta puede tener otros nombres: el apodo de una persona, su nombre anterior o artístico o su nombre en otro alfabeto, el nombre oficial y el común de un lugar (Kinkaku-ji y Rokuon-ji), sinónimos... Los demás nombres son alias de la etiqueta: los guarda Bagheera y no se escriben en las imágenes.
   * Aparecen debajo de su etiqueta, tras **↪** y en cursiva atenuada. **★** marca el nombre elegido como nombre real, en la etiqueta o en uno de sus alias. Marcar un alias aplica su etiqueta.
   * La barra de búsqueda encuentra las etiquetas por cualquiera de sus nombres, sin distinguir mayúsculas, acentos (*Kono* encuentra *Kōno*) ni katakana de hiragana.
-  * Menú de una etiqueta: **Añadir alias...**, **Marcar como nombre real** (si la etiqueta tiene alias) y **Convertir en alias de...**, que fusiona la etiqueta con otra y conserva su nombre como alias. Menú de un alias: **Renombrar alias...**, **Eliminar alias**, **Marcar como nombre real** y **Usar como nombre de la etiqueta...**, que renombra la etiqueta al alias y conserva el nombre anterior como alias.
+  * Menú de una etiqueta: **Añadir alias...**, **Marcar como nombre real** o **Desmarcar como nombre real** (si la etiqueta tiene alias) y **Convertir en alias de...**, que fusiona la etiqueta con otra y conserva su nombre como alias. Menú de un alias: **Renombrar alias...**, **Eliminar alias**, **Marcar como nombre real** y **Usar como nombre de la etiqueta...**, que renombra la etiqueta al alias y conserva el nombre anterior como alias. Desde un alias también se puede buscar y editar la información de su etiqueta.
   * Al renombrar una etiqueta se ofrece **Conservar el nombre anterior como alias**. Renombrar sobre una etiqueta que ya existe fusiona las dos; si ambas tienen información distinta, se elige cuál conservar o se unen.
   * **Editar la información de la etiqueta** muestra los alias, separados por punto y coma, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia pueden usar cualquiera de los nombres.
   * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran las etiquetas por sus alias.
@@ -186,9 +226,12 @@ Permite consultar y modificar las etiquetas asignadas a las imágenes selecciona
 
 Permite consultar y editar los datos generales de las imágenes seleccionadas.
 
-* **Valoración**: Asigna una puntuación de 0 a 5 estrellas. Haz clic en las estrellas para cambiar el estado (Sin valoración -> Completa -> Media -> Sin valoración).
+![Bagheera Image Viewer - Pestaña Información](BagheeraView%20-%20information%20(es).png)
+
+* **Puntuación**: Asigna una valoración de 0 a 5 estrellas, con medias estrellas. Cada clic en una estrella cambia su estado (Completa -> Media -> Sin valoración).
 * **Comentario**: Campo de texto para añadir o editar observaciones.
-* **Aplicar cambios**: Guarda la valoración o los comentarios modificados. El botón solo se muestra cuando hay cambios pendientes.
+* **Aplicar Cambios**: Guarda la valoración o los comentarios modificados. El botón solo se muestra cuando hay algo que guardar.
+* **Valores distintos**: Si las imágenes seleccionadas tienen valoraciones o comentarios diferentes, el nombre del campo se muestra en rojo. Al aplicar, todas reciben el valor mostrado.
 
 ### 3.2. Pestaña Explorar
 
@@ -198,35 +241,38 @@ Agrupa las pestañas **Filtro**, **Marcadores**, **Historial** y **Regiones**.
 
 Permite acotar los resultados mostrados en la cuadrícula de miniaturas.
 
-![Bagheera Image Viewer - Pestaña Filtro](BagheeraView%20-%20filter.png)
+![Bagheera Image Viewer - Pestaña Filtro](BagheeraView%20-%20filter%20(es).png)
 
-* **Resumen visual**: La imagen muestra la sección **Filtro** dentro del panel **Explorar**. En la parte superior es posible activar o desactivar formatos específicos (`.jpg`, `.nef`, `.nrw`). En la lista inferior se han seleccionado etiquetas concretas (`Travel/Xapón/Kyoto/Fushimi Inari` y `Travel/Xapón/Kyoto/Kynkakuji`), lo que reduce la vista central a 324 imágenes de un total de 5.767, como confirma la barra de estado ("5474 elementos ocultos, 324 elementos mostrados").
+En la captura se muestran las imágenes con la etiqueta de atardecer y se excluyen las de playa con la columna **NO**. Debajo se indica cuántos elementos quedan ocultos y cuántos visibles.
 
 * **Filtrar por nombre de archivo**: Campo para buscar archivos por texto (no distingue entre mayúsculas y minúsculas).
-* **Filtrar por extensión**: Muestra las extensiones detectadas durante el escaneo. Puedes desmarcar formatos para ocultarlos de la vista.
+* **Mostrar archivos por extensión**: Muestra las extensiones detectadas durante el escaneo. Puedes desmarcar formatos para ocultarlos de la vista.
 * **Buscador de etiquetas**: Filtra el listado de etiquetas de la parte inferior.
-* **Modo de combinación de etiquetas (AND/OR)**:
-  * **AND**: Muestra únicamente las imágenes que contengan **todas** las etiquetas seleccionadas.
-  * **OR**: Muestra las imágenes que contengan **al menos una** de las etiquetas seleccionadas.
+* **Modo de combinación de etiquetas (Y / O)**:
+  * **Y**: Muestra únicamente las imágenes que contengan **todas** las etiquetas seleccionadas.
+  * **O**: Muestra las imágenes que contengan **al menos una** de las etiquetas seleccionadas.
   * Los filtros de nombre, extensión y etiqueta actúan de forma acumulativa (una imagen debe cumplir todos los criterios activos para mostrarse).
-* **Invertir**: Invierte la selección de las casillas de etiquetas.
-* **Limpiar**: Restablece los filtros de etiquetas y vuelve a activar todas las extensiones.
+* **Invertir**: Invierte las casillas de inclusión de las etiquetas. No cambia las de la columna **NO**.
+* **Limpiar**: Restablece los filtros de etiquetas y vuelve a activar todas las extensiones. El texto del filtro por nombre no se borra.
 * **Estadísticas del filtro**: Muestra cuántas imágenes quedan ocultas por los filtros activos.
-* **Tabla de etiquetas**: Listado con las etiquetas detectadas en la colección.
+* **Tabla de etiquetas**: Listado con las etiquetas de las imágenes mostradas y su número de imágenes.
   * **Columna Etiqueta**: Marca la casilla para incluir imágenes con esta etiqueta.
-  * **Columna NOT**: Marca la casilla para **excluir** imágenes que tengan esta etiqueta (activar una casilla desmarca automáticamente la opuesta).
+  * **Columna NO**: Marca la casilla para **excluir** imágenes que tengan esta etiqueta (activar una casilla desmarca automáticamente la opuesta).
   * **Clic derecho sobre una etiqueta de región** (una etiqueta bajo las etiquetas raíz de un tipo de región, como `Person/Juan`): la opción **Mostrar regiones de '...'** abre las miniaturas de las regiones de esa etiqueta.
 
 #### Marcadores
 
 Permite guardar y administrar búsquedas frecuentes.
 
+![Bagheera Image Viewer - Pestaña Marcadores](BagheeraView%20-%20bookmarks%20(es).png)
+
 * **Buscador**: Filtra la lista de marcadores guardados.
-* **Tabla de marcadores**: Muestra tus búsquedas guardadas junto con su descripción, la sintaxis utilizada y su atajo de teclado asignado.
-* **Cargar**: Ejecuta la búsqueda del marcador seleccionado.
-* **Añadir**: Guarda la búsqueda actual de la barra superior como un nuevo marcador (solicita un comentario descriptivo).
-* **Renombrar**: Modifica el comentario del marcador seleccionado.
-* **Atajo**: Asigna una combinación de teclas rápida para activar el marcador.
+* **Tabla de marcadores**: Muestra el comentario, la consulta, el atajo de teclado, la agrupación y el orden de cada marcador. Un doble clic lo carga.
+* **Cargar**: Ejecuta la búsqueda del marcador seleccionado, con su agrupación y su orden.
+* **Añadir**: Guarda la búsqueda actual como un nuevo marcador, junto con la agrupación y el orden en uso (solicita un comentario descriptivo).
+* **Sobrescribir**: Sustituye la consulta, la agrupación y el orden del marcador seleccionado por los actuales.
+* **Editar**: Modifica el comentario, la consulta, el grupo y el orden. Con **(Mantener actual)**, el marcador no cambia esa opción al cargarlo; los marcadores antiguos sin estos datos funcionan igual.
+* **Atajo**: Asigna una combinación de teclas para cargar el marcador desde cualquier ventana de la aplicación.
 * **Eliminar**: Borra el marcador seleccionado.
 * **Subir / Bajar**: Reordena la posición de los marcadores en la lista.
 
@@ -236,15 +282,17 @@ Guarda un registro de las búsquedas y carpetas abiertas recientemente.
 
 * **Tabla de historial**: Muestra el historial con las consultas ejecutadas y la fecha de acceso.
 * **Doble clic**: Vuelve a ejecutar la búsqueda del historial seleccionada.
-* **Borrar todo**: Vacía el historial por completo.
-* **Eliminar seleccionado**: Elimina el registro seleccionado.
-* **Eliminar anteriores**: Elimina la entrada seleccionada y todos los registros más antiguos.
+* **Limpiar Todo**: Vacía el historial por completo.
+* **Eliminar Seleccionados**: Elimina la entrada seleccionada. También está en el menú contextual.
+* **Eliminar Antiguos**: Elimina la entrada seleccionada y todas las más antiguas.
 
 #### Regiones
 
 Muestra como miniaturas las regiones (rostros, mascotas, cuerpos, objetos y lugares) guardadas en las imágenes de la carpeta o búsqueda actual, en lugar de las miniaturas de las imágenes. Solo se usan las imágenes que pasan los filtros activos.
 
-* **Solo en las imágenes mostradas**: Marcada por defecto, las regiones salen de las imágenes de la carpeta o búsqueda actual, como se describe arriba. Si se desmarca, se muestran las regiones de todas las imágenes de la biblioteca: las de su ámbito activo (ver [Biblioteca](#77-biblioteca)), con los archivos y carpetas ocultos solo si lo indican las opciones del Escáner. Las carpetas se recorren de nuevo cada vez que se desmarca la opción, cambia el ámbito activo o cambian esas opciones; la opción se recuerda entre sesiones.
+![Bagheera Image Viewer - Pestaña Regiones](BagheeraView%20-%20regions%20(es).png)
+
+* **Solo en las imágenes mostradas**: Marcada por defecto, las regiones salen de las imágenes de la carpeta o búsqueda actual, como se describe arriba. Si se desmarca, se muestran las regiones de todas las imágenes de la biblioteca: las de su ámbito activo (ver [Biblioteca](#76-biblioteca)), con los archivos y carpetas ocultos solo si lo indican las opciones del Escáner. Las carpetas se recorren de nuevo cada vez que se desmarca la opción, cambia el ámbito activo o cambian esas opciones; la opción se recuerda entre sesiones.
 * **Árbol de regiones**: Muestra cada tipo de región con su número de regiones. Debajo aparecen las etiquetas a las que pertenecen, siguiendo la jerarquía de etiquetas, y una entrada **Sin nombre** con las regiones que no tienen nombre o cuyo nombre no coincide con ninguna etiqueta de la imagen. La primera vez las regiones se leen en segundo plano y quedan en la caché, así que las siguientes visitas son inmediatas; el progreso se muestra bajo el árbol.
 * **Buscar regiones**: Filtra el árbol por etiqueta.
 * **Al seleccionar una entrada**, la cuadrícula muestra las miniaturas de sus regiones (512 píxeles como máximo, manteniendo la proporción). Al seleccionar un tipo de región o una etiqueta con etiquetas por debajo, las regiones se agrupan por etiqueta. Las miniaturas siguen el control de tamaño y el orden de la ventana principal; el desplegable de agrupación de la barra de estado no se aplica a ellas y queda desactivado.
@@ -257,170 +305,250 @@ Muestra como miniaturas las regiones (rostros, mascotas, cuerpos, objetos y luga
 
 ### 3.3. Pestaña Diseños
 
-Los diseños se pueden guardar, editar y restaurar en X11 o KDE Wayland. En Wayland, KWin proporciona la geometría real del marco de cada ventana al guardar y los scripts de KWin la aplican al restaurar. Las coordenadas guardadas con otra configuración de pantallas o servidor gráfico pueden requerir ajustes manuales.
+Un diseño guarda el tamaño y la posición de la ventana principal y de los visores abiertos, con la búsqueda y las imágenes que mostraban. Se pueden guardar, editar y restaurar en X11 o KDE Wayland. En Wayland, KWin proporciona la geometría real del marco de cada ventana al guardar y los scripts de KWin la aplican al restaurar. Las coordenadas guardadas con otra configuración de pantallas o servidor gráfico pueden requerir ajustes manuales.
 
-* **Tabla de diseños**: Lista los diseños guardados con su nombre y fecha de edición.
-* **Cargar**: Aplica la disposición de ventanas seleccionada.
+![Bagheera Image Viewer - Pestaña Diseños](BagheeraView%20-%20layouts%20(es).png)
+
+* **Tabla de diseños**: Lista los diseños guardados con su nombre y fecha de modificación.
+* **Cargar**: Aplica el diseño seleccionado.
 * **Crear**: Guarda la disposición de ventanas actual con un nuevo nombre.
-* **Guardar**: Actualiza el diseño seleccionado con la disposición de ventanas actual.
-* **Renombrar**: Cambia el nombre del diseño seleccionado.
-* **Copiar**: Duplica el diseño seleccionado con otro nombre.
-* **Eliminar**: Elimina el archivo del diseño.
+* **Guardar**: Actualiza el diseño seleccionado con la disposición de ventanas actual, tras confirmar.
+* **Renombrar el diseño seleccionado**, **Copiar** y **Eliminar**: Cambian el nombre del diseño, lo duplican con otro nombre o lo borran.
+
+Sin abrir la pestaña, `S` guarda la disposición actual (pide un nombre, nuevo o existente) y `L` abre una lista para cargar un diseño, que se puede ordenar por último uso, nombre o fecha de creación. También se puede cargar escribiendo `layout:/nombre` en la barra de búsqueda o en la línea de comandos.
 
 ### 3.4. Pestaña Mapas
 
 Muestra en un mapa interactivo la ubicación GPS de las imágenes seleccionadas. Requiere QtWebEngine y conexión a Internet.
 
-![Bagheera Image Viewer - Pestaña Mapas](BagheeraView%20-%20maps.png)
+![Bagheera Image Viewer - Pestaña Mapas](BagheeraView%20-%20maps%20(es).png)
 
-* **Resumen visual**: En la imagen se observa la pestaña **Mapas** en funcionamiento. Al buscar "Kinkakuji" en la barra del mapa, este se centra en las coordenadas encontradas mostrando un marcador azul. Las marcas rojas indican la posición geográfica de las fotos seleccionadas en la cuadrícula central.
+Las marcas rojas indican dónde se tomaron las fotos seleccionadas en la cuadrícula. Un clic en una marca selecciona su foto. Encima del mapa se indica cuántas de las fotos seleccionadas tienen datos GPS y debajo, cuáles no los tienen.
 
-* **Campo de búsqueda de mapas**: Acepta coordenadas decimales (`38.199083, 128.466750`), coordenadas sexagesimales DMS (`38°11'56.7"N 128°28'00.3"E`), códigos Google Plus Code o nombres de lugares (mediante la API de Nominatim). Pulsa `Intro` o el botón de la lupa para buscar.
+* **Campo de búsqueda de mapas**: Acepta coordenadas decimales (`38.199083, 128.466750`), coordenadas sexagesimales DMS (`38°11'56.7"N 128°28'00.3"E`), códigos Google Plus Code o nombres de lugares (mediante la API de Nominatim). Pulsa `Intro` o el botón del marcador para buscar.
 * **Marcador de resultado**: Las búsquedas añaden un marcador temporal en el mapa. Haz clic sobre él para eliminarlo. Si la edición de ubicación no está activa, hacer clic en cualquier punto del mapa creará también un marcador temporal.
 * **Abrir en Google Maps**: Abre la ubicación en la web de Google Maps. Si las imágenes seleccionadas tienen coordenadas distintas, se mostrará un diálogo para elegir cuál abrir.
-* **Asignar / editar ubicación**: Permite asignar la ubicación marcada en el mapa a todas las imágenes seleccionadas mediante un clic.
+* **Establecer / editar ubicación**: Activa la edición: haz clic en el mapa para asignar ese punto a todas las imágenes seleccionadas, o clic derecho para cancelar. Requiere la librería `exiv2`.
 * **Copiar ubicación**: Copia la posición de una imagen o marcador temporal hacia otras imágenes seleccionadas (pudiendo elegir si aplicar los cambios a todas o solo a las fotos sin coordenadas GPS).
-* **Borrar ubicación GPS**: Elimina los datos de geolocalización de la foto seleccionada.
+* **Eliminar ubicación GPS**: Elimina los datos de geolocalización de la foto. Actúa sobre una sola foto seleccionada.
 
 Si existe un marcador temporal, se puede utilizar como origen para copiar coordenadas. Al buscar una ubicación, el mapa se reencuadra a un radio aproximado de 1 km (únicamente si la vista actual era más amplia, evitando alejar el zoom si ya estabas más cerca).
 
 ## 4. Visor de imágenes
 
-El visor se abre en una ventana independiente al hacer doble clic sobre cualquier miniatura o al abrir una imagen directamente.
+El visor se abre en una ventana independiente al hacer doble clic sobre cualquier miniatura o al abrir una imagen directamente. Se pueden tener varios visores abiertos a la vez; `Mayús+Q` los cierra todos.
+
+![Bagheera Image Viewer - Visor con regiones y tira de imágenes](BagheeraView%20-%20viewer%20(es).png)
+
+Casi todas las funciones están en su menú contextual (clic derecho sobre la imagen) y tienen un atajo de teclado, que se puede cambiar (ver [Atajos de teclado](#8-atajos-de-teclado)).
+
+![Bagheera Image Viewer - Menú contextual del visor](BagheeraView%20-%20viewer%20menu%20(es).png)
+
+La barra de estado inferior muestra la posición en la lista, las dimensiones de la imagen, el zoom y las etiquetas. `F3` la muestra u oculta.
 
 ### 4.1. Navegación
 
-* **Imagen anterior / siguiente**: Utiliza las teclas de dirección, la rueda del ratón o los botones en pantalla para desplazarte por la lista de imágenes.
-* **Primera / Última imagen**: Salta directamente al inicio o al final del catálogo actual.
+* **Imagen siguiente / anterior**: `Espacio` y `Retroceso`, `Av Pág` y `Re Pág`, o la rueda del ratón. La selección de la cuadrícula sigue a la imagen mostrada.
+* **Primera / Última imagen**: `Inicio` y `Fin`.
+* **Desplazar la imagen**: Cuando no cabe en la ventana, arrástrala con el ratón.
+* **Pausar animación** (`Mayús+P`): Detiene o reanuda las imágenes animadas.
+* **Mostrar/ocultar ventana principal** (`Ctrl+H`): Útil cuando el visor se abrió directamente con una imagen.
 
 ### 4.2. Zoom
 
-* **Acercar / Alejar**: Utiliza los atajos `+` / `-`, la rueda del ratón junto con la tecla `Ctrl`, o las opciones del menú.
-* **Restablecer zoom**: Ajusta la imagen al 100% de su tamaño real o la encuadra en la pantalla.
+* **Acercar / Alejar**: Utiliza los atajos `+` / `-`, la rueda del ratón junto con la tecla `Ctrl`, o las opciones del menú **Zoom**.
+* **Restablecer zoom** (`Z`): Muestra la imagen al 100 % de su tamaño real.
+* **Ajustar a Pantalla / Tamaño Real**: En el menú **Zoom**, alterna entre encuadrar la imagen completa y su tamaño real.
+* **Doble clic sobre una región**: Amplía y centra esa región.
 
 ### 4.3. Pantalla completa
 
-Activa el modo a pantalla completa para visualizar las imágenes sin elementos de interfaz que distraigan.
+`F11`, o un doble clic sobre la imagen fuera de una región, activa y desactiva la pantalla completa. El cursor y la barra de estado se ocultan tras unos segundos de inactividad. `Esc` sale de la pantalla completa y, si no está activa, cierra el visor.
 
 ### 4.4. Presentación de diapositivas
 
-* **Iniciar / Detener presentación**: Avanza automáticamente por las imágenes según el intervalo configurado.
-* **Presentación en orden inverso**: Reproduce la secuencia de imágenes hacia atrás.
-* **Configurar intervalo**: Ajusta el tiempo de permanencia de cada imagen en pantalla.
+* **Iniciar Presentación** (`F6`): Avanza automáticamente por las imágenes según el intervalo configurado. El título de la ventana muestra **[Presentación]**.
+* **Iniciar Presentación Inversa** (`Mayús+F6`): Recorre las imágenes hacia atrás.
+* **Establecer Intervalo...**: Ajusta el tiempo de cada imagen en pantalla, de 1 a 3600 segundos (3 por defecto).
+
+Durante la presentación solo funcionan las teclas que la detienen, la pantalla completa y `Esc`. No está disponible al comparar varias imágenes.
 
 ### 4.5. Tira de miniaturas (Filmstrip)
 
-Panel flotante con miniaturas situadas en el borde inferior, superior o lateral del visor que muestra las fotos contiguas.
+Franja de miniaturas en un borde del visor con las imágenes de la lista. Haz clic en una para mostrarla, o arrástrala a otra aplicación. Al abrir una imagen directamente, la tira se completa con las demás de su carpeta.
 
-* **Mostrar / Ocultar tira**: Activa o desactiva la visibilidad de la franja.
-* **Posición**: Define su ubicación desde el menú de Ajustes.
+* **Mostrar Tira de Imágenes** (`F4`): Activa o desactiva la franja.
+* **Menú contextual**: Copia al portapapeles la imagen o su ruta.
+* **Posición**: Se elige en las Opciones (Abajo, Izquierda, Arriba o Derecha) y se aplica a los visores que se abran después.
 
 ### 4.6. Detección de regiones
 
-Permite identificar y marcar áreas de interés dentro de la fotografía.
+Una región es un recuadro con nombre sobre una cara, una mascota, un cuerpo, un objeto o un lugar. Su nombre es una etiqueta de la imagen, y las regiones se guardan en los metadatos del archivo (requiere la librería `exiv2`).
 
-* **Detectar rostros y mascotas**: Analiza la imagen y detecta caras o animales automáticamente.
-* **Escaneo por lotes de regiones**: Con la opción de imágenes mostradas activada, al iniciarse toma una copia de esa lista; los cambios posteriores de vista no alteran el lote en curso. Omite las imágenes que ya contienen una región del tipo seleccionado (rostro o mascota).
-* **Añadir región manualmente**: Permite delimitar y etiquetar áreas concretas (rostros, mascotas, cuerpos, objetos o puntos de interés).
-* **Mostrar / Ocultar regiones**: Muestra u oculta los rectángulos delimitadores de las regiones detectadas.
-* **Renombrar región**: Cambia la etiqueta asignada a una región.
-* **Eliminar región**: Borra una marca de región.
-* **Mostrar todas las regiones de '...'**: Abre en la ventana principal las miniaturas de las regiones de la etiqueta de la región (ver [Regiones](#regiones)).
-* **Ampliar la región resaltada** (Mayús+Z): Cuando el visor se abrió desde las miniaturas de regiones, amplía y centra la vista en la región resaltada.
+**Mostrar y detectar**
+
+* **Mostrar Rostros y otras regiones** (`F8`; `F7` desde la ventana principal): Muestra u oculta los recuadros y sus nombres. El color depende del tipo de región.
+* **Detectar caras** (`F`), **Detectar mascotas** (`P`) y **Detectar cuerpos** (`B`): Analizan la imagen y añaden las regiones encontradas. La detección de cuerpos solo está disponible con su atajo.
+* **Nombre de las regiones detectadas**: Con el reconocimiento de personas activado, una cara conocida recibe su etiqueta sin preguntar. Para las demás se pide un nombre o se asigna la etiqueta de persona no reconocida, según las Opciones. Al nombrar una cara, Bagheera la aprende para las siguientes imágenes.
+
+**Añadir a mano**
+
+* **Arrastrar con el botón izquierdo**, con las regiones a la vista: Dibuja una región. El tipo es **Cara**, salvo que elijas antes **Añadir mascota**, **Añadir cuerpo**, **Añadir objeto** o **Añadir lugar** en el menú **Gestión de regiones**; la barra de estado indica el tipo de la próxima región.
+* **Arrastrar con el botón central**, en cualquier momento: Dibuja una región y pregunta el tipo. Con `Ctrl` pulsado también se pregunta al usar el botón izquierdo.
+* **`Mayús` al dibujar**: Reutiliza el último nombre, sin preguntar.
+
+**Modificar**
+
+* **Mover o cambiar el tamaño**: Arrastra la región o sus bordes.
+* **Renombrar región**: Cambia la etiqueta asignada a una región. También se abre con un clic en su nombre.
+* **Eliminar región**: Borra la región.
+* **Mostrar todas las regiones de '...'**: Abre en la ventana principal las miniaturas de las regiones de esa etiqueta (ver [Regiones](#regiones)).
 * **Eliminar datos de reconocimiento de personas** (solo rostros): Elimina el registro asociado a la región. Si no está vinculado directamente, vuelve a identificar el rostro y solo lo elimina si coincide con el nombre asignado.
+* **Ampliar la región resaltada** (`Mayús+Z`): Cuando el visor se abrió desde las miniaturas de regiones, amplía y centra la vista en la región resaltada.
+
+Para detectar regiones en muchas imágenes a la vez, usa **Buscar personas y mascotas** en el menú principal (ver sección 6.3).
 
 ### 4.7. Edición y manipulación
 
-* **Rotar a la izquierda / derecha**: Gira la orientación visual de la imagen 90° (sin modificar los píxeles del archivo en disco).
-* **Volteado horizontal / vertical**: Invierte la imagen en su eje horizontal o vertical.
-* **Modo recorte**: Permite seleccionar una zona para recortar la imagen. Mantén pulsada la tecla `Mayús` mientras arrastras con el ratón para conservar la relación de aspecto.
-* **Guardar recorte**: Guarda el área seleccionada como una nueva imagen independiente.
-* **Buscar imágenes similares**: En el menú contextual de la selección, busca utilizando solo el área seleccionada. Su vector de búsqueda se calcula cada vez y no se guarda.
+* **Girar a la izquierda / derecha** (`Ctrl+-` / `Ctrl++`) y **Voltear** en horizontal o vertical: En el menú **Manipular vista**. Solo cambian la imagen en pantalla, no el archivo. Para modificar el archivo, usa **Modificar imagen** en el menú de las miniaturas (sección 5.1).
+* **Modo Recorte** (`C`): Permite seleccionar una zona de la imagen arrastrando con el ratón. La selección se puede mover y ajustar con sus tiradores; mantén pulsada la tecla `Mayús` para conservar la relación de aspecto. La barra de estado muestra **[RECORTE]**.
+
+![Bagheera Image Viewer - Modo recorte](BagheeraView%20-%20crop%20(es).png)
+
+Haz clic derecho sobre la selección para elegir:
+
+* **Guardar Selección...** (`Ctrl+S`): Guarda el área seleccionada como una nueva imagen independiente.
+* **Buscar imágenes similares**: Busca utilizando solo el área seleccionada (ver sección 5.3). Su vector de búsqueda se calcula cada vez y no se guarda.
+* **Cerrar**: Sale del modo recorte.
 
 ### 4.8. Operaciones con archivos
 
-* **Renombrar**: Cambia el nombre del archivo de la imagen actual.
-* **Mover a la papelera**: Envía el archivo a la papelera de reciclaje del sistema.
-* **Eliminar permanentemente**: Elimina el archivo del disco de forma definitiva.
-* **Copiar imagen**: Copia la imagen al portapapeles del sistema.
-* **Copiar ruta**: Copia la ruta absoluta del archivo en el portapapeles.
-* **Abrir con otra aplicación**: Despliega un menú para abrir la imagen con un programa externo.
+* **Ver**: Abre la imagen actual en otro visor.
+* **Abrir**: Muestra las aplicaciones instaladas para este tipo de archivo.
+* **Abrir y buscar en ubicación**: Abre la carpeta de la imagen en el gestor de archivos.
+* **Búsqueda inversa de imágenes**: Como en el menú de las miniaturas (sección 5.1).
+* **Renombrar** (`F2`): Cambia el nombre del archivo de la imagen actual.
+* **Portapapeles**: Copia la imagen, la ruta del archivo o la de su carpeta.
+* **Mover a la papelera** (`Supr`) y **eliminar permanentemente** (`Mayús+Supr`): No están en el menú, pero los atajos de la ventana principal actúan sobre la imagen seleccionada en ella, que es la que muestra el visor.
 
 ### 4.9. Diálogo de propiedades
 
-Muestra una ventana detallada con la información del archivo, metadatos y etiquetas EXIF, permitiendo además editar atributos extendidos (*xattr*).
+Se abre con `Alt+Intro` y tiene tres pestañas:
 
-En la pestaña **General**, si la fecha de modificación del archivo no coincide
-con la fecha de captura EXIF, puedes ajustar la fecha y hora y pulsar **Assign
-exiv date** para aplicarla al archivo.
+![Bagheera Image Viewer - Propiedades de una imagen](BagheeraView%20-%20properties%20(es).png)
+
+* **General**: Nombre, ubicación, tamaño, fechas, dimensiones, formato y otros datos del archivo. Si la fecha de modificación no coincide con la fecha de captura EXIF, puedes ajustar la fecha y la hora y pulsar **Assign exiv date** para aplicarla al archivo.
+* **Metadatos**: Atributos extendidos del archivo (*xattr*), como las etiquetas, la valoración y el comentario.
+* **EXIF**: Metadatos EXIF, XMP e IPTC incluidos en la imagen (requiere la librería `exiv2`).
+
+En **Metadatos** y **EXIF**, un doble clic edita un valor, y los botones añaden una propiedad, eliminan las seleccionadas, las borran todas, guardan los cambios o los cancelan.
+
+### 4.10. Comparar imágenes
+
+El visor puede mostrar dos o cuatro imágenes a la vez: la actual y las siguientes de la lista. Para cambiar la de un panel, haz clic en él y pasa a la siguiente o a la anterior.
+
+![Bagheera Image Viewer - Comparación de cuatro imágenes](BagheeraView%20-%20compare%20(es).png)
+
+* **Vista única** (`Alt+1`), **Comparar 2 imágenes** (`Alt+2`) y **Comparar 4 imágenes** (`Alt+4`): Cambian el número de paneles. Los atajos y el menú actúan sobre el panel activo, el último en el que hayas hecho clic.
+* **Vincular Paneles** (`Alt+L`): El zoom y el desplazamiento se aplican a todos los paneles a la vez. La barra de estado muestra **[Vinculado]** o **[Desvinculado]**.
+
+### 4.11. Etiquetas rápidas y valoración
+
+* **Etiquetas rápidas** (`T`): Abre un menú con las etiquetas usadas recientemente y las añadidas a los accesos rápidos. Las que ya tiene la imagen aparecen marcadas. Un clic o `Espacio` las pone o las quita y el menú sigue abierto para elegir varias. **Añadir etiqueta** permite escribir otra.
+* **Valoración**: Las teclas `1` a `9` y `0` asignan de 1 a 10 (medias estrellas) y `Ctrl+0` la elimina. También está en el menú contextual.
 
 ## 5. Menús contextuales
 
 ### 5.1. Menú contextual de miniaturas (Clic derecho sobre una miniatura)
 
-* **Ver**: Abre la imagen en el visor dedicado.
-* **Submenú Selección**:
-  * **Seleccionar todo**: Selecciona todas las miniaturas visibles.
-  * **Deseleccionar todo**: Limpia la selección actual.
-  * **Invertir selección**: Invierte los elementos seleccionados.
-* **Submenú Abrir**:
-  * **Abrir a pantalla completa**: Abre la imagen en el visor a pantalla completa.
-  * **Abrir con otra aplicación...**: Muestra las aplicaciones compatibles con el tipo de archivo.
-* **Abrir y buscar ubicación**: Escanea la carpeta contenedora y la establece como la búsqueda activa.
-* **Abrir ubicación con Dolphin**: Abre la carpeta de la imagen en el gestor de archivos.
-* **Búsqueda inversa de imágenes**: Envía la imagen directamente a todos los motores disponibles o a Bing, Google, TinEye o Yandex, y abre sus resultados en el navegador, sin pasar por ningún alojamiento intermedio. Google Lens recibe la imagen desde el propio navegador, mediante una pequeña página local. Está disponible en los menús contextuales de miniaturas y del visor.
-* **Renombrar...**: Permite cambiar el nombre del archivo.
-* **Mover a...**: Traslada la imagen a otra carpeta.
-* **Copiar a...**: Duplica la imagen en otra ubicación.
-* **Submenú Rotar**:
-  * **Izquierda**: Gira la imagen 90° en sentido contrario a las agujas del reloj.
-  * **Derecha**: Gira la imagen 90° en el sentido de las agujas del reloj.
-* **Mover a la papelera**: Envía el archivo a la papelera.
-* **Eliminar**: Borra el archivo de forma permanente.
-* **Submenú Portapapeles**:
-  * **Copiar imagen al portapapeles**: Copia el contenido de la imagen.
-  * **Copiar ruta del archivo**: Copia la ruta del archivo.
-  * **Copiar ruta de la carpeta**: Copia la ruta de la carpeta contenedora.
-* **Regenerar miniatura**: Fuerza la recreación de la miniatura de la imagen.
-* **Propiedades**: Abre el panel de información y metadatos.
+![Bagheera Image Viewer - Menú contextual de miniaturas](BagheeraView%20-%20context%20menu%20(es).png)
+
+**Renombrar**, **Mover a**, **Copiar a**, **Mover a la Papelera**, **Eliminar** y **Etiquetas rápidas** actúan sobre todas las imágenes seleccionadas; las demás acciones, sobre la primera de ellas.
+
+* **Ver**: Abre la imagen en el visor, que permite recorrer todas las de la cuadrícula.
+* **Submenú Seleccionar**: **Seleccionar Todo** (`Ctrl+A`), **No Seleccionar Nada** (`Ctrl+Mayús+A`) e **Invertir Selección** (`Ctrl+I`).
+* **Submenú Abrir**: Muestra las aplicaciones instaladas para el tipo de archivo.
+* **Abrir con Visor a Pantalla Completa**: Abre la imagen en el visor a pantalla completa.
+* **Abrir y buscar en ubicación**: Escanea la carpeta contenedora y la establece como la búsqueda activa.
+* **Abrir ubicación con Dolphin**: Abre la carpeta en el gestor de archivos con la imagen seleccionada.
+* **Búsqueda inversa de imágenes**: Envía la imagen directamente a todos los motores disponibles o a Bing, Google, TinEye o Yandex, y abre sus resultados en el navegador, sin pasar por ningún alojamiento intermedio. Antes pide confirmación, porque los buscadores pueden conservar la imagen. Google Lens recibe la imagen desde el propio navegador, mediante una pequeña página local. Está disponible en los menús contextuales de miniaturas y del visor.
+* **Etiquetas rápidas**: Pone o quita las etiquetas usadas recientemente (ver sección 4.11).
+* **Buscar imágenes similares**: Ver sección 5.3.
+* **Renombrar...** (`F2`): Cambia el nombre del archivo. Con varias imágenes seleccionadas, lo pide para cada una.
+* **Mover a...** y **Copiar a...**: Trasladan o duplican las imágenes en otra carpeta.
+* **Submenú Modificar imagen**: **Rotar** a la izquierda o a la derecha y **Voltear** en horizontal o vertical. Cambian el archivo en disco. Funciona con archivos JPEG (requiere `exiftool`), PNG, BMP y TIFF, no con RAW; si no es seguro modificar una imagen, se avisa y no se toca.
+* **Mover a la Papelera** (`Supr`): Envía los archivos a la papelera.
+* **Eliminar** (`Mayús+Supr`): Borra los archivos de forma permanente, tras confirmar.
+* **Submenú Portapapeles**: Copia la imagen, la ruta del archivo o la ruta de su carpeta.
+* **Regenerar Miniatura**: Fuerza la recreación de la miniatura de la imagen.
+* **Propiedades**: Abre el diálogo de propiedades (ver sección 4.9).
+
+Al renombrar, mover o copiar sobre un archivo que ya existe, se pregunta antes de sobrescribirlo.
 
 ### 5.2. Menú contextual de grupo (Clic derecho sobre el encabezado de un grupo)
 
-* **Contraer / Expandir grupo**: Muestra u oculta las miniaturas pertenecientes a ese grupo.
+* **Contraer/Expandir Grupo**: Muestra u oculta las miniaturas pertenecientes a ese grupo.
+* **Seleccionar Todo**, **No Seleccionar Nada** e **Invertir Selección**: Actúan solo sobre las imágenes del grupo, sin cambiar la selección de los demás.
+
+### 5.3. Buscar imágenes similares
+
+Busca las imágenes que más se parecen a la elegida según un modelo de IA. Se abre desde el menú de una miniatura o, para buscar solo con una parte de la imagen, desde el menú del recorte del visor. Necesita las librerías `faiss` y `mediapipe`; la primera vez se descarga el modelo.
+
+![Bagheera Image Viewer - Imágenes similares](BagheeraView%20-%20similar%20images%20(es).png)
+
+* **Umbral de similitud**: Parecido mínimo de los resultados, del 40 al 100 % (65 % por defecto). Pulsa **Buscar de nuevo** tras cambiarlo.
+* **Buscar solo en las imágenes mostradas**: Marcada por defecto, busca en las imágenes de la cuadrícula. Si se desmarca, busca en la biblioteca (su ámbito activo, ver [Biblioteca](#76-biblioteca)).
+* **Resultados**: La tabla muestra el porcentaje de similitud de cada imagen. Al seleccionar una se ve a la derecha; los nombres largos se acortan y se muestran enteros al pasar el ratón.
+* **Menú contextual**: Ver o abrir la imagen, abrir su ubicación, etiquetas rápidas, valoración, regiones, portapapeles, papelera, eliminar y propiedades.
+* **Zoom**: `+`, `-` o `Ctrl` + rueda; `Z` lo restablece y `Ctrl+Z` alterna el ajuste a la pantalla.
+
+Los vectores calculados se guardan, así que las búsquedas siguientes sobre las mismas imágenes son mucho más rápidas.
 
 ## 6. Menú principal
 
-Se accede mediante el icono de menú (tres puntos o barras horizontales) situado en la barra de herramientas superior.
+Se accede mediante el botón de menú (tres barras horizontales) situado al final de la barra de búsqueda.
+
+![Bagheera Image Viewer - Menú principal](BagheeraView%20-%20main%20menu%20(es).png)
+
+Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las demás se describen a continuación. **Configurar Atajos de Teclado...** se explica en la [sección 8](#8-atajos-de-teclado).
 
 ### 6.1. Gestión de caché
 
-* **Borrar caché**: Elimina todas las miniaturas guardadas en memoria RAM y en el disco duro. Esta acción no se puede deshacer.
+* **Limpiar caché (N ítems, N MB, N MB en disco)**: Elimina todas las miniaturas guardadas en memoria RAM y en el disco duro. Esta acción no se puede deshacer.
 * **Mantenimiento de caché**: Elimina miniaturas huérfanas de archivos que han sido borrados o movidos fuera de la aplicación, junto con los datos antiguos de metadatos y carpetas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan las entradas de archivos en carpetas no disponibles, como una unidad desconectada.
 
 ### 6.2. Detección de duplicados
 
 *(Requiere que la librería `imagehash` esté instalada en el sistema)*
 
-* **Detectar en la búsqueda actual**: Analiza únicamente las imágenes visibles en la cuadrícula en ese momento.
-* **Forzar análisis completo de la búsqueda**: Recalcula todas las huellas digitales de las imágenes visibles, ignorando los datos guardados en caché.
-* **Detectar en todo**: Busca duplicados en las imágenes de la biblioteca (su ámbito activo, ver [Biblioteca](#77-biblioteca)).
-* **Forzar análisis completo de todo**: Recalcula las huellas de todas las imágenes de la biblioteca.
-* **Revisar ignorados**: Abre una ventana para gestionar las parejas de duplicados marcadas previamente como "ignoradas".
-* **Mantenimiento de huellas**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*). Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
-* **Borrar base de datos de huellas**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
+* **Detectar en búsqueda actual**: Analiza únicamente las imágenes visibles en la cuadrícula en ese momento.
+* **Detectar en búsqueda actual ignorando la caché**: Recalcula todas las huellas digitales (*hashes*) de las imágenes visibles, sin usar los datos guardados.
+* **Detectar en todos los archivos**: Busca duplicados en las imágenes de la biblioteca (su ámbito activo, ver [Biblioteca](#76-biblioteca)).
+* **Detectar en todos los archivos ignorando la caché**: Recalcula las huellas de todas las imágenes de la biblioteca.
+* **Revisar parejas ignoradas**: Abre una ventana para gestionar las parejas marcadas previamente como ignoradas. En ella, el botón *Omitir* pasa a ser **Eliminar de ignorados**.
+* **Borrar parejas ignoradas**: Olvida todas las parejas ignoradas, tras confirmar. Se volverán a detectar en el próximo análisis.
+* **Mantenimiento de hashes**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*). Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
+* **Limpiar hashes (N ítems, N MB en disco)**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
 
-### 6.2.1. Gestor de duplicados
+#### 6.2.1. Gestor de duplicados
 
-Cuando se abre la ventana de resolución de duplicados, la interfaz ofrece dos modos de comparación:
+![Bagheera Image Viewer - Gestor de duplicados, lado a lado](BagheeraView%20-%20duplicates%20(es).png)
+
+La lista de la izquierda muestra las parejas encontradas, con estas columnas: el tipo (**Duplicado** por su huella, **Similar** por IA o **Ambos**), los porcentajes **% Hash** y **% IA**, el **Grupo** y los nombres de los archivos. El desplegable que hay sobre ella la limita a **Solo duplicados**, **Solo similares** o **Confirmados por ambos**. Cada imagen tiene un menú contextual con las acciones habituales.
+
+La interfaz ofrece dos modos de comparación:
 
 * **Lado a lado** (*Side by Side*): Muestra las dos imágenes en paneles paralelos con zoom y desplazamiento sincronizados si el botón **Vincular paneles** está activo (se puede alternar con la tecla `L`).
 * **Superposición** (*Overlay*): Muestra ambas imágenes integradas en la misma vista mediante 4 sub-modos:
   * **Alternar** (*Toggle*): Muestra una imagen a la vez; pulsa `Tab` o haz doble clic para alternar entre ellas.
-  * **Dividir** (*Split*): Un separador vertical arrastrable permite revelar una imagen a cada lado.
+  * **Cortinilla** (*Split*): Un separador vertical arrastrable permite revelar una imagen a cada lado.
   * **Diferencia** (*Difference*): Resalta en tiempo real la diferencia de píxeles entre ambas tomas.
   * **Opacidad** (*Opacity*): Un deslizador controla la transparencia de la capa superior (0-100%).
 
+![Bagheera Image Viewer - Gestor de duplicados, superposición](BagheeraView%20-%20duplicates%20overlay%20(es).png)
+
 Controles en el modo superposición:
+
 * **Rueda del ratón / Arrastrar**: Desplaza ambas imágenes al mismo tiempo.
 * **Mayús + Rueda / Arrastrar**: Desplaza solo la imagen superior.
 * **Ctrl + Rueda / Arrastrar**: Desplaza solo la imagen inferior.
@@ -429,20 +557,21 @@ Controles en el modo superposición:
 * **Tecla S**: Intercambia la posición de las dos capas (superior/inferior).
 
 Barra de acciones inferior:
-* **Enviar izquierda/derecha a la papelera** (`U` / `I`): Envía la imagen del panel correspondiente a la papelera.
-* **Sobrescribir** (`W`): Sustituye un archivo por el otro renombrándolo (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
-* **Conservar ambas** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Conservar ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
-  * **Ctrl + clic** en *Conservar ambas*: ignora de una vez todas las parejas de la lista.
-  * **Ignorados deducidos**: si se conservan dos parejas que comparten una imagen (A-B y B-C), la tercera pareja (A-C) también se ignora, siempre que no sea más parecida que las otras dos ni un duplicado exacto. Cuentan también las parejas ignoradas en sesiones anteriores y las deducciones se encadenan. Un aviso bajo la lista indica cuántas parejas se han deducido; *Deshacer* las revierte junto con la pareja que las provocó. Se puede desactivar en Ajustes (ver sección 7.6).
-* **Mantener grupo** (`G`): ignora de una vez todas las parejas del grupo de la pareja actual que estén visibles con el filtro de tipo activo. Solo está activo si el grupo tiene más de una pareja.
+
+* **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera.
+* **Sobrescribir** (`W`): La imagen del panel activo toma el nombre de la otra y la sustituye (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
+* **Mantener Ambas (Ignorar)** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Mantener Ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
+  * **Ctrl + clic** en *Mantener Ambas*: ignora de una vez todas las parejas de la lista.
+  * **Ignorados deducidos**: si se conservan dos parejas que comparten una imagen (A-B y B-C), la tercera pareja (A-C) también se ignora, siempre que no sea más parecida que las otras dos ni un duplicado exacto. Cuentan también las parejas ignoradas en sesiones anteriores y las deducciones se encadenan. Un aviso bajo la lista indica cuántas parejas se han deducido; *Deshacer* las revierte junto con la pareja que las provocó. Se puede desactivar en las Opciones (ver sección 7.7).
+* **Mantener Grupo** (`G`): ignora de una vez todas las parejas del grupo de la pareja actual que estén visibles con el filtro de tipo activo. Solo está activo si el grupo tiene más de una pareja.
 * **Deshacer** (`Retroceso`), en el menú desplegable del botón *Omitir*: revierte la última acción realizada mientras la ventana sigue abierta, y puede repetirse para revertir las anteriores. La entrada del menú indica qué acción va a revertir. Las parejas vuelven a la lista en su sitio:
   * **Omitir**: la pareja vuelve a la lista.
-  * **Conservar ambas / Mantener grupo** (incluidas las parejas deducidas y todo un bloque ignorado con Ctrl + clic): las parejas se retiran de ignorados y vuelven a quedar pendientes.
+  * **Mantener Ambas / Mantener Grupo** (incluidas las parejas deducidas y todo un bloque ignorado con Ctrl + clic): las parejas se retiran de ignorados y vuelven a quedar pendientes.
   * **Enviar a la papelera** (botones o menú contextual): la imagen se recupera de la papelera a su carpeta original y vuelven todas las parejas de las que formaba parte. Una imagen borrada permanentemente no se puede recuperar.
   * **Sobrescribir**: la imagen renombrada recupera su nombre anterior (si se usó una copia, la copia se elimina) y la imagen sustituida se recupera de la papelera.
-  * **Eliminar de ignorados** (modo *Revisar ignorados*): la pareja vuelve a quedar ignorada.
+  * **Eliminar de ignorados** (al revisar las parejas ignoradas): la pareja vuelve a quedar ignorada.
 
-  **Mayús + clic** en *Conservar ambas* también deshace la última acción. La ventana sigue abierta al resolver la última pareja, para que también esa acción se pueda deshacer.
+  **Mayús + clic** en *Mantener Ambas* también deshace la última acción. La ventana sigue abierta al resolver la última pareja, para que también esa acción se pueda deshacer.
 
 La columna **Grupo** reúne las imágenes parecidas entre sí (A-B, B-C, A-C...) en grupos numerados, ordenados por su pareja más parecida, y mantiene juntas en la lista las parejas de cada grupo. Las parejas que no forman parte de un grupo mayor muestran un guion. Los grupos se limitan a 20 imágenes (`duplicate_group_max_size` en el fichero de configuración, 0 = sin límite), uniendo primero las parejas más parecidas, para que una cadena de imágenes ligeramente distintas no acabe en un único grupo enorme.
 
@@ -450,87 +579,96 @@ Las etiquetas de resolución y tamaño muestran en distinto color cuál de los d
 
 ### 6.3. Regiones
 
-* **Buscar personas y mascotas**: Abre el diálogo de detección por lotes, que detecta regiones de rostros y mascotas en varias imágenes a la vez: las mostradas o, si se desmarca **Buscar solo en las imágenes mostradas**, las de la biblioteca (su ámbito activo).
+![Bagheera Image Viewer - Detección de regiones por lotes](BagheeraView%20-%20batch%20regions%20(es).png)
+
+* **Buscar personas y mascotas**: Abre el diálogo de detección por lotes, que detecta rostros o mascotas en varias imágenes a la vez.
+  * **Región**: **Caras** o **Mascotas**.
+  * **Buscar solo en las imágenes mostradas**: Si se desmarca, se buscan en la biblioteca (su ámbito activo). Debajo se indica el número de imágenes. Con la opción marcada, el lote usa la lista del momento en que empieza; los cambios posteriores de vista no lo alteran.
+  * **Etiqueta forzada**: Nombre que reciben todas las regiones detectadas. Es obligatoria para las mascotas. Sin ella, las caras conocidas se nombran solas y para las demás se pide el nombre o se asigna la etiqueta de persona no reconocida.
+  * Se omiten las imágenes que ya tienen una región de ese tipo. Requiere la librería `exiv2`.
 * **Mantenimiento del reconocimiento de personas**: Revisa las caras de referencia del reconocimiento de personas (las caras con nombre que se usan para reconocer a la gente) y propone eliminar las que pertenecen a imágenes que ya no existen, por ejemplo porque se borraron o se movieron con otro programa. Las caras de imágenes en carpetas no disponibles, como una unidad desconectada, se indican aparte y se conservan salvo que elijas eliminarlas también. La comprobación se hace en segundo plano y no se elimina nada sin confirmación. Al renombrar, mover o borrar imágenes desde Bagheera, sus caras de referencia se actualizan solas.
 
 ### 6.4. Ámbito de la biblioteca
 
-Elige el ámbito activo de la biblioteca (ver [Biblioteca](#77-biblioteca)): **Biblioteca completa** o uno de los ámbitos con nombre. El cambio se aplica al momento, sin reiniciar: la detección de duplicados, la detección de regiones, el navegador de regiones y la búsqueda de imágenes similares usan el nuevo ámbito, y el editor de etiquetas muestra sus etiquetas visibles. El trabajo que ya esté en marcha conserva la biblioteca con la que empezó. **Editar ámbitos de la biblioteca...** abre los Ajustes en la pestaña Biblioteca.
+Elige el ámbito activo de la biblioteca (ver [Biblioteca](#76-biblioteca)): **Biblioteca completa** o uno de los ámbitos con nombre. El cambio se aplica al momento, sin reiniciar: la detección de duplicados, la detección de regiones, el navegador de regiones y la búsqueda de imágenes similares usan el nuevo ámbito, y el editor de etiquetas muestra sus etiquetas visibles. El trabajo que ya esté en marcha conserva la biblioteca con la que empezó. **Editar ámbitos de la biblioteca...** abre las Opciones en la pestaña Biblioteca.
 
-### 6.5. Ajustes
+### 6.5. Opciones
 
-Abre el panel de configuración general (ver Sección 7).
+Abre el diálogo de configuración (ver Sección 7).
 
 ### 6.6. Idioma
 
-Permite cambiar el idioma de la aplicación. Requiere reiniciar Bagheera para aplicar los cambios de forma completa.
+Cambia el idioma de la aplicación: **Sistema**, English, Español o Galego. Hay que reiniciar Bagheera para aplicar el cambio por completo.
 
 ### 6.7. Acerca de
 
 Muestra la versión de la aplicación y la información del autor.
 
-## 7. Configuración y Ajustes
+## 7. Opciones
 
-El cuadro de diálogo de Ajustes permite personalizar el funcionamiento de la aplicación:
+El diálogo **Opciones** permite personalizar el funcionamiento de la aplicación. Sus pestañas son:
 
-### 7.1. Escáner
+### 7.1. Miniaturas
 
-* **Nivel máximo de escaneo**: Profundidad máxima de subcarpetas que se explorarán al escanear de forma recursiva.
-* **Tamaño del lote de escaneo**: Cantidad de imágenes que se procesan por cada bloque durante la lectura de directorios.
-* **Escaneo completo al iniciar**: Inicia automáticamente la lectura de todas las imágenes al abrir la aplicación.
-* **Hilos de generación**: Número máximo de núcleos de procesador dedicados simultáneamente a crear miniaturas.
-* **Motor de búsqueda de archivos**: Permite elegir entre el motor interno de Bagheera (`BagheeraSearch`) o el motor del sistema (`baloosearch`).
+![Bagheera Image Viewer - Opciones, pestaña Miniaturas](BagheeraView%20-%20settings%20thumbnails%20(es).png)
 
-### 7.2. Etiquetas
+* **Intervalo refresco miniaturas (ms)**: Pausa antes de redibujar las miniaturas al cambiar su tamaño.
+* **Color de fondo de miniaturas**: Color del fondo sobre el que se muestran.
+* **Color del nombre de fichero**, **de etiquetas** y **de valoración**: Colores de los textos bajo cada miniatura.
+* **Tamaño de fuente** del nombre de fichero y de las etiquetas.
+* **Líneas** para el nombre de archivo, para el nombre de carpeta y para las etiquetas.
+* **Color de fondo** y **de texto del tooltip**: Aspecto de los mensajes flotantes de las miniaturas.
+* **Mostrar nombre de archivo**, **valoración** y **etiquetas**: Elementos visibles bajo cada miniatura.
+* **Mostrar línea de tiempo de grupos**: Muestra la barra lateral de las vistas agrupadas (sección 2.2).
 
-Configura las etiquetas rápidas (las usadas recientemente). Las etiquetas
-visibles del árbol de **TODAS LAS ETIQUETAS** se configuran para cada ámbito de
-la biblioteca en la pestaña [Biblioteca](#77-biblioteca).
+### 7.2. Visor de imágenes
 
-### 7.3. Regiones
+* **Velocidad de la rueda del ratón en el visor**: Rapidez con la que la rueda cambia de imagen, de 1 a 10.
+* **Redimensionar ventana automáticamente**: Adapta la ventana del visor al contenido al hacer zoom o cambiar de imagen.
+* **Posición de la Tira de Imágenes**: Abajo, Izquierda, Arriba o Derecha, para los visores que se abran después.
 
-Configuración para la detección de rostros, mascotas, cuerpos u objetos:
+### 7.3. Etiquetas
 
-* **Etiquetas de [Tipo de Región]**: Etiquetas asignadas por defecto al detectar una región (por ejemplo, `Person` para rostros).
-* **Motor de detección**: Librería utilizada para procesar la imagen. MediaPipe se prefiere para rostros cuando está disponible; las regiones detectadas automáticamente (rostros, mascotas y cuerpos) con menos de 126 píxeles de ancho o alto se descartan para reducir falsos positivos. También puedes cambiar el motor aquí.
-* **Color del cuadro**: Color del marco con el que se resaltan las regiones detectadas.
-* **Historial de nombres**: Número de nombres recientes guardados en el autocompletado.
-* **Usar último nombre por defecto**: Rellena el cuadro de nombre automáticamente con la última etiqueta utilizada.
-* **Restablecer a 'Rostro' tras asignar**: Vuelve al modo predeterminado de selección de rostros tras haber añadido manualmente otro tipo de región (mascota, objeto, etc.).
-* **Margen de las miniaturas de región**: Espacio añadido alrededor de cada región en las miniaturas de la pestaña Regiones, como porcentaje del tamaño de la región (0 % por defecto). Al cambiarlo se vuelven a crear las miniaturas de las regiones.
-* **Descargar modelo**: Botón para descargar los modelos de IA necesarios para MediaPipe.
+* **Máximo número de etiquetas recientes**: Cuántas etiquetas recuerda el menú **Etiquetas rápidas**.
+* **Lista de etiquetas rápidas**: Permite añadir (**Crear**) y quitar (**Eliminar**) etiquetas de ese menú.
 
-### 7.4. Miniaturas
+Las etiquetas visibles del árbol de **TODAS LAS ETIQUETAS** se configuran para cada ámbito en la pestaña [Biblioteca](#76-biblioteca).
 
-* **Tiempo de refresco (ms)**: Pausa de espera antes de redibujar las miniaturas al cambiar la escala.
-* **Color de fondo de la cuadrícula**: Color del tapiz sobre el que se muestran las miniaturas.
-* **Color de texto**: Colores personalizados para los nombres de archivo, etiquetas e indicadores de puntuación.
-* **Tamaño de letra**: Tamaño de la tipografía del texto bajo las miniaturas.
-* **Líneas de texto**: Ajusta cuántas líneas de texto se permiten para mostrar el nombre del archivo y las etiquetas.
-* **Estilo de globos informativos**: Personalización del fondo y color de texto de los mensajes flotantes (*tooltips*).
-* **Elementos visibles**: Casillas para activar u ocultar la valoración, el nombre o las etiquetas bajo cada miniatura.
+### 7.4. Regiones
 
-### 7.5. Visor de imágenes
+![Bagheera Image Viewer - Opciones, pestaña Regiones](BagheeraView%20-%20settings%20regions%20(es).png)
 
-* **Velocidad del zoom con la rueda**: Sensibilidad del desplazamiento con el ratón al hacer zoom.
-* **Ajustar ventana al hacer zoom**: Redimensiona la ventana de la aplicación de forma automática para amoldarse a la escala de la imagen.
-* **Posición de la tira de miniaturas**: Define la ubicación por defecto del panel flotante de miniaturas (Inferior, Izquierda, Superior o Derecha).
+Hay una subpestaña por tipo de región (**Cara**, **Mascota**, **Cuerpo**, **Objeto** y **Lugar**), con estas opciones cuando corresponden:
 
-### 7.6. Duplicados
+* **Etiquetas de persona, de mascota...**: Etiquetas raíz del tipo, separadas por comas. Las etiquetas que cuelgan de ellas (por ejemplo, `Person/Juan`) son los nombres de sus regiones. Solo se admiten etiquetas de primer nivel, sin `/`, y cada una puede pertenecer a un único tipo.
+* **Motor de detección**: Librería utilizada para procesar la imagen. MediaPipe se prefiere para rostros cuando está disponible; las regiones detectadas automáticamente (rostros, mascotas y cuerpos) con menos de 126 píxeles de ancho o alto se descartan para reducir falsos positivos.
+* **Descargar Modelo**: Descarga los modelos de IA que necesita MediaPipe.
+* **Color del recuadro**: Color del marco con el que se resaltan las regiones.
+* **Máximo historial**: Número de nombres recientes que se ofrecen al nombrar una región.
+* **Usar último nombre por defecto**: Rellena el cuadro de nombre con el último utilizado.
+* **Activar reconocimiento de personas** (solo **Cara**): Identifica las caras detectadas comparándolas con las que ya tienen nombre.
+* **Acción persona no reconocida** y **Tag persona no reconocida** (solo **Cara**): Qué hacer con las caras que no se identifican: **Preguntar** el nombre o **Asignar tag persona no reconocida**.
 
-* **Algoritmo de análisis**: Permite elegir entre **Histograma + Hashes** o **ResNet (Basado en IA)**. *(ResNet requiere librerías adicionales de IA)*.
-* **Umbral de similitud por Hash**: Ajusta la tolerancia del análisis de duplicados (del 50% al 100%). Cuanto más alto sea el porcentaje, más idénticas deberán ser las imágenes.
-* **Similitud mediante IA**: Activa la comparación visual basada en modelos de IA (MediaPipe/FAISS).
-* **Umbral de similitud IA**: Tolerancia del modelo de inteligencia artificial (del 70% al 100%).
-* **Confirmar borrado**: Pide confirmación antes de enviar un archivo duplicado a la papelera.
-* **Deducir parejas ignoradas**: Si se conservan A-B y B-C, ignora también A-C salvo que sea más parecida que ellas o un duplicado exacto (activado por defecto).
-* **Enviar a la papelera por defecto**: Define si la tecla `Supr` mueve las fotos a la papelera o las elimina definitivamente del disco duro.
+La subpestaña **Interfaz** contiene:
 
-Las carpetas que usa **Detectar en todo** son las de la biblioteca (ver [Biblioteca](#77-biblioteca)).
+* **Volver a 'Cara' tras la selección**: Tras añadir una región de otro tipo, la siguiente vuelve a ser una cara.
+* **Margen de las miniaturas de región**: Espacio añadido alrededor de cada región en la pestaña Regiones, del 0 al 50 % de su tamaño (0 % por defecto). Al cambiarlo se vuelven a crear esas miniaturas.
 
-### 7.7. Biblioteca
+### 7.5. Escáner
 
-La biblioteca es el conjunto de carpetas que usan la detección de duplicados (**Detectar en todo**), la detección de regiones por lotes, el navegador de regiones (con **Solo en las imágenes mostradas** desmarcada) y la búsqueda de imágenes similares. Un **ámbito de la biblioteca** la limita a una parte de tus imágenes, por ejemplo un viaje o el archivo familiar, y puede mostrar otras etiquetas en el editor de etiquetas. Todos los ámbitos comparten las cachés, así que cambiar de ámbito no vuelve a calcular nada.
+![Bagheera Image Viewer - Opciones, pestaña Escáner](BagheeraView%20-%20settings%20scanner%20(es).png)
+
+* **Nivel Máximo de Escaneo**: Profundidad de las subcarpetas que se exploran, de 0 a 10. Con `0` solo se muestra la carpeta actual (ver [Navegación por carpetas](#22-cuadrícula-de-miniaturas)).
+* **Tamaño de Lote de Escaneo**: Imágenes que se cargan en cada bloque, de 16 a 128.
+* **Hilos de generación**: Número máximo de hilos que crean miniaturas a la vez, de 1 a 32.
+* **Escanear directorios ocultos** y **Escanear ficheros ocultos**: Incluyen las carpetas y los archivos cuyo nombre empieza por un punto.
+* **Motor de búsqueda de archivos**: **Bagheera**, con toda su sintaxis, o **Baloo**, que ejecuta el comando `baloosearch`.
+
+### 7.6. Biblioteca
+
+![Bagheera Image Viewer - Opciones, pestaña Biblioteca](BagheeraView%20-%20settings%20library%20(es).png)
+
+La biblioteca es el conjunto de carpetas que usan la detección de duplicados (**Detectar en todos los archivos**), la detección de regiones por lotes, el navegador de regiones (con **Solo en las imágenes mostradas** desmarcada) y la búsqueda de imágenes similares. Un **ámbito de la biblioteca** la limita a una parte de tus imágenes, por ejemplo un viaje o el archivo familiar, y puede mostrar otras etiquetas en el editor de etiquetas. Todos los ámbitos comparten las cachés, así que cambiar de ámbito no vuelve a calcular nada.
 
 * **Ámbito de la biblioteca**: Elige el ámbito cuyos ajustes se muestran: **Biblioteca completa** o un ámbito con nombre. El ámbito elegido pasa a ser el activo al aceptar el diálogo. Los botones de al lado crean un ámbito nuevo (empieza con las carpetas mostradas), renombran el elegido y lo eliminan (sus carpetas no se tocan). El ámbito activo también se puede cambiar desde el menú principal (ver [Ámbito de la biblioteca](#64-ámbito-de-la-biblioteca)) o con la opción `--library`.
 
@@ -549,32 +687,123 @@ La subpestaña **Etiquetas visibles** configura las expresiones regulares (una p
 * **ETIQUETAS USADAS** siempre muestra todas las etiquetas asignadas a las imágenes seleccionadas, sin aplicar estos filtros.
 * Un ámbito con nombre elige cómo filtra las etiquetas en **Etiquetas visibles**: **Usar las de la biblioteca completa** (por defecto; se muestran sin poder editarlas), **Añadir estas a las de la biblioteca completa** o **Usar solo estas**.
 
+### 7.7. Duplicados
+
+![Bagheera Image Viewer - Opciones, pestaña Duplicados](BagheeraView%20-%20settings%20duplicates%20(es).png)
+
+* **Método**: **Histograma + Hashing** o **ResNet (Basado en IA)**. *(ResNet requiere librerías adicionales de IA)*.
+* **Umbral de similitud de imágenes duplicadas**: Tolerancia de la comparación de huellas, del 50 al 100 %. Cuanto más alto sea el porcentaje, más idénticas deberán ser las imágenes. Al cambiarlo se borran los resultados guardados, tras confirmar.
+* **Umbral de similitud de imágenes similares**: Valor inicial de la búsqueda de imágenes similares (sección 5.3), del 40 al 100 %.
+* **Usar similitud por IA (FAISS/MediaPipe) para la detección de duplicados**: Añade la comparación visual basada en modelos de IA.
+* **Umbral de similitud IA**: Tolerancia de esa comparación, del 70 al 100 %.
+* **Confirmar antes de borrar duplicados**: Pide confirmación antes de enviar un archivo duplicado a la papelera.
+* **Deducir parejas ignoradas**: Si se conservan A-B y B-C, ignora también A-C salvo que sea más parecida que ellas o un duplicado exacto (activado por defecto).
+* **La tecla Supr envía a la papelera por defecto**: Si se desmarca, `Supr` elimina las imágenes definitivamente.
+
+Las carpetas que usa **Detectar en todos los archivos** son las de la biblioteca (ver [Biblioteca](#76-biblioteca)).
+
 ## 8. Atajos de teclado
 
-Puedes consultar y editar los atajos de teclado de la aplicación desde el menú principal (`Menú > Configurar atajos de teclado...`).
+Puedes consultar y editar los atajos de teclado de la aplicación desde el menú principal (**Configurar Atajos de Teclado...**).
 
-Los atajos están divididos en dos categorías: **Globales** (afectan a la ventana principal) y **Visor** (afectan al visor de imágenes).
+![Bagheera Image Viewer - Atajos de teclado](BagheeraView%20-%20shortcuts%20(es).png)
+
+Los atajos están organizados en categorías: los de la ventana principal, los del visor, los del gestor de duplicados y los de las imágenes similares. El buscador de la parte superior filtra la lista. Los atajos de una sola tecla no actúan mientras escribes en un campo ni cuando el teclado está en un árbol o una lista.
 
 ### 8.1. Personalizar atajos
 
 1. Haz doble clic sobre la acción que desees modificar.
 2. Pulsa la nueva combinación de teclas en tu teclado.
-3. Si la combinación entra en conflicto con otra función, se mostrará un aviso que te permitirá reasignarla o cancelar.
+3. Si la combinación ya está asignada a otra acción, se muestra un aviso y no se cambia nada. Elige otra, o cambia antes la de la otra acción.
+
+Los atajos del gestor de duplicados y de las imágenes similares solo entran en conflicto con los de su misma categoría. Los de los marcadores se asignan en su pestaña (ver [Marcadores](#marcadores)); al repetir uno ya usado, se pregunta si quieres sustituirlo.
+
+### 8.2. Atajos por defecto
+
+**Ventana principal**
+
+| Acción | Atajo |
+| --- | --- |
+| Salir de la aplicación | `Ctrl+Q` |
+| Mostrar/ocultar la ventana principal | `Ctrl+H` |
+| Cerrar todos los visores | `Mayús+Q` |
+| Cargar más imágenes / todas las imágenes | `Ctrl+D`, `Ctrl+Mayús+D` |
+| Guardar / cargar disposición | `S`, `L` |
+| Abrir la carpeta en el gestor de archivos | `Ctrl+F` |
+| Mover a la papelera / eliminar permanentemente | `Supr`, `Mayús+Supr` |
+| Renombrar | `F2` |
+| Actualizar contenido / recargar por completo | `F5`, `Ctrl+F5` |
+| Primera / última imagen | `Inicio`, `Fin` |
+| Página anterior / siguiente | `Re Pág`, `Av Pág` |
+| Aumentar / reducir las miniaturas | `+`, `-` |
+| Valorar de 1 a 10 / eliminar valoración | `1`...`9`, `0` / `Ctrl+0` |
+| Mostrar caras | `F7` |
+| Pestañas Etiquetas, Información, Filtro, Marcadores | `Ctrl+Mayús+T`, `Ctrl+Mayús+I`, `Ctrl+Mayús+F`, `Ctrl+Mayús+B` |
+| Pestañas Historial, Regiones, Diseños, Mapas | `Ctrl+Mayús+H`, `Ctrl+Mayús+R`, `Ctrl+Mayús+L`, `Ctrl+Mayús+M` |
+| Seleccionar todo / nada / invertir | `Ctrl+A`, `Ctrl+Mayús+A`, `Ctrl+I` |
+
+**Visor**
+
+| Acción | Atajo |
+| --- | --- |
+| Cerrar el visor / salir de pantalla completa | `Esc` |
+| Imagen siguiente / anterior | `Espacio`, `Retroceso` |
+| Pantalla completa | `F11` |
+| Barra de estado / tira de miniaturas | `F3`, `F4` |
+| Presentación / presentación inversa | `F6`, `Mayús+F6` |
+| Mostrar caras y otras regiones | `F8` |
+| Detectar caras / mascotas / cuerpos | `F`, `P`, `B` |
+| Etiquetas rápidas | `T` |
+| Valorar de 1 a 10 / eliminar valoración | `1`...`9`, `0` / `Ctrl+0` |
+| Girar a la derecha / izquierda | `Ctrl++`, `Ctrl+-` |
+| Acercar / alejar / 100 % | `+`, `-`, `Z` |
+| Ampliar la región resaltada | `Mayús+Z` |
+| Pausar/reanudar animación | `Mayús+P` |
+| Modo recorte / guardar recorte | `C`, `Ctrl+S` |
+| Vista única / comparar 2 / comparar 4 | `Alt+1`, `Alt+2`, `Alt+4` |
+| Vincular paneles | `Alt+L` |
+| Renombrar | `F2` |
+| Propiedades | `Alt+Intro` |
+| Mostrar/ocultar la ventana principal | `Ctrl+H` |
+| Copiar imagen / copiar ruta | Sin asignar |
+
+**Gestor de duplicados**
+
+| Acción | Atajo |
+| --- | --- |
+| Papelera izquierda / derecha | `U`, `I` |
+| Mantener ambas / mantener grupo | `O`, `G` |
+| Omitir | `P` |
+| Sobrescribir | `W` |
+| Deshacer la última acción | `Retroceso` |
+| Acercar / alejar / restablecer zoom | `+`, `-`, `Z` |
+| Alternar ajuste / 1:1 | `Ctrl+Z` |
+| Intercambiar capas superpuestas | `S` |
+| Vincular paneles | `L` |
+
+En la ventana de imágenes similares: `+`, `-`, `Z` y `Ctrl+Z`, con el mismo significado.
 
 ## 9. Uso desde la línea de comandos
 
 Bagheera Image Viewer se puede iniciar directamente desde la consola pasando parámetros de ruta o búsqueda:
 
 ```bash
-bagheeraview [file:/ruta_al_archivo | file:/directorio | search:/consulta]
-bagheeraview --x11 [file:/ruta_al_archivo | file:/directorio | search:/consulta] # Fuerza el servidor X11 (necesario para guardar diseños)
-bagheeraview --resolution 1920x1080 [file:/ruta_al_archivo | file:/directorio | search:/consulta] # Establece una resolución de ventana fija
+bagheeraview                              # Vuelve a la última búsqueda
+bagheeraview /ruta/a/una/imagen.jpg       # Abre la imagen en el visor
+bagheeraview /ruta/a/una/carpeta          # Muestra la carpeta
+bagheeraview "search:/tags=landscape"     # Hace una búsqueda
+bagheeraview layout:/NOMBRE               # Restaura un diseño guardado
+bagheeraview --x11 [...]                  # Usa X11 (XWayland) en una sesión Wayland
+bagheeraview --resolution 1920x1080 [...] # Tamaño inicial de la ventana, ANCHOxALTO
 bagheeraview --library NOMBRE [...]   # Empieza en un ámbito de la biblioteca
 bagheeraview --config-dir RUTA [...]  # Usa otra carpeta de configuración
 bagheeraview --data-dir RUTA [...]    # Usa otra carpeta de datos
 ```
 
-* **`--library NOMBRE`** (o `--library=NOMBRE`): Empieza en un ámbito de la biblioteca (ver [Biblioteca](#77-biblioteca)). El nombre tiene que coincidir exactamente o, si no hay ninguno así, sin distinguir mayúsculas; un nombre vacío es la biblioteca completa. Solo vale para esa ejecución: el ámbito activo guardado no cambia salvo que se elija otro durante la sesión. Con un nombre desconocido termina mostrando los ámbitos disponibles.
+Las rutas también se pueden escribir con el prefijo `file:/`.
+
+* **`--x11`**: No es necesario para guardar diseños en KDE Wayland, que también los admite.
+* **`--library NOMBRE`** (o `--library=NOMBRE`): Empieza en un ámbito de la biblioteca (ver [Biblioteca](#76-biblioteca)). El nombre tiene que coincidir exactamente o, si no hay ninguno así, sin distinguir mayúsculas; un nombre vacío es la biblioteca completa. Solo vale para esa ejecución: el ámbito activo guardado no cambia salvo que se elija otro durante la sesión. Con un nombre desconocido termina mostrando los ámbitos disponibles.
 * **`--config-dir RUTA`** y **`--data-dir RUTA`**: Eligen la carpeta de la configuración y la de las cachés y los datos (miniaturas, huellas, regiones, información de etiquetas...), para tener configuraciones separadas, por ejemplo una con una biblioteca más pequeña. Las variables de entorno `BAGHEERA_CONFIG_DIR` y `BAGHEERA_DATA_DIR` hacen lo mismo; las opciones las establecen, así que las herramientas de alias de Bagheera Search usan las mismas carpetas. Los modelos de detección descargados se quedan en la carpeta de datos por defecto y los comparten todas las configuraciones.
 
 Por defecto la configuración se guarda en `$XDG_CONFIG_HOME/iserantes/bagheeraview` (`~/.config/iserantes/bagheeraview`) y los datos en `$XDG_DATA_HOME/iserantes/bagheeraview` (`~/.local/share/iserantes/bagheeraview`). Si `XDG_DATA_HOME` apunta a otro sitio, se sigue usando una carpeta `~/.local/share/iserantes/bagheeraview` existente hasta que exista la de `XDG_DATA_HOME`.
@@ -602,6 +831,6 @@ Instalar PySide6 desde PyPI (`pip install PySide6`) no es una solución: trae su
 propio Qt, que no puede mezclarse en un mismo proceso con el Qt del sistema que
 usa el wrapper de Baloo, y el motor de búsqueda «Bagheera» falla con un error
 como ``version `Qt_6.12.1_PRIVATE_API' not found``. Si mientras tanto necesitas
-usarlo, elige el motor de búsqueda de archivos «Baloo» en Ajustes > Escáner.
+usarlo, elige el motor de búsqueda de archivos «Baloo» en Opciones > Escáner.
 Ejecuta `baloosearch` en su propio proceso, pero no admite la sintaxis de
 consultas de Bagheera (cláusulas `HAVING`, alias de personas).
