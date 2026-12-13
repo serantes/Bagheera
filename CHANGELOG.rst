@@ -38,10 +38,11 @@ Version 2.0.0
   tag or from all the subtags of a tag, and a filter shows the person tags
   linked to nobody. These changes can be undone, and the names can be
   exported to a JSON file and imported from it.
-- Bagheera Search and its GUI find people, groups and albums by any of the
-  names they have in Bagheera Manager: author:, artist:, composer: and the
-  other properties of people, and album:. HAVING also compares the names of
-  people and groups. --no-aliases searches the names as written.
+- Bagheera Search, its GUI and Bagheera View find people, groups and albums
+  by any of the names they have in Bagheera Manager: author:, artist:,
+  composer: and the other properties of people, and album:. HAVING also
+  compares the names of people and groups. --no-aliases of Bagheera Search
+  searches the names as written.
 - New search properties: musician: looks in every music property (artist,
   album artist, composer, lyricist, performer, ensemble, arranger and
   conductor), and person: in those, in the author and in the tags linked to
