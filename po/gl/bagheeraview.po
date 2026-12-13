@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeraview\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-13 10:18+0100\n"
+"POT-Creation-Date: 2026-12-13 13:25+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -1598,8 +1598,8 @@ msgid "Starting duplicate detection..."
 msgstr "Iniciando detección de duplicados..."
 
 #: src/bagheeraview/core/app.py:10028
-#: src/bagheeraview/core/duplicatecache.py:3887
-#: src/bagheeraview/core/duplicatecache.py:4066
+#: src/bagheeraview/core/duplicatecache.py:3893
+#: src/bagheeraview/core/duplicatecache.py:4072
 msgctxt "@label"
 msgid "Duplicate detection finished."
 msgstr "Detección de duplicados finalizada."
@@ -2171,45 +2171,51 @@ msgstr ""
 "Os pares duplicados cambiaron durante a comprobación; inténtao de novo."
 
 #: src/bagheeraview/core/duplicatecache.py:3243
-#: src/bagheeraview/core/duplicatecache.py:3255
-#: src/bagheeraview/core/faiss_worker.py:524
+#: src/bagheeraview/core/duplicatecache.py:3260
+#: src/bagheeraview/core/faiss_worker.py:526
 msgctxt "@info:status"
 msgid "Generating AI vectors %1/%2"
 msgstr "Xerando vectores IA %1/%2"
 
-#: src/bagheeraview/core/duplicatecache.py:3251
-#: src/bagheeraview/core/duplicatecache.py:3280
-#: src/bagheeraview/core/faiss_worker.py:1137
+#: src/bagheeraview/core/duplicatecache.py:3248
+#: src/bagheeraview/core/faiss_worker.py:1146
+msgctxt "@info:status"
+msgid "Downloading the AI model..."
+msgstr "Descargando o modelo de IA..."
+
+#: src/bagheeraview/core/duplicatecache.py:3256
+#: src/bagheeraview/core/duplicatecache.py:3286
+#: src/bagheeraview/core/faiss_worker.py:1150
 msgctxt "@info:status"
 msgid "Searching similar images..."
 msgstr "Buscando imaxes similares..."
 
-#: src/bagheeraview/core/duplicatecache.py:3367
-#: src/bagheeraview/core/faiss_worker.py:1174
+#: src/bagheeraview/core/duplicatecache.py:3373
+#: src/bagheeraview/core/faiss_worker.py:1181
 msgctxt "@info:status"
 msgid "Listing the library images..."
 msgstr "Listando as imaxes da biblioteca..."
 
-#: src/bagheeraview/core/duplicatecache.py:3618
-#: src/bagheeraview/core/duplicatecache.py:3727
+#: src/bagheeraview/core/duplicatecache.py:3624
+#: src/bagheeraview/core/duplicatecache.py:3733
 msgctxt "@info:status"
 msgid "Checking %1"
 msgstr "Comprobando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3676
-#: src/bagheeraview/core/duplicatecache.py:3716
+#: src/bagheeraview/core/duplicatecache.py:3682
+#: src/bagheeraview/core/duplicatecache.py:3722
 msgctxt "@info:status"
 msgid "Hashing %1"
 msgstr "Procesando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3762
+#: src/bagheeraview/core/duplicatecache.py:3768
 msgctxt "@info:status"
 msgid "Loading pending duplicates: %1"
 msgstr "Cargando duplicados pendentes: %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3926
-#: src/bagheeraview/core/duplicatecache.py:3953
-#: src/bagheeraview/core/duplicatecache.py:4058
+#: src/bagheeraview/core/duplicatecache.py:3932
+#: src/bagheeraview/core/duplicatecache.py:3959
+#: src/bagheeraview/core/duplicatecache.py:4064
 msgctxt "@info:status"
 msgid "Analyzing %1"
 msgstr "Analizando %1"
@@ -2648,32 +2654,32 @@ msgctxt "@info"
 msgid "Image changed during similarity analysis; retry: %1"
 msgstr "A imaxe cambiou durante a análise de similitude; inténtao de novo: %1"
 
-#: src/bagheeraview/core/faiss_worker.py:508
+#: src/bagheeraview/core/faiss_worker.py:510
 msgctxt "@info"
 msgid "Could not calculate image embedding: %1 (%2)"
 msgstr "Non se puido calcular o vector da imaxe: %1 (%2)"
 
-#: src/bagheeraview/core/faiss_worker.py:1109
+#: src/bagheeraview/core/faiss_worker.py:1118
 msgctxt "@info:status"
 msgid "Listing images: %1 found"
 msgstr "Listando imaxes: %1 atopadas"
 
-#: src/bagheeraview/core/faiss_worker.py:1123
+#: src/bagheeraview/core/faiss_worker.py:1132
 msgctxt "@info:status"
 msgid "Checking images %1/%2"
 msgstr "Comprobando imaxes %1/%2"
 
-#: src/bagheeraview/core/faiss_worker.py:1128
+#: src/bagheeraview/core/faiss_worker.py:1137
 msgctxt "@info:status"
 msgid "Reading the AI cache %1/%2"
 msgstr "Lendo a caché de IA %1/%2"
 
-#: src/bagheeraview/core/faiss_worker.py:1133
+#: src/bagheeraview/core/faiss_worker.py:1142
 msgctxt "@info:status"
 msgid "Loading AI vectors %1/%2"
 msgstr "Cargando vectores IA %1/%2"
 
-#: src/bagheeraview/core/faiss_worker.py:1142
+#: src/bagheeraview/core/faiss_worker.py:1155
 msgctxt "@info:status"
 msgid "Verifying the results %1/%2"
 msgstr "Verificando os resultados %1/%2"

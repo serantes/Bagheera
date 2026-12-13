@@ -3242,6 +3242,11 @@ class DuplicateDetector(QThread):
                 min(progress, self._progress_total), self._progress_total,
                 i18nc("@info:status", "Generating AI vectors %1/%2", current, total_saved))
 
+        def download_cb():
+            self.progress_update.emit(
+                min(2 * total, self._progress_total), self._progress_total,
+                i18nc("@info:status", "Downloading the AI model..."))
+
         def search_progress_cb(current, total_saved):
             progress = 2 * total + total // 2 + (
                 current * (total - total // 2) // total_saved
@@ -3261,7 +3266,8 @@ class DuplicateDetector(QThread):
             progress_callback=embedding_progress_cb,
             is_running_callback=lambda: self._is_running,
             search_progress_callback=search_progress_cb,
-            neighbor_snapshot=None if self.force_full else retained)
+            neighbor_snapshot=None if self.force_full else retained,
+            download_callback=download_cb)
         pairs = searcher.run()
         self._ai_neighbors = searcher.neighbor_snapshot
         # The stored neighbors stay valid whatever is scanned later, because

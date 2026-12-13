@@ -82,18 +82,18 @@ def _run_embedding_sql(conn, operation, is_running_callback, rollback=False):
             raise
 
 
-def _download_model_if_needed(progress_callback=None, should_stop=None):
+def _download_model_if_needed(download_callback=None, should_stop=None):
     """
     Downloads the MediaPipe embedder model when it is not yet cached.
 
     Args:
-        progress_callback (callable, optional): Called with
-            ``(0, 0, "Downloading model...")`` while the model is fetched.
+        download_callback (callable, optional): Called without arguments
+            when the model has to be downloaded, before doing it.
     """
     if not model_is_valid_cancellable(MODEL_PATH, MODEL_SHA256, should_stop):
         logger.info("Downloading MediaPipe model...")
-        if progress_callback is not None:
-            progress_callback(0, 0, "Downloading model...")
+        if download_callback is not None:
+            download_callback()
         download_model(MODEL_URL, MODEL_PATH, MODEL_SHA256,
                        should_stop or (lambda: False),
                        only_if_missing=True)
@@ -310,7 +310,7 @@ def _store_embedding_batch(conn, entries, is_running_callback=None,
 
 def _refresh_embeddings(conn, disk_images, progress_callback=None,
                         is_running_callback=None, existing_embeddings=None,
-                        check_progress_callback=None):
+                        check_progress_callback=None, download_callback=None):
     """
     Updates the embedding cache with the current state of the disk images.
 
@@ -334,6 +334,7 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
         check_progress_callback (callable, optional): Called as
             ``(checked, total)`` while the files are checked, before any
             vector is generated. Needs ``is_running_callback``.
+        download_callback (callable, optional): See _download_model_if_needed.
 
     Returns:
         set | None: Paths regenerated, or None when cancelled.
@@ -410,6 +411,7 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
 
     try:
         _download_model_if_needed(
+            download_callback=download_callback,
             should_stop=(lambda: not is_running_callback())
             if is_running_callback is not None else None)
     except ModelOperationCancelled:
@@ -529,7 +531,8 @@ def _generate_embedding_batch(conn, cursor, images_to_process, mp, vision, optio
     return set(images_to_process)
 
 
-def _embed_single_image(path, query_image=None, is_running_callback=None):
+def _embed_single_image(path, query_image=None, is_running_callback=None,
+                        download_callback=None):
     """
     Computes the MediaPipe embedding of a single image.
 
@@ -537,12 +540,14 @@ def _embed_single_image(path, query_image=None, is_running_callback=None):
         path (str): Absolute path of the image.
         query_image (QImage, optional): In-memory image to embed instead.
         is_running_callback (callable, optional): Polled during model download.
+        download_callback (callable, optional): See _download_model_if_needed.
 
     Returns:
         numpy.ndarray | None: The embedding vector, or None when the model
             is unavailable or the image cannot be processed.
     """
     _download_model_if_needed(
+        download_callback=download_callback,
         should_stop=(lambda: not is_running_callback())
         if is_running_callback is not None else None)
     if is_running_callback is not None and not is_running_callback():
@@ -758,7 +763,8 @@ class FaissPairSearcher:
 
     def __init__(self, paths, threshold, top_k=DUPLICATE_AI_TOPK_DEFAULT,
                  progress_callback=None, is_running_callback=None,
-                 search_progress_callback=None, neighbor_snapshot=None):
+                 search_progress_callback=None, neighbor_snapshot=None,
+                 download_callback=None):
         """
         Initializes the pair searcher.
 
@@ -775,6 +781,7 @@ class FaissPairSearcher:
             neighbor_snapshot (dict, optional): ``neighbor_snapshot`` of an
                 earlier search, of these or other paths. Only the images added,
                 removed or with another vector since then are searched.
+            download_callback (callable, optional): See _download_model_if_needed.
         """
         # Repeated paths would produce duplicated FAISS rows and an invalid
         # neighbor snapshot that forces a full rebuild on every run.
@@ -785,6 +792,7 @@ class FaissPairSearcher:
         self._progress_callback = progress_callback
         self._is_running_callback = is_running_callback
         self._search_progress_callback = search_progress_callback
+        self._download_callback = download_callback
         self._previous_neighbors = neighbor_snapshot
         self.neighbor_snapshot = None
 
@@ -834,7 +842,8 @@ class FaissPairSearcher:
             _refresh_embeddings(
                 conn, self.paths,
                 progress_callback=self._progress_callback,
-                is_running_callback=self._is_running)
+                is_running_callback=self._is_running,
+                download_callback=self._download_callback)
             if not self._is_running():
                 return []
 
@@ -1132,6 +1141,10 @@ class FAISSSimilarSearchWorker(QThread):
             self.progress_update.emit(done, total, i18nc(
                 "@info:status", "Loading AI vectors %1/%2", done, total))
 
+    def _report_download(self):
+        self.progress_update.emit(0, 0, i18nc(
+            "@info:status", "Downloading the AI model..."))
+
     def _report_searching(self):
         self.progress_update.emit(0, 0, i18nc(
             "@info:status", "Searching similar images..."))
@@ -1149,12 +1162,6 @@ class FAISSSimilarSearchWorker(QThread):
             sqlite3.Connection: Connection to the embeddings cache.
         """
         return _open_embeddings_db()
-
-    def _download_model_if_needed(self):
-        """
-        Downloads the MediaPipe embedder model when it is not yet cached.
-        """
-        _download_model_if_needed(self.progress_update.emit)
 
     def run(self):
         """
@@ -1196,7 +1203,8 @@ class FAISSSimilarSearchWorker(QThread):
                 progress_callback=lambda cur, total, msg:
                 self.progress_update.emit(cur, total, msg),
                 is_running_callback=lambda: self._is_running,
-                check_progress_callback=self._report_checked)
+                check_progress_callback=self._report_checked,
+                download_callback=self._report_download)
             if not self._is_running:
                 return
 
@@ -1239,7 +1247,8 @@ class FAISSSimilarSearchWorker(QThread):
             if self.query_image is not None:
                 target_emb = _embed_single_image(
                     self.target_path, self.query_image,
-                    is_running_callback=lambda: self._is_running)
+                    is_running_callback=lambda: self._is_running,
+                    download_callback=self._report_download)
                 if target_emb is None:
                     raise ValueError("Could not calculate selection embedding")
             else:
@@ -1263,7 +1272,8 @@ class FAISSSimilarSearchWorker(QThread):
                     # for new images.
                     target_emb = _embed_single_image(
                         self.target_path,
-                        is_running_callback=lambda: self._is_running)
+                        is_running_callback=lambda: self._is_running,
+                        download_callback=self._report_download)
 
             paths_list = entry.paths
             results = []
