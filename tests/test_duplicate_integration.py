@@ -1686,29 +1686,6 @@ def test_newly_included_file_rechecks_pending_from_an_older_scope(tmp_path):
         cache.lmdb_close()
 
 
-def test_incremental_ai_search_uses_only_new_paths(tmp_path):
-    paths = _make_files(tmp_path, ["a.png", "b.png", "c.png"])
-    cache = _make_cache(tmp_path)
-    try:
-        for path in paths:
-            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
-        first = DuplicateDetector(paths[:2], cache, MagicMock(),
-                                  color_check=False, ai_enabled=True)
-        first.ai_available = True
-        with patch("bagheeraview.core.faiss_worker.FaissPairSearcher") as searcher:
-            searcher.return_value.run.return_value = []
-            first.run()
-            assert searcher.call_args.kwargs["query_paths"] is None
-
-            second = DuplicateDetector(paths, cache, MagicMock(),
-                                       color_check=False, ai_enabled=True)
-            second.ai_available = True
-            second.run()
-            assert searcher.call_args.kwargs["query_paths"] == [paths[2]]
-    finally:
-        cache.lmdb_close()
-
-
 def test_changed_ignored_file_only_rechecks_that_file(tmp_path, monkeypatch):
     from bagheeraview.core import duplicatecache
 
@@ -2291,8 +2268,7 @@ def test_faiss_incremental_search_compares_only_pairs_with_new_file(
     baseline.run()
     searches.clear()
     searcher = faiss_worker.FaissPairSearcher(
-        paths, 85, top_k=1, query_paths=[paths[2]],
-        neighbor_snapshot=baseline.neighbor_snapshot)
+        paths, 85, top_k=1, neighbor_snapshot=baseline.neighbor_snapshot)
     pairs = {frozenset((p1, p2)) for p1, p2, _ in searcher.run()}
     expected = faiss_worker.FaissPairSearcher(paths, 85, top_k=1).run()
     assert pairs == {frozenset((p1, p2)) for p1, p2, _ in expected}
@@ -2332,8 +2308,7 @@ def test_incremental_neighbors_rebuild_for_regenerated_unlisted_image(
 
     monkeypatch.setattr(faiss_worker, "_refresh_embeddings", regenerate)
     incremental = faiss_worker.FaissPairSearcher(
-        paths, 1, top_k=1, query_paths=[],
-        neighbor_snapshot=baseline.neighbor_snapshot)
+        paths, 1, top_k=1, neighbor_snapshot=baseline.neighbor_snapshot)
     actual = incremental.run()
     monkeypatch.setattr(faiss_worker, "_refresh_embeddings", original_refresh)
     expected = faiss_worker.FaissPairSearcher(paths, 1, top_k=1).run()
@@ -2363,8 +2338,7 @@ def test_faiss_incremental_matches_full_topk_after_scope_change(
     baseline.run()
     current = baseline_paths[removed:] + paths[22:]
     incremental = faiss_worker.FaissPairSearcher(
-        current, 0, query_paths=paths[22:],
-        neighbor_snapshot=baseline.neighbor_snapshot)
+        current, 0, neighbor_snapshot=baseline.neighbor_snapshot)
     actual = incremental.run()
     expected = faiss_worker.FaissPairSearcher(current, 0).run()
     normalize = lambda pairs: {frozenset((p1, p2)): score
@@ -2396,8 +2370,7 @@ def test_faiss_incremental_respects_global_topk_when_adding_and_removing(
 
     for current in (paths, paths[:2] + paths[6:]):
         incremental = faiss_worker.FaissPairSearcher(
-            current, 1, query_paths=[paths[-1]],
-            neighbor_snapshot=baseline.neighbor_snapshot)
+            current, 1, neighbor_snapshot=baseline.neighbor_snapshot)
         actual = {frozenset((a, b)) for a, b, _ in incremental.run()}
         full = {frozenset((a, b)) for a, b, _ in
                 faiss_worker.FaissPairSearcher(current, 1).run()}
@@ -2466,6 +2439,67 @@ def test_detector_persists_ai_neighbors_for_incremental_search(tmp_path, monkeyp
             repeat.run()
         neighbors.assert_not_called()
         assert calls == []
+    finally:
+        cache.lmdb_close()
+
+
+def test_ai_search_of_a_library_smaller_than_the_record_is_incremental(
+        tmp_path, monkeypatch):
+    """Images analyzed outside the library do not repeat its AI search."""
+    from bagheeraview.core import duplicatecache, faiss_worker
+
+    outside = _make_files(tmp_path, [f"outside{i}.png" for i in range(3)])
+    library = _make_files(tmp_path, [f"library{i:02}.png" for i in range(14)])
+    paths = outside + library
+    db_path = str(tmp_path / "vectors.db")
+    monkeypatch.setattr(faiss_worker, "DB_PATH", db_path)
+    monkeypatch.setattr(duplicatecache, "FAISS_EMBEDDINGS_DB_PATH", db_path)
+    rng = np.random.default_rng(7)
+    vectors = np.zeros((len(paths), 1024), dtype=np.float32)
+    vectors[:, :8] = rng.normal(size=(len(paths), 8))
+    conn = faiss_worker._open_embeddings_db()
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?, ?)", [
+        (path, os.path.getmtime(path), vector.tobytes())
+        for path, vector in zip(paths, vectors)])
+    _mark_embeddings_current(conn, paths)
+    conn.commit()
+    conn.close()
+    cache = _make_cache(tmp_path)
+    queried = []
+    original_build = faiss_worker._build_faiss_index
+
+    class Index:
+        def __init__(self, vectors):
+            self.size = len(vectors)
+            self.index = original_build(vectors)
+
+        def search(self, batch, k):
+            queried.append((len(batch), self.size))
+            return self.index.search(batch, k)
+
+    monkeypatch.setattr(faiss_worker, "_build_faiss_index", Index)
+
+    def scan(selected, **kwargs):
+        queried.clear()
+        detector = DuplicateDetector(selected, cache, MagicMock(), ai_enabled=True,
+                                     color_check=False, **kwargs)
+        detector.ai_available = True
+        detector.run()
+        return list(queried)
+
+    try:
+        for path in paths:
+            cache.add_hash_for_path(path, "0" * 16, os.path.getmtime(path))
+        scan(outside)
+        scan(library[:12])
+        assert scan(library[:13]) == [(1, 13), (12, 1)]
+        # A small scan does not replace the neighbors of the library.
+        scan(outside[:1] + library[:2] + library[13:])
+        assert len(cache.get_ai_neighbors()["neighbors"]) == 13
+        assert scan(library) == [(1, 14), (13, 1)]
+        # Another threshold needs the same neighbors.
+        assert scan(library, ai_threshold=10) == []
+        assert scan(library, force_full=True) == [(14, 14)]
     finally:
         cache.lmdb_close()
 
@@ -2596,6 +2630,12 @@ def test_ai_neighbors_binary_round_trip(tmp_path):
         "/empty": [],
     }}
     assert _decode_ai_neighbors(_encode_ai_neighbors(snapshot)) == snapshot
+    vectors = {path: bytes([index]) * 8
+               for index, path in enumerate(snapshot["neighbors"])}
+    with_vectors = {**snapshot, "vectors": vectors}
+    assert _decode_ai_neighbors(_encode_ai_neighbors(with_vectors)) == with_vectors
+    with pytest.raises(ValueError):
+        _decode_ai_neighbors(_encode_ai_neighbors(with_vectors)[:-3])
     with pytest.raises(ValueError):
         _decode_ai_neighbors(_encode_ai_neighbors(snapshot)[:-3])
 

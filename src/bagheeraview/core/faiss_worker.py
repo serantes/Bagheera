@@ -10,6 +10,7 @@ matching results ordered by descending similarity.
 Classes:
     FAISSSimilarSearchWorker: Background worker for the similar-image search.
 """
+import hashlib
 import os
 import sqlite3
 import logging
@@ -724,8 +725,7 @@ class FaissPairSearcher:
 
     def __init__(self, paths, threshold, top_k=DUPLICATE_AI_TOPK_DEFAULT,
                  progress_callback=None, is_running_callback=None,
-                 search_progress_callback=None, query_paths=None,
-                 neighbor_snapshot=None):
+                 search_progress_callback=None, neighbor_snapshot=None):
         """
         Initializes the pair searcher.
 
@@ -739,8 +739,9 @@ class FaissPairSearcher:
                 caller to abort the search; must return True to keep going.
             search_progress_callback (callable, optional): Called with
                 ``(processed, total)`` during the all-pairs search.
-            query_paths (iterable, optional): Changed or newly included paths.
-                When provided, only pairs involving these paths are searched.
+            neighbor_snapshot (dict, optional): ``neighbor_snapshot`` of an
+                earlier search, of these or other paths. Only the images added,
+                removed or with another vector since then are searched.
         """
         # Repeated paths would produce duplicated FAISS rows and an invalid
         # neighbor snapshot that forces a full rebuild on every run.
@@ -751,8 +752,6 @@ class FaissPairSearcher:
         self._progress_callback = progress_callback
         self._is_running_callback = is_running_callback
         self._search_progress_callback = search_progress_callback
-        self._query_paths = (None if query_paths is None else {
-            os.path.abspath(os.path.normpath(p)) for p in query_paths})
         self._previous_neighbors = neighbor_snapshot
         self.neighbor_snapshot = None
 
@@ -799,7 +798,7 @@ class FaissPairSearcher:
 
         conn = _open_embeddings_db(self._is_running)
         try:
-            refreshed = _refresh_embeddings(
+            _refresh_embeddings(
                 conn, self.paths,
                 progress_callback=self._progress_callback,
                 is_running_callback=self._is_running)
@@ -810,6 +809,7 @@ class FaissPairSearcher:
             # is chunked to stay below SQLite's variable-number limit.
             paths_list = []
             embeddings_list = []
+            vectors = {}
             records = _load_current_embeddings(conn, self.paths, self._is_running)
             if records is None:
                 return []
@@ -819,6 +819,8 @@ class FaissPairSearcher:
                     if emb.shape[0] == _EMBEDDING_DIM:
                         paths_list.append(path)
                         embeddings_list.append(emb)
+                        vectors[path] = hashlib.blake2b(
+                            emb_bytes, digest_size=8).digest()
         finally:
             conn.close()
 
@@ -838,10 +840,11 @@ class FaissPairSearcher:
 
         previous = self._previous_neighbors
         valid_previous = (
-            self._query_paths is not None
-            and isinstance(previous, dict)
+            isinstance(previous, dict)
             and previous.get("top_k") == self.top_k
             and isinstance(previous.get("neighbors"), dict)
+            and isinstance(previous.get("vectors"), dict)
+            and previous["vectors"].keys() == previous["neighbors"].keys()
             and all(
                 isinstance(path, str) and isinstance(value, list)
                 and all(isinstance(item, list) and len(item) == 2
@@ -859,12 +862,12 @@ class FaissPairSearcher:
                 and len({item[0] for item in value}) == len(value)
                 and all(item[0] in previous_rows for item in value)
                 for value in previous_rows.values())
-        if self._query_paths is not None and previous is not None and not valid_previous:
-            logger.warning("Invalid cached AI neighbors; rebuilding them.")
+        if previous is not None and not valid_previous:
+            logger.info("The cached AI neighbors cannot be used; rebuilding them.")
         old_neighbors = previous["neighbors"] if valid_previous else {}
-        current = set(paths_list)
-        changed_paths = (self._query_paths or set()) | (refreshed or set())
-        old_paths = (current & set(old_neighbors)) - changed_paths
+        # The neighbors of an image depend only on the vectors.
+        old_paths = {path for path in old_neighbors
+                     if path in vectors and vectors[path] == previous["vectors"][path]}
         removed = set(old_neighbors) - old_paths
         new_rows = [i for i, path in enumerate(paths_list) if path not in old_paths]
         affected_rows = [
@@ -881,12 +884,12 @@ class FaissPairSearcher:
         if self._search_progress_callback is not None:
             self._search_progress_callback(0, total_queries)
 
-        def search(search_index, query_rows, target_rows, search_k):
+        def search(search_index, query_rows, target_rows, search_k, batch=128):
             nonlocal processed
-            for start in range(0, len(query_rows), 128):
+            for start in range(0, len(query_rows), batch):
                 if not self._is_running():
                     break
-                rows = query_rows[start:start + 128]
+                rows = query_rows[start:start + batch]
                 distances, indexes = search_index.search(embeddings_np[rows], search_k)
                 for i, dists, neigh in zip(rows, distances, indexes):
                     yield i, [(target_rows[j], float(dist))
@@ -905,8 +908,15 @@ class FaissPairSearcher:
             if hasattr(faiss, 'GpuIndex') and isinstance(new_index, faiss.GpuIndex):
                 new_k = min(new_k, _GPU_MAX_K)
             tie_rows = []
-            for i, found in search(new_index, unaffected_rows, new_rows, new_k):
-                old = [(path_indexes[p], score) for p, score in old_neighbors[paths_list[i]]
+            for i, found in search(
+                    new_index, unaffected_rows, new_rows, new_k, batch=1024):
+                previous_row = old_neighbors[paths_list[i]]
+                # Most images are not near any of the new ones.
+                if (len(previous_row) == k and found
+                        and found[0][1] < previous_row[-1][1] - 1e-6):
+                    neighbors[paths_list[i]] = previous_row
+                    continue
+                old = [(path_indexes[p], score) for p, score in previous_row
                        if p in path_indexes]
                 combined = sorted(old + found, key=lambda item: (item[1], item[0]),
                                   reverse=True)
@@ -946,7 +956,8 @@ class FaissPairSearcher:
                 return []
         finally:
             conn.close()
-        self.neighbor_snapshot = {"top_k": self.top_k, "neighbors": neighbors}
+        self.neighbor_snapshot = {"top_k": self.top_k, "neighbors": neighbors,
+                                  "vectors": vectors}
         return results
 
 

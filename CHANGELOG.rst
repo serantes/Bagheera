@@ -101,6 +101,10 @@ Version 2.0.0
   detection analyze again most of the unchanged images of the library. It
   happened when images outside the library had been analyzed before. The first
   detection with this version still analyzes them once more.
+- Duplicate detection: the AI search only looks for the images added or
+  changed since the last one, also when images outside the library had been
+  analyzed or a threshold has changed. It searched again a large part of the
+  library. The first detection with this version searches all of them.
 - New components for BAGHEERA_COMPONENTS: "manager", with Bagheera Manager
   (it requires "view" and "gui"), and "info", with the tag information,
   aliases and names that the other components share, which is added when they
