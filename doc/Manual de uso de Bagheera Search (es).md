@@ -103,7 +103,8 @@ texto va en la barra de búsqueda, y lo demás se elige con los controles.
 
 1. Escribe la consulta en la barra de búsqueda. Admite toda la
    [sintaxis de las consultas](#4-sintaxis-de-las-consultas), con `HAVING` y
-   `SUBQUERY`. Mientras escribes, sugiere propiedades y búsquedas anteriores.
+   `SUBQUERY`. Mientras escribes,
+   [sugiere](#sugerencias-al-escribir) lo que puede venir a continuación.
 2. Elige los filtros que necesites. Todos son opcionales.
 3. Pulsa **Intro** o **Buscar**. Mientras busca, el botón pasa a ser **Cancelar**.
 
@@ -219,12 +220,29 @@ mientras tanto. Úsalo cuando la información sea antigua o esté incompleta.
 Bagheera Manager tiene la misma ventana en el menú contextual de su pestaña
 **Archivos**.
 
+### Sugerencias al escribir
+
+La barra de búsqueda y los campos **Having** y **Subconsulta** sugieren lo que se puede
+escribir donde está el cursor, con una breve descripción:
+
+* **Propiedades**, y después de ellas los operadores de comparación. Después de `type:`,
+  los tipos de archivo.
+* **AND**, **OR**, `HAVING` y `SUBQUERY` después de una palabra o de una condición.
+* En una consulta, solo lo que entiende **Baloo**. En una expresión `HAVING`, también
+  `NOT`, `!=`, `!:` y la propiedad `changed`.
+* **Búsquedas anteriores** que contienen lo escrito. Reemplazan todo el texto.
+
+Elige una sugerencia con las flechas e **Intro**, o con el ratón. **Tabulador** completa
+la palabra con la primera sugerencia. Si no hay ninguna seleccionada, **Intro** busca.
+**Ctrl+Espacio** abre las sugerencias en cualquier momento, y **Esc** las cierra.
+
 ### Atajos de teclado
 
 | Tecla | Acción |
 | --- | --- |
 | Intro | Busca, desde la barra de búsqueda. |
 | Ctrl+F | Va a la barra de búsqueda. |
+| Ctrl+Espacio | Muestra las sugerencias. |
 | Ctrl+Inicio | Vuelve a la primera página de resultados. |
 
 ### Configuración

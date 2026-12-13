@@ -103,6 +103,13 @@ _SEARCH_OPTIONS_WITH_VALUES = {
 }
 
 
+def uses_bagheera_engine():
+    """Whether the searches use Bagheera Search, not the baloosearch command,
+    which has no HAVING nor SUBQUERY."""
+    engine = APP_CONFIG.get("search_engine", "Bagheera")
+    return HAVE_BAGHEERASEARCH_LIB and (engine == "Bagheera" or not SEARCH_CMD)
+
+
 def split_search_query(query):
     """Split shell-style options while retaining quotes within expressions."""
     lexer = shlex.shlex(str(query), posix=True)
@@ -3489,8 +3496,7 @@ class ImageScanner(QThread):
         return build_search_request(parser, args, unknown_args)
 
     def _search(self, query):
-        engine = APP_CONFIG.get("search_engine", "Bagheera")
-        if HAVE_BAGHEERASEARCH_LIB and (engine == "Bagheera" or not SEARCH_CMD):
+        if uses_bagheera_engine():
             try:
                 query_text, main_options, other_options = self._parse_query(query)
             except ValueError as e:

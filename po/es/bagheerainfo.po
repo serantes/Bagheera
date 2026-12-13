@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerainfo\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-10 18:04+0100\n"
+"POT-Creation-Date: 2026-12-13 16:48+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -426,6 +426,106 @@ msgstr ""
 msgctxt "@title:window"
 msgid "Dual-Mode Markdown Editor (View / Edit)"
 msgstr "Editor de Markdown de doble modo (vista / edición)"
+
+#: src/bagheerainfo/gui/querycompleter.py:23
+msgctxt "@info comparison operator"
+msgid "equal, case-sensitive"
+msgstr "igual, distingue mayúsculas"
+
+#: src/bagheerainfo/gui/querycompleter.py:25
+msgctxt "@info comparison operator"
+msgid "contains"
+msgstr "contiene"
+
+#: src/bagheerainfo/gui/querycompleter.py:26
+msgctxt "@info comparison operator"
+msgid "does not contain"
+msgstr "no contiene"
+
+#: src/bagheerainfo/gui/querycompleter.py:27
+msgctxt "@info comparison operator"
+msgid "equal"
+msgstr "igual"
+
+#: src/bagheerainfo/gui/querycompleter.py:28
+msgctxt "@info comparison operator"
+msgid "equal, the same as ="
+msgstr "igual, lo mismo que ="
+
+#: src/bagheerainfo/gui/querycompleter.py:29
+msgctxt "@info comparison operator"
+msgid "not equal"
+msgstr "distinto"
+
+#: src/bagheerainfo/gui/querycompleter.py:30
+msgctxt "@info comparison operator"
+msgid "greater than"
+msgstr "mayor que"
+
+#: src/bagheerainfo/gui/querycompleter.py:31
+msgctxt "@info comparison operator"
+msgid "greater than or equal to"
+msgstr "mayor o igual que"
+
+#: src/bagheerainfo/gui/querycompleter.py:32
+msgctxt "@info comparison operator"
+msgid "less than"
+msgstr "menor que"
+
+#: src/bagheerainfo/gui/querycompleter.py:33
+msgctxt "@info comparison operator"
+msgid "less than or equal to"
+msgstr "menor o igual que"
+
+#: src/bagheerainfo/gui/querycompleter.py:37
+msgctxt "@info logical operator"
+msgid "both conditions"
+msgstr "las dos condiciones"
+
+#: src/bagheerainfo/gui/querycompleter.py:38
+msgctxt "@info logical operator"
+msgid "either condition"
+msgstr "cualquiera de las condiciones"
+
+#: src/bagheerainfo/gui/querycompleter.py:39
+msgctxt "@info logical operator"
+msgid "negates the next condition"
+msgstr "niega la condición siguiente"
+
+#: src/bagheerainfo/gui/querycompleter.py:43
+msgctxt "@info query clause"
+msgid "filters the results"
+msgstr "filtra los resultados"
+
+#: src/bagheerainfo/gui/querycompleter.py:45
+msgctxt "@info query clause"
+msgid "files found only on one side"
+msgstr "los archivos que están solo en un lado"
+
+#: src/bagheerainfo/gui/querycompleter.py:47
+msgctxt "@info query clause"
+msgid "the files it does not find"
+msgstr "los archivos que no encuentra"
+
+#: src/bagheerainfo/gui/querycompleter.py:48
+msgctxt "@info query clause"
+msgid "searches inside the folders found"
+msgstr "busca dentro de las carpetas encontradas"
+
+#: src/bagheerainfo/gui/querycompleter.py:50
+msgctxt "@info kind of suggestion"
+msgid "property"
+msgstr "propiedad"
+
+#: src/bagheerainfo/gui/querycompleter.py:51
+msgctxt "@info kind of suggestion"
+msgid "file type"
+msgstr "tipo de archivo"
+
+#: src/bagheerainfo/gui/querycompleter.py:52
+msgctxt "@info kind of suggestion"
+msgid "previous search"
+msgstr "búsqueda anterior"
 
 #: src/bagheerainfo/gui/wikipedia_summary.py:479
 msgctxt "@title:window"

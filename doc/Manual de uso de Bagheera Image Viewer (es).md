@@ -48,6 +48,16 @@ Baloo solo los ordena cuando la búsqueda lleva `--sort`, `--limit` u
 `--offset`: con un límite o un desplazamiento, su orden decide qué imágenes se
 muestran.
 
+Mientras escribes, la barra de búsqueda sugiere lo que puede venir a continuación:
+propiedades, operadores de comparación, `AND`, `OR`, las cláusulas, tipos de archivo y
+búsquedas anteriores. Elige una sugerencia con las flechas e **Intro**, o con el ratón;
+**Tabulador** completa la palabra con la primera. Si no hay ninguna seleccionada,
+**Intro** busca. **Ctrl+Espacio** abre las sugerencias y **Esc** las cierra. La consulta
+de un marcador también las tiene al editarlo. Con el motor Baloo no se sugieren `HAVING`,
+`SUBQUERY` ni las propiedades que solo tiene Bagheera (`folder`, `resolution`, `person` y
+`musician`). El [manual de Bagheera Search](Manual%20de%20uso%20de%20Bagheera%20Search%20(es).md#sugerencias-al-escribir)
+las explica.
+
 Algunas búsquedas no se pueden escribir con la sintaxis de Baloo, pero sí con
 las cláusulas de Bagheera. Escríbelas en la barra de búsqueda tal como se
 muestran, sin comillas adicionales:

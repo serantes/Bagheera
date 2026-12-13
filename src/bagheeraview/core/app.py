@@ -84,6 +84,7 @@ from .constants import (
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, NAME_SORT_ROLE, DATE_SORT_ROLE,
     deepest_region_tags, get_region_roots
 )
+from bagheerainfo.gui.querycompleter import QueryCompleter
 from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
@@ -98,7 +99,7 @@ else:
     IgnoredPairsLoader = None
 from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
-                           _apply_exif_orientation)
+                           _apply_exif_orientation, uses_bagheera_engine)
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
 from .batchregions import BatchRegionsDialog
@@ -2291,6 +2292,8 @@ class MainWindow(QMainWindow):
         self.search_input.setInsertPolicy(QComboBox.NoInsert)
         self.search_input.lineEdit().returnPressed.connect(self.on_search_triggered)
         self.search_input.lineEdit().setClearButtonEnabled(True)
+        self.search_completer = QueryCompleter(
+            self.search_input, clauses=True, engine=uses_bagheera_engine)
         self.search_input.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         top.addWidget(self.search_input, 1)  # Make search input expandable
 
