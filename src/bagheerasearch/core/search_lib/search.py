@@ -716,10 +716,38 @@ def _size_key(path: str) -> tuple:
     return -size, _name_key(path)
 
 
-# The values of the sort option that Baloo does not know. With any other,
-# but "none", the results are sorted by modification date, newest first, as
-# Baloo does: "auto" and "modified" are the same order.
+# The values of the sort option that Baloo does not know, which sort by the
+# path. "modified" (oldest first) is another one, sorted by the index. With
+# any other value, but "none", the results are sorted by modification date,
+# newest first, as Baloo does.
 _SORT_KEYS = {"filename": _name_key, "size": _size_key}
+_SORTS = frozenset(("modified", *_SORT_KEYS))
+
+
+def _sort_files(sort: str, paths: Dict[str, str], check) -> list:
+    """Sort files in an order that Baloo does not know (see _SORTS).
+
+    Args:
+        sort: The sort option.
+        paths: The path of each file, by hexadecimal document id.
+        check: Called before reading each file; it raises an exception to
+            stop.
+
+    Returns:
+        The document ids, sorted. With the same modification date they keep
+        their order; those without a date in the index go last.
+    """
+    if sort == "modified":
+        check()
+        times = dict(zip(paths, get_mtimes([int(doc_id, 16) for doc_id in paths])))
+        return sorted(paths, key=lambda doc_id: times[doc_id] or float("inf"))
+    sort_key = _SORT_KEYS[sort]
+
+    def key(doc_id: str) -> tuple:
+        check()  # A size is read from the disk, maybe a slow one.
+        return sort_key(paths[doc_id])
+
+    return sorted(paths, key=key)
 
 
 class _SearchCancelled(Exception):
@@ -1216,7 +1244,7 @@ class BagheeraSearcher:
         sets (see _combine_results). The selected folders are not results:
         Baloo finds a folder inside itself. The results are sorted by
         modification date, newest first, as Baloo sorts a search, by name
-        or by size (see _SORT_KEYS), or keep the order in which the
+        or by size (see _SORTS), or keep the order in which the
         searches first found them when the sort option is "none"; offset
         and limit apply after that.
 
@@ -1273,8 +1301,7 @@ class BagheeraSearcher:
 
         options = {key: value for key, value in main_options.items()
                    if key not in ("limit", "offset")}
-        sort_key = _SORT_KEYS.get(options.get("sort"))
-        by_date = sort_key is None and options.get("sort") != "none"
+        sort = options.get("sort")
         # The order is decided here: Baloo sorting each query is wasted.
         options["sort"] = "none"
         typed = bool(options.get("type")) and \
@@ -1418,17 +1445,14 @@ class BagheeraSearcher:
         processed = self.ids_processed
         selected = [doc_id for doc_id in items
                     if doc_id in combined and doc_id not in processed]
-        if by_date:
+        if sort in _SORTS:
+            selected = _sort_files(
+                sort, {doc_id: items[doc_id] for doc_id in selected}, check)
+        elif sort != "none":
             times = dict(zip(selected, get_mtimes(
                 [int(doc_id, 16) for doc_id in selected])))
             # The same time keeps the order of the searches (a stable sort).
             selected.sort(key=times.__getitem__, reverse=True)
-        elif sort_key is not None:
-            def item_key(doc_id: str) -> tuple:
-                check()  # A size is read from the disk, maybe a slow one.
-                return sort_key(items[doc_id])
-
-            selected.sort(key=item_key)
         # A path is checked only when it would be shown: a stat of every
         # item found took long on slow mounts. It is the same as checking
         # every set, as an item in no set is never a result.
@@ -1447,7 +1471,7 @@ class BagheeraSearcher:
         search_opts: Dict[str, Any],
     ) -> Iterator[Dict[str, Any]]:
         """Search without subqueries in an order that Baloo does not know
-        (see _SORT_KEYS).
+        (see _SORTS).
 
         Every result is read and sorted before the first one is yielded: the
         limit and the offset, also those meant for Baloo, apply after that.
@@ -1463,7 +1487,7 @@ class BagheeraSearcher:
 
         having_filter = _having_filter(search_opts.get("having"))
         options = dict(main_options)
-        sort_key = _SORT_KEYS[options["sort"]]
+        sort = options["sort"]
         options["sort"] = "none"
         # For Baloo, a limit of 0 is no limit.
         limit = options.pop("limit", None) or None
@@ -1471,24 +1495,20 @@ class BagheeraSearcher:
         options["query"] = self._narrowed_query(
             self.parse_properties(parse_date(query_text)), having_filter[0])
 
-        def item_key(item: Dict[str, Any]) -> tuple:
-            check()
-            return sort_key(item["path"])
-
         processed = self.ids_processed
         check()
-        files = sorted(
-            (item for item in self._found_in(
-                self._execute_query(options), having_filter, check)
-             if item["id"] not in processed), key=item_key)
+        paths = {item["id"]: item["path"] for item in self._found_in(
+                     self._execute_query(options), having_filter, check)
+                 if item["id"] not in processed}
         page = _Pagination(search_opts)
         stop = None if limit is None else offset + limit
-        for item in itertools.islice(files, offset, stop):
+        for doc_id in itertools.islice(
+                _sort_files(sort, paths, check), offset, stop):
             if page.done():
                 break
             if page.accept():
-                processed.add(item["id"])
-                yield item
+                processed.add(doc_id)
+                yield {"path": paths[doc_id], "id": doc_id}
 
     def search(
         self,
@@ -1499,8 +1519,8 @@ class BagheeraSearcher:
         """
         Main search generator. Yields file dictionaries.
 
-        The "sort" of main_options is "auto" or "modified" (by modification
-        date, newest first), "filename" (by name), "size" (largest first)
+        The "sort" of main_options is "auto" (by modification date, newest
+        first), "modified" (the same, oldest first), "filename" (by name), "size" (largest first)
         or "none" (as Baloo finds them).
 
         A graphical interface can stop a search with a function in
@@ -1529,7 +1549,7 @@ class BagheeraSearcher:
             yield from self.search_combined(query_text, main_options, search_opts)
             return
 
-        if main_options.get("sort") in _SORT_KEYS:
+        if main_options.get("sort") in _SORTS:
             try:
                 yield from self._search_sorted(
                     query_text, main_options, search_opts)

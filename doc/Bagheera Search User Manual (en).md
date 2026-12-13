@@ -27,8 +27,8 @@ bagheerasearch "your query terms" [options]
 - `--year [YYYY]`: Filters results by the year they were modified.
 - `--month [MM]`: Filters results by the month they were modified (requires `--year`).
 - `--day [DD]`: Filters results by the day they were modified (requires `--year` and `--month`).
-- `--sort [order]`: Orders the results: `auto` or `modified` (the last modified
-  first), `filename` (by name), `size` (the largest first) or `none` (as they
+- `--sort [order]`: Orders the results: `auto` (the last modified first),
+  `modified` (those modified longest ago first), `filename` (by name), `size` (the largest first) or `none` (as they
   are found).
 - `--no-aliases`: Searches the tags as written, not by their aliases (see
   [Tag Aliases](#tag-aliases)).
@@ -122,7 +122,8 @@ bar: use the controls.
 
 **Order** has these options:
 
-* **Auto** and **Modified**: the last modified first.
+* **Auto**: the last modified first.
+* **Modified**: the opposite, those modified longest ago first.
 * **Filename**: by name, from A to Z, whatever the folder. `IMG_9` goes before
   `IMG_10`.
 * **Size**: the largest first. The sizes are read from the disk, so a search with

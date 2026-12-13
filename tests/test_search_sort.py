@@ -109,10 +109,15 @@ def test_cancelling_stops_reading_sizes(searcher, monkeypatch, text):
     assert len(read) == 2
 
 
-def test_modified_is_the_order_of_baloo(searcher):
-    assert found(searcher, "word", {"sort": "modified", "limit": 3}) == list(SIZES)
-    assert searcher.queries[-1]["limit"] == 3
-    assert searcher.queries[-1]["sort"] != "none"
+@pytest.mark.parametrize("text", ["word", "word SUBQUERY"])
+def test_modified_shows_the_oldest_first(searcher, monkeypatch, text):
+    """Those without a date in the index go last, as with auto."""
+    paths = list(SIZES)
+    times = dict(zip(range(100, 106), [50, 10, 0, 40, 10, 30]))
+    monkeypatch.setattr(search_module, "get_mtimes", lambda ids: [times[i] for i in ids])
+    expected = [paths[number] for number in (1, 4, 5, 3, 0, 2)]
+    assert found(searcher, text, {"sort": "modified"}) == expected
+    assert found(searcher, text, {"sort": "modified"}, offset=1, limit=3) == expected[1:4]
 
 
 def test_names_of_any_kind_can_be_compared():
