@@ -59,7 +59,7 @@ def test_view_search_does_not_check_each_result_on_disk(monkeypatch, tmp_path):
     missing = str(tmp_path / "gone.jpg")
 
     class Searcher:
-        def __init__(self, alias_index=None):
+        def __init__(self, **kwargs):
             pass
 
         def search(self, query_text, main_options, other_options):
@@ -88,7 +88,7 @@ def test_view_search_keeps_the_spaces_around_a_file_name(monkeypatch, tmp_path):
     paths = [str(tmp_path / " leading.jpg"), str(tmp_path / "trailing.jpg ")]
 
     class Searcher:
-        def __init__(self, alias_index=None):
+        def __init__(self, **kwargs):
             pass
 
         def search(self, query_text, main_options, other_options):
@@ -198,6 +198,38 @@ def test_view_empty_typed_subquery_excludes_folders(tmp_path, monkeypatch):
     )
     ImageScanner._search(scanner, "main SUBQUERY --type image")
     assert scanner.all_files == [str(image)]
+
+
+def test_view_finds_the_tags_linked_to_a_person(monkeypatch):
+    # Baloo knows no "person" property: without the entities the view found
+    # nothing where Bagheera Search did.
+    from bagheerainfo.core.entities import Entity, EntityIndex
+    from bagheerasearch.core.search_lib.search import BagheeraSearcher
+
+    clarke = Entity(id="c1", name="Arthur C. Clarke", kind="person",
+                    aliases=["Arthur Clarke"], tags=["People/Clarke"])
+    queries = []
+
+    def execute_query(self, options):
+        queries.append(options["query"])
+        return [{"id": "1", "path": "/photos/clarke.jpg"}]
+
+    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
+    monkeypatch.setattr(BagheeraSearcher, "_execute_query", execute_query)
+    monkeypatch.setitem(imagescanner.APP_CONFIG, "search_engine", "Bagheera")
+    monkeypatch.setattr(imagescanner, "stored_alias_index", lambda: None)
+    monkeypatch.setattr(imagescanner, "load_entity_index",
+                        lambda alias_index=None: EntityIndex([clarke], {}, alias_index))
+    monkeypatch.setattr(imagescanner, "load_harvest_catalog", lambda index: None)
+    scanner = SimpleNamespace(
+        _parse_query=lambda query: ImageScanner._parse_query(None, query),
+        _is_running=True, _seen_files=set(), all_files=[],
+        _update_viewers=lambda: None,
+    )
+    ImageScanner._search(scanner, 'person="Arthur Clarke"')
+    assert scanner.all_files == ["/photos/clarke.jpg"]
+    assert len(queries) == 1
+    assert 'tags="People/Clarke"' in queries[0]
 
 
 def test_external_baloo_gets_quoted_texts_as_phrases(tmp_path, monkeypatch):
