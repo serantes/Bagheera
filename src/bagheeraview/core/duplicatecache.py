@@ -254,6 +254,9 @@ def _stat_scan_paths(paths, should_stop):
 
 
 _AI_NEIGHBORS_MAGIC = b"BGNB1\0"
+# The same, followed by the fingerprint of the vector of each row.
+_AI_NEIGHBORS_VECTORS_MAGIC = b"BGNB2\0"
+_VECTOR_FINGERPRINT_SIZE = 8
 
 
 def _encode_ai_neighbors(snapshot):
@@ -280,14 +283,19 @@ def _encode_ai_neighbors(snapshot):
     names = "\0".join(index).encode("utf-8", "surrogateescape")
     header = struct.pack("<qqqq", int(snapshot["top_k"]), len(index), len(rows),
                          len(names))
-    return b"".join((_AI_NEIGHBORS_MAGIC, header, names, row_ids.tobytes(),
-                     counts.tobytes(), targets.tobytes(), scores.tobytes()))
+    vectors = snapshot.get("vectors")
+    return b"".join((
+        _AI_NEIGHBORS_MAGIC if vectors is None else _AI_NEIGHBORS_VECTORS_MAGIC,
+        header, names, row_ids.tobytes(), counts.tobytes(), targets.tobytes(),
+        scores.tobytes(),
+        b"" if vectors is None else b"".join(vectors[path] for path in rows)))
 
 
 def _decode_ai_neighbors(value):
     """Inverse of :func:`_encode_ai_neighbors`; raises ValueError if invalid."""
     view = memoryview(value)
     offset = len(_AI_NEIGHBORS_MAGIC)
+    has_vectors = value[:offset] == _AI_NEIGHBORS_VECTORS_MAGIC
     try:
         top_k, n_paths, n_rows, names_len = struct.unpack_from("<qqqq", view, offset)
     except struct.error as exc:
@@ -315,6 +323,8 @@ def _decode_ai_neighbors(value):
     total = int(counts.sum())
     targets = take(np.int32, total)
     scores = take(np.float64, total).tolist()
+    fingerprints = (take(np.uint8, n_rows * _VECTOR_FINGERPRINT_SIZE).tobytes()
+                    if has_vectors else None)
     if offset != len(view) or (n_rows and (
             row_ids.min() < 0 or row_ids.max() >= n_paths)) or (total and (
             targets.min() < 0 or targets.max() >= n_paths)):
@@ -327,7 +337,13 @@ def _decode_ai_neighbors(value):
         neighbors[paths[row]] = [[target_paths[i], scores[i]]
                                  for i in range(pos, end)]
         pos = end
-    return {"top_k": top_k, "neighbors": neighbors}
+    snapshot = {"top_k": top_k, "neighbors": neighbors}
+    if has_vectors:
+        size = _VECTOR_FINGERPRINT_SIZE
+        snapshot["vectors"] = {
+            paths[row]: fingerprints[i * size:(i + 1) * size]
+            for i, row in enumerate(row_ids.tolist())}
+    return snapshot
 
 
 # Result structure for duplicate detection.
@@ -943,7 +959,8 @@ class DuplicateCache(QObject):
         if value is None:
             return None
         try:
-            if value[:len(_AI_NEIGHBORS_MAGIC)] == _AI_NEIGHBORS_MAGIC:
+            if value[:len(_AI_NEIGHBORS_MAGIC)] in (
+                    _AI_NEIGHBORS_MAGIC, _AI_NEIGHBORS_VECTORS_MAGIC):
                 return _decode_ai_neighbors(value)
             # Snapshots written by earlier versions were stored as JSON.
             return json.loads(value)
@@ -3190,8 +3207,7 @@ class DuplicateDetector(QThread):
             return hash_ok or ai_ok
         return sim is not None and sim >= self.threshold
 
-    def _run_ai_phase(self, merged_results, results_to_save_ai, query_paths=None,
-                      neighbor_snapshot=None):
+    def _run_ai_phase(self, merged_results, results_to_save_ai):
         """
         Runs the FAISS/MediaPipe all-pairs similarity phase.
 
@@ -3238,15 +3254,23 @@ class DuplicateDetector(QThread):
             2 * total, self._progress_total,
             i18nc("@info:status", "Generating AI vectors %1/%2", 0, total))
 
+        retained = self.duplicate_cache.get_ai_neighbors()
         searcher = FaissPairSearcher(
             self.paths_to_scan, self.ai_threshold,
             top_k=DUPLICATE_AI_TOPK_DEFAULT,
             progress_callback=embedding_progress_cb,
             is_running_callback=lambda: self._is_running,
             search_progress_callback=search_progress_cb,
-            query_paths=query_paths, neighbor_snapshot=neighbor_snapshot)
+            neighbor_snapshot=None if self.force_full else retained)
         pairs = searcher.run()
         self._ai_neighbors = searcher.neighbor_snapshot
+        # The stored neighbors stay valid whatever is scanned later, because
+        # they are checked against the vectors. Those of a much smaller scan
+        # do not replace them: the next large one would start from scratch.
+        self._store_ai_neighbors = isinstance(self._ai_neighbors, dict) and (
+            not isinstance(retained, dict) or "vectors" not in retained
+            or 2 * len(self._ai_neighbors["neighbors"])
+            >= len(retained["neighbors"]))
 
         if not self._is_running:
             return
@@ -3387,6 +3411,7 @@ class DuplicateDetector(QThread):
             self.duplicate_cache.get_completed_scan_snapshot(
                 self.threshold, ai_cache_threshold)
         self._ai_neighbors = None
+        self._store_ai_neighbors = False
         completed_paths = None
         completed_states = None
         # Files compared only with a part of the retained scan. They are
@@ -3842,8 +3867,7 @@ class DuplicateDetector(QThread):
             "content_states": saved_content_states,
             "previous_marker": saved_marker,
             "partial_paths": saved_partial,
-            "ai_neighbors": _KEEP_AI_NEIGHBORS if (
-                has_pending_cache or saved_marker is not None) else None,
+            "ai_neighbors": _KEEP_AI_NEIGHBORS,
         }
 
         # Determine if we can rely on existing pending cache for this threshold
@@ -4010,17 +4034,7 @@ class DuplicateDetector(QThread):
         # Runs in this same thread; pairs found here are merged with the hash
         # results so a pair detected by both pipelines is reported only once.
         if self.ai_enabled and self._is_running:
-            self._run_ai_phase(
-                merged_results, results_to_save_ai,
-                # Partial files keep stale rows in the retained neighbor
-                # snapshot, so they are always searched again.
-                query_paths=(paths_to_query + [
-                    path for path in unique_paths_to_scan
-                    if path not in dirty_paths and path not in new_paths
-                    and path_hashes[path] in partial_paths]
-                    if has_pending_cache else None),
-                neighbor_snapshot=(self.duplicate_cache.get_ai_neighbors()
-                                   if has_pending_cache else None))
+            self._run_ai_phase(merged_results, results_to_save_ai)
 
         if results_to_save_ai:
             self.duplicate_cache.mark_as_pending_batch(results_to_save_ai)
@@ -4034,9 +4048,8 @@ class DuplicateDetector(QThread):
                             if isinstance(self._ai_neighbors, dict) else ())
         self.duplicate_cache.remove_legacy_pending_for_scope(
             self.path_to_hash, ai_checked_paths, realpaths=self._realpaths)
-        if saved_marker is None:
-            completed_metadata["ai_neighbors"] = (
-                self._ai_neighbors if isinstance(self._ai_neighbors, dict) else None)
+        if self._store_ai_neighbors:
+            completed_metadata["ai_neighbors"] = self._ai_neighbors
 
         # Emit 100% analyzing status update before finishing
         fname = os.path.basename(paths_to_query[-1]) if paths_to_query else "..."
