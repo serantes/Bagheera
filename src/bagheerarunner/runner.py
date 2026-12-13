@@ -54,7 +54,7 @@ _TYPE_PROPERTIES = {
         "PageCount, Publisher, Subject, Title, WordCount"),
     "folder": "",
     "image": (
-        "Width, Height, ImageDateTime, ImageMake, ImageModel, ImageOrientation, "
+        "Width, Height, ImageDateTime, ImageOrientation, Manufacturer, Model, "
         "PhotoDateTimeOriginal, PhotoFNumber, PhotoExposureTime, PhotoFocalLength, "
         "PhotoGpsLatitude, PhotoGpsLongitude, PhotoISOSpeedRatings"),
     "presentation": "Author, Copyright, CreationDate, Generator, Keywords, Language, PageCount, Title, WordCount",

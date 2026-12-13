@@ -60,9 +60,6 @@ Ayuda:
 - `--help-query`: Muestra la ayuda detallada de la sintaxis de consulta admitida.
 - `--version`: Muestra la versión de **Bagheera Search**.
 
-Los filtros de fecha necesitan además una consulta, un tipo o una carpeta:
-`--year 2025` sin nada más solo muestra la ayuda.
-
 ```bash
 # Las 20 imágenes más grandes de las modificadas en junio de 2025.
 bagheerasearch --type image --year 2025 --month 6 --sort size --limit 20
@@ -458,9 +455,8 @@ Se admiten los siguientes tipos, para usarlos en la opción `--type` o en la pro
 - Text
 
 Un archivo puede tener varios tipos: una hoja de cálculo es `Spreadsheet` y
-`Document`, y un archivo de texto, `Text` y casi siempre `Document`. `HAVING` solo
-ve el primero, así que `HAVING type=Spreadsheet` no encuentra nada. Busca los tipos
-en la consulta o con `--type`.
+`Document`, y un archivo de texto, `Text` y casi siempre `Document`. Se encuentra
+por cualquiera de ellos.
 
 ---
 
@@ -546,7 +542,7 @@ Las propiedades se agrupan por tipo de archivo para consultarlas más fácilment
 La documentación de **Baloo** no incluye estas propiedades, pero también se pueden buscar. Solo encuentran algo si **Baloo** lee ese dato de tus archivos:
 
 - Arranger
-- AssistiveDescription (En `HAVING` se llama `AssistiveAlternateDescription`)
+- AssistiveDescription
 - AudioCodec
 - ColorSpace
 - Compilation

@@ -1232,7 +1232,10 @@ class BagheeraSearcher:
                 terms['tags'] = self._with_alias_tags(terms['tags'])
             _update_lowercase(info, terms)
         if needs.get('mimetype'):
-            _update_lowercase(info, get_mime_type(file_id))
+            mime_type = get_mime_type(file_id)
+            info['mimetype'] = mime_type['mimetype']
+            # Every type, as Baloo finds the file by any of them.
+            info['type'] = mime_type['types']
         if needs.get('dates'):
             info.update(get_dates(file_id, needs.get('changed', True),
                                   needs.get('modified', True)))

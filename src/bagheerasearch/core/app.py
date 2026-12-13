@@ -238,7 +238,8 @@ def main() -> None:
         return
 
     query_text, main_options, other_options = build_search_request(parser, args, unknown_args)
-    if not query_text and not other_options.get("subqueries") and not args.type and not args.directory:
+    if not query_text and not other_options.get("subqueries") and not args.type \
+            and not args.directory and args.year is None:
         parser.print_help()
         return
 

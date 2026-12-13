@@ -10,6 +10,7 @@ from bagheerainfo.gui.querycompletion import (
     _DATES,    HAVING, HAVING_PROPERTIES, QUERY, QUERY_PROPERTIES, apply_suggestion, complete)
 from bagheerasearch.core.query_parser_lib import parse_date
 from bagheerasearch.tools.baloo_tools.baloo_tools import PROPERTIES_ID_MAP
+from bagheerasearch.tools.baloo_tools.file_show import PROPERTY_NAMES
 
 BALOO_OPERATORS = [":", "=", "==", ">", ">=", "<", "<="]
 ALL_OPERATORS = [":", "!:", "=", "==", "!=", ">", ">=", "<", "<="]
@@ -344,3 +345,10 @@ def test_tab_completes_a_date_in_the_language_of_the_user(field, ui_language):
     type_text(completer, "MODIFICADO ult")
     press(completer, Qt.Key_Tab)
     assert combo.currentText() == "MODIFICADO ÚLTIMOS 7 DÍAS "
+
+
+def test_the_names_of_the_properties_are_those_of_baloo():
+    known = {name.lower() for name in PROPERTY_NAMES.values()} | {
+        "tags", "type", "filename", "folder", "rating", "modified",
+        "resolution", "usercomment", "person", "musician", "mimetype"}
+    assert {name.lower() for name in QUERY_PROPERTIES} <= known

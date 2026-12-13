@@ -58,9 +58,6 @@ Help:
 - `--help-query`: Shows detailed help on the supported query syntax.
 - `--version`: Shows the version of **Bagheera Search**.
 
-The date filters also need a query, a type or a folder: `--year 2025` with nothing
-else only shows the help.
-
 ```bash
 # The 20 largest images of those modified in June 2025.
 bagheerasearch --type image --year 2025 --month 6 --sort size --limit 20
@@ -446,9 +443,7 @@ The following types, to use in `--type` option or `type` property, are supported
 - Text
 
 A file can have several types: a spreadsheet is `Spreadsheet` and `Document`, and a
-text file is `Text` and almost always `Document`. `HAVING` only sees the first one, so
-`HAVING type=Spreadsheet` finds nothing. Look for the types in the query or with
-`--type`.
+text file is `Text` and almost always `Document`. It is found by any of them.
 
 ---
 
@@ -534,7 +529,7 @@ Properties are grouped by file type for easier reference.
 The **Baloo** documentation does not include these properties, but they can be searched too. They only find something if **Baloo** reads that information from your files:
 
 - Arranger
-- AssistiveDescription (In `HAVING` it is called `AssistiveAlternateDescription`)
+- AssistiveDescription
 - AudioCodec
 - ColorSpace
 - Compilation
