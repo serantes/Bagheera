@@ -153,6 +153,7 @@ class TagInformationStore:
             if info_key is None:
                 info_key = self._encode(str(uuid.uuid4()))
                 txn.put(tag_key, info_key, db=self.tags_db, overwrite=False)
+                self._share_with_entities_locked(txn, tag, info_key)
             txn.put(info_key, self._encode(markdown), db=self.information_db)
         return self._decode(info_key)
 
@@ -177,6 +178,8 @@ class TagInformationStore:
             if old_info_key == new_info_key:
                 return False
             txn.put(tag_key, new_info_key, db=self.tags_db)
+            self._share_with_entities_locked(txn, tag, new_info_key,
+                                             old_info_key)
             if old_info_key is not None:
                 self._drop_orphan_information_locked(txn, old_info_key)
             return True
@@ -520,6 +523,49 @@ class TagInformationStore:
 
     # --- Entities -------------------------------------------------------
 
+    def _share_with_tags_locked(self, txn, entity, replaced=None):
+        """Give the card of an entity to its linked tags.
+
+        Only the tags without a card, or with the replaced one, take it: a
+        different card of a tag is kept.
+
+        Args:
+            txn (lmdb.Transaction): The write transaction.
+            entity (Entity): The entity.
+            replaced (str | None): The document the card takes the place of.
+        """
+        if not entity.info:
+            return
+        info_key = self._encode(entity.info)
+        replaced_key = self._encode(replaced) if replaced else None
+        for tag in entity.tags:
+            tag_key = self._encode(tag)
+            current = txn.get(tag_key, db=self.tags_db)
+            if current is None or current == replaced_key:
+                txn.put(tag_key, info_key, db=self.tags_db)
+
+    def _share_with_entities_locked(self, txn, tag, info_key,
+                                    replaced_key=None):
+        """Give the card of a tag to the entities it is linked to.
+
+        Only the entities without a card, or with the replaced one, take it.
+
+        Args:
+            txn (lmdb.Transaction): The write transaction.
+            tag (str): The full tag.
+            info_key (bytes): The document of the tag.
+            replaced_key (bytes | None): The document it takes the place of.
+        """
+        info = self._decode(bytes(info_key))
+        replaced = self._decode(bytes(replaced_key)) if replaced_key else None
+        for key, value in list(txn.cursor(self.entities_db)):
+            entity = decode_entity(self._decode(bytes(key)), value)
+            if entity is None or tag not in entity.tags:
+                continue
+            if not entity.info or entity.info == replaced:
+                entity.info = info
+                txn.put(bytes(key), entity.encode(), db=self.entities_db)
+
     def _rename_linked_tags_locked(self, txn, old_tag, new_tag):
         """Rename the tags linked to entities when a tag is renamed."""
         prefix = old_tag + "/"
@@ -680,9 +726,11 @@ class TagInformationStore:
                     if not target.info:
                         target.info = source.info
                     else:
+                        self._share_with_tags_locked(txn, target, source.info)
                         self._join_information_locked(txn, target.info,
                                                       source.info)
             target.aliases = aliases
+            self._share_with_tags_locked(txn, target)
             return self._put_entity_locked(txn, target)
 
     def _join_information_locked(self, txn, info, extra_info):
@@ -733,6 +781,7 @@ class TagInformationStore:
                 entity.info = str(uuid.uuid4())
             txn.put(self._encode(entity.info), self._encode(markdown),
                     db=self.information_db)
+            self._share_with_tags_locked(txn, entity)
             return self._put_entity_locked(txn, entity)
 
     def delete_entity_info(self, entity):
@@ -767,6 +816,7 @@ class TagInformationStore:
             old_info = entity.info
             entity.info = self._decode(bytes(info_key))
             stored = self._put_entity_locked(txn, entity)
+            self._share_with_tags_locked(txn, stored, old_info)
             if old_info and old_info != entity.info:
                 self._drop_orphan_information_locked(
                     txn, self._encode(old_info))
