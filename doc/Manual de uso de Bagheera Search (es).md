@@ -1083,10 +1083,11 @@ las conservan, así que escribe allí la expresión sin comillas exteriores:
 lento que un término de **Baloo**: da a **Baloo** una consulta que acote la
 búsqueda. **Bagheera** ya envía a **Baloo** las condiciones de `HAVING` que
 puede buscar por sí mismo (una palabra de etiqueta o del tipo MIME, como
-`mimetype=png`, y `rating`, `width`, `height` o `modified` frente a un número o
-una fecha), así que `HAVING 'rating>=4'` es tan rápido como el término de
-**Baloo**. Pueden ir unidas con `AND`, y con `OR` si **Baloo** puede buscar
-todas las condiciones del `OR`; las que llevan `NOT` no se envían.
+`mimetype=png`, una parte de una etiqueta, como `tags:paris`, y `rating`,
+`width`, `height` o `modified` frente a un número o una fecha), así que `HAVING
+'rating>=4'` es tan rápido como el término de **Baloo**. Pueden ir unidas con
+`AND`, y con `OR` si **Baloo** puede buscar todas las condiciones del `OR`; las
+que llevan `NOT` no se envían.
 
 ---
 
