@@ -37,7 +37,7 @@ import pytest
 from pyparsing import ParserElement
 
 from bagheerasearch.core.search_lib.search import (
-    BagheeraSearcher, EvaluateExpression, _baloo_terms, _having_filter)
+    BagheeraSearcher, EvaluateExpression, _AnyOf, _baloo_terms, _having_filter)
 from bagheerasearch.tools.baloo_tools.baloo_tools import (
     BalooTools, normalize_text)
 
@@ -414,6 +414,15 @@ def baloo_term_holds(term, data):
             ">": left > value, "<": left < value}[op]
 
 
+def baloo_terms_hold(terms, data):
+    """Whether Baloo finds the file by the terms of an expression."""
+    return all(
+        any(baloo_terms_hold(branch, data) for branch in term)
+        if isinstance(term, _AnyOf) else
+        all(baloo_term_holds(single, data) for single in term[2].split(" "))
+        for term in terms)
+
+
 PUSHED_CONDITIONS = [
     "rating>=3", "rating=5", "rating<2", "rating==4", "rating<=1", "rating>4",
     "width>1920", "height<=1080", "width=800",
@@ -447,6 +456,7 @@ def test_baloo_terms_never_leave_out_a_file_the_expression_accepts(evaluator):
     _narrowed_query): it must find every file the expression accepts."""
     rng = random.Random(1206)
     files = [random_pushed_file(rng) for _ in range(200)]
+    alternatives = 0
     for _ in range(400):
         parts = rng.sample(PUSHED_CONDITIONS, rng.randint(1, 4))
         joiners = [rng.choice([" AND ", " ", " OR "]) for _ in parts[1:]]
@@ -454,12 +464,12 @@ def test_baloo_terms_never_leave_out_a_file_the_expression_accepts(evaluator):
         if rng.random() < 0.3:
             text = f"NOT ({text})" if rng.random() < 0.5 else f"({text}) {parts[0]}"
         predicate = evaluator.compile(text, strict=True)
-        terms = [term for _key, _value, term in _baloo_terms(predicate)]
+        terms = _baloo_terms(predicate)
+        alternatives += any(isinstance(term, _AnyOf) for term in terms)
         for data in files:
             if predicate(data):
-                for term in terms:
-                    for single in term.split(" "):
-                        assert baloo_term_holds(single, data), (text, term, data)
+                assert baloo_terms_hold(terms, data), (text, terms, data)
+    assert alternatives > 50
 
 
 def test_dates_sent_to_baloo_keep_a_day_each_side():

@@ -83,6 +83,10 @@ Version 2.0.0
   search without it: in a library of 490,000 images, the first ten images of
   "type:image HAVING width>100" take 0.4 s instead of 8 s. HAVING
   "mimetype=png" takes 0.1 s instead of 6 s.
+- HAVING conditions joined by OR are also sent to Baloo when it can look for
+  all of them: in the same library, "type:image HAVING width<200 OR height=77"
+  takes less than 0.1 s instead of 6 s. Such a HAVING without a query before
+  it, which found nothing, now finds its files, as with AND.
 - Sorting many files by name or by size (--sort filename or size) takes about
   half the time.
 - Cancelling a search with HAVING or SUBQUERY in Bagheera GUI, or stopping it
