@@ -1052,8 +1052,10 @@ outer quotes: `NOT tags=Work`.
 a **Baloo** term: give **Baloo** a query that narrows the search. **Bagheera**
 already sends **Baloo** the `HAVING` conditions it can look for itself (a word
 of a tag or of the MIME type, such as `mimetype=png`, and `rating`, `width`,
-`height` or `modified` against a number or a date, joined by `AND`), so
-`HAVING 'rating>=4'` is as fast as the **Baloo** term.
+`height` or `modified` against a number or a date), so `HAVING 'rating>=4'` is
+as fast as the **Baloo** term. They can be joined by `AND`, and by `OR` when
+**Baloo** can look for every condition of the `OR`; those with `NOT` are not
+sent.
 
 ---
 

@@ -55,7 +55,9 @@ def test_conditions_baloo_can_look_for(expression, expected):
     # number (which also equals 007) and the name of a property.
     "mimetype=Unknown", "mimetype:jp", "mimetype!=png", "mimetype=7",
     "mimetype=title",
-    "tags=AI OR rating>=3", "NOT tags=AI", "NOT rating>=3",
+    "NOT tags=AI", "NOT rating>=3", "NOT (tags=AI OR rating>=3)",
+    # An OR with a condition that Baloo cannot look for.
+    "tags=AI OR tags:AI", "rating>=3 OR NOT tags=AI", "width=7 OR holiday",
 ])
 def test_conditions_left_to_the_having_filter(expression):
     assert terms_of(expression) == []
@@ -82,6 +84,53 @@ def test_narrowed_query_adds_the_terms_to_the_query(searcher):
         "(type:Image OR 2024) tags:AI rating>=3"
     assert searcher._narrowed_query("", predicate) == "tags:AI rating>=3"
     assert searcher._narrowed_query("main", None) == "main"
+
+
+@pytest.mark.parametrize(("expression", "expected"), [
+    ("width<200 OR height=77", "((width<200) OR (height=77))"),
+    ("tags=AI OR tags=IA OR rating>=3",
+     "((tags:AI) OR (tags:IA) OR (rating>=3))"),
+    # AND binds tighter, and a date is two terms.
+    ("tags=AI rating>=3 OR modified=2024-02-28",
+     "((tags:AI rating>=3) OR (modified>=2024-02-27 modified<2024-03-01))"),
+    ("rating>=3 (width=7 OR height=7)",
+     "rating>=3 ((width=7) OR (height=7))"),
+    ("width=7 OR height=7 AND (rating=1 OR rating=2)",
+     "((width=7) OR (height=7 ((rating=1) OR (rating=2))))"),
+    # One term is enough for each condition; the rest is for HAVING.
+    ("width=7 title=x OR height=7", "((width=7) OR (height=7))"),
+    # The terms outside an OR that Baloo cannot look for.
+    ("rating>=3 (tags:AI OR width=7)", "rating>=3"),
+])
+def test_conditions_joined_by_or(searcher, expression, expected):
+    predicate = EvaluateExpression().compile(expression)
+    assert searcher._narrowed_query("", predicate) == expected
+    assert searcher._narrowed_query("a OR b", predicate) == f"(a OR b) {expected}"
+
+
+def test_an_or_with_an_alias_word_is_left_to_having(searcher):
+    searcher.alias_index = AliasIndex({"Japan": (["Sun"], None)})
+    evaluator = EvaluateExpression()
+    assert searcher._narrowed_query(
+        "q", evaluator.compile("rating>=3 (tags=Sun OR width=7)")) == \
+        "(q) rating>=3"
+    # Without the alias word, Baloo finds more files: none is missing.
+    assert searcher._narrowed_query(
+        "q", evaluator.compile("tags=Sun rating=4 OR width=7")) == \
+        "(q) ((rating=4) OR (width=7))"
+
+
+def test_the_ranges_of_an_or_add_up(searcher, monkeypatch):
+    # Worth looking for on its own, but not two of them.
+    monkeypatch.setattr(search_module, "get_range_counts",
+                        lambda name, accepts: (1000, 300, 500))
+    evaluator = EvaluateExpression()
+    for expression, expected in (
+            ("width>5", "(q) width>5"), ("width>5 OR height>5", "q"),
+            ("width>5 OR rating=1", "q"),
+            ("width>5 rating=2 OR rating=1", "(q) ((rating=2) OR (rating=1))")):
+        assert searcher._narrowed_query(
+            "q", evaluator.compile(expression)) == expected
 
 
 def test_narrowed_query_skips_tags_that_are_alias_words(searcher):

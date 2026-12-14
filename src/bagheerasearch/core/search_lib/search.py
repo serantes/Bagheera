@@ -302,12 +302,18 @@ _RANGE_TERM = re.compile(r"(width|height)(>=|<=|>|<)(\d+)")
 _VALUES_PER_FILE_LEFT_OUT = 2500
 
 
-def _narrows(term: str) -> bool:
+def _narrows(term: str, alternatives: int = 1) -> bool:
     """Whether looking for a Baloo term takes less time than evaluating the
     HAVING expression on the files it leaves out.
 
     "width>100" holds for almost every image, with thousands of different
     widths: looking for it took twice as long as the search without it.
+
+    Args:
+        term: The Baloo term.
+        alternatives: How many conditions joined by OR the term is one of.
+            Their times and their files add up, so each one may only take
+            its share: if all of them do, the whole OR is worth looking for.
     """
     match = _RANGE_TERM.fullmatch(term)
     if match is None:
@@ -317,7 +323,13 @@ def _narrows(term: str) -> bool:
     if counts is None:
         return True
     values, files, every = counts
-    return values * files <= (every - files) * _VALUES_PER_FILE_LEFT_OUT
+    return values * files * alternatives <= (
+        every - files * alternatives) * _VALUES_PER_FILE_LEFT_OUT
+
+
+class _AnyOf(tuple):
+    """The Baloo terms of conditions joined by OR: for each condition, its
+    terms as _baloo_terms returns them, never empty."""
 
 
 def _with_baloo_terms(func, terms):
@@ -328,7 +340,8 @@ def _with_baloo_terms(func, terms):
 
 
 def _baloo_terms(func):
-    """Return the Baloo terms of a compiled HAVING function."""
+    """Return the Baloo terms of a compiled HAVING function, which hold
+    together: each one as _baloo_term returns it, or an _AnyOf."""
     return getattr(func, "baloo_terms", ())
 
 
@@ -472,11 +485,14 @@ class EvaluateExpression:
             def action(tokens):
                 items = [f for f in tokens[0] if callable(f)]
                 func = lambda d: combine(f(d) for f in items)  # noqa: E731
-                # Every term of every item holds for an AND; an OR or a NOT
-                # gives Baloo nothing to look for.
-                return _with_baloo_terms(func, [
-                    term for f in items for term in _baloo_terms(f)
-                ] if combine is all else ())
+                terms = [_baloo_terms(f) for f in items]
+                if combine is all:  # Every term of every item holds.
+                    return _with_baloo_terms(
+                        func, itertools.chain.from_iterable(terms))
+                # An OR with a condition Baloo cannot look for, or a NOT,
+                # gives it nothing to look for.
+                return _with_baloo_terms(
+                    func, [_AnyOf(terms)] if all(terms) else ())
             return action
 
         expression <<= infix_notation(
@@ -1296,14 +1312,38 @@ class BagheeraSearcher:
         Baloo finds every file the expression accepts, and maybe others:
         the expression is still evaluated, on far fewer files.
         """
-        terms = [term for key, value, term in _baloo_terms(predicate)
-                 if (key != "tags" or not self._is_alias_word(value))
-                 and _narrows(term)]
+        terms = self._useful_terms(_baloo_terms(predicate))
         if not terms:
             return query
         if query and query.strip():
             terms.insert(0, f"({query})")
         return " ".join(terms)
+
+    def _useful_terms(self, terms, alternatives: int = 1) -> list:
+        """Write, as texts of a Baloo query, the terms of a HAVING expression
+        (see _baloo_terms) that Baloo finds whole and in less time.
+
+        Args:
+            terms: The terms, which hold together: any can be left out.
+            alternatives: How many conditions joined by OR they are one of.
+        """
+        texts = []
+        for term in terms:
+            if isinstance(term, _AnyOf):
+                # Without one of the conditions, the others would leave out
+                # files that the expression accepts.
+                branches = [
+                    self._useful_terms(branch, alternatives * len(term))
+                    for branch in term]
+                if all(branches):
+                    texts.append("(" + " OR ".join(
+                        f"({' '.join(branch)})" for branch in branches) + ")")
+                continue
+            key, value, text = term
+            if (key != "tags" or not self._is_alias_word(value)) \
+                    and _narrows(text, alternatives):
+                texts.append(text)
+        return texts
 
     def _with_alias_tags(self, tags: list) -> list:
         """Return with_alias_tags of some tags, computed once per tag set."""

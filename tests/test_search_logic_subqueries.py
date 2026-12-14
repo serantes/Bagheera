@@ -27,6 +27,7 @@ import importlib
 import os
 import random
 import re
+from operator import eq, ge, gt, le, lt
 
 import pytest
 
@@ -85,11 +86,48 @@ def test_random_clauses_are_split_as_written():
 FOLDERS = ["/f1", "/f2", "/f3", "/f3/sub", "/f4"]
 
 
+def baloo_query(query):
+    """Return the function that tells whether Baloo finds a file, by its
+    words and its rating: "(word) rating>=3 ((rating<5) OR (rating=5))"."""
+    tokens = re.findall(r"[()]|[^\s()]+", query)
+
+    def any_of():
+        branches = [all_of()]
+        while tokens and tokens[0] == "OR":
+            tokens.pop(0)
+            branches.append(all_of())
+        return lambda words, rating: any(f(words, rating) for f in branches)
+
+    def all_of():
+        terms = []
+        while tokens and tokens[0] not in ("OR", ")"):
+            token = tokens.pop(0)
+            if token == "(":
+                terms.append(any_of())
+                assert tokens.pop(0) == ")", query
+            else:
+                terms.append(term(token))
+        return lambda words, rating: all(f(words, rating) for f in terms)
+
+    def term(token):
+        match = re.fullmatch(r"rating(>=|<=|=|>|<)(\d+)", token)
+        if match is None:
+            return lambda words, rating: token in words
+        compare = {">=": ge, "<=": le, "=": eq,
+                   ">": gt, "<": lt}[match[1]]
+        return lambda words, rating: compare(rating, int(match[2]))
+
+    accepts = any_of()
+    assert not tokens, query
+    return accepts
+
+
 class FakeIndex:
     """Folders and files with words and a rating, searched like Baloo.
 
     A query is a word (a file has a set of words), "" (every file), or a
-    word followed by the rating terms that HAVING sends to Baloo. Without a
+    word followed by the rating terms that HAVING sends to Baloo, which may
+    be joined by OR in parentheses (see baloo_query). Without a
     type, the folders are found too, and a folder is inside itself; an
     empty query without a type finds nothing outside a folder. A limit
     keeps the first results.
@@ -128,16 +166,7 @@ class FakeIndex:
     def execute(self, options):
         self.queries.append(dict(options))
         query = options.get("query") or ""
-        # "(word) rating>=3 rating<5", "rating>=3" or "word".
-        conditions = re.findall(r"rating(>=|<=|=|>|<)(\d+)", query)
-        word = re.sub(r"\s*rating(?:>=|<=|=|>|<)\d+", "", query).strip()
-        if word.startswith("(") and word.endswith(")"):
-            word = word[1:-1]
-
-        def rated(rating):
-            return all({">=": rating >= int(v), "<=": rating <= int(v),
-                        "=": rating == int(v), ">": rating > int(v),
-                        "<": rating < int(v)}[op] for op, v in conditions)
+        accepts = baloo_query(query)
 
         if not query.strip() and not options.get("type") and \
                 not options.get("directory"):
@@ -148,18 +177,17 @@ class FakeIndex:
         if options.get("type") == "folder":
             return [self.item(path) for path in self.folders
                     if (path == directory or path.startswith(directory + "/"))
-                    and (not word or word in self.folder_words[path])
-                    and rated(self.folder_rating[path])][:limit]
+                    and accepts(self.folder_words[path],
+                                self.folder_rating[path])][:limit]
         found = []
         if not options.get("type"):
             found = [self.item(path) for path in self.folders
                      if (path == directory or path.startswith(directory + "/"))
-                     and (not word or word in self.folder_words[path])
-                     and rated(self.folder_rating[path])]
+                     and accepts(self.folder_words[path],
+                                 self.folder_rating[path])]
         return (found + [self.item(path) for path, info in self.files.items()
                          if path.startswith(directory + "/")
-                         and (not word or word in info["words"])
-                         and rated(info["rating"])])[:limit]
+                         and accepts(info["words"], info["rating"])])[:limit]
 
     def words(self, path):
         if path in self.folder_words:
