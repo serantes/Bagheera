@@ -184,6 +184,44 @@ def test_link_tag_card_rules(store):
     assert entity.tags == []
 
 
+def test_card_made_after_linking_is_shared(store):
+    ana = store.link_tag(implicit_person("Ana"), "People/Ana")
+    assert not store.has_info("People/Ana")
+    ana = store.save_entity_info(ana, "# ana")
+    assert store.get_info("People/Ana") == "# ana"
+
+    store.save_info("People/Other", "# other")
+    ana = store.associate_entity_info(ana, "People/Other")
+    assert store.get_info("People/Ana") == "# other"
+
+    bea = store.link_tag(implicit_person("Bea"), "People/Bea")
+    store.save_info("People/Bea", "# bea")
+    assert store.get_entity_info(store.get_entity(bea.id)) == "# bea"
+    store.associate("People/Bea", "People/Other")
+    assert store.get_entity_info(store.get_entity(bea.id)) == "# other"
+
+
+def test_different_card_of_a_linked_tag_is_kept(store):
+    ana = store.save_entity_info(implicit_person("Ana"), "# ana")
+    store.save_info("People/Ana", "# tag")
+    ana.tags = ["People/Ana"]
+    ana = store.save_entity(ana)
+    store.save_entity_info(ana, "# ana 2")
+    assert store.get_info("People/Ana") == "# tag"
+
+
+def test_merge_entities_shares_the_card_with_the_tags(store):
+    target = store.link_tag(implicit_person("Ana"), "People/Ana")
+    source = store.save_entity_info(implicit_person("Anita"), "# a")
+    target = store.merge_entities(target, [source])
+    assert store.get_info("People/Ana") == "# a"
+    other = store.save_entity_info(implicit_person("Anna"), "# b")
+    other = store.link_tag(other, "People/Anna")
+    target = store.merge_entities(target, [other])
+    assert store.get_info("People/Anna") == store.get_entity_info(target)
+    assert store.get_info("People/Anna") == store.get_info("People/Ana")
+
+
 def test_merge_entities_joins_names_and_cards(store):
     target = store.save_entity_info(implicit_person("Dean R. Koontz"), "# a")
     source = store.save_entity_info(
