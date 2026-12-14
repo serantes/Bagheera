@@ -41,8 +41,9 @@ def test_conditions_baloo_can_look_for(expression, expected):
 
 
 @pytest.mark.parametrize("expression", [
-    # Baloo finds words, not parts of words, and not files without a tag.
-    "tags:AI", "tags!=AI", "tags!:AI", "tags=",
+    # Baloo does not find the files without a tag (nor parts of words: see
+    # test_tags_with for "tags:AI").
+    "tags!=AI", "tags!:AI", "tags=",
     # Several words or other characters: not how Baloo splits the tags.
     "tags='Mayor issues'", "tags=AI/AIg", "tags=Mayor_issues", "tags=Sci-Fi",
     # An unquoted name of a property compares the two properties.
@@ -57,7 +58,7 @@ def test_conditions_baloo_can_look_for(expression, expected):
     "mimetype=title",
     "NOT tags=AI", "NOT rating>=3", "NOT (tags=AI OR rating>=3)",
     # An OR with a condition that Baloo cannot look for.
-    "tags=AI OR tags:AI", "rating>=3 OR NOT tags=AI", "width=7 OR holiday",
+    "tags=AI OR filename:AI", "rating>=3 OR NOT tags=AI", "width=7 OR holiday",
 ])
 def test_conditions_left_to_the_having_filter(expression):
     assert terms_of(expression) == []

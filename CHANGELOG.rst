@@ -87,6 +87,11 @@ Version 2.0.0
   all of them: in the same library, "type:image HAVING width<200 OR height=77"
   takes less than 0.1 s instead of 6 s. Such a HAVING without a query before
   it, which found nothing, now finds its files, as with AND.
+- HAVING conditions on any part of a tag, as "tags:paris", are evaluated on
+  the tags of the index and Baloo looks for those found: in the same library,
+  less than 0.1 s instead of 5 s. A HAVING that only uses tags, rating and
+  usercomment is evaluated once for the files with the same values: "NOT
+  rating>=1" takes about a third less time.
 - Sorting many files by name or by size (--sort filename or size) takes about
   half the time.
 - Cancelling a search with HAVING or SUBQUERY in Bagheera GUI, or stopping it

@@ -889,9 +889,26 @@ class BalooTools:
         except (json.JSONDecodeError, KeyError):
             return -1, -1
 
-    def _read_xattr_value(self, file_id: int):
-        """Reads the raw xattr value from the shared environment."""
+    def get_xattr_value(self, file_id: int) -> Optional[bytes]:
+        """Reads the raw xattr value from the shared environment: the files
+        with the same tags, rating and comment have the same one, and those
+        with none of them have None."""
         return self._read_single_value(b'docxatrrterms', file_id)
+
+    def get_xattr_values(self, file_ids: List[int]) -> list:
+        """Reads the raw xattr values of files (see get_xattr_value), in the
+        same order and in one transaction; none if the index cannot be
+        read."""
+        try:
+            db = self._open_db(b'docxatrrterms')
+            with self.env.begin(db=db) as txn:
+                get = txn.get
+                return [get(file_id.to_bytes(8, 'little'))
+                        for file_id in file_ids]
+        except lmdb.Error as e:
+            print(f"Warning: Failed to access Baloo LMDB index: "
+                  f"{e}", file=sys.stderr)
+        return []
 
     def get_tags(self, file_id: int) -> dict:
         """
@@ -903,7 +920,7 @@ class BalooTools:
         Returns:
             A dict with a field called tags with all tags comma separated.
         """
-        value = self._read_xattr_value(file_id)
+        value = self.get_xattr_value(file_id)
         if value is None:
             return {}
         tags = _parse_xattr_terms(value, False)[0]
@@ -934,7 +951,7 @@ class BalooTools:
         Returns:
             A dict with all available file xattr terms from the Baloo index.
         """
-        value = self._read_xattr_value(file_id)
+        value = self.get_xattr_value(file_id)
         if value is None:
             return {}
 

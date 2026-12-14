@@ -1073,10 +1073,11 @@ expresión sen comiñas exteriores: `NOT tags=Traballo`.
 lento ca un termo de **Baloo**: dálle a **Baloo** unha consulta que acoute a
 busca. **Bagheera** xa lle envía a **Baloo** as condicións de `HAVING` que pode
 buscar por si mesmo (unha palabra de etiqueta ou do tipo MIME, como
-`mimetype=png`, e `rating`, `width`, `height` ou `modified` fronte a un número
-ou unha data), así que `HAVING 'rating>=4'` é tan rápido coma o termo de
-**Baloo**. Poden ir unidas con `AND`, e con `OR` se **Baloo** pode buscar todas
-as condicións do `OR`; as que levan `NOT` non se envían.
+`mimetype=png`, unha parte dunha etiqueta, como `tags:paris`, e `rating`,
+`width`, `height` ou `modified` fronte a un número ou unha data), así que
+`HAVING 'rating>=4'` é tan rápido coma o termo de **Baloo**. Poden ir unidas
+con `AND`, e con `OR` se **Baloo** pode buscar todas as condicións do `OR`; as
+que levan `NOT` non se envían.
 
 ---
 

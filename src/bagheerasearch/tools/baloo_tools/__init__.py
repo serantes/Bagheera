@@ -64,6 +64,16 @@ def list_tags() -> list:
     return _get_tools().list_tags()
 
 
+def get_xattr_value(file_id: int):
+    """Simplified interface for the library."""
+    return _get_tools().get_xattr_value(file_id)
+
+
+def get_xattr_values(file_ids: list) -> list:
+    """Simplified interface for the library."""
+    return _get_tools().get_xattr_values(file_ids)
+
+
 def get_xattr_terms(file_id: int, comments: bool = True) -> dict:
     """Simplified interface for the library."""
     return _get_tools().get_xattr_terms(file_id, comments)
