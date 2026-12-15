@@ -235,11 +235,11 @@ def stored_file(monkeypatch, tmp_path):
         regionbrowser, "load_common_metadata",
         lambda path: type("Result", (), {"tags": list(state["tags"])})())
 
-    def set_attribute(path, name, value):
-        state["tags"] = sorted(value.split(",")) if value else []
+    def change_file_tags(path, change):
+        state["tags"] = sorted(change(set(state["tags"])))
+        return state["tags"]
 
-    monkeypatch.setattr(regionbrowser.XattrManager, "set_attribute",
-                        staticmethod(set_attribute))
+    monkeypatch.setattr(regionbrowser, "change_file_tags", change_file_tags)
     return state
 
 

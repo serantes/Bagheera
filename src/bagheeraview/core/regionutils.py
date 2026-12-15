@@ -24,6 +24,7 @@ Functions:
     normalize_region_type: Canonical spelling of an MWG region type.
     clamp_region_geometry: Validate and clamp a normalized region box.
     region_geom_key: Stable key of a region geometry.
+    transform_region: A region after rotating or flipping its image.
     file_cache_key: LMDB key of a file identity.
     regions_from_dicts: Build Region objects from XMP region dictionaries.
     region_type_roots: Root tags configured for a region type.
@@ -140,6 +141,31 @@ def region_geom_key(x, y, w, h):
     """
     text = ",".join(f"{value:.{_GEOM_DECIMALS}f}" for value in (x, y, w, h))
     return hashlib.blake2b(text.encode("ascii"), digest_size=8).hexdigest()
+
+
+def transform_region(region, transform):
+    """Return a region after rotating or flipping its image.
+
+    Args:
+        region (dict): The region, with normalized ``x``, ``y`` (its
+            center), ``w`` and ``h``.
+        transform (QTransform): A flip or a rotation by a multiple of 90
+            degrees, which are the ones that keep the regions rectangular.
+
+    Returns:
+        dict: A copy of the region with its new position and size.
+    """
+    from_left = region['x'] - 0.5
+    from_top = region['y'] - 0.5
+    return {
+        **region,
+        'x': 0.5 + transform.m11() * from_left + transform.m21() * from_top,
+        'y': 0.5 + transform.m12() * from_left + transform.m22() * from_top,
+        'w': (abs(transform.m11()) * region['w']
+              + abs(transform.m21()) * region['h']),
+        'h': (abs(transform.m12()) * region['w']
+              + abs(transform.m22()) * region['h']),
+    }
 
 
 def file_cache_key(dev, inode):

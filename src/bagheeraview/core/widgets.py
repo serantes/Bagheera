@@ -47,7 +47,7 @@ from bagheerainfo.gui.card import TagInformationEditor
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 
-from .metadatamanager import XattrManager
+from .metadatamanager import XattrManager, split_tags
 from .xmpmanager import XmpManager
 try:
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
@@ -116,18 +116,6 @@ class MiddleElidedLabel(QLabel):
         if (event.type() in (QEvent.FontChange, QEvent.StyleChange)
                 and hasattr(self, "_full_text")):
             self._update_elision()
-
-
-def _split_tags(raw_tags):
-    """Return the set of tags of a tag attribute value.
-
-    Args:
-        raw_tags (str | None): Comma-separated tags, as saved in the file.
-
-    Returns:
-        set[str]: The tags, without blanks or empty ones.
-    """
-    return {tag.strip() for tag in (raw_tags or "").split(",") if tag.strip()}
 
 
 def _renamed_tag_value(tag, old_tag, new_tag):
@@ -1873,14 +1861,13 @@ class TagEditWidget(QWidget):
         Tags shows its own).
         """
         QApplication.setOverrideCursor(Qt.WaitCursor)
-        paths_to_index = []
         all_newly_added_tags = set()
         updated_files_tags = {}
         failed = []
         try:
             for path in self.file_paths:
                 try:
-                    file_tags = _split_tags(
+                    file_tags = split_tags(
                         XattrManager.read_attribute(path, XATTR_NAME))
 
                     original_file_tags = set(file_tags)
@@ -1908,7 +1895,6 @@ class TagEditWidget(QWidget):
 
                     self.original_tags_per_file[path] = final_tags
                     updated_files_tags[path] = sorted(list(final_tags))
-                    paths_to_index.append(path)
                 except Exception as error:
                     logger.warning("Could not save the tags of %s: %s",
                                    path, error)
@@ -1917,16 +1903,6 @@ class TagEditWidget(QWidget):
             if self.main_win:
                 for tag in sorted(list(all_newly_added_tags)):
                     self.main_win.add_to_mru_tags(tag)
-
-            # Refresh status bar on any open viewer showing one of the modified files
-            if self.main_win:
-                for viewer in list(self.main_win.viewers):
-                    try:
-                        if viewer.isVisible() and \
-                           viewer.controller.get_current_path() in paths_to_index:
-                            viewer.update_status_bar()
-                    except RuntimeError:
-                        continue
 
             self.load_available_tags()
             self._load_all = False

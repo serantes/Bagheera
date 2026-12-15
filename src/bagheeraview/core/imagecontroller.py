@@ -17,17 +17,18 @@ import math
 from PySide6.QtCore import QThread, Signal, QMutex, QWaitCondition, QObject, Qt, QSize
 from .utils import call_abandonable, stop_thread
 from PySide6.QtGui import QImage, QImageReader, QPixmap, QTransform
-from .xmpmanager import XmpManager
+from .xmpmanager import XmpManager, add_regions_saved_listener
 from .regionutils import oriented_pil_image, resolve_region_tag
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, AVAILABLE_BODY_ENGINES,
     MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_PATH,
     MEDIAPIPE_OBJECT_MODEL_URL, MEDIAPIPE_FACE_MODEL_SHA256,
-    MEDIAPIPE_OBJECT_MODEL_SHA256, RATING_XATTR_NAME, XATTR_NAME,
+    MEDIAPIPE_OBJECT_MODEL_SHA256, RATING_XATTR_NAME,
     _load_face_recognition
 )
 from .i18n import i18nc
-from .metadatamanager import XattrManager, load_common_metadata
+from .metadatamanager import (
+    XattrManager, change_file_tags, load_common_metadata)
 from .modeldownload import ModelOperationCancelled, model_is_valid_cancellable
 
 logger = logging.getLogger(__name__)
@@ -153,6 +154,25 @@ def _mtime_ns(path):
         return None
 
 
+def _region_key(region):
+    """Return what identifies a stored region: its area, name and type.
+
+    Only the last level of the name counts, the one written to the file.
+    """
+    return (region.get('x'), region.get('y'), region.get('w'), region.get('h'),
+            (region.get('name') or '').split('/')[-1],
+            region.get('type', 'Face'))
+
+
+def _read_file_regions(path):
+    """Return the regions a file has now, or None if they cannot be read."""
+    try:
+        return XmpManager.load_regions(path, strict=True)
+    except Exception as error:  # noqa: BLE001 - exiv2 raises its own errors
+        logger.warning("Could not read the regions of %s: %s", path, error)
+        return None
+
+
 _detector_cache = threading.local()
 
 
@@ -198,7 +218,7 @@ class ImagePreloader(QThread):
         image_ready(int, str, QImage, list, int, list, float): The index,
             path, image, tags, rating and regions (as read by
             XmpManager.load_regions) of a preloaded image, and the file's
-            ``st_ctime`` read before them (-1 when unknown).
+            ``st_ctime`` before reading all of them (-1 when unknown).
     """
     image_ready = Signal(int, str, QImage, list, int, list, float)
 
@@ -275,10 +295,10 @@ class ImagePreloader(QThread):
                 def load(stopped, _progress):
                     if stopped() or not os.path.exists(path):
                         return None
+                    ctime = _ctime(path)
                     img = read_image(path)
                     if img.isNull() or stopped():
                         return None
-                    ctime = _ctime(path)
                     res = load_common_metadata(path)
                     regions = XmpManager.load_regions(path)
                     return img, res.tags, res.rating, regions, ctime
@@ -300,9 +320,17 @@ class ImageController(QObject):
     image. It manages the list of images, the current index, zoom/rotation/flip
     state, and uses an `ImagePreloader` to implement a look-ahead cache for
     the next image to provide a smoother user experience.
+
+    Signals:
+        metadata_changed (str, dict): The path, the tags and the rating of the
+            image after changing them here.
+        list_updated (int): The index after changing the list of images.
+        regions_written (str): The path of the image, after another part of
+            the application wrote its regions (from the thread that did it).
     """
     metadata_changed = Signal(str, dict)
     list_updated = Signal(int)
+    regions_written = Signal(str)
 
     def __init__(self, image_list, current_index, initial_tags=None, initial_rating=0,
                  initial_image_future=None):
@@ -318,10 +346,15 @@ class ImageController(QObject):
         self.flip_v = False
         self.pixmap_original = QPixmap()
         self.regions = []
+        # The regions the file had when they were read or saved (see
+        # _merge_file_regions).
+        self._file_regions = []
         self._current_tags = initial_tags if initial_tags is not None else []
         self._current_rating = initial_rating
         self._current_metadata_path = None
         self._loaded_path = None
+        # Modification time of the file of the image shown, before reading it.
+        self._loaded_mtime = None
         self.show_regions = False
         self._initial_image_future = initial_image_future
         self._initial_image_path = self.get_current_path()
@@ -334,6 +367,10 @@ class ImageController(QObject):
         self._cached_next_index = -1
         self._cached_next_regions = None
         self._cached_next_ctime = -1.0
+        # The image shown before this one (see load_image).
+        self._left_image = None
+        self._saving_regions = False
+        add_regions_saved_listener(self._on_regions_saved)
 
     def cleanup(self):
         """Stops the background preloader thread."""
@@ -342,10 +379,63 @@ class ImageController(QObject):
         self._loaded_path = None
         self._current_tags = []
         self._current_rating = 0
-        self._cached_next_image = None
-        self._cached_next_index = -1
+        self._forget_preloaded_image()
         self._initial_image_future = None
         self._left_image = None
+
+    def _forget_preloaded_image(self):
+        """Free the image read ahead and its metadata."""
+        self._cached_next_image = None
+        self._cached_next_index = -1
+        self._cached_next_tags = None
+        self._cached_next_rating = None
+        self._cached_next_regions = None
+        self._cached_next_ctime = -1.0
+
+    def forget_image(self, path):
+        """Forget the image read from a file whose pixels changed on disk.
+
+        The next load_image() reads it again. Rotating or flipping a file
+        keeps its modification time, so it has to be told.
+
+        Args:
+            path (str): The file.
+
+        Returns:
+            bool: Whether it is the image shown.
+        """
+        left_image = getattr(self, "_left_image", None)
+        if left_image is not None and left_image[0] == path:
+            self._left_image = None
+        if self._loaded_path != path:
+            return False
+        self._loaded_path = None
+        # Its tags, rating and regions may have changed too.
+        self._current_metadata_path = None
+        return self.get_current_path() == path
+
+    def rename_path(self, old_path, new_path):
+        """Follow a renamed file, whose image and metadata are the same.
+
+        Args:
+            old_path (str): The path before the rename.
+            new_path (str): The new path.
+
+        Returns:
+            bool: Whether it is the current image.
+        """
+        # A viewer navigating regions lists a path once per region.
+        for position, path in enumerate(self.image_list):
+            if path == old_path:
+                self.image_list[position] = new_path
+        if self._loaded_path == old_path:
+            self._loaded_path = new_path
+        if self._current_metadata_path == old_path:
+            self._current_metadata_path = new_path
+        left_image = getattr(self, "_left_image", None)
+        if left_image is not None and left_image[0] == old_path:
+            self._left_image = (new_path,) + left_image[1:]
+        return self.get_current_path() == new_path
 
     def _preload_target_index(self):
         """Index to preload: the neighbour in the current browsing direction."""
@@ -374,8 +464,8 @@ class ImageController(QObject):
             tags (list): Preloaded tags for the image.
             rating (int): Preloaded rating for the image.
             regions (list | None): Preloaded XMP regions of the image.
-            ctime (float): ``st_ctime`` of the file before its metadata was
-                read (-1 when unknown).
+            ctime (float): ``st_ctime`` of the file before it was read (-1
+                when unknown).
         """
         # The signal now emits (index, path, QImage, tags, rating)
         # Verify if the loaded path still corresponds to the next index
@@ -421,11 +511,12 @@ class ImageController(QObject):
 
         # Remember the image being left, so stepping back to it is instant,
         # and the browsing direction, so the preloader looks the right way.
+        # The one left before is the image to load when stepping back.
         left_path = self._loaded_path
+        previous = getattr(self, "_left_image", None)
         if left_path and not self.pixmap_original.isNull():
             self._left_image = (left_path, self.pixmap_original,
-                                self._current_tags, self._current_rating,
-                                _mtime_ns(left_path))
+                                getattr(self, "_loaded_mtime", None))
         if self.image_list and left_path:
             n = len(self.image_list)
             prev_idx = getattr(self, "_last_loaded_index", -1)
@@ -439,44 +530,42 @@ class ImageController(QObject):
         self.flip_h = False
         self.flip_v = False
         self.regions = []
+        self._file_regions = []
 
         if not path:
             return False, False
 
-        left = getattr(self, "_left_image", None)
-        if left is not None and left[0] == path and left[0] != left_path \
-                and left[4] is not None and left[4] == _mtime_ns(path):
-            _, self.pixmap_original, tags, rating, _ = left
-            self._left_image = None
-            self._current_tags, self._current_rating = tags, rating
+        # Before reading the file: a change made meanwhile is noticed later.
+        self._loaded_mtime = _mtime_ns(path)
+        if previous is not None and previous[0] == path and path != left_path \
+                and previous[2] is not None \
+                and previous[2] == self._loaded_mtime:
+            self.pixmap_original = previous[1]
+            # Tags and ratings do not change the modification time.
+            res = load_common_metadata(path)
+            self._current_tags, self._current_rating = res.tags, res.rating
             self._current_metadata_path = path
             self._loaded_path = path
             self.load_regions()
             self._trigger_preload()
             return True, True
 
-        # Check cache
+        # Check cache. What was preloaded is valid while the file's st_ctime is
+        # the same: writing metadata and rotating the image always change it.
         preloaded_regions = None
+        preloaded = None
         if self.index == self._cached_next_index and self._cached_next_image:
-            self.pixmap_original = QPixmap.fromImage(self._cached_next_image)
-            # The metadata read with the image is valid while the file's
-            # st_ctime is the same (writing metadata always changes it).
             stamp = getattr(self, "_cached_next_ctime", -1.0)
             if stamp >= 0 and _ctime(path) == stamp:
+                preloaded = self._cached_next_image
                 self._current_tags = self._cached_next_tags
                 self._current_rating = self._cached_next_rating
+                self._current_metadata_path = path
                 preloaded_regions = getattr(self, "_cached_next_regions", None)
-            else:
-                res = load_common_metadata(path)
-                self._current_tags, self._current_rating = res.tags, res.rating
-            self._current_metadata_path = path
             # Clear cache to free memory as we have consumed the image
-            self._cached_next_image = None
-            self._cached_next_index = -1
-            self._cached_next_tags = None
-            self._cached_next_rating = None
-            self._cached_next_regions = None
-            self._cached_next_ctime = -1.0
+            self._forget_preloaded_image()
+        if preloaded is not None:
+            self.pixmap_original = QPixmap.fromImage(preloaded)
         else:
             future = self._initial_image_future
             self._initial_image_future = None
@@ -513,19 +602,18 @@ class ImageController(QObject):
         """
         path = self.get_current_path()
         if raw_regions is None:
-            regions_from_xmp = XmpManager.load_regions(path)
-        else:
-            # The resolution below changes the names in place.
-            regions_from_xmp = [dict(region) for region in raw_regions]
+            raw_regions = XmpManager.load_regions(path)
+        self._file_regions = self._valid_regions(raw_regions)
+        self.regions = [self._resolved_region(region)
+                        for region in self._file_regions]
 
-        if not regions_from_xmp:
-            self.regions = []
-            return
-
-        resolved_regions = []
+    def _valid_regions(self, raw_regions):
+        """Return copies of the regions of a file, without the malformed and
+        the repeated ones."""
+        valid_regions = []
         seen_regions = set()
-
-        for region in regions_from_xmp:
+        for region in raw_regions or ():
+            region = dict(region)
             # Validate geometry to discard malformed regions
             if not self._clamp_and_validate_region(region):
                 continue
@@ -536,21 +624,105 @@ class ImageController(QObject):
             if region_sig in seen_regions:
                 continue
             seen_regions.add(region_sig)
+            valid_regions.append(region)
+        return valid_regions
 
-            short_name = region.get('name', '')
-            # If name is a short name (no slash) and we have tags on the image
-            if short_name and '/' not in short_name and self._current_tags:
-                # Use the image tag whose last level matches the short name.
-                # When several match (e.g. 'Person/Joe' and 'Friends/Joe'),
-                # the tags below the roots of the region type win.
-                full_tag = resolve_region_tag(
-                    short_name, region.get('type'), self._current_tags)
-                if full_tag:
-                    region['name'] = full_tag
+    def _resolved_region(self, region):
+        """Return a copy of a region of the file with its full tag as name."""
+        region = dict(region)
+        self._resolve_region_name(region)
+        return region
 
-            resolved_regions.append(region)
+    def _resolve_region_name(self, region):
+        """Replace the short name of a region with its tag, if known."""
+        short_name = region.get('name', '')
+        # If name is a short name (no slash) and we have tags on the image
+        if short_name and '/' not in short_name and self._current_tags:
+            # Use the image tag whose last level matches the short name.
+            # When several match (e.g. 'Person/Joe' and 'Friends/Joe'),
+            # the tags below the roots of the region type win.
+            full_tag = resolve_region_tag(
+                short_name, region.get('type'), self._current_tags)
+            if full_tag:
+                region['name'] = full_tag
 
-        self.regions = resolved_regions
+    def _merge_file_regions(self, raw_regions):
+        """Bring here what others changed in the regions of the file.
+
+        The region browser, another viewer or another program can change the
+        regions of the image while it is open. Saving the regions as they
+        were read when it was loaded would undo those changes. The regions
+        that the file had then (or the last time they were saved here) tell
+        the changes made here, which are kept, from the ones made in the
+        file, which are applied. The regions that did not change in the file
+        stay the same objects.
+
+        Args:
+            raw_regions (list): The regions the file has now.
+
+        Returns:
+            bool: Whether the regions in memory changed.
+        """
+        file_regions = self._valid_regions(raw_regions)
+        before = {_region_key(region) for region in self._file_regions}
+        now = {_region_key(region) for region in file_regions}
+        self._file_regions = file_regions
+        removed = before - now
+        added = [region for region in file_regions
+                 if _region_key(region) not in before]
+        if not removed and not added:
+            return False
+        here = {_region_key(region) for region in self.regions}
+        # An area edited both here and in the file keeps what was done here.
+        edited_here = {key[:4] for key in here - before}
+        added = [region for region in added if _region_key(region) not in here
+                 and _region_key(region)[:4] not in edited_here]
+        merged = []
+        for region in self.regions:
+            key = _region_key(region)
+            if key not in removed:
+                merged.append(region)
+                continue
+            # A region renamed in the file takes its place.
+            renamed = next((other for other in added
+                            if _region_key(other)[:4] == key[:4]), None)
+            if renamed is not None:
+                added.remove(renamed)
+                merged.append(self._resolved_region(renamed))
+        merged.extend(self._resolved_region(region) for region in added)
+        self.regions = merged
+        return True
+
+    def refresh_metadata(self, regions=False):
+        """Read again the tags and the rating of the image from its file.
+
+        Called when something else changed them: they are shown in the
+        status bar and name the regions.
+
+        Args:
+            regions (bool): Read the regions again too. The changes made here
+                and not saved yet are kept (see _merge_file_regions).
+
+        Returns:
+            bool: Whether something changed.
+        """
+        path = self._loaded_path
+        if not path or path != self.get_current_path():
+            return False
+        res = load_common_metadata(path)
+        changed = (list(self._current_tags), self._current_rating) != \
+            (res.tags, res.rating)
+        self._current_tags, self._current_rating = res.tags, res.rating
+        self._current_metadata_path = path
+        if regions:
+            file_regions = _read_file_regions(path)
+            if file_regions is not None:
+                changed |= self._merge_file_regions(file_regions)
+        if changed:
+            # A tag that the file did not have before may name a region.
+            for region in self.regions:
+                self._resolve_region_name(region)
+        return changed
 
     def save_regions(self):
         """
@@ -559,6 +731,11 @@ class ImageController(QObject):
         path = self.get_current_path()
         if not path:
             return
+
+        if path == getattr(self, "_loaded_path", None):
+            file_regions = _read_file_regions(path)
+            if file_regions is not None:
+                self._merge_file_regions(file_regions)
 
         # Create a temporary list of regions with short names for saving to XMP
         regions_to_save = []
@@ -582,7 +759,24 @@ class ImageController(QObject):
 
             regions_to_save.append(region_copy)
 
-        return XmpManager.save_regions(path, regions_to_save)
+        self._saving_regions = True
+        try:
+            saved = XmpManager.save_regions(path, regions_to_save)
+        finally:
+            self._saving_regions = False
+        if saved:
+            self._file_regions = self._valid_regions(regions_to_save)
+        return saved
+
+    def _on_regions_saved(self, path, _regions):
+        """Tell that others wrote the regions of the image, from any thread."""
+        if path == self._loaded_path and not self._saving_regions:
+            self.regions_written.emit(path)
+
+    def discard_region(self, region):
+        """Take out a region that was not saved, e.g. a detected one that the
+        user rejected."""
+        self.regions = [other for other in self.regions if other is not region]
 
     def add_region(self, name, x, y, w, h, region_type="Face"):
         """Adds a new region. The full tag path should be passed as 'name'."""
@@ -603,34 +797,34 @@ class ImageController(QObject):
             self.save_regions()
 
     def toggle_tag(self, tag_name, add_tag):
-        """Adds or removes a tag from the current image's xattrs."""
+        """Adds or removes a tag from the current image's xattrs.
+
+        The other tags are the ones the file has now, not those read when the
+        image was loaded: the tag editor, Bagheera Tags or any other program
+        may have changed them since.
+
+        Raises:
+            OSError: The tags could not be read or written.
+        """
         current_path = self.get_current_path()
         if not current_path:
             return
 
-        tags_set = set(self._current_tags)
+        known_tags = sorted(self._current_tags)
+        tags = change_file_tags(
+            current_path,
+            lambda tags: tags | {tag_name} if add_tag else tags - {tag_name})
+        self._current_tags = tags  # Update internal state
+        if tags != known_tags:
+            self._emit_metadata_changed(current_path)
 
-        tag_changed = False
-        if add_tag and tag_name not in tags_set:
-            tags_set.add(tag_name)
-            tag_changed = True
-        elif not add_tag and tag_name in tags_set:
-            tags_set.remove(tag_name)
-            tag_changed = True
-
-        if tag_changed:
-            new_tags_list = sorted(list(tags_set))
-            new_tags_str = ",".join(new_tags_list) if new_tags_list else None
-            try:
-                XattrManager.set_attribute(current_path, XATTR_NAME, new_tags_str)
-                self._current_tags = new_tags_list  # Update internal state
-                self.metadata_changed.emit(current_path,
-                                           {'tags': new_tags_list,
-                                            'rating': self._current_rating})
-            except Exception:
-                raise
+    def _emit_metadata_changed(self, path):
+        """Tell the tags and the rating of a file just changed here."""
+        self.metadata_changed.emit(path, {'tags': self._current_tags,
+                                          'rating': self._current_rating})
 
     def set_rating(self, new_rating):
+        """Sets the rating of the current image, or removes it with None."""
         current_path = self.get_current_path()
         if not current_path:
             return
@@ -638,9 +832,7 @@ class ImageController(QObject):
             value = str(new_rating) if new_rating is not None else None
             XattrManager.set_attribute(current_path, RATING_XATTR_NAME, value)
             self._current_rating = new_rating or 0
-            self.metadata_changed.emit(current_path,
-                                       {'tags': self._current_tags,
-                                        'rating': self._current_rating})
+            self._emit_metadata_changed(current_path)
         except IOError as e:
             logger.error("Error setting rating for %s: %s", current_path, e)
             raise

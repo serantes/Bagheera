@@ -57,9 +57,9 @@ from .constants import (
     MTIME_ROLE, NORMALIZED_TEXT_ROLE, PATH_ROLE, RATING_ROLE, REAL_NAME_ROLE,
     REGION_KEY_ROLE, REGION_ROLE, REGION_ROOT_TAG_KEYS, REGION_TYPE_TAG_KEYS,
     TAGS_ROLE,
-    THUMBNAILS_BG_COLOR_DEFAULT, XATTR_NAME)
+    THUMBNAILS_BG_COLOR_DEFAULT)
 from .i18n import i18nc, i18ncp
-from .metadatamanager import XattrManager, load_common_metadata
+from .metadatamanager import change_file_tags, load_common_metadata
 from .regioncrops import RegionCropCache
 from .imagelibrary import library_settings
 from .regionindex import RegionIndex, RegionLibraryScanner
@@ -1278,7 +1278,7 @@ def apply_region_rename(path, region, old_tag, new_tag):
     raw_regions[position]['name'] = new_tag.rsplit("/", 1)[-1]
     XmpManager.save_regions(path, raw_regions)
 
-    tags = set(file_tags)
+    removed = set()
     if old_tag and old_tag != new_tag:
         still_used = any(
             resolve_region_tag(data.get('name'),
@@ -1286,12 +1286,8 @@ def apply_region_rename(path, region, old_tag, new_tag):
                                file_tags) == old_tag
             for other, data in enumerate(raw_regions) if other != position)
         if not still_used:
-            tags.discard(old_tag)
-    tags.add(new_tag)
-    new_tags = sorted(tags)
-    XattrManager.set_attribute(path, XATTR_NAME,
-                               ",".join(new_tags) if new_tags else None)
-    return new_tags
+            removed.add(old_tag)
+    return change_file_tags(path, lambda tags: (tags - removed) | {new_tag})
 
 
 def apply_region_removal(path, region, tag=None):
@@ -1328,10 +1324,7 @@ def apply_region_removal(path, region, tag=None):
                                file_tags) == tag
             for data in raw_regions):
         return None
-    new_tags = sorted(set(file_tags) - {tag})
-    XattrManager.set_attribute(path, XATTR_NAME,
-                               ",".join(new_tags) if new_tags else None)
-    return new_tags
+    return change_file_tags(path, lambda tags: tags - {tag})
 
 
 class RegionBrowser(QObject):

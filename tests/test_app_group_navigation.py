@@ -1,3 +1,4 @@
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +17,7 @@ from bagheeraview.core.app import (
 )
 from bagheeraview.core.constants import (
     DIR_ROLE, GROUP_NAME_ROLE, ITEM_TYPE_ROLE, MTIME_ROLE, PATH_ROLE,
-    RATING_ROLE, TAGS_ROLE
+    RATING_ROLE, TAGS_ROLE, XATTR_NAME
 )
 
 
@@ -256,11 +257,12 @@ def test_restore_selection_keeps_all_visible_thumbnails(qapp, filtered):
 
 
 def test_metadata_edits_preserve_selection_after_filter_refresh(
-        qapp, tmp_path, monkeypatch):
+        qapp, tmp_path):
     paths = [str(tmp_path / name) for name in ("a.jpg", "b.jpg", "c.jpg")]
     model = QStandardItemModel()
     indexes = {}
     for path in paths:
+        open(path, "w").close()
         item = QStandardItem(path)
         item.setData("thumbnail", ITEM_TYPE_ROLE)
         item.setData(path, PATH_ROLE)
@@ -312,22 +314,13 @@ def test_metadata_edits_preserve_selection_after_filter_refresh(
         window, selected)
     window.apply_filters = lambda: MainWindow.apply_filters(window)
 
+    for path in paths[:2]:
+        os.setxattr(path, XATTR_NAME, b"new-tag")
     MainWindow.on_tags_edited(window, {path: ["new-tag"] for path in paths[:2]})
 
     assert set(window.get_selected_paths()) == set(paths[:2])
     assert [model.item(row).data(TAGS_ROLE) for row in range(3)] == [
         ["new-tag"], ["new-tag"], []]
-
-    attributes = {}
-    monkeypatch.setattr(
-        widgets.XattrManager, "get_attribute",
-        lambda path, name, default="": attributes.get((path, name), default))
-    monkeypatch.setattr(
-        widgets.XattrManager, "set_attribute",
-        lambda path, name, value: attributes.__setitem__((path, name), value))
-    monkeypatch.setattr(
-        app_module.os, "getxattr",
-        lambda path, name: attributes[(path, name)].encode())
 
     rating = widgets.RatingWidget()
     rating.set_files(window.get_selected_paths())
@@ -348,10 +341,8 @@ def test_metadata_edits_preserve_selection_after_filter_refresh(
     window.apply_filters()
 
     assert set(window.get_selected_paths()) == set(paths[:2])
-    assert {
-        path for path in paths
-        if attributes.get((path, widgets.XATTR_COMMENT_NAME)) == "comment"
-    } == set(paths[:2])
+    assert [widgets.XattrManager.get_attribute(path, widgets.XATTR_COMMENT_NAME)
+            for path in paths] == ["comment", "comment", ""]
 
 
 def test_scrubber_sections_use_visible_group_headers_and_thumbnails():

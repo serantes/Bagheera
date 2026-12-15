@@ -220,6 +220,18 @@ Version 2.0.0
   corrected.
 - The stars of the Information tab are shown with any icon theme. With the
   themes that do not have them, such as Breeze, they were invisible.
+- Bagheera Image Viewer no longer undoes changes made elsewhere. Adding a tag
+  from the viewer, or going back to the previous image, could bring back the
+  tags that the image had when it was opened, and drawing, moving or deleting
+  a region restored the regions renamed or deleted in the meantime in the
+  Regions tab, in another viewer or in another program. Changing the rating in
+  one window and the tags in another could also show the old value again the
+  next time the folder was opened.
+- An open viewer shows the image again when its file is rotated or flipped
+  from the main window or changed by another program, in all its panes.
+- The regions of an image are moved when it is rotated or flipped from the main
+  window. They stayed where they were, on other parts of the image.
+- An animated image can be renamed from the viewer.
 
 Version 1.5.0
 =============
