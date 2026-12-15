@@ -30,7 +30,7 @@ from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
     PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
-from bagheerainfo.core.names import name_key
+from bagheerainfo.core.names import PERSON_ROLES, name_key, split_credits
 from bagheerainfo.core.store import TagInformationConflict, get_store
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
 from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
@@ -46,7 +46,8 @@ from .model import (
     unlinked_person_tags)
 from .pickers import (
     CreditsDialog, MainNameDialog, PersonsFromTagsDialog, TagCandidate,
-    ask_card_choice, choose_entity, choose_tag, person_tag_roots)
+    ask_card_choice, choose_entity, choose_ignored_value, choose_tag,
+    person_tag_roots)
 from .sections import EntitySection, TagSection
 from .wikidata_dialog import WikidataDialog
 from .workers import CallWorker, HarvestWorker, start_worker, wait_for_workers
@@ -265,6 +266,9 @@ class ManagerWindow(QMainWindow):
             "@action:inmenu", "New Person…"))
         new_action.setShortcut(QKeySequence.New)
         new_action.triggered.connect(self.new_person)
+        ignored_action = edit_menu.addAction(i18nc(
+            "@action:inmenu", "Ignored Values…"))
+        ignored_action.triggered.connect(self.edit_ignored_value)
 
     # --- Data ---
 
@@ -903,12 +907,74 @@ class ManagerWindow(QMainWindow):
         """Change how the values of an entity are split into names."""
         values = sorted({(value, role) for role, found in row.values.items()
                          for value in found}, key=lambda item: item[0].casefold())
+        self._edit_credit_values(values)
+
+    @Slot()
+    def edit_ignored_value(self):
+        """Change the split of a value that credits nobody.
+
+        No name has those values, so the menu of a name cannot reach them.
+        """
+        value = choose_ignored_value(self, self.catalog)
+        if value is not None:
+            self._edit_credit_values([value])
+
+    def _edit_credit_values(self, values):
+        """Ask how one of some values is split, and save it.
+
+        Args:
+            values (list[tuple[str, str]]): Each value with its property.
+        """
         dialog = CreditsDialog(values, self.index, self)
         if dialog.exec() != CreditsDialog.Accepted:
             return
         value, names = dialog.value(), dialog.names()
-        self.run_action(i18nc("@action", "Split credits"),
-                        lambda: self.store.set_credit(value, names))
+        leftovers = self._split_leftovers(value, names)
+        removed = [entity for entity in leftovers if entity.only_kind()]
+        kept = [entity for entity in leftovers if not entity.only_kind()]
+
+        def save():
+            self.store.set_credit(value, names)
+            for entity in removed:
+                self.store.delete_entity(entity.id)
+            return True
+
+        if self.run_action(i18nc("@action", "Split credits"), save) and kept:
+            self._set_status(i18nc(
+                "@info:status", "'%1' has no files now, but it is kept "
+                "because it has more information.", kept[0].name))
+
+    def _split_leftovers(self, value, names):
+        """Return the stored entities of a value left without files.
+
+        Args:
+            value (str): The value whose split changes.
+            names (list[str] | None): The names it will credit; None for the
+                automatic split.
+
+        Returns:
+            list[Entity]: The entities named like the value that no file
+            will credit and whose linked tags have no files.
+        """
+        if self.harvest is None:
+            return []
+        key = name_key(value)
+        result = []
+        for entity in self.index.stored_for_name(value):
+            row = self.catalog.person(entity.id)
+            if row is None or name_key(entity.name) != key or row.tag_count():
+                continue
+            if any(name_key(found) != key
+                   for values in row.values.values() for found in values):
+                continue
+            credited = names if names is not None else [
+                name for role in row.values or PERSON_ROLES
+                for name in split_credits(value, role)]
+            own = {name_key(name) for name in self.index.person_names(
+                entity, self.alias_index)}
+            if own.isdisjoint(name_key(name) for name in credited):
+                result.append(entity)
+        return result
 
     def identify_in_wikidata(self, entity):
         """Choose the Wikidata item of an entity and import its data."""

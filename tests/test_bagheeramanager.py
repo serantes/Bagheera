@@ -357,6 +357,101 @@ def test_changes_of_other_windows_are_shown(manager):
     assert not any(cells[0] == "Queen" for cells in _rows(persons).values())
 
 
+def _split(monkeypatch, text=None, button=None):
+    """Answer the next split dialogs with some names or with a button."""
+    def answer(dialog):
+        if button:
+            getattr(dialog, button).click()
+        else:
+            dialog.names_edit.setText(text)
+            dialog._accept_names()
+        return QDialog.Accepted
+    monkeypatch.setattr(manager_app.CreditsDialog, "exec", answer)
+
+
+def _person(manager, name):
+    found = manager.catalog.find_persons(name)
+    return found[0] if found else None
+
+
+def _store_queen(manager, **values):
+    entity = manager._entity(_person(manager, "Queen").entity.id)
+    for key, value in values.items():
+        setattr(entity, key, value)
+    manager.store.save_entity(entity)
+    manager.reload()
+    return _person(manager, "Queen")
+
+
+def test_split_removes_the_original_with_only_a_kind(manager, monkeypatch):
+    row = _store_queen(manager, kind="person")
+    _split(monkeypatch, "Brian May; Freddie Mercury")
+    manager.edit_credits(row)
+    assert _person(manager, "Queen") is None
+    assert _person(manager, "Brian May").count() == 2
+    assert _person(manager, "Freddie Mercury").count() == 3
+    # One undo puts back both the split and the name.
+    manager.undo_stack.undo()
+    assert _person(manager, "Queen").entity.kind == "person"
+    assert _person(manager, "Queen").count() == 2
+    assert _person(manager, "Brian May") is None
+
+
+def test_split_keeps_the_original_with_more_information(manager, monkeypatch):
+    row = _store_queen(manager, kind="group", aliases=["Smile"])
+    _split(monkeypatch, "Brian May; Freddie Mercury")
+    manager.edit_credits(row)
+    assert _person(manager, "Queen").entity.aliases == ["Smile"]
+    assert "Queen" in manager.status_label.text()
+
+
+def test_split_keeps_the_original_still_credited(manager, monkeypatch):
+    row = _store_queen(manager, kind="group")
+    _split(monkeypatch, "Queen; Freddie Mercury")
+    manager.edit_credits(row)
+    assert _person(manager, "Queen").entity.kind == "group"
+    # Credited by another value too.
+    manager.harvest.values["Artist"]["Queen; David Bowie"] = [13]
+    manager.store.set_credit("Queen", None)
+    manager.reload()
+    _split(monkeypatch, "Brian May")
+    row = _person(manager, "Queen")
+    values = [("Queen", "Artist")]
+    manager._edit_credit_values(values)
+    assert _person(manager, "Queen").entity.id == row.entity.id
+    assert _person(manager, "Queen").count() == 1
+
+
+def test_default_split_keeps_the_original(manager, monkeypatch):
+    row = _store_queen(manager, kind="group")
+    manager.store.set_credit("Queen", ["Queen", "Brian May"])
+    manager.reload()
+    _split(monkeypatch, button="default_button")
+    manager.edit_credits(row)
+    assert manager.index.credit_record("Queen") is None
+    assert _person(manager, "Queen").entity.kind == "group"
+
+
+def test_ignored_values_can_be_recovered(manager, monkeypatch):
+    _split(monkeypatch, button="ignore_button")
+    manager.edit_credits(_person(manager, "Queen"))
+    assert _person(manager, "Queen") is None
+    manager.store.set_credit("Nobody", [])  # Without files.
+    manager.reload()
+    offered = []
+
+    def choose(dialog):
+        offered.extend(dialog.list.item(row).text()
+                       for row in range(dialog.list.count()))
+        dialog.set_filter("queen")
+        return QDialog.Accepted
+    monkeypatch.setattr(manager_pickers.FilteredListDialog, "exec", choose)
+    _split(monkeypatch, button="default_button")
+    manager.edit_ignored_value()
+    assert offered == ["Nobody", "Queen (2)"]
+    assert _person(manager, "Queen").count() == 2
+
+
 def test_export_and_import(manager, tmp_path, monkeypatch):
     persons = manager.sections[0]
     clarke = manager._entity(_id(persons, "Arthur C. Clarke"))

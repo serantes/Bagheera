@@ -119,6 +119,12 @@ class Entity:
         return (self.kind == ALBUM_KIND
                 or self.id.startswith(IMPLICIT_ALBUM_PREFIX))
 
+    def only_kind(self):
+        """Return whether nothing but the kind was added to the name."""
+        return not (self.real or self.aliases or self.imported_names()
+                    or self.ids or self.info or self.tags or self.roles
+                    or self.description)
+
     def imported_names(self):
         """Return the imported names, without repeating one."""
         return clean_names(
