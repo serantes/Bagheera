@@ -89,6 +89,13 @@ def _isolate_baloo_index(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _keep_user_folders(monkeypatch):
+    """Keep the main functions from moving the user's folders of old versions."""
+    from bagheerainfo.core import paths
+    monkeypatch.setattr(paths, "migrate_legacy_dirs", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_library_settings(monkeypatch):
     """Keep the user's configuration from walking real folders.
 

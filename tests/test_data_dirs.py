@@ -4,6 +4,7 @@ import sys
 
 import pytest
 
+from bagheerainfo.core.paths import migrate_legacy_dirs
 from bagheeraview import cli, paths
 
 
@@ -18,7 +19,7 @@ def clean_env(monkeypatch, tmp_path):
 
 
 def _default_data(home):
-    return str(home / ".local" / "share" / "iserantes" / "bagheeraview")
+    return str(home / ".local" / "share" / "iserantes" / "bagheera")
 
 
 @pytest.mark.parametrize("args", [
@@ -75,7 +76,7 @@ def test_empty_override_is_ignored(clean_env, monkeypatch):
 def test_data_dir_follows_xdg_data_home(clean_env, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(clean_env / "xdg"))
     assert paths.data_dir() == str(
-        clean_env / "xdg" / "iserantes" / "bagheeraview")
+        clean_env / "xdg" / "iserantes" / "bagheera")
 
 
 def test_data_dir_keeps_legacy_folder_until_xdg_one_exists(clean_env,
@@ -83,7 +84,7 @@ def test_data_dir_keeps_legacy_folder_until_xdg_one_exists(clean_env,
     monkeypatch.setenv("XDG_DATA_HOME", str(clean_env / "xdg"))
     os.makedirs(_default_data(clean_env))
     assert paths.data_dir() == _default_data(clean_env)
-    xdg = clean_env / "xdg" / "iserantes" / "bagheeraview"
+    xdg = clean_env / "xdg" / "iserantes" / "bagheera"
     os.makedirs(xdg)
     assert paths.data_dir() == str(xdg)
 
@@ -91,7 +92,7 @@ def test_data_dir_keeps_legacy_folder_until_xdg_one_exists(clean_env,
 def test_relative_xdg_values_are_ignored(clean_env, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", "relative")
     assert paths.config_dir() == str(
-        clean_env / ".config" / "iserantes" / "bagheeraview")
+        clean_env / ".config" / "iserantes" / "bagheera")
 
 
 def test_cli_sets_variables_and_removes_options(clean_env, monkeypatch):
@@ -138,3 +139,56 @@ def test_app_main_continues_without_options(monkeypatch):
     monkeypatch.setattr(app.os, "execv", pytest.fail)
     monkeypatch.setattr(sys, "argv", ["bagheeraview", "x.jpg"])
     app._restart_for_dir_options()
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_migration_joins_the_folders_of_every_application(clean_env):
+    config = clean_env / ".config" / "iserantes"
+    names = ("bagheeraview", "bagheeragui", "bagheeratags", "bagheeramanager")
+    for name in names:
+        _write(config / name / f"{name}rc", name)
+    _write(clean_env / ".config" / "bagheerasearch" / "config.json", "{}")
+    _write(config / "karousel" / "karouselrc", "other")
+    data = clean_env / ".local" / "share" / "iserantes"
+    _write(data / "bagheeraview" / "tag_information" / "data.mdb", "tags")
+
+    migrate_legacy_dirs()
+    migrate_legacy_dirs()  # Nothing left to do.
+
+    for name in names:
+        assert (config / "bagheera" / f"{name}rc").read_text() == name
+    assert (config / "bagheera" / "config.json").read_text() == "{}"
+    assert sorted(p.name for p in config.iterdir()) == ["bagheera", "karousel"]
+    assert not (clean_env / ".config" / "bagheerasearch").exists()
+    assert (data / "bagheera" / "tag_information" / "data.mdb").read_text() == "tags"
+    assert not (data / "bagheeraview").exists()
+
+
+def test_migration_replaces_nothing(clean_env):
+    config = clean_env / ".config" / "iserantes"
+    _write(config / "bagheera" / "bagheeraviewrc", "new")
+    _write(config / "bagheeraview" / "bagheeraviewrc", "old")
+    migrate_legacy_dirs()
+    assert (config / "bagheera" / "bagheeraviewrc").read_text() == "new"
+    assert (config / "bagheeraview" / "bagheeraviewrc").read_text() == "old"
+
+
+def test_migration_creates_nothing_without_old_folders(clean_env):
+    migrate_legacy_dirs()
+    assert list(clean_env.iterdir()) == []
+
+
+def test_migration_keeps_the_data_out_of_xdg_data_home_in_use(clean_env,
+                                                              monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(clean_env / "xdg"))
+    _write(clean_env / ".local" / "share" / "iserantes" / "bagheeraview"
+           / "history.json", "[]")
+    # Some modules compute their paths on import, before the migration.
+    assert paths.data_dir() == _default_data(clean_env)
+    migrate_legacy_dirs()
+    assert paths.data_dir() == _default_data(clean_env)
+    assert os.listdir(paths.data_dir()) == ["history.json"]

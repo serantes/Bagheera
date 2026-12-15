@@ -356,7 +356,7 @@ Bagheera Manager non ten opcións propias:
 * **Idioma**: o escollido en Bagheera Image Viewer, ou o do sistema. A variable de
   contorna `BAGHEERA_LANG` escolle outro (`en`, `es` ou `gl`).
 * **Xanela**: o seu tamaño e as súas columnas gárdanse en
-  `~/.config/iserantes/bagheeramanager/bagheeramanagerrc`, ou en
+  `~/.config/iserantes/bagheera/bagheeramanagerrc`, ou en
   `bagheeramanagerrc` dentro do cartafol de `--config-dir` se se indica.
 
 ---

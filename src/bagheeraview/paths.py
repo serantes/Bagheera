@@ -1,5 +1,5 @@
 """
-Configuration and data folders of Bagheera Image Viewer.
+Configuration and data folders, and the options that choose them.
 
 The folders follow the XDG Base Directory specification and can be replaced
 with the ``--config-dir`` and ``--data-dir`` command line options, or with
@@ -23,7 +23,7 @@ Functions:
 import os
 
 from bagheerainfo.core.paths import (  # noqa: F401 - part of this module's API
-    CONFIG_DIR_ENV, DATA_DIR_ENV, ORGANIZATION_DIR, PROG_ID, _normalize,
+    CONFIG_DIR_ENV, DATA_DIR_ENV, ORGANIZATION_DIR, SUITE_DIR, _normalize,
     config_dir, data_dir, default_config_dir, default_data_dir, models_dir)
 
 from .core.i18n import i18nc

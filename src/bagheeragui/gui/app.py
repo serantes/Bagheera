@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QCheckBox
 )
 
+from bagheerainfo.core.paths import config_dir
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerainfo.gui.querycompletion import HAVING
 
@@ -56,8 +57,7 @@ PROG_VERSION = "2.0.0-beta1"
 PROG_BY = "Ignacio Serantes"
 PROG_DATE = "2026-12-10"
 CONFIG_FILE = f"{PROG_ID}rc"
-CONFIG_LOCATION = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
-CONFIG_DIR = os.path.join(CONFIG_LOCATION, 'iserantes', PROG_ID)
+CONFIG_DIR = config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILE)
 
 

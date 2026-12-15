@@ -499,6 +499,8 @@ def main():
     if args.uninstall:
         uninstall()
         return
+    from bagheerainfo.core.paths import migrate_legacy_dirs
+    migrate_legacy_dirs()
     DBusGMainLoop(set_as_default=True)
     Runner(args.full_search or "dolphin").run()
 

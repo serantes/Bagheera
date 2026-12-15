@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
+from bagheerainfo.core.paths import config_dir
 from .help_texts import query_syntax_help
 from .i18n import i18nc
 
@@ -22,7 +23,7 @@ PROG_VERSION = "2.0.0-beta1"
 PROG_BY = "Ignacio Serantes"
 PROG_DATE = "2026-12-10"
 
-CONFIG_DIR = Path.home() / ".config" / PROG_ID
+CONFIG_DIR = Path(config_dir())
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 
@@ -241,6 +242,9 @@ def main() -> None:
             and not args.directory and args.year is None:
         parser.print_help()
         return
+
+    from bagheerainfo.core.paths import migrate_legacy_dirs
+    migrate_legacy_dirs()
 
     # Configuration and Sort restoring
     user_config = load_config()

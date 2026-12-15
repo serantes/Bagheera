@@ -20,6 +20,8 @@ def _parse_arguments(argv):
 
 def main():
     args = _parse_arguments(sys.argv)
+    from bagheerainfo.core.paths import migrate_legacy_dirs
+    migrate_legacy_dirs()
     app = QApplication(sys.argv)
     app.setApplicationName("Bagheera Search GUI")
     app.setDesktopFileName(PROG_ID)

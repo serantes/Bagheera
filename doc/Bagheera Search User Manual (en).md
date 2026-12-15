@@ -276,7 +276,7 @@ opens the suggestions at any time, and **Esc** closes them.
 
 The language is that of the system. The `BAGHEERA_LANG` environment variable chooses
 another one (`en`, `es` or `gl`). The fields and the histories are kept in
-`~/.config/iserantes/bagheeragui/bagheeraguirc`.
+`~/.config/iserantes/bagheera/bagheeraguirc`.
 
 ## 4. Query Syntax
 

@@ -41,11 +41,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main():
     """Parse the arguments and open the window."""
     args = build_parser().parse_args()
-    from bagheerainfo.core.paths import CONFIG_DIR_ENV, DATA_DIR_ENV
+    from bagheerainfo.core.paths import (
+        CONFIG_DIR_ENV, DATA_DIR_ENV, migrate_legacy_dirs)
     for value, variable in ((args.config_dir, CONFIG_DIR_ENV),
                             (args.data_dir, DATA_DIR_ENV)):
         if value:
             os.environ[variable] = os.path.abspath(os.path.expanduser(value))
+    migrate_legacy_dirs()
 
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication

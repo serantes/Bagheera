@@ -284,7 +284,7 @@ la palabra con la primera sugerencia. Si no hay ninguna seleccionada, **Intro** 
 
 El idioma es el del sistema. La variable de entorno `BAGHEERA_LANG` elige otro (`en`,
 `es` o `gl`). Los campos y los historiales se guardan en
-`~/.config/iserantes/bagheeragui/bagheeraguirc`.
+`~/.config/iserantes/bagheera/bagheeraguirc`.
 
 ## 4. Sintaxis de las consultas
 

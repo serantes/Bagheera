@@ -355,7 +355,7 @@ Bagheera Manager has no settings of its own:
   The `BAGHEERA_LANG` environment variable chooses another one (`en`, `es` or
   `gl`).
 * **Window**: its size and columns are kept in
-  `~/.config/iserantes/bagheeramanager/bagheeramanagerrc`, or in
+  `~/.config/iserantes/bagheera/bagheeramanagerrc`, or in
   `bagheeramanagerrc` in the folder of `--config-dir` when it is given.
 
 ---
