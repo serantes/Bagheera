@@ -22,7 +22,7 @@ detection, and a feature-rich image viewer.
   methods.
 * **Similar Images**: Find the images that look most like a given image, or like
   a cropped part of it.
-* **Image Comparison**: Show two or four images at once in the viewer, with
+* **Image Comparison**: Show two, three or four images at once in the viewer, with
   linked zoom and scroll.
 * **Maps**: See where your photos were taken and assign them a location.
 * **Customizable Layouts**: Save and restore your window and viewer
@@ -731,15 +731,20 @@ changes.
 
 ### 4.10. Comparing Images
 
-The viewer can show two or four images at once: the current one and the next
-ones in the list. To change the one in a pane, click on it and go to the next or
+The viewer can show two, three or four images at once: the current one and the
+next ones in the list. When there are not enough next images, the previous ones
+fill the other panes, and if there are no more images, the current one is
+repeated. The images are fitted to their panes. To change the one in a pane, click on it and go to the next or
 the previous image.
 
 ![Bagheera Image Viewer - Comparison of four images](BagheeraView%20-%20compare%20(en).png)
 
-* **Single View** (`Alt+1`), **Compare 2 Images** (`Alt+2`) and **Compare 4
-  Images** (`Alt+4`): Change the number of panes. The shortcuts and the menu act
-  on the active pane, the last one you clicked.
+* **Single View** (`Alt+F1`), **Compare 2 Images** (`Alt+F2`), **Compare 3
+  Images** (`Alt+F3`) and **Compare 4 Images** (`Alt+F4`): Change the number of
+  panes, starting with the image of the active pane, the last one you clicked.
+  The shortcuts and the menu act on that pane. If the desktop uses these keys
+  (in KDE Plasma, `Alt+F4` closes the window and `Alt+F3` opens its menu),
+  `Alt+1` to `Alt+4` do the same.
 * **Link Panes** (`Alt+L`): Zoom and scroll apply to all the panes at once. The
   status bar shows **[Linked]** or **[Unlinked]**.
 
@@ -1252,7 +1257,7 @@ whether to replace it.
 | Zoom to highlighted region | `Shift+Z` |
 | Pause/resume animation | `Shift+P` |
 | Crop mode / save crop | `C`, `Ctrl+S` |
-| Single view / compare 2 / compare 4 | `Alt+1`, `Alt+2`, `Alt+4` |
+| Single view / compare 2 / compare 3 / compare 4 | `Alt+F1`, `Alt+F2`, `Alt+F3`, `Alt+F4` (or `Alt+1` to `Alt+4`) |
 | Link panes | `Alt+L` |
 | Rename | `F2` |
 | Properties | `Alt+Enter` |

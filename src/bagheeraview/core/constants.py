@@ -835,6 +835,7 @@ VIEWER_ACTIONS = {
     "copy_path": (kli18nc("@action shortcut description", "Copy File Path"), "Edit"),
     "compare_1": (kli18nc("@action shortcut description", "Single View"), "View"),
     "compare_2": (kli18nc("@action shortcut description", "Compare 2 Images"), "View"),
+    "compare_3": (kli18nc("@action shortcut description", "Compare 3 Images"), "View"),
     "compare_4": (kli18nc("@action shortcut description", "Compare 4 Images"), "View"),
     "link_panes": (kli18nc("@action shortcut description", "Link Panes"), "View"),
 }
@@ -871,9 +872,10 @@ DEFAULT_VIEWER_SHORTCUTS = {
     "toggle_visibility": (Qt.Key_H, Qt.ControlModifier),
     "toggle_crop": (Qt.Key_C, Qt.NoModifier),
     "save_crop": (Qt.Key_S, Qt.ControlModifier),
-    "compare_1": (Qt.Key_1, Qt.AltModifier),
-    "compare_2": (Qt.Key_2, Qt.AltModifier),
-    "compare_4": (Qt.Key_4, Qt.AltModifier),
+    "compare_1": (Qt.Key_F1, Qt.AltModifier),
+    "compare_2": (Qt.Key_F2, Qt.AltModifier),
+    "compare_3": (Qt.Key_F3, Qt.AltModifier),
+    "compare_4": (Qt.Key_F4, Qt.AltModifier),
     "link_panes": (Qt.Key_L, Qt.AltModifier),
 }
 

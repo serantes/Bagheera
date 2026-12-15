@@ -12,7 +12,7 @@ Benvido a Bagheera Image Viewer! Esta aplicación está deseñada para axudarche
 * **Integración con Baloo**: Aproveita a indexación de Baloo para xestionar etiquetas e metadatos ao momento.
 * **Detección de duplicados**: Localiza e xestiona imaxes repetidas con distintos algoritmos de comparación.
 * **Imaxes similares**: Atopa, a partir dunha imaxe ou dun recorte, as que máis se lle parecen.
-* **Comparación de imaxes**: Amosa dúas ou catro imaxes á vez no visor, co zoom e o desprazamento vencellados.
+* **Comparación de imaxes**: Amosa dúas, tres ou catro imaxes á vez no visor, co zoom e o desprazamento vencellados.
 * **Mapas**: Amosa onde se tomaron as fotos e permite asignarlles unha localización.
 * **Deseños de interface personalizados**: Garda e recupera a disposición das túas xanelas e paneis.
 * **Visor de imaxes avanzado**: Contorno dedicado con ferramentas de navegación, zoom, presentación de diapositivas, recorte e valoración.
@@ -442,11 +442,11 @@ En **Metadatos** e **EXIF**, un dobre clic edita un valor, e os botóns engaden 
 
 ### 4.10. Comparar imaxes
 
-O visor pode amosar dúas ou catro imaxes á vez: a actual e as seguintes da lista. Para cambiar a dun panel, fai clic nel e pasa á seguinte ou á anterior.
+O visor pode amosar dúas, tres ou catro imaxes á vez: a actual e as seguintes da lista. Se non hai seguintes dabondo, os demais paneis amosan as anteriores e, se non hai máis imaxes, repítese a actual. As imaxes axústanse aos seus paneis. Para cambiar a dun panel, fai clic nel e pasa á seguinte ou á anterior.
 
 ![Bagheera Image Viewer - Comparación de catro imaxes](BagheeraView%20-%20compare%20(gl).png)
 
-* **Vista única** (`Alt+1`), **Comparar 2 imaxes** (`Alt+2`) e **Comparar 4 imaxes** (`Alt+4`): Cambian o número de paneis. Os atallos e o menú actúan sobre o panel activo, o último no que fixeses clic.
+* **Vista única** (`Alt+F1`), **Comparar 2 imaxes** (`Alt+F2`), **Comparar 3 imaxes** (`Alt+F3`) e **Comparar 4 imaxes** (`Alt+F4`): Cambian o número de paneis, comezando pola imaxe do panel activo, o último no que fixeses clic. Os atallos e o menú actúan sobre ese panel. Se o escritorio usa esas teclas (en KDE Plasma, `Alt+F4` pecha a xanela e `Alt+F3` abre o seu menú), `Alt+1` a `Alt+4` fan o mesmo.
 * **Vincular Paneis** (`Alt+L`): O zoom e o desprazamento aplícanse a todos os paneis á vez. A barra de estado amosa **[Vencellado]** ou **[Desvencellado]**.
 
 ### 4.11. Etiquetas rápidas e valoración
@@ -757,7 +757,7 @@ Os atallos do xestor de duplicados e das imaxes similares só entran en conflito
 | Ampliar a rexión resaltada | `Maiús+Z` |
 | Pausar/continuar animación | `Maiús+P` |
 | Modo recorte / gardar recorte | `C`, `Ctrl+S` |
-| Vista única / comparar 2 / comparar 4 | `Alt+1`, `Alt+2`, `Alt+4` |
+| Vista única / comparar 2 / comparar 3 / comparar 4 | `Alt+F1`, `Alt+F2`, `Alt+F3`, `Alt+F4` (ou `Alt+1` a `Alt+4`) |
 | Vincular paneis | `Alt+L` |
 | Renomear | `F2` |
 | Propiedades | `Alt+Intro` |
