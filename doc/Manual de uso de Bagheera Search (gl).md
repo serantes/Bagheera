@@ -279,7 +279,7 @@ palabra coa primeira suxestión. Se non hai ningunha seleccionada, **Intro** bus
 
 O idioma é o do sistema. A variable de contorna `BAGHEERA_LANG` escolle outro (`en`, `es`
 ou `gl`). Os campos e os historiais gárdanse en
-`~/.config/iserantes/bagheeragui/bagheeraguirc`.
+`~/.config/iserantes/bagheera/bagheeraguirc`.
 
 ## 4. Sintaxe das consultas
 

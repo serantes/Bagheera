@@ -34,19 +34,19 @@ def test_config_dir_defaults_to_dot_config_without_xdg_config_home(tmp_path):
     # Many sessions do not export XDG_CONFIG_HOME; the import used to fail
     # with "TypeError: expected str, bytes or os.PathLike object".
     assert _config_dir(_base_env(tmp_path)) == os.path.join(
-        str(tmp_path), ".config", "iserantes", "bagheeraview")
+        str(tmp_path), ".config", "iserantes", "bagheera")
 
 
 def test_config_dir_follows_xdg_config_home(tmp_path):
     env = _base_env(tmp_path)
     env["XDG_CONFIG_HOME"] = str(tmp_path / "cfg")
     assert _config_dir(env) == os.path.join(
-        str(tmp_path / "cfg"), "iserantes", "bagheeraview")
+        str(tmp_path / "cfg"), "iserantes", "bagheera")
 
 
 def test_data_dir_defaults_to_dot_local_share(tmp_path):
     assert _constant(_base_env(tmp_path), "APP_DATA_DIR") == os.path.join(
-        str(tmp_path), ".local", "share", "iserantes", "bagheeraview")
+        str(tmp_path), ".local", "share", "iserantes", "bagheera")
 
 
 def test_dir_variables_move_config_and_data_but_not_models(tmp_path):
@@ -59,5 +59,5 @@ def test_dir_variables_move_config_and_data_but_not_models(tmp_path):
         tmp_path / "profile" / "data" / "thumbnails")
     # The downloaded models are shared with the default data folder.
     assert _constant(env, "MEDIAPIPE_FACE_MODEL_PATH") == os.path.join(
-        str(tmp_path), ".local", "share", "iserantes", "bagheeraview",
+        str(tmp_path), ".local", "share", "iserantes", "bagheera",
         "blaze_face_short_range.tflite")

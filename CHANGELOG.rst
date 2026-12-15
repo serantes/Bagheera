@@ -5,6 +5,13 @@ Changelog
 Version 2.0.0
 =============
 
+- All the applications share the same folders, ~/.config/iserantes/bagheera
+  and ~/.local/share/iserantes/bagheera, instead of one folder for each
+  application. The names of the files do not change. The first application
+  started moves there the contents of the old folders; what already exists in
+  the new ones is not replaced. Version 1.5 does not find them there: to go
+  back to it, move the files to the old folders.
+- Bagheera GUI and Bagheera Search also follow BAGHEERA_CONFIG_DIR.
 - The option -n/--subquery-indent of Bagheera Search, which did nothing, has
   been removed: a script that uses it now stops with an error.
 - Programs that use the search library have to pass "subqueries" in the

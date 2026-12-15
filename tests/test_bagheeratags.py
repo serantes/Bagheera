@@ -113,7 +113,7 @@ def test_window_settings_without_config_dir(tmp_path, monkeypatch):
     monkeypatch.delenv(CONFIG_DIR_ENV, raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert tags_app.settings_path() == str(
-        tmp_path / "iserantes" / "bagheeratags" / "bagheeratagsrc")
+        tmp_path / "iserantes" / "bagheera" / "bagheeratagsrc")
 
 
 # --- File list ---

@@ -1310,13 +1310,18 @@ Paths can also be written with the `file:/` prefix.
   by all the setups.
 
 By default the configuration is kept in
-`$XDG_CONFIG_HOME/iserantes/bagheeraview`
-(`~/.config/iserantes/bagheeraview`) and the data in
-`$XDG_DATA_HOME/iserantes/bagheeraview`
-(`~/.local/share/iserantes/bagheeraview`).
+`$XDG_CONFIG_HOME/iserantes/bagheera`
+(`~/.config/iserantes/bagheera`) and the data in
+`$XDG_DATA_HOME/iserantes/bagheera`
+(`~/.local/share/iserantes/bagheera`).
 When `XDG_DATA_HOME` points elsewhere, an existing
-`~/.local/share/iserantes/bagheeraview` folder keeps being used until the
+`~/.local/share/iserantes/bagheera` folder keeps being used until the
 `XDG_DATA_HOME` one exists.
+
+All the Bagheera applications share these folders, each one with its own
+configuration file. Up to version 1.5 each application had its own folder
+(`bagheeraview`, `bagheeragui`...): the first application started moves their
+contents to the shared ones. What already exists there is not replaced.
 
 The command line messages are shown in the application language; those of
 `--config-dir` and `--data-dir` follow `BAGHEERA_LANG` or the system language,

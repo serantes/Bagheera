@@ -19,5 +19,7 @@ def main():
         # message follows BAGHEERA_LANG or the system language.
         print(i18nc("@info:shell", "Error: %1", error), file=sys.stderr)
         sys.exit(2)
+    from bagheerainfo.core.paths import migrate_legacy_dirs
+    migrate_legacy_dirs()
     from .core.app import main as app_main
     app_main()

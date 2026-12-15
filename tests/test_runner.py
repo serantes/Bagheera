@@ -11,6 +11,12 @@ import pytest
 from bagheerarunner import runner
 
 
+def _isolated_env(tmp_path):
+    """Keep the service away from the user's registration and folders."""
+    return dict(os.environ, XDG_DATA_HOME=str(tmp_path), HOME=str(tmp_path),
+                XDG_CONFIG_HOME=str(tmp_path / "config"))
+
+
 @pytest.fixture
 def service(monkeypatch):
     searcher = Mock()
@@ -316,7 +322,7 @@ assert dbus.Interface(obj, 'org.kde.krunner1').Match('search help full')[0][0] =
 app = bus.get_object(SERVICE, '/App')
 app.Quit(dbus_interface=SERVICE)
 """
-    env = os.environ.copy()
+    env = _isolated_env(tmp_path)
     subprocess.run(["dbus-run-session", "--", sys.executable, "-c", script],
                    env=env, check=True, timeout=30, capture_output=True, text=True)
 
@@ -342,7 +348,7 @@ runner.install()
 assert busy.wait(5) == -15
 assert not bus.name_has_owner(runner.SERVICE)
 """
-    env = dict(os.environ, XDG_DATA_HOME=str(tmp_path))
+    env = _isolated_env(tmp_path)
     subprocess.run(["dbus-run-session", "--", sys.executable, "-c", script],
                    env=env, check=True, timeout=40, capture_output=True, text=True)
 
@@ -375,6 +381,6 @@ for _ in range(2):
     assert process.wait(10) == 0
     assert not bus.name_has_owner(SERVICE)
 """
-    env = dict(os.environ, XDG_DATA_HOME=str(tmp_path))
+    env = _isolated_env(tmp_path)
     subprocess.run(["dbus-run-session", "--", sys.executable, "-c", script],
                    env=env, check=True, timeout=60, capture_output=True, text=True)

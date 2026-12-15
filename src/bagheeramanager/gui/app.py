@@ -60,12 +60,8 @@ EXPORT_VERSION = 1
 
 def settings_path():
     """Return the file where the window keeps its size and columns."""
-    from bagheeraview.paths import CONFIG_DIR_ENV, config_dir
-    if os.environ.get(CONFIG_DIR_ENV, "").strip():
-        return os.path.join(config_dir(), f"{PROG_ID}rc")
-    config_home = (os.environ.get("XDG_CONFIG_HOME")
-                   or os.path.expanduser("~/.config"))
-    return os.path.join(config_home, "iserantes", PROG_ID, f"{PROG_ID}rc")
+    from bagheerainfo.core.paths import config_dir
+    return os.path.join(config_dir(), f"{PROG_ID}rc")
 
 
 def grouped(term):

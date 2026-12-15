@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget)
 
 from bagheeraview.core.widgets import TagEditWidget
-from bagheeraview.paths import CONFIG_DIR_ENV, config_dir
+from bagheeraview.paths import config_dir
 
 from .. import __version__
 from .filelist import (
@@ -35,15 +35,11 @@ REFRESH_DELAY_MS = 150
 def settings_path() -> str:
     """Return the file where the window keeps its size and last folder.
 
-    With ``--config-dir`` (or ``BAGHEERA_CONFIG_DIR``) it is in that folder,
-    so each Bagheera configuration keeps its own; otherwise in the folder
-    of Bagheera Tags.
+    It is in the configuration folder of the suite, or in that of
+    ``--config-dir`` (or ``BAGHEERA_CONFIG_DIR``), so each Bagheera
+    configuration keeps its own.
     """
-    if os.environ.get(CONFIG_DIR_ENV, "").strip():
-        return os.path.join(config_dir(), f"{PROG_ID}rc")
-    config_home = (os.environ.get("XDG_CONFIG_HOME")
-                   or os.path.expanduser("~/.config"))
-    return os.path.join(config_home, "iserantes", PROG_ID, f"{PROG_ID}rc")
+    return os.path.join(config_dir(), f"{PROG_ID}rc")
 
 
 def _icon_button(icon_name: str, tooltip: str) -> QPushButton:
