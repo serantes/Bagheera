@@ -11,6 +11,7 @@ Classes:
 Functions:
     person_tag_roots: The roots of the tags of people.
     choose_entity: Choose an entity of the catalog.
+    choose_ignored_value: Choose a value that credits nobody.
     choose_tag: Choose a tag.
     ask_card_choice: Which card to keep when two are joined.
 """
@@ -168,6 +169,40 @@ def choose_entity(parent, catalog, title, exclude=(), initial_filter=""):
     dialog = FilteredListDialog(title, i18nc("@label", "Name:"), items, parent)
     if initial_filter:
         dialog.set_filter(initial_filter)
+    if dialog.exec() != QDialog.Accepted:
+        return None
+    return dialog.value()
+
+
+def choose_ignored_value(parent, catalog):
+    """Choose a value that credits nobody.
+
+    They are those ignored by the user, with or without files, and the ones
+    ignored automatically ("Various artists").
+
+    Args:
+        parent (QWidget): The parent widget.
+        catalog (Catalog): The entities.
+
+    Returns:
+        tuple[str, str] | None: The value and one of its properties (empty
+        for a value without files).
+    """
+    found = {}
+    for value, counts in catalog.ignored.items():
+        role = max(counts, key=counts.get)
+        found[value] = (role, sum(counts.values()))
+    known = {name_key(value) for value in found}
+    for key, (value, names) in catalog.index.credits().items():
+        if not names and key not in known:
+            found[value] = ("", 0)
+    items = [(f"{value} ({count})" if count else value, (value, role),
+              name_key(value))
+             for value, (role, count) in sorted(
+                 found.items(), key=lambda item: item[0].casefold())]
+    dialog = FilteredListDialog(
+        i18nc("@title:window", "Ignored Values"),
+        i18nc("@label", "Values that credit nobody:"), items, parent)
     if dialog.exec() != QDialog.Accepted:
         return None
     return dialog.value()

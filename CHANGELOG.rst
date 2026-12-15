@@ -45,6 +45,9 @@ Version 2.0.0
   tag or from all the subtags of a tag, and a filter shows the person tags
   linked to nobody. These changes can be undone, and the names can be
   exported to a JSON file and imported from it.
+- In Bagheera Manager, the original name of a split value is removed when no
+  file uses it and it only had a kind, and Edit > Ignored Values shows the
+  values that credit nobody, to change how they are split.
 - Bagheera Search, its GUI and Bagheera View find people, groups and albums
   by any of the names they have in Bagheera Manager: author:, artist:,
   composer: and the other properties of people, and album:. HAVING also

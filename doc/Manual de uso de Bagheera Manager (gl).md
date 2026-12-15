@@ -216,6 +216,18 @@ os nomes separados por punto e coma e acepta. **Ignorar** fai que o valor non
 acredite a ninguén, como xa pasa con *Varios artistas*, e **Predeterminado** volve á
 partición automática. O valor non cambia nos ficheiros.
 
+Os ficheiros do valor súmanse aos nomes en que se parte; os que non existían
+aparecen nas listas. O nome orixinal, cando xa non o usa ningún ficheiro,
+desaparece, aínda que lle puxeses un tipo. Se ten alias, etiquetas, ficha ou
+datos de Wikidata consérvase, sen ficheiros, e a barra de estado indícao.
+
+Esquecer un deses nomes non desfai a partición. Para desfacela máis tarde, abre
+**Partir créditos…** desde calquera deles, escolle o valor e preme
+**Predeterminado**.
+
+Os valores ignorados non están en ningunha lista: **Editar > Valores ignorados…**
+amósaos, tamén os que se ignoran automaticamente, para cambiar como se parten.
+
 ### 6.2. Identificar un nome en Wikidata
 
 ![Bagheera Manager - Identificar en Wikidata](BagheeraManager%20-%20wikidata%20(gl).png)

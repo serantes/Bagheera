@@ -215,6 +215,17 @@ names separated by semicolons and accept. **Ignore** makes the value credit
 nobody, as *Various artists* already does, and **Default** goes back to the
 automatic split. The files keep the value as it is.
 
+The files of the value are added to the names it is split into; those that did
+not exist appear in the lists. The original name, when no file uses it any more,
+disappears, even if you had given it a kind. If it has aliases, tags, a card or
+Wikidata data it is kept, without files, and the status bar says so.
+
+Forgetting one of those names does not undo the split. To undo it later, open
+**Split Credits…** from any of them, choose the value and press **Default**.
+
+The ignored values are in no list: **Edit > Ignored Values…** shows them, also
+the ones ignored automatically, to change how they are split.
+
 ### 6.2. Identifying a Name in Wikidata
 
 ![Bagheera Manager - Identify in Wikidata](BagheeraManager%20-%20wikidata%20(en).png)
