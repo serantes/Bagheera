@@ -48,6 +48,15 @@ Version 2.0.0
 - In Bagheera Manager, the original name of a split value is removed when no
   file uses it and it only had a kind, and Edit > Ignored Values shows the
   values that credit nobody, to change how they are split.
+- Bagheera Manager checks the names after every change: a name that several
+  people have, the same Wikidata item twice, aliases of values that are split,
+  splits that contradict each other or may be misspelled, links to missing
+  tags, lost cards and damaged records. The status bar tells how many problems
+  there are, and Edit > Check Names lists them with their possible fixes, which
+  can be undone, or dismisses them.
+- Identifying a person in Wikidata no longer turns them into an album when an
+  album is chosen, and choosing another item removes the links and the
+  description of the previous one.
 - Bagheera Search, its GUI and Bagheera View find people, groups and albums
   by any of the names they have in Bagheera Manager: author:, artist:,
   composer: and the other properties of people, and album:. HAVING also

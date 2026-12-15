@@ -30,6 +30,7 @@ from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
     PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
+from bagheerainfo.core.integrity import NOTE, find_problems
 from bagheerainfo.core.names import PERSON_ROLES, name_key, split_credits
 from bagheerainfo.core.store import TagInformationConflict, get_store
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
@@ -41,6 +42,7 @@ from .. import __version__
 from .commands import SnapshotCommand
 from .files import FilesPanel
 from .i18n import current_language, i18nc, i18ncp
+from .integrity_dialog import IntegrityDialog
 from .model import (
     kind_title, leaf_tags, role_title, sections, tag_person_name,
     unlinked_person_tags)
@@ -156,6 +158,14 @@ class ManagerWindow(QMainWindow):
         self._card_key = None
         self._selection_state = None
         self._restoring = False
+        self.problems = []
+        self._dismissed = self._load_dismissed()
+        self._integrity_dialog = None
+        # The check runs once after several changes, not inside them.
+        self._integrity_timer = QTimer(self)
+        self._integrity_timer.setSingleShot(True)
+        self._integrity_timer.setInterval(300)
+        self._integrity_timer.timeout.connect(self.check_names)
         self.undo_stack = QUndoStack(self)
         self.setWindowTitle(f"{PROG_NAME} v{__version__}")
 
@@ -210,6 +220,13 @@ class ManagerWindow(QMainWindow):
         self.harvest_progress.hide()
         self.statusBar().addWidget(self.status_label, 1)
         self.statusBar().addPermanentWidget(self.harvest_progress)
+        self.problems_button = QPushButton(QIcon.fromTheme("dialog-warning"), "")
+        self.problems_button.setFlat(True)
+        self.problems_button.setToolTip(i18nc(
+            "@info:tooltip", "Names that contradict each other or may be wrong"))
+        self.problems_button.clicked.connect(self.show_problems)
+        self.problems_button.hide()
+        self.statusBar().addPermanentWidget(self.problems_button)
         self._create_menus()
 
         self.resize(1200, 760)
@@ -269,6 +286,9 @@ class ManagerWindow(QMainWindow):
         ignored_action = edit_menu.addAction(i18nc(
             "@action:inmenu", "Ignored Values…"))
         ignored_action.triggered.connect(self.edit_ignored_value)
+        check_action = edit_menu.addAction(QIcon.fromTheme("tools-check-spelling"), i18nc(
+            "@action:inmenu", "Check Names…"))
+        check_action.triggered.connect(self.show_problems)
 
     # --- Data ---
 
@@ -291,6 +311,7 @@ class ManagerWindow(QMainWindow):
         for section in self.sections:
             section.set_catalog(self.catalog, self.person_tags)
         self.tag_section.refresh_aliases()
+        self._integrity_timer.start()
         if show:
             self._show_selection(rebuild_card=False)
 
@@ -827,15 +848,25 @@ class ManagerWindow(QMainWindow):
         rows = [self.catalog.album(item.entity_id) if section.section.is_albums
                 else self.catalog.person(item.entity_id)
                 for item in section.selected()]
-        rows = [row for row in rows if row is not None]
+        self._join_rows([row for row in rows if row is not None],
+                        section.section.roles)
+
+    def _join_rows(self, rows, roles=None):
+        """Join the entities of some rows into one, with the name chosen.
+
+        Args:
+            rows (list[PersonRow] | list[AlbumRow]): The rows.
+            roles (Sequence[str] | None): The properties whose files are
+                counted; all of them when None.
+        """
         if len(rows) < 2:
             return
         counts = {}
         for row in rows:
-            if section.section.is_albums:
+            if row.entity.is_album:
                 counts.setdefault(row.entity.name, len(row.files))
                 continue
-            counts.setdefault(row.entity.name, row.count(section.section.roles))
+            counts.setdefault(row.entity.name, row.count(roles))
             for name, count in row.spelling_counts():
                 counts[name] = max(counts.get(name, 0), count)
         names = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
@@ -1261,6 +1292,135 @@ class ManagerWindow(QMainWindow):
                 persons.kind_combo.findData("all"))
         persons.select_entities([entity_id])
 
+    # --- Integrity ---
+
+    def _load_dismissed(self):
+        """Return the keys of the problems dismissed by the user."""
+        try:
+            keys = json.loads(self.settings.value("dismissed_problems") or "[]")
+        except (TypeError, ValueError):
+            logger.warning("Ignoring the unreadable list of dismissed problems")
+            return set()
+        return {str(key) for key in keys} if isinstance(keys, list) else set()
+
+    @Slot()
+    def check_names(self):
+        """Look for problems in the names and tell how many there are."""
+        self._integrity_timer.stop()
+        self.problems = find_problems(
+            self.catalog, self.alias_index, self.store.check_records(),
+            self._known_tags() if self.harvest is not None else None)
+        self._show_problem_count()
+
+    def _show_problem_count(self):
+        count = sum(problem.severity != NOTE and problem.key not in self._dismissed
+                    for problem in self.problems)
+        self.problems_button.setText(i18ncp(
+            "@action:button", "%1 problem", "%1 problems", count))
+        self.problems_button.setVisible(bool(count))
+        if self._integrity_dialog is not None:
+            self._integrity_dialog.set_problems(
+                self.problems, self._dismissed, self._entity_name)
+
+    def _entity_name(self, entity_id):
+        row = self.catalog.person(entity_id) or self.catalog.album(entity_id)
+        return row.entity.name if row is not None else entity_id
+
+    @Slot()
+    def show_problems(self):
+        """Check the names now and show the problems found."""
+        if self._integrity_dialog is None:
+            dialog = IntegrityDialog(self)
+            dialog.show_requested.connect(self._show_problem_entity)
+            dialog.fixes_requested.connect(self.apply_fixes)
+            dialog.dismiss_requested.connect(self.dismiss_problems)
+            self._integrity_dialog = dialog
+        self.check_names()
+        self._integrity_dialog.show()
+        self._integrity_dialog.raise_()
+        self._integrity_dialog.activateWindow()
+
+    @Slot(str)
+    def _show_problem_entity(self, entity_id):
+        if self.catalog.person(entity_id) is not None:
+            self.show_entity(entity_id)
+        elif self.catalog.album(entity_id) is not None:
+            albums = next(widget for widget in self.sections
+                          if widget.section.is_albums)
+            self.left_tabs.setCurrentWidget(albums)
+            albums.refresh()
+            albums.select_entities([entity_id])
+
+    @Slot(object, bool)
+    def dismiss_problems(self, problems, dismissed):
+        """Stop telling some problems, or tell them again.
+
+        Args:
+            problems (list[Problem]): The problems.
+            dismissed (bool): Dismiss them.
+        """
+        keys = {problem.key for problem in problems}
+        self._dismissed = (self._dismissed | keys if dismissed
+                           else self._dismissed - keys)
+        self.settings.setValue("dismissed_problems",
+                               json.dumps(sorted(self._dismissed)))
+        self._show_problem_count()
+
+    @Slot(object)
+    def apply_fixes(self, chosen):
+        """Do the fixes chosen for some problems.
+
+        Args:
+            chosen (list[tuple[Problem, Fix]]): Each problem with its fix.
+                Those that ask something come alone.
+        """
+        if self._card is not None and self._card.has_unsaved_changes():
+            if not self._card.maybe_save():
+                return
+            # The fix starts from what has just been saved.
+            self.reload(show=False)
+        problem, fix = chosen[0]
+        if fix.action == "join":
+            self._join_rows([row for row in map(self.catalog.person, problem.entity_ids)
+                             if row is not None])
+        elif fix.action == "share_card":
+            entity = self._entity(fix.entity_id)
+            if entity is not None:
+                self.link_tag(entity, fix.text)
+        else:
+            fixes = [fix for _problem, fix in chosen]
+            self.run_action(i18nc("@action", "Fix names"),
+                            lambda: self._write_fixes(fixes))
+        self.check_names()
+
+    def _write_fixes(self, fixes):
+        """Write the fixes that ask nothing."""
+        for fix in fixes:
+            if fix.action == "set_credit":
+                self.store.set_credit(fix.text, list(fix.names))
+            elif fix.action == "delete_credit":
+                self.store.set_credit(fix.text, None)
+            elif fix.action == "move_credit":
+                key, *names = fix.names
+                self.store.move_credit(key, fix.text, names)
+            elif fix.action == "delete_entity":
+                self.store.delete_entity(fix.entity_id)
+            else:
+                # Read again: an entity may have several fixes.
+                entity = self.store.get_entity(fix.entity_id)
+                if entity is None:
+                    continue
+                if fix.action == "remove_name":
+                    entity.remove_name(fix.text)
+                elif fix.action == "unlink_tag":
+                    entity.tags = [tag for tag in entity.tags if tag != fix.text]
+                elif fix.action == "forget_card":
+                    entity.info = None
+                elif fix.action == "clear_kind":
+                    entity.kind = ""
+                self.store.save_entity(entity)
+        return True
+
     # --- Export and import ---
 
     def export_entities(self):
@@ -1334,6 +1494,9 @@ class ManagerWindow(QMainWindow):
             return
         if self._harvest_worker is not None:
             self._harvest_worker.stop()
+        self._integrity_timer.stop()
+        if self._integrity_dialog is not None:
+            self._integrity_dialog.close()
         self.files_panel.stop()
         wait_for_workers()
         for section in self.sections:

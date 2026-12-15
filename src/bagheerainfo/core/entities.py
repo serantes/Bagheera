@@ -145,6 +145,15 @@ class Entity:
             names += self.imported_names()
         return clean_names(names)
 
+    def remove_name(self, name):
+        """Take a name from the aliases and from the imported names."""
+        key = name_key(name)
+        self.aliases = [alias for alias in self.aliases
+                        if name_key(alias) != key]
+        self.imported = {source: [other for other in names
+                                  if name_key(other) != key]
+                         for source, names in self.imported.items()}
+
     def matches_role(self, role):
         """Return whether the entity can be credited in a property."""
         return role is None or not self.roles or role in self.roles
@@ -402,6 +411,16 @@ class EntityIndex:
     def linked_tags(self):
         """Return every linked tag with its entities' identifiers."""
         return {tag: set(ids) for tag, ids in self._by_tag.items()}
+
+    def shared_names(self):
+        """Return the names of several entities: name_key to identifiers."""
+        return {key: set(ids) for key, ids in self._by_name.items()
+                if len(ids) > 1}
+
+    def shared_albums(self):
+        """Return the keys of several albums: album_key to identifiers."""
+        return {key: set(ids) for key, ids in self._albums.items()
+                if len(ids) > 1}
 
     def resolve_album(self, title, artist=None, folder=None):
         """Return the stored album with a title and owner, or its implicit one."""

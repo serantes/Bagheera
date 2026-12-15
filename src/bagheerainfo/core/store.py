@@ -612,6 +612,45 @@ class TagInformationStore:
         self._entities_cache = (generation, entities, credits)
         return entities, credits
 
+    def check_records(self):
+        """Return the state of the records, to look for damaged ones.
+
+        The unreadable records are ignored everywhere else, and a document
+        that no tag nor entity refers to is not shown anywhere.
+
+        Returns:
+            dict: ``"unreadable"``, the database and key of each unreadable
+            record; ``"cards"``, the first line of each document by its key;
+            and ``"tag_cards"``, the document of each tag.
+        """
+        entities, credits = self.entity_records()
+        readable = {entity.id for entity in entities}
+        unreadable = []
+        with self.env.begin() as txn:
+            for name, db, known in (
+                    ("entities", self.entities_db, readable),
+                    ("credits", self.credits_db, credits)):
+                for key in txn.cursor(db).iternext(values=False):
+                    text = bytes(key).decode("utf-8", "replace")
+                    if text not in known:
+                        unreadable.append((name, text))
+            for key, value in txn.cursor(self.aliases_db):
+                # A record is only stored with aliases or a real name.
+                if decode_aliases(value) == ([], None):
+                    unreadable.append(
+                        ("aliases", bytes(key).decode("utf-8", "replace")))
+            cards = {}
+            for key, value in txn.cursor(self.information_db):
+                text = bytes(value).decode("utf-8", "replace").strip()
+                cards[bytes(key).decode("utf-8", "replace")] = \
+                    text.partition("\n")[0].strip("# ")
+            tag_cards = {
+                bytes(key).decode("utf-8", "replace"):
+                    bytes(value).decode("utf-8", "replace")
+                for key, value in txn.cursor(self.tags_db)}
+        return {"unreadable": unreadable, "cards": cards,
+                "tag_cards": tag_cards}
+
     def get_entity(self, entity_id):
         """Return a stored entity, or None."""
         with self.env.begin(db=self.entities_db) as txn:
@@ -742,6 +781,20 @@ class TagInformationStore:
             part for part in (text, extra) if part)
         txn.put(info_key, self._encode(joined), db=self.information_db)
         self._drop_orphan_information_locked(txn, extra_key)
+
+    def move_credit(self, key, value, names):
+        """Store a credit record under the key of its value.
+
+        Args:
+            key (str): The wrong key it is stored under.
+            value (str): The value, as found in the files.
+            names (list[str]): The names it credits.
+        """
+        with self._write(db=self.credits_db) as txn:
+            txn.delete(self._encode(key))
+            txn.put(self._encode(name_key(value)),
+                    encode_credit(clean_name(value), clean_names(names)),
+                    overwrite=False)
 
     def set_credit(self, value, names):
         """Replace how a value is split into names, or restore the default.
