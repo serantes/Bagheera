@@ -821,3 +821,100 @@ def test_baloo_information_of_a_file(manager, monkeypatch):
     monkeypatch.setattr(manager_files, "BalooInfoDialog", None)
     with pytest.raises(StopIteration):
         panel._on_context_menu(position)
+
+
+def _dialog_texts(dialog):
+    tree = dialog.tree
+    return {tree.topLevelItem(row).text(0): [
+        tree.topLevelItem(row).child(child).text(0)
+        for child in range(tree.topLevelItem(row).childCount())]
+        for row in range(tree.topLevelItemCount())}
+
+
+def _select_problems(dialog, code):
+    dialog.tree.clearSelection()
+    for row in range(dialog.tree.topLevelItemCount()):
+        group = dialog.tree.topLevelItem(row)
+        for child in range(group.childCount()):
+            item = group.child(child)
+            item.setSelected(item.data(0, Qt.UserRole).code == code)
+
+
+def test_problems_are_told_fixed_and_undone(manager):
+    manager.check_names()
+    assert manager.problems == [] and not manager.problems_button.isVisible()
+    store = manager.store
+    for value in ("Lee y Mora", "Ruiz y Sanz"):
+        store.set_credit(value, value.split(" y "))
+        entity = manager_app.implicit_person(value)
+        entity.kind = "person"
+        store.save_entity(entity)
+    manager.reload()
+    # The check comes with any change, a moment later.
+    assert manager._integrity_timer.isActive()
+    manager.check_names()
+    assert manager.problems_button.isVisible()
+    assert manager.problems_button.text() == "2 problems"  # Notes are not counted.
+
+    manager.show_problems()
+    dialog = manager._integrity_dialog
+    assert _dialog_texts(dialog)["Names that are split or ignored (2)"] == [
+        "Lee y Mora → Lee; Mora", "Ruiz y Sanz → Ruiz; Sanz"]
+    _select_problems(dialog, "split_name")
+    [action] = dialog.fix_menu.actions()
+    assert action.text() == "Fix the 2 Selected"
+    action.trigger()
+    assert store.entity_records()[0] == []
+    assert not manager.problems_button.isVisible()
+    assert list(_dialog_texts(dialog)) == ["Splits of missing values (2)"]
+    manager.undo_stack.undo()
+    manager.check_names()
+    assert len(store.entity_records()[0]) == 2
+    assert manager.problems_button.isVisible()
+
+
+def test_dismissed_problems_are_remembered(manager):
+    store = manager.store
+    for name in ("Stephen King", "Richard Bachman"):
+        entity = manager_app.implicit_person(name)
+        entity.aliases = ["Bachman & Co"]
+        store.save_entity(entity)
+    manager.reload()
+    manager.show_problems()
+    dialog = manager._integrity_dialog
+    _select_problems(dialog, "shared_name")
+    # The ampersand of a name is not a shortcut.
+    assert any("Bachman && Co" in action.text()
+               for action in dialog.fix_menu.actions())
+    dialog.dismiss_button.click()
+    assert not manager.problems_button.isVisible()
+    assert _dialog_texts(dialog) == {}
+    assert manager._load_dismissed() == {manager.problems[0].key}
+    dialog.dismissed_check.setChecked(True)
+    _select_problems(dialog, "shared_name")
+    assert dialog.dismiss_button.text() == "Tell Again"
+    dialog.dismiss_button.click()
+    assert manager.problems_button.isVisible() and not manager._load_dismissed()
+
+
+def test_join_from_a_problem(manager, monkeypatch):
+    store = manager.store
+    for name in ("Stephen King", "Richard Bachman"):
+        entity = manager_app.implicit_person(name)
+        entity.aliases = ["Bachman"]
+        store.save_entity(entity)
+    manager.reload()
+    manager.show_problems()
+    dialog = manager._integrity_dialog
+    _select_problems(dialog, "shared_name")
+    shown = manager.problems[0].entity_ids[0]
+    dialog.show_button.click()
+    assert manager._card.subject.entity.id == shown
+    monkeypatch.setattr(manager_app.MainNameDialog, "exec",
+                        lambda self: QDialog.Accepted)
+    monkeypatch.setattr(manager_app.MainNameDialog, "name",
+                        lambda self: "Stephen King")
+    dialog.fix_menu.actions()[0].trigger()
+    [entity] = store.entity_records()[0]
+    assert entity.name == "Stephen King" and "Richard Bachman" in entity.aliases
+    assert manager.problems == []

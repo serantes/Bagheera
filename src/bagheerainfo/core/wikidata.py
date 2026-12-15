@@ -26,6 +26,7 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from .. import __version__
+from .entities import ALBUM_KIND
 from .names import clean_names
 
 logger = logging.getLogger(__name__)
@@ -253,7 +254,9 @@ def apply_item(entity, item):
 
     The names go to the imported names (the user's aliases are kept), the
     kind only when the entity has none, and the Wikipedia articles are
-    kept as ``wikipedia:<language>`` identifiers.
+    kept as ``wikipedia:<language>`` identifiers. A person never becomes an
+    album. When the entity was another item, what came from that one is
+    removed.
 
     Args:
         entity (Entity): The entity; modified.
@@ -267,12 +270,16 @@ def apply_item(entity, item):
                                               exclude=[entity.name])
     ids = {key: value for key, value in entity.ids.items()
            if not key.startswith("wikipedia:")}
+    if ids.get("wikidata") not in (None, item.id):
+        ids = {key: value for key, value in ids.items()
+               if key not in ID_PROPERTIES.values()}
+        entity.description = None
     ids.update(item.ids)
     ids["wikidata"] = item.id
     for code, title in item.sitelinks.items():
         ids[f"wikipedia:{code}"] = title
     entity.ids = ids
-    if not entity.kind and item.kind:
+    if not entity.kind and item.kind and item.kind != ALBUM_KIND:
         entity.kind = item.kind
     if item.description:
         entity.description = item.description

@@ -246,6 +246,44 @@ Os teus alias e a túa ficha non cambian.
 abre o diálogo, e despois o elemento que escollas. Non se envía nada sobre os teus
 ficheiros.
 
+### 6.3. Comprobar os nomes
+
+Os alias, as particións e os nomes de Wikidata poden contradicirse, e entón os
+ficheiros acredítanse ao nome equivocado, ou a dous. Bagheera Manager compróbaos
+despois de cada cambio. Cando atopa algo, aparece na barra de estado un botón como
+**3 problemas**, que abre a mesma lista ca **Editar > Comprobar nomes…**.
+
+Os problemas máis graves van primeiro. Algúns deles:
+
+* **O mesmo nome en varias entidades**: dúas persoas teñen o mesmo alias, ou
+  Wikidata deulle a unha un nome da outra. Os ficheiros cóntanse nas dúas.
+* **Identificados como o mesmo elemento de Wikidata**: son o mesmo, ou un está mal
+  identificado.
+* **Nomes que se parten ou se ignoran**: un alias, ou un nome antigo, igual a un
+  valor que agora acredita outros nomes. Non atopa ficheiros.
+* **Particións en nomes que tamén se parten**, e **en nomes sen relación**.
+* **Nomes cunha letra distinta**: un nome escrito nunha partición é case igual ca
+  outro. Pode ser unha errata.
+* **Nomes dubidosos de Wikidata**: ficheiros cun nome dunha soa palabra, como
+  *Asimov*, que se acreditan só porque Wikidata dá ese nome.
+* Vínculos con etiquetas que xa non existen, fichas que faltan ou que ninguén usa, e
+  rexistros danados.
+
+Selecciona un problema para ler que significa:
+
+* **Amosar** selecciona o nome na xanela.
+* **Corrixir** amosa as solucións posibles: unir os nomes, quitar un alias,
+  desvincular unha etiqueta, cambiar unha partición… Non se cambia nada ata que
+  escolles unha, e pódese desfacer coma as demais accións. Pódense corrixir á vez
+  varios problemas do mesmo tipo. Dos rexistros danados e das fichas de ninguén só
+  se avisa.
+* **Descartar** agocha un problema que está ben como está. **Amosar os descartados**
+  recupérao.
+
+Os problemas marcados como información son inofensivos e non se contan na barra de
+estado. A comprobación non envía nada a Wikidata, así que non pode saber se o
+elemento que escolliches é o correcto.
+
 ---
 
 ## 7. Persoas e etiquetas

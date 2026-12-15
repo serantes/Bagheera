@@ -245,6 +245,43 @@ Your aliases and your card are not changed.
 as soon as the dialog opens, and then the item you choose. Nothing about your
 files is sent.
 
+### 6.3. Checking the Names
+
+Aliases, splits and the names from Wikidata can contradict each other, and then
+files are credited to the wrong name, or to two. Bagheera Manager checks them
+after every change. When it finds something, a button such as **3 problems**
+appears in the status bar; it opens the same list as **Edit > Check Names…**.
+
+The most serious problems come first. Some of them:
+
+* **Same name in several entities**: two people have the same alias, or Wikidata
+  gave one of them a name of the other. The files are counted for both.
+* **Identified as the same Wikidata item**: they are the same one, or one is
+  identified wrongly.
+* **Names that are split or ignored**: an alias, or an old name, equal to a value
+  that now credits other names. It finds no files.
+* **Splits into names that are split too**, and **into unrelated names**.
+* **Names with one different letter**: a name written in a split is almost the
+  same as another one. It may be misspelled.
+* **Doubtful names from Wikidata**: files with a name of one word, such as
+  *Asimov*, are credited only because Wikidata gives that name.
+* Links to tags that no longer exist, cards that are missing or that nobody uses,
+  and damaged records.
+
+Select a problem to read what it means:
+
+* **Show** selects the name in the window.
+* **Fix** lists the possible solutions: joining the names, removing an alias,
+  unlinking a tag, changing a split… Nothing is changed until you choose one, and
+  it can be undone as the other actions. Several problems of the same kind can be
+  fixed at once. Damaged records and cards of nobody are only reported.
+* **Dismiss** hides a problem that is correct as it is. **Show the dismissed ones**
+  brings it back.
+
+The problems marked as information are harmless and are not counted in the status
+bar. The check sends nothing to Wikidata, so it cannot tell whether the item you
+chose is the right one.
+
 ---
 
 ## 7. Persons and Tags

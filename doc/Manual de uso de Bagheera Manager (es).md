@@ -258,6 +258,45 @@ Tus alias y tu ficha no cambian.
 cuanto se abre el diálogo, y después el elemento que elijas. No se envía nada
 sobre tus archivos.
 
+### 6.3. Comprobar los nombres
+
+Los alias, las particiones y los nombres de Wikidata pueden contradecirse, y
+entonces los archivos se acreditan al nombre equivocado, o a dos. Bagheera Manager
+los comprueba después de cada cambio. Cuando encuentra algo, aparece en la barra
+de estado un botón como **3 problemas**, que abre la misma lista que **Editar >
+Comprobar nombres…**.
+
+Los problemas más graves van primero. Algunos de ellos:
+
+* **El mismo nombre en varias entidades**: dos personas tienen el mismo alias, o
+  Wikidata dio a una un nombre de la otra. Los archivos se cuentan en las dos.
+* **Identificados como el mismo elemento de Wikidata**: son el mismo, o uno está
+  mal identificado.
+* **Nombres que se parten o se ignoran**: un alias, o un nombre antiguo, igual a
+  un valor que ahora acredita a otros nombres. No encuentra archivos.
+* **Particiones en nombres que también se parten**, y **en nombres sin relación**.
+* **Nombres con una letra distinta**: un nombre escrito en una partición es casi
+  igual que otro. Puede ser una errata.
+* **Nombres dudosos de Wikidata**: archivos con un nombre de una sola palabra,
+  como *Asimov*, que se acreditan solo porque Wikidata da ese nombre.
+* Vínculos con etiquetas que ya no existen, fichas que faltan o que nadie usa, y
+  registros dañados.
+
+Selecciona un problema para leer qué significa:
+
+* **Mostrar** selecciona el nombre en la ventana.
+* **Corregir** muestra las soluciones posibles: unir los nombres, quitar un alias,
+  desvincular una etiqueta, cambiar una partición… No se cambia nada hasta que
+  eliges una, y se puede deshacer como las demás acciones. Se pueden corregir a la
+  vez varios problemas del mismo tipo. De los registros dañados y las fichas de
+  nadie solo se avisa.
+* **Descartar** oculta un problema que está bien como está. **Mostrar los
+  descartados** lo recupera.
+
+Los problemas marcados como información son inofensivos y no se cuentan en la
+barra de estado. La comprobación no envía nada a Wikidata, así que no puede saber
+si el elemento que elegiste es el correcto.
+
 ---
 
 ## 7. Personas y etiquetas
