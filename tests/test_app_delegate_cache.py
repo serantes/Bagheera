@@ -17,6 +17,8 @@ class _Window(QWidget):
         self._current_thumb_tier = 128
         self.cache = cache
         self.request_gps_status = lambda *_args: None
+        self.thread_pool_manager = SimpleNamespace(
+            get_pool=lambda: SimpleNamespace(start=lambda _worker: None))
 
 
 def test_size_hint_is_cached_until_settings_or_font_change(monkeypatch):

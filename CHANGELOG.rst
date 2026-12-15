@@ -129,6 +129,8 @@ Version 2.0.0
   files until they were started again.
 - The tags can be read with a light theme in the tag trees of Bagheera Image
   Viewer and Bagheera Tags: their names were always white.
+- Bagheera Image Viewer shows the folders with the image chosen as their icon
+  in Dolphin (the Icon entry of the .directory file), if the file exists.
 - The aliases of a tag are separated with semicolons instead of commas in the
   tag information, as those of people, and cannot contain a semicolon.
 - Bagheera Tags shows its version in the title of the window, as the other
