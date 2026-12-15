@@ -12,7 +12,7 @@
 * **Integración con Baloo**: Aprovecha la indexación de Baloo para gestionar etiquetas y metadatos al instante.
 * **Detección de duplicados**: Localiza y gestiona imágenes repetidas utilizando distintos algoritmos de comparación.
 * **Imágenes similares**: Encuentra, a partir de una imagen o de un recorte, las que más se le parecen.
-* **Comparación de imágenes**: Muestra dos o cuatro imágenes a la vez en el visor, con el zoom y el desplazamiento vinculados.
+* **Comparación de imágenes**: Muestra dos, tres o cuatro imágenes a la vez en el visor, con el zoom y el desplazamiento vinculados.
 * **Mapas**: Muestra dónde se tomaron las fotos y permite asignarles una ubicación.
 * **Diseños de interfaz personalizados**: Guarda y recupera la disposición de tus ventanas y paneles.
 * **Visor de imágenes avanzado**: Entorno dedicado con herramientas de navegación, zoom, presentación de diapositivas, recorte y valoración.
@@ -445,11 +445,11 @@ En **Metadatos** y **EXIF**, un doble clic edita un valor, y los botones añaden
 
 ### 4.10. Comparar imágenes
 
-El visor puede mostrar dos o cuatro imágenes a la vez: la actual y las siguientes de la lista. Para cambiar la de un panel, haz clic en él y pasa a la siguiente o a la anterior.
+El visor puede mostrar dos, tres o cuatro imágenes a la vez: la actual y las siguientes de la lista. Si no hay suficientes siguientes, los demás paneles muestran las anteriores y, si no hay más imágenes, se repite la actual. Las imágenes se ajustan a sus paneles. Para cambiar la de un panel, haz clic en él y pasa a la siguiente o a la anterior.
 
 ![Bagheera Image Viewer - Comparación de cuatro imágenes](BagheeraView%20-%20compare%20(es).png)
 
-* **Vista única** (`Alt+1`), **Comparar 2 imágenes** (`Alt+2`) y **Comparar 4 imágenes** (`Alt+4`): Cambian el número de paneles. Los atajos y el menú actúan sobre el panel activo, el último en el que hayas hecho clic.
+* **Vista única** (`Alt+F1`), **Comparar 2 imágenes** (`Alt+F2`), **Comparar 3 imágenes** (`Alt+F3`) y **Comparar 4 imágenes** (`Alt+F4`): Cambian el número de paneles, empezando por la imagen del panel activo, el último en el que hayas hecho clic. Los atajos y el menú actúan sobre ese panel. Si el escritorio usa esas teclas (en KDE Plasma, `Alt+F4` cierra la ventana y `Alt+F3` abre su menú), `Alt+1` a `Alt+4` hacen lo mismo.
 * **Vincular Paneles** (`Alt+L`): El zoom y el desplazamiento se aplican a todos los paneles a la vez. La barra de estado muestra **[Vinculado]** o **[Desvinculado]**.
 
 ### 4.11. Etiquetas rápidas y valoración
@@ -760,7 +760,7 @@ Los atajos del gestor de duplicados y de las imágenes similares solo entran en 
 | Ampliar la región resaltada | `Mayús+Z` |
 | Pausar/reanudar animación | `Mayús+P` |
 | Modo recorte / guardar recorte | `C`, `Ctrl+S` |
-| Vista única / comparar 2 / comparar 4 | `Alt+1`, `Alt+2`, `Alt+4` |
+| Vista única / comparar 2 / comparar 3 / comparar 4 | `Alt+F1`, `Alt+F2`, `Alt+F3`, `Alt+F4` (o `Alt+1` a `Alt+4`) |
 | Vincular paneles | `Alt+L` |
 | Renombrar | `F2` |
 | Propiedades | `Alt+Intro` |

@@ -1854,6 +1854,15 @@ class ZoomManager(QObject):
         self.viewer.scroll_area.verticalScrollBar().setValue(int(scroll_y))
 
 
+# Fixed alternatives to the shortcuts of the number of panes, used when nothing
+# else has them: window managers may keep Alt+F1 to Alt+F4 for themselves.
+COMPARE_ALIASES = {
+    (int(getattr(Qt, f"Key_{count}")), Qt.KeyboardModifiers(Qt.AltModifier)):
+        f"compare_{count}"
+    for count in range(1, 5)
+}
+
+
 class ImagePane(QWidget):
     """
     A single image viewport containing the canvas, scroll area, and controller.
@@ -2079,6 +2088,7 @@ class ImageViewer(QWidget):
         self.panes = []
         self.active_pane = None
         self.panes_linked = True
+        self._arranging_panes = False
 
         self.fast_tag_manager = FastTagManager(self)
         self._setup_shortcuts()
@@ -2301,64 +2311,142 @@ class ImageViewer(QWidget):
                             0, lambda p=pane, x=x_pct,
                             y=y_pct: p.set_scroll_relative(x, y))
 
-    def update_grid_layout(self):
-        # Clear layout
-        for i in reversed(range(self.grid_layout.count())):
-            self.grid_layout.itemAt(i).widget().setParent(None)
+    @staticmethod
+    def _grid_size(count):
+        """Return the columns and rows of the grid for ``count`` panes."""
+        columns = 1 if count <= 1 else 2
+        return columns, max(1, (count + columns - 1) // columns)
 
-        count = len(self.panes)
-        if count == 1:
-            self.grid_layout.addWidget(self.panes[0], 0, 0)
-        elif count == 2:
-            self.grid_layout.addWidget(self.panes[0], 0, 0)
-            self.grid_layout.addWidget(self.panes[1], 0, 1)
-        elif count >= 3:
-            # 2x2 grid
-            for i, pane in enumerate(self.panes):
-                row = i // 2
-                col = i % 2
-                self.grid_layout.addWidget(pane, row, col)
+    def update_grid_layout(self):
+        # Clear layout. Do not use itemAt(): Qt deletes the layout item with
+        # its widget, but PySide6 keeps the wrapper of its address, and the
+        # application crashes when another object (a tag item) reuses it.
+        for pane in self.view_container.findChildren(
+                ImagePane, options=Qt.FindDirectChildrenOnly):
+            self.grid_layout.removeWidget(pane)
+            if pane not in self.panes:
+                pane.setParent(None)
+
+        columns, rows = self._grid_size(len(self.panes))
+        for i, pane in enumerate(self.panes):
+            self.grid_layout.addWidget(pane, i // columns, i % columns)
+            pane.show()
+        # Same size for all the panes, and none for the unused cells
+        for column in range(self.grid_layout.columnCount()):
+            self.grid_layout.setColumnStretch(column, int(column < columns))
+        for row in range(self.grid_layout.rowCount()):
+            self.grid_layout.setRowStretch(row, int(row < rows))
 
         self.update_highlight()
 
+    @staticmethod
+    def _comparison_indexes(index, total, count):
+        """Return the list positions shown by ``count`` panes.
+
+        The selected image goes first, then the next ones; when there are not
+        enough, the previous ones (the closest first), and when there are no
+        more images, the selected one again.
+
+        Args:
+            index (int): Position of the selected image.
+            total (int): Number of images in the list.
+            count (int): Number of panes.
+        """
+        indexes = list(range(index, min(index + count, total)))
+        previous = range(index - 1, -1, -1)
+        indexes.extend(previous[:count - len(indexes)])
+        indexes.extend([index] * (count - len(indexes)))
+        return indexes
+
     def set_comparison_mode(self, count):
+        """Shows ``count`` images at once, starting with the selected one."""
         current_panes = len(self.panes)
-        if count == current_panes:
+        if not self.active_pane or (count == 1 and current_panes == 1):
             return
 
         if count > 1 and self.slideshow_manager.is_running():
             self.slideshow_manager.stop()
             self.update_title()
 
-        if count > current_panes:
-            # Add panes
-            base_controller = self.active_pane.controller
-            start_idx = base_controller.index
-            img_list = base_controller.image_list
-            for i in range(count - current_panes):
-                new_idx = (start_idx + i + 1) % len(img_list)
-                pane = self.add_pane(img_list, new_idx, None, 0)  # Metadata will load
-                if self.panes_linked and self.active_pane:
-                    pane.controller.zoom_factor = \
-                        self.active_pane.controller.zoom_factor
-                pane.load_and_fit_image()
-        else:
-            # Remove panes (keep active if possible, else keep first)
-            while len(self.panes) > count:
-                # Remove the last one
-                pane = self.panes.pop()
-                pane.cleanup()
-                if pane == self.active_pane:
-                    self.set_active_pane(self.panes[0])
-            self.update_grid_layout()
+        selected = self.active_pane
+        controller = selected.controller
+        if count > 1 and not controller.image_list:
+            return
 
-            # Restore default behavior (auto-resize) if we go back to single view
-            if count == 1 and self.active_pane:
-                # Allow layout to settle before resizing window to ensure accurate
-                # sizing
-                QTimer.singleShot(
-                    0, lambda: self.active_pane.update_view(resize_win=True))
-        self.adjustSize()
+        cell_size = selected.size()
+        for pane in self.panes:
+            if pane is not selected:
+                pane.hide()
+                pane.cleanup()
+        self.panes = [selected]
+        self.update_grid_layout()
+
+        if count > 1:
+            indexes = self._comparison_indexes(
+                controller.index, len(controller.image_list), count)
+            self._arranging_panes = True
+            try:
+                for index in indexes[1:]:
+                    # Metadata will load
+                    pane = self.add_pane(controller.image_list, index, None, 0)
+                    pane.controller.show_regions = controller.show_regions
+                    pane.load_and_fit_image()
+            finally:
+                self._arranging_panes = False
+            self._resize_for_panes(cell_size)
+
+        # Allow the layout to settle, so that the panes have their final size
+        QTimer.singleShot(0, self, self._fit_after_mode_change)
+
+    def _resize_for_panes(self, cell_size):
+        """Resizes the window to give each pane ``cell_size`` if it fits."""
+        if self.isFullScreen() or self.isMaximized() or not APP_CONFIG.get(
+                "viewer_auto_resize_window", VIEWER_AUTO_RESIZE_WINDOW_DEFAULT):
+            return
+        columns, rows = self._grid_size(len(self.panes))
+        spacing = self.grid_layout.spacing()
+        extra = self.size() - self.view_container.size()
+        available = self.screen().availableGeometry()
+        self.resize(
+            min(columns * cell_size.width() + (columns - 1) * spacing
+                + extra.width(), available.width()),
+            min(rows * cell_size.height() + (rows - 1) * spacing
+                + extra.height(), available.height()))
+
+    def _fit_after_mode_change(self):
+        """Fits the images once the number of panes has changed."""
+        if len(self.panes) > 1:
+            self._fit_panes(self.panes)
+        elif self.active_pane:
+            available_w, available_h, should_resize = \
+                self._available_image_size(self.active_pane)
+            self.active_pane.zoom_manager.calculate_initial_zoom(
+                available_w, available_h, self.isFullScreen())
+            self.active_pane.update_view(resize_win=should_resize)
+        self.update_status_bar()
+        self.update_highlight()
+
+    def _fit_panes(self, panes):
+        """Fits the images of ``panes`` in their panes.
+
+        Linked panes share the zoom, the one at which all the images fit.
+        """
+        self.layout.activate()
+        self.grid_layout.activate()
+        factors = {}
+        for pane in panes:
+            pane.layout().activate()
+            width, height = pane.zoom_manager._rotated_size()
+            if width and height:
+                viewport = pane.scroll_area.viewport()
+                factor = min(viewport.width() / width, viewport.height() / height)
+                factors[pane] = factor if self.isFullScreen() else min(1.0, factor)
+        if not factors:
+            return
+        shared = min(factors.values())
+        for pane, factor in factors.items():
+            pane.controller.zoom_factor = shared if self.panes_linked else factor
+            pane.update_view(resize_win=False)
 
     def toggle_link_panes(self):
         """Toggles the synchronized zoom/scroll for comparison mode."""
@@ -2478,6 +2566,7 @@ class ImageViewer(QWidget):
             "save_crop": self.save_cropped_image,
             "compare_1": lambda: self.set_comparison_mode(1),
             "compare_2": lambda: self.set_comparison_mode(2),
+            "compare_3": lambda: self.set_comparison_mode(3),
             "compare_4": lambda: self.set_comparison_mode(4),
             "open_folder": lambda: (
                 path := self.controller.get_current_path(),
@@ -2719,6 +2808,53 @@ class ImageViewer(QWidget):
         self._desktop_height = geometry.height()
         return self._desktop_width, self._desktop_height
 
+    def _available_image_size(self, pane):
+        """Return the space for the image of a single pane.
+
+        Returns:
+            tuple[int, int, bool]: Width, height and whether the window has to
+            be resized to the image.
+        """
+        if self.isFullScreen():
+            viewport = pane.scroll_area.viewport()
+            available_w = viewport.width()
+            available_h = viewport.height()
+            should_resize = False
+        else:
+            if self._first_load:
+                if self.main_win and self.main_win.isVisible():
+                    # Get resolution from main windows
+                    screen_geo = self.main_win.screen().availableGeometry()
+                    screen_width = screen_geo.width()
+                    screen_height = screen_geo.height()
+                else:
+                    # Tried to guess
+                    screen_width, screen_height = self.get_desktop_resolution()
+                if pane == self.panes[0]:
+                    self._first_load = False
+            else:
+                screen_geo = self.screen().availableGeometry()
+                screen_width = screen_geo.width()
+                screen_height = screen_geo.height()
+
+            # Calculate available screen space for the image itself
+            available_w = int(screen_width * ZOOM_DESKTOP_RATIO)
+            available_h = int(screen_height * ZOOM_DESKTOP_RATIO)
+
+            filmstrip_position = self.main_win.filmstrip_position \
+                if self.main_win else 'bottom'
+
+            if not self.filmstrip.isHidden():
+                if filmstrip_position in ('left', 'right'):
+                    available_w -= self.filmstrip.width()
+                else:  # top, bottom
+                    available_h -= self.filmstrip.height()
+
+            if not self.status_bar_container.isHidden():
+                available_h -= self.status_bar_container.sizeHint().height()
+            should_resize = True
+        return available_w, available_h, should_resize
+
     def load_and_fit_image_for_pane(self, pane, restore_config=None,
                                     resize_win=False):
         """
@@ -2767,58 +2903,21 @@ class ImageViewer(QWidget):
             QTimer.singleShot(
                 0, lambda: self.restore_scroll_for_pane(pane, restore_config))
         elif reloaded:
-            # Calculate zoom to fit the image on the screen
-            if self.isFullScreen():
-                viewport = pane.scroll_area.viewport()
-                available_w = viewport.width()
-                available_h = viewport.height()
-                should_resize = False
+            if len(self.panes) > 1:
+                # Adding panes fits all of them at the end
+                if not self._arranging_panes:
+                    self._fit_panes(self.panes if self.panes_linked else [pane])
             else:
-                if self._first_load:
-                    if self.main_win and self.main_win.isVisible():
-                        # Get resolution from main windows
-                        screen_geo = self.main_win.screen().availableGeometry()
-                        screen_width = screen_geo.width()
-                        screen_height = screen_geo.height()
-                    else:
-                        # Tried to guess
-                        screen_width, screen_height = self.get_desktop_resolution()
-                    if pane == self.panes[0]:
-                        self._first_load = False
-                else:
-                    screen_geo = self.screen().availableGeometry()
-                    screen_width = screen_geo.width()
-                    screen_height = screen_geo.height()
-
-                # Calculate available screen space for the image itself
-                available_w = int(screen_width * ZOOM_DESKTOP_RATIO)
-                available_h = int(screen_height * ZOOM_DESKTOP_RATIO)
-
-                filmstrip_position = self.main_win.filmstrip_position \
-                    if self.main_win else 'bottom'
-
-                if not self.filmstrip.isHidden():
-                    if filmstrip_position in ('left', 'right'):
-                        available_w -= self.filmstrip.width()
-                    else:  # top, bottom
-                        available_h -= self.filmstrip.height()
-
-                if not self.status_bar_container.isHidden():
-                    available_h -= self.status_bar_container.sizeHint().height()
-                should_resize = True
-
-            if self.panes_linked and self.active_pane and pane != self.active_pane:
-                # Inherit zoom from active pane instead of recalculating
-                pane.controller.zoom_factor = self.active_pane.controller.zoom_factor
-            else:
+                # Calculate zoom to fit the image on the screen
+                available_w, available_h, should_resize = \
+                    ImageViewer._available_image_size(self, pane)
                 pane.zoom_manager.calculate_initial_zoom(available_w, available_h,
                                                          self.isFullScreen())
-
-            self.update_view(resize_win=should_resize)
+                self.update_view(resize_win=should_resize)
         else:
             # Image was reused and no restore config; just refresh the view to ensure
             # metadata/faces are up to date without resetting zoom/pan.
-            self.update_view(
+            pane.update_view(
                 resize_win=resize_win and not self.isFullScreen())
 
         # Defer sync to ensure layout and scroll area are ready, fixing navigation sync
@@ -4194,6 +4293,9 @@ class ImageViewer(QWidget):
                 self.main_win, "shortcut_controller", None)
             if shortcut_controller and shortcut_controller.activate_from_viewer(
                     key_code, modifiers):
+                event.accept()
+            elif key_combo in COMPARE_ALIASES:
+                self._execute_action(COMPARE_ALIASES[key_combo])
                 event.accept()
             else:
                 super().keyPressEvent(event)

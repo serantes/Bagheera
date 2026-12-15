@@ -8507,6 +8507,19 @@ class MainWindow(QMainWindow):
                 for (k, m), (act, desc) in v_shortcuts
             }
 
+            # Configurations older than "compare_3" hold the previous default
+            # shortcuts of the number of panes: replace those not customized.
+            if all(val[0] != "compare_3" for val in user_shortcuts.values()):
+                for count in (1, 2, 4):
+                    action = f"compare_{count}"
+                    old_key = (int(getattr(Qt, f"Key_{count}")),
+                               Qt.KeyboardModifiers(Qt.AltModifier))
+                    key, mods = DEFAULT_VIEWER_SHORTCUTS[action]
+                    new_key = (int(key), Qt.KeyboardModifiers(mods))
+                    if user_shortcuts.get(old_key, ("",))[0] == action and \
+                            new_key not in user_shortcuts:
+                        user_shortcuts[new_key] = user_shortcuts.pop(old_key)
+
             # 3. Merge: Start with user's config, then add missing defaults.
             user_actions = {val[0] for val in user_shortcuts.values()}
             user_keys = set(user_shortcuts.keys())

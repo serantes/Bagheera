@@ -131,6 +131,13 @@ Version 2.0.0
   Viewer and Bagheera Tags: their names were always white.
 - Bagheera Image Viewer shows the folders with the image chosen as their icon
   in Dolphin (the Icon entry of the .directory file), if the file exists.
+- The viewer shows 1, 2, 3 or 4 images at once with Alt+F1 to Alt+F4: the
+  selected one and the next ones or, when there are not enough, the previous
+  ones. Alt+1 to Alt+4 also work, for desktops that use those keys. The added
+  panes were empty until the zoom changed, an image could appear twice and the
+  window shrank; now all the panes have the same size and fit their images.
+- The viewer no longer crashes when moving through the images after changing
+  the number of images shown at once, with the Tags tab in use.
 - The aliases of a tag are separated with semicolons instead of commas in the
   tag information, as those of people, and cannot contain a semicolon.
 - Bagheera Tags shows its version in the title of the window, as the other
