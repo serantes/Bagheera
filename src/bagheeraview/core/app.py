@@ -99,7 +99,8 @@ else:
     IgnoredPairsLoader = None
 from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
-                           _apply_exif_orientation, uses_bagheera_engine)
+                           _apply_exif_orientation, folder_image_path,
+                           generate_thumbnail, uses_bagheera_engine)
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
 from .batchregions import BatchRegionsDialog
@@ -1276,6 +1277,37 @@ class GpsLookupWorker(QRunnable):
             self.path, self.mtime, self.version, has_gps, current)
 
 
+class FolderImageSignals(QObject):
+    """Signals of FolderImageWorker.
+
+    Signals:
+        finished(str, float, int, object): Folder, mtime and size of the
+            request, and the QImage of the folder, or None if it has none.
+    """
+    finished = Signal(str, float, int, object)
+
+
+class FolderImageWorker(QRunnable):
+    """Reads the image that the .directory file of a folder gives it."""
+
+    def __init__(self, path, mtime, size):
+        super().__init__()
+        self.path = path
+        self.mtime = mtime
+        self.size = size
+        self.signals = FolderImageSignals()
+
+    def run(self):
+        image = None
+        try:
+            image_path = folder_image_path(self.path)
+            if image_path:
+                image = generate_thumbnail(image_path, self.size)
+        except Exception:
+            logger.exception("Could not read the image of %s", self.path)
+        self.signals.finished.emit(self.path, self.mtime, self.size, image)
+
+
 class ThumbnailListView(QListView):
     """Keeps thumbnail selections when opening a group header context menu."""
 
@@ -1309,6 +1341,11 @@ class ThumbnailDelegate(QStyledItemDelegate):
             "image-x-generic", self.main_win.style().standardIcon(QStyle.SP_FileIcon))
         # Theme lookups are not free: resolve the directory icons once.
         self._directory_icons = {}
+        # Last result for each folder: its mtime and the QPixmapCache key of
+        # its image, or None if it has no image.
+        self._folder_images = {}
+        self._folder_images_pending = set()
+        self._folder_images_revision = 0
         # (config key, font, QSize) of the last computed thumbnail size hint.
         self._size_hint_cache = (None, None, None)
 
@@ -1330,15 +1367,8 @@ class ThumbnailDelegate(QStyledItemDelegate):
         finally:
             painter.restore()
 
-    def paint_directory(self, painter, option, index, item_type):
-        """Draw a navigable directory using the system's folder icon."""
-        rect = option.rect
-        if option.state & QStyle.State_Selected:
-            painter.fillRect(rect, option.palette.highlight())
-            text_color = option.palette.highlightedText().color()
-        else:
-            text_color = option.palette.text().color()
-
+    def _directory_icon(self, item_type):
+        """Return the theme icon of a directory or of the parent one."""
         icon = self._directory_icons.get(item_type)
         if icon is None:
             icon_name = "go-up" if item_type == "parent_directory" else "folder"
@@ -1347,13 +1377,79 @@ class ThumbnailDelegate(QStyledItemDelegate):
             icon = QIcon.fromTheme(
                 icon_name, self.main_win.style().standardIcon(fallback))
             self._directory_icons[item_type] = icon
-        icon_rect = QRect(rect.x(), rect.y() + 5, rect.width(),
-                          self.main_win.current_thumb_size)
-        icon_size = QSize(self.main_win.current_thumb_size,
-                          self.main_win.current_thumb_size)
-        icon.paint(painter, QRect(icon_rect.center().x() - icon_size.width() // 2,
-                                  icon_rect.center().y() - icon_size.height() // 2,
-                                  icon_size.width(), icon_size.height()))
+        return icon
+
+    def clear_folder_images(self):
+        """Forget the images of the folders, to read them again."""
+        # The keys of every size change; the cache drops the old images.
+        self._folder_images_revision += 1
+        self._folder_images.clear()
+
+    def _folder_image_key(self, path, mtime, size):
+        """Return the QPixmapCache key of the image of a folder."""
+        return f"folder_{self._folder_images_revision}_{path}_{mtime}_{size}"
+
+    def _folder_pixmap(self, path, mtime):
+        """Return the image of a folder, or None to draw the folder icon.
+
+        The image is read in the background. Meanwhile, the previous one is
+        returned, if there is one.
+        """
+        mtime = float(mtime or 0)
+        size = getattr(self.main_win, "_current_thumb_tier", 0) \
+            or self.main_win.current_thumb_size
+        key = self._folder_image_key(path, mtime, size)
+        pixmap = QPixmapCache.find(key)
+        if pixmap and not pixmap.isNull():
+            return pixmap
+        known_mtime, known_key = self._folder_images.get(path, (None, None))
+        if known_mtime == mtime and known_key is None:
+            return None
+        request = (path, mtime, size)
+        if request not in self._folder_images_pending:
+            self._folder_images_pending.add(request)
+            worker = FolderImageWorker(path, mtime, size)
+            worker.signals.finished.connect(self._on_folder_image_read)
+            self.main_win.thread_pool_manager.get_pool().start(worker)
+        return QPixmapCache.find(known_key) if known_key else None
+
+    def _on_folder_image_read(self, path, mtime, size, image):
+        """Show the image of a folder read by a FolderImageWorker."""
+        self._folder_images_pending.discard((path, mtime, size))
+        key = None
+        if image is not None and not image.isNull():
+            key = self._folder_image_key(path, mtime, size)
+            if not QPixmapCache.insert(key, QPixmap.fromImage(image)):
+                key = None
+        had_image = self._folder_images.get(path, (None, None))[1]
+        self._folder_images[path] = (mtime, key)
+        if key or had_image:
+            self.main_win.thumbnail_view.viewport().update()
+
+    def paint_directory(self, painter, option, index, item_type):
+        """Draw a navigable directory with its own image or the folder icon."""
+        rect = option.rect
+        if option.state & QStyle.State_Selected:
+            painter.fillRect(rect, option.palette.highlight())
+            text_color = option.palette.highlightedText().color()
+        else:
+            text_color = option.palette.text().color()
+
+        size = self.main_win.current_thumb_size
+        icon_rect = QRect(rect.x(), rect.y() + 5, rect.width(), size)
+        pixmap = None
+        if item_type == "directory":
+            pixmap = self._folder_pixmap(
+                index.data(PATH_ROLE), index.data(MTIME_ROLE))
+        if pixmap and not pixmap.isNull():
+            pixmap_rect = QRect(QPoint(0, 0), pixmap.size().scaled(
+                icon_rect.size(), Qt.KeepAspectRatio))
+            pixmap_rect.moveCenter(icon_rect.center())
+            painter.drawPixmap(pixmap_rect, pixmap)
+        else:
+            self._directory_icon(item_type).paint(painter, QRect(
+                icon_rect.center().x() - size // 2,
+                icon_rect.center().y() - size // 2, size, size))
 
         if APP_CONFIG.get("thumbnails_show_filename", True):
             painter.setPen(text_color)
@@ -5587,6 +5683,7 @@ class MainWindow(QMainWindow):
         # Reset state for the new scan
         self._is_loading_all = True
         self._scan_force_thumbnail_refresh = self._force_thumbnail_refresh
+        self.delegate.clear_folder_images()
         self.update_load_all_button_state()
 
         # Clear the model if not syncing with an existing viewer

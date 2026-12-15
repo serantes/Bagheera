@@ -847,6 +847,46 @@ def generate_thumbnail(path, size):
         return None
 
 
+def _unescape_desktop_value(value):
+    """Replace the escape sequences KConfig writes in a desktop file value."""
+    codes = {"s": " ", "t": "\t", "n": "\n", "r": "\r", "\\": "\\"}
+    return re.sub(r"\\([stnr\\])", lambda match: codes[match[1]], value)
+
+
+def folder_image_path(folder):
+    """Return the image file that KDE shows as the icon of a folder.
+
+    It is the Icon entry of the [Desktop Entry] group of the .directory file
+    of the folder: an absolute path, or one relative to the folder ("./").
+    The name of a theme icon is not a file, so it gives None.
+
+    Args:
+        folder (str): The folder.
+
+    Returns:
+        str | None: The path of the image, or None if there is no such file.
+    """
+    try:
+        with open(os.path.join(folder, ".directory"), encoding="utf-8",
+                  errors="surrogateescape") as desktop_file:
+            group = None
+            icon = ""
+            for line in desktop_file:
+                line = line.strip()
+                if line.startswith("["):
+                    group = line
+                elif group == "[Desktop Entry]":
+                    key, separator, value = line.partition("=")
+                    if separator and key.strip() == "Icon":
+                        icon = _unescape_desktop_value(value.strip())
+    except OSError:
+        return None
+    if not icon.startswith(("/", "./", "../")):
+        return None
+    path = os.path.normpath(os.path.join(folder, icon))
+    return path if os.path.isfile(path) else None
+
+
 # Pillow modes of the thumbnails Qt saves: the mode and raw mode that give
 # the bytes of the QImage format Qt's own PNG reader returns for them. The
 # 32-bit formats hold native-endian words: these are the little-endian bytes.

@@ -191,7 +191,9 @@ meaning it can handle thousands of images without performance degradation.
   their normal image-scanning behavior; switching between Flat and grouped
   views refreshes the current directory accordingly. The context menu of a
   folder can open it with another application, search in it or open it with
-  Dolphin.
+  Dolphin. A folder with an image chosen as its icon in Dolphin (the `Icon`
+  entry of its `.directory` file) is shown with that image, if the file
+  exists.
 * **RAW Thumbnails**: For supported RAW formats with an embedded JPEG preview,
   Bagheera uses that preview to generate thumbnails before falling back to
   decoding the full RAW image.
