@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeratags\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-15 14:33+0100\n"
+"POT-Creation-Date: 2026-12-16 10:57+0100\n"
 "PO-Revision-Date: 2026-12-09 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -104,12 +104,12 @@ msgctxt "@info:status"
 msgid "No files"
 msgstr "Ningún archivo"
 
-#: src/bagheeratags/gui/filelist.py:148
+#: src/bagheeratags/gui/filelist.py:150
 msgctxt "@title:column"
 msgid "File"
 msgstr "Archivo"
 
-#: src/bagheeratags/gui/filelist.py:150
+#: src/bagheeratags/gui/filelist.py:152
 msgctxt "@title:column"
 msgid "Tags"
 msgstr "Etiquetas"

@@ -654,7 +654,7 @@ class WikipediaSelectorDialog(QDialog):
             if error is None:
                 self._finish_accept()
                 return
-        if token != self._preview_token:
+        elif token != self._preview_token:
             return
         if error is not None:
             self.viewer.setPlainText(
