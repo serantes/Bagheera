@@ -19,15 +19,14 @@ Classes:
     PersonRow, AlbumRow: An entity with its files.
     Catalog: The rows of every entity.
 """
-import contextlib
 import json
 import logging
 import os
-import tempfile
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from .files import replace_file
 from .names import MUSIC_ROLES, PERSON_ROLES, name_key, variant_keys
 
 logger = logging.getLogger(__name__)
@@ -140,15 +139,8 @@ class Harvest:
         os.makedirs(folder, exist_ok=True)
         if not self.created:
             self.created = time.time()
-        handle, temporary = tempfile.mkstemp(dir=folder, suffix=".tmp")
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                json.dump(self.to_json(), file, ensure_ascii=False)
-            os.replace(temporary, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(temporary)
-            raise
+        with replace_file(path) as file:
+            json.dump(self.to_json(), file, ensure_ascii=False)
 
 
 @dataclass

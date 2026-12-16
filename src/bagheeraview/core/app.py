@@ -84,6 +84,7 @@ from .constants import (
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, NAME_SORT_ROLE, DATE_SORT_ROLE,
     deepest_region_tags, get_region_roots
 )
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
@@ -3414,7 +3415,7 @@ class MainWindow(QMainWindow):
                 viewer["geometry"] = geometries[viewer["layout_role"]]
 
         try:
-            with open(filename, 'w') as f:
+            with replace_file(filename) as f:
                 json.dump(layout_data, f, indent=4)
             self.status_lbl.setText(i18nc("@info:status", "Layout '%1' saved.", name))
             layouts = self._sidebar_content.get(getattr(self, "layouts_tab", None))
@@ -3471,7 +3472,7 @@ class MainWindow(QMainWindow):
         data.setdefault("created_at", os.path.getmtime(filepath))
         data["last_used_at"] = time.time()
         try:
-            with open(filepath, "w", encoding="utf-8") as file_obj:
+            with replace_file(filepath) as file_obj:
                 json.dump(data, file_obj, indent=4)
         except (OSError, TypeError, ValueError) as e:
             QMessageBox.warning(
@@ -7733,7 +7734,7 @@ class MainWindow(QMainWindow):
     def save_full_history(self):
         """Saves the persistent browsing/search history to its JSON file."""
         try:
-            with open(HISTORY_PATH, 'w') as f:
+            with replace_file(HISTORY_PATH) as f:
                 json.dump(self.full_history, f, indent=4)
         except Exception:
             pass

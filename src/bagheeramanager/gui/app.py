@@ -30,6 +30,7 @@ from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
     PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.integrity import NOTE, find_problems
 from bagheerainfo.core.names import PERSON_ROLES, name_key, split_credits
 from bagheerainfo.core.store import TagInformationConflict, get_store
@@ -1439,7 +1440,7 @@ class ManagerWindow(QMainWindow):
                         for value, names in credits.values()],
         }
         try:
-            with open(path, "w", encoding="utf-8") as file:
+            with replace_file(path) as file:
                 json.dump(data, file, ensure_ascii=False, indent=1)
         except OSError as error:
             QMessageBox.warning(self, i18nc("@title:window", "Export Names"), str(error))

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QCheckBox
 )
 
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerainfo.gui.querycompletion import HAVING
@@ -91,7 +92,7 @@ def save_app_config(config):
     """Saves the main application configuration to the JSON file."""
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
-        with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+        with replace_file(CONFIG_PATH) as f:
             json.dump(config, f, indent=4)
     except Exception as e:
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")

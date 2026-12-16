@@ -24,6 +24,7 @@ import contextlib
 
 from PySide6.QtCore import Qt
 
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.gui.i18n import set_language as set_info_language
 
 from .. import paths
@@ -177,7 +178,7 @@ def save_app_config():
         # Default values for session properties must be reset.
         # config_to_save["last_region_type"] = "Face"
         # config_to_save["last_region_name"] = ""
-        with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+        with replace_file(CONFIG_PATH) as f:
             json.dump(config_to_save, f, indent=4)
     except Exception as e:
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")

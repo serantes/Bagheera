@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
 from .help_texts import query_syntax_help
 from .i18n import i18nc
@@ -42,7 +43,7 @@ def save_config(config: dict) -> None:
     """Saves user configuration to disk."""
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+        with replace_file(CONFIG_FILE) as f:
             json.dump(config, f, indent=4)
     except OSError as e:
         print(i18nc("@info:shell", "Warning: Could not save config file: %1", e), file=sys.stderr)

@@ -259,6 +259,9 @@ Version 2.0.0
 - Bagheera Search GUI tells when the results cannot be exported or a program
   cannot be started, and opens the folder of a file if Dolphin is not
   installed. Bagheera Manager tells when Bagheera Search cannot be started.
+- The settings, history, bookmarks, layouts, cards saved to a file and
+  exported aliases are no longer lost if the disk fills up or the program ends
+  while they are written.
 - Folders given as a ``file://`` address with encoded characters, such as
   spaces, are opened.
 

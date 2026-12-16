@@ -38,6 +38,7 @@ from PySide6.QtCore import (
 )
 
 from bagheerainfo.core.aliases import AliasIndex, normalize_name, tag_name
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.store import get_tag_information_store
 from bagheerainfo.gui.aliasui import (
     AliasDelegate, NormalizedFilterProxyModel, alias_brush,
@@ -2161,15 +2162,14 @@ class LayoutsWidget(QWidget):
             if not os.path.exists(new_path):
                 try:
                     shutil.copy(path, new_path)
-                    with open(new_path, "r+", encoding="utf-8") as file_obj:
+                    with open(new_path, encoding="utf-8") as file_obj:
                         data = json.load(file_obj)
-                        if not isinstance(data, dict):
-                            raise ValueError("Layout data must be a JSON object")
-                        data["created_at"] = time.time()
-                        data.pop("last_used_at", None)
-                        file_obj.seek(0)
+                    if not isinstance(data, dict):
+                        raise ValueError("Layout data must be a JSON object")
+                    data["created_at"] = time.time()
+                    data.pop("last_used_at", None)
+                    with replace_file(new_path) as file_obj:
                         json.dump(data, file_obj, indent=4)
-                        file_obj.truncate()
                 except (OSError, ValueError, TypeError) as exc:
                     QMessageBox.warning(
                         self, i18nc("@title:window", "Error"),
@@ -2654,7 +2654,7 @@ class BookmarksWidget(QWidget):
             bookmarks.append(self._bookmark_at(i))
 
         try:
-            with open(BOOKMARKS_PATH, 'w', encoding='utf-8') as f:
+            with replace_file(BOOKMARKS_PATH) as f:
                 json.dump(bookmarks, f, indent=4)
             self.bookmarks_changed.emit()
         except OSError:

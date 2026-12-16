@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
 )
 
 if __package__:
+    from ..core.files import replace_file
     from .background import BackgroundCall
     from .i18n import i18nc
     from .wikipedia_summary import (
@@ -59,6 +60,7 @@ if __package__:
         select_wikipedia_summary,
     )
 else:
+    from bagheerainfo.core.files import replace_file
     from background import BackgroundCall
     from i18n import i18nc
     from wikipedia_summary import (
@@ -994,7 +996,7 @@ class MarkdownEditorWidget(QWidget):
 
         text = self.get_markdown_text()
         try:
-            with open(target, "w", encoding="utf-8") as file_obj:
+            with replace_file(target) as file_obj:
                 file_obj.write(text)
         except OSError as exception:
             QMessageBox.critical(
