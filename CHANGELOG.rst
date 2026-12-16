@@ -232,6 +232,12 @@ Version 2.0.0
 - The regions of an image are moved when it is rotated or flipped from the main
   window. They stayed where they were, on other parts of the image.
 - An animated image can be renamed from the viewer.
+- When the thumbnail cache reaches its maximum size, thumbnails are discarded
+  to make room. Nothing else was stored from then on, not even the tags and the
+  ratings, and the same thumbnails were generated again in every session.
+- Some thumbnails were not stored when they were written while others were
+  read, and a file whose name is not valid UTF-8 prevented storing the ones
+  processed with it and could stop the listing of its folder.
 
 Version 1.5.0
 =============

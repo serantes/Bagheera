@@ -22,6 +22,7 @@ Key Features:
 """
 import os
 import logging
+import random
 import re
 import shlex
 import shutil
@@ -88,6 +89,11 @@ ORIENTATION_SENSITIVE_EXTENSIONS = RAW_IMAGE_EXTENSIONS | {".png", ".webp"}
 _THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache PNG encoding
 # Minimum seconds between two system memory pressure checks of the cache.
 _MEMORY_CHECK_INTERVAL = 0.5
+# Share of the disk cache in use at which images are discarded, the share
+# discarded each time, and how many go in each transaction.
+_DISK_CACHE_HIGH = 0.95
+_DISK_CACHE_FREED = 0.05
+_DISCARDED_RUN = 64
 
 
 class SearchArgumentParser(argparse.ArgumentParser):
@@ -946,6 +952,38 @@ def decode_thumbnail_png(data):
     return image
 
 
+def _path_bytes(path):
+    """Return a path as stored in the cache.
+
+    File names are bytes that may not be valid UTF-8 (e.g. from an old CD or
+    a zip file): Python keeps the wrong ones as surrogates, which the UTF-8
+    codec refuses.
+    """
+    return os.fsencode(path or "")
+
+
+def _path_text(data):
+    """Return the path stored with _path_bytes."""
+    return os.fsdecode(bytes(data))
+
+
+def _move_to_random_key(cursor):
+    """Place an LMDB cursor on any key of a database that is not empty."""
+    if not cursor.first():
+        return
+    first = cursor.key()
+    cursor.last()
+    last = cursor.key()
+    # The keys of regions start with the number of their device: random bytes
+    # would be out of the range of the keys, always at the same end.
+    common = os.path.commonprefix([first, last])
+    position = len(common)
+    if position < min(len(first), len(last)):
+        common += bytes([random.randint(first[position], last[position])])
+    if not cursor.set_range(common + random.randbytes(8)):
+        cursor.first()
+
+
 class CacheWriter(QThread):
     """
     Dedicated background thread for writing thumbnails to LMDB asynchronously.
@@ -1257,8 +1295,7 @@ class ThumbnailCache(QObject):
         # Bumped by invalidate_path; lets disk lookups decode outside the
         # lock and still avoid caching an entry invalidated meanwhile.
         self._invalidation_gen = 0
-        self._db_lock = QMutex()  # Lock specifically for _db_handles access
-        self._db_handles = {}  # Cache for LMDB database handles (dbi)
+        self._db_handles = {}  # Name -> LMDB handle (see _open_databases)
         self._cancel_loading = False
         self._metadata_db = None
         self._directory_db = None
@@ -1287,21 +1324,19 @@ class ThumbnailCache(QObject):
         self._remove_cleared_cache_files()
 
         try:
-            # map_size: 1024MB max database size
+            # map_size: the limit of the cache plus some room to delete, which
+            # also takes space: older versions could leave it full to the
+            # last page (see _make_room).
             # max_dbs: 512 named databases (one per device + main DB)
             self._lmdb_env = lmdb.open(
                 CACHE_PATH,
-                map_size=DISK_CACHE_MAX_BYTES,
+                map_size=DISK_CACHE_MAX_BYTES + DISK_CACHE_MAX_BYTES // 16,
                 max_dbs=512,
                 readonly=False,
                 create=True
             )
             logger.info(f"LMDB cache opened: {CACHE_PATH}")
-            self._metadata_db = self._lmdb_env.open_db(METADATA_DB_NAME, create=True)
-            self._directory_db = self._lmdb_env.open_db(DIRECTORY_DB_NAME, create=True)
-            self._regions_db = self._lmdb_env.open_db(REGIONS_DB_NAME, create=True)
-            self._region_crops_db = self._lmdb_env.open_db(
-                REGION_CROPS_DB_NAME, create=True)
+            self._open_databases()
 
             # Start the async writer thread
             self._cache_writer = CacheWriter(self)
@@ -1375,37 +1410,91 @@ class ThumbnailCache(QObject):
         except OSError:
             return 0
 
+    def _open_databases(self):
+        """Open every database of the environment, for all the threads.
+
+        LMDB does not allow opening databases from two transactions at the
+        same time: both would use the same handle for different databases,
+        and the write that came second was lost. So they are only opened in
+        write transactions, of which there is only one at a time: the
+        existing ones here and the new ones when something is written to them
+        (see _get_db). The other threads use the handles kept in
+        _db_handles.
+        """
+        fixed = (METADATA_DB_NAME, DIRECTORY_DB_NAME, REGIONS_DB_NAME,
+                 REGION_CROPS_DB_NAME)
+        handles = {}
+        with self._lmdb_env.begin(write=True) as txn:
+            for name in fixed:
+                handles[name] = self._lmdb_env.open_db(name, txn=txn, create=True)
+            names = [bytes(key) for key in txn.cursor().iternext(values=False)]
+            for name in names:
+                if name in handles:
+                    continue
+                try:
+                    handles[name] = self._lmdb_env.open_db(
+                        name, txn=txn, create=False)
+                except lmdb.IncompatibleError:
+                    continue  # A plain key of the main database.
+                except lmdb.DbsFullError:
+                    logger.warning("The thumbnail cache has too many databases; "
+                                   "some thumbnails will not be used")
+                    break
+        self._db_handles = handles
+        (self._metadata_db, self._directory_db, self._regions_db,
+         self._region_crops_db) = (handles[name] for name in fixed)
+
+    @staticmethod
+    def _device_db_name(device_id, size):
+        """Return the name of the database of a device and thumbnail tier."""
+        return f"dev_{device_id}_{size}".encode('utf-8')
+
+    def _get_db(self, name, txn=None):
+        """Return the handle of a named database.
+
+        Args:
+            name (bytes): The name.
+            txn (lmdb.Transaction | None): A write transaction, in which the
+                database is created if it does not exist.
+
+        Returns:
+            The handle, or None if there is no such database.
+        """
+        db = self._db_handles.get(name)
+        if db is None and txn is not None:
+            db = self._lmdb_env.open_db(name, txn=txn, create=True)
+            self._db_handles[name] = db
+        return db
+
     def _get_device_db(self, device_id, size, write=False, txn=None):
-        """Get or create a named database for the given device."""
-        env = self._lmdb_env
-        if not env:
+        """Get or create the database of a device and thumbnail tier.
+
+        Args:
+            device_id (int): The device.
+            size (int): The thumbnail tier.
+            write (bool): Create it if it does not exist.
+            txn (lmdb.Transaction | None): The write transaction to create
+                it in.
+        """
+        if not self._lmdb_env:
             return None
+        return self._get_db(self._device_db_name(device_id, size),
+                            txn if write else None)
 
-        db_name = f"dev_{device_id}_{size}".encode('utf-8')
+    @contextmanager
+    def _write_transaction(self):
+        """Run a write transaction, forgetting its new databases if it fails.
 
-        # Protect access to _db_handles which is not thread-safe by default
-        self._db_lock.lock()
+        Their handles are not valid when the transaction is undone.
+        """
+        known = set(self._db_handles)
         try:
-            # Return cached handle if available
-            if db_name in self._db_handles:
-                return self._db_handles[db_name]
-
-            # Not in cache, try to open/create
-            db = env.open_db(db_name, create=write, integerkey=False, txn=txn)
-            # A handle opened in a read transaction becomes invalid when it ends.
-            if write or txn is None:
-                self._db_handles[db_name] = db
-            return db
-
-        except lmdb.NotFoundError:
-            # Expected when reading from non-existent DB (cache miss)
-            return None
-        except Exception as e:
-            logger.error(f"Error opening device DB for dev {device_id} "
-                         f"size {size}: {e}")
-            return None
-        finally:
-            self._db_lock.unlock()
+            with self._lmdb_env.begin(write=True) as txn:
+                yield txn
+        except BaseException:
+            for name in set(self._db_handles) - known:
+                self._db_handles.pop(name, None)
+            raise
 
     def get_metadata(self, dev_id, inode, mtime):
         """Retrieves cached metadata (tags, rating) using dev/inode.
@@ -1427,7 +1516,7 @@ class ThumbnailCache(QObject):
                     if abs(stored_mtime - mtime) < 0.001:  # Epsilon check
                         rating = int(val[8])
                         path_len = struct.unpack('I', val[9:13])[0]
-                        path = val[13:13+path_len].decode('utf-8')
+                        path = _path_text(val[13:13+path_len])
                         tags_str = val[13+path_len:].decode('utf-8')
                         tags = [t for t in tags_str.split('\0') if t]
                         return tags, rating, path
@@ -1451,10 +1540,10 @@ class ThumbnailCache(QObject):
             return 0, []
         try:
             with self._lmdb_env.begin(db=self._directory_db, write=False) as txn:
-                val = txn.get(path.encode('utf-8'))
+                val = txn.get(_path_bytes(path))
                 if val and len(val) >= 8:
                     mtime = struct.unpack('d', val[:8])[0]
-                    files = val[8:].decode('utf-8').split('\0')
+                    files = _path_text(val[8:]).split('\0')
                     return mtime, [f for f in files if f]
         except Exception:
             pass
@@ -1464,17 +1553,17 @@ class ThumbnailCache(QObject):
         """Stores the file listing for a directory."""
         if not self._lmdb_env or not self._directory_db:
             return
-        val = struct.pack('d', mtime) + '\0'.join(file_list).encode('utf-8')
+        val = struct.pack('d', mtime) + _path_bytes('\0'.join(file_list))
         try:
             with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
-                txn.put(path.encode('utf-8'), val)
-        except Exception:
-            pass
+                txn.put(_path_bytes(path), val)
+        except lmdb.Error as e:
+            logger.debug("Could not cache the list of %s: %s", path, e)
 
     @staticmethod
     def _pack_path_record(stamp, path, payload):
         """Pack a stamp, a path and a payload: stamp(8) + len(4) + path."""
-        path_bytes = (path or "").encode('utf-8')
+        path_bytes = _path_bytes(path)
         return struct.pack('d', stamp) + struct.pack('I', len(path_bytes)) + \
             path_bytes + bytes(payload)
 
@@ -1488,8 +1577,17 @@ class ThumbnailCache(QObject):
         path_len = struct.unpack('I', value[8:12])[0]
         if len(value) < 12 + path_len:
             return None
-        path = value[12:12 + path_len].decode('utf-8', errors='replace')
-        return stamp, path, value[12 + path_len:]
+        return stamp, _path_text(value[12:12 + path_len]), value[12 + path_len:]
+
+    @staticmethod
+    def _record_path(value):
+        """Return only the path of a packed record, or None."""
+        if len(value) < 12:
+            return None
+        path_len = struct.unpack('I', value[8:12])[0]
+        if len(value) < 12 + path_len:
+            return None
+        return _path_text(value[12:12 + path_len])
 
     def get_regions_record(self, file_key):
         """Return the region list stored for a file.
@@ -1571,7 +1669,7 @@ class ThumbnailCache(QObject):
             return
         try:
             with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
-                txn.delete(path.encode('utf-8'))
+                txn.delete(_path_bytes(path))
         except lmdb.Error:
             pass
 
@@ -1741,7 +1839,7 @@ class ThumbnailCache(QObject):
         if len(value) < 13:
             raise ValueError("Metadata entry too short")
         path_len = struct.unpack('I', value[9:13])[0]
-        return bytes(value[13:13 + path_len]).decode('utf-8')
+        return _path_text(value[13:13 + path_len])
 
     @staticmethod
     def _same_entry_path(value, path, entry_path):
@@ -1837,12 +1935,10 @@ class ThumbnailCache(QObject):
             for key, value in txn.cursor():
                 if stop_check and stop_check():
                     return None
-                try:
-                    if len(value) < 8:
-                        raise ValueError("Directory entry too short")
-                    entries[bytes(key)] = bytes(key).decode('utf-8')
-                except (ValueError, UnicodeDecodeError):
+                if len(value) < 8:
                     corrupted.append(bytes(key))
+                else:
+                    entries[bytes(key)] = _path_text(key)
         return entries, corrupted
 
     def _remove_stale_directories(self, collected, checked):
@@ -1980,10 +2076,21 @@ class ThumbnailCache(QObject):
                 if path not in self._thumbnail_cache:
                     self._ensure_cache_limit()
                     self._thumbnail_cache[path] = {}
-                self._thumbnail_cache[path][size] = (img, mtime)
-                self._cache_bytes_size += img.sizeInBytes()
+                self._keep_image(path, size, img, mtime)
                 self._path_to_inode[path] = (dev_id, inode_key)
         return ThumbnailResult(img, mtime, size)
+
+    def _keep_image(self, path, size, img, mtime):
+        """Keep a thumbnail in memory in place of the one it had, if any.
+
+        Must be called with the write lock held.
+        """
+        sizes = self._thumbnail_cache[path]
+        replaced = sizes.get(size)
+        if replaced and replaced[0]:
+            self._cache_bytes_size -= replaced[0].sizeInBytes()
+        sizes[size] = (img, mtime)
+        self._cache_bytes_size += img.sizeInBytes()
 
     def _read_disk_cache_locked(self, path, search_order, mtime, dev_id,
                                 inode_key):
@@ -2135,8 +2242,6 @@ class ThumbnailCache(QObject):
         if not img or img.isNull() or size not in THUMBNAIL_SIZES:
             return False
 
-        img_size = img.sizeInBytes()
-
         if inode is not None and device_id is not None:
             dev_id = device_id
             inode_key = struct.pack('Q', inode)
@@ -2155,15 +2260,8 @@ class ThumbnailCache(QObject):
                 # Mark as recently used (LRU behavior).
                 self._thumbnail_cache.move_to_end(path)
 
-            # If replacing, subtract old size
-            if size in self._thumbnail_cache.get(path, {}):
-                old_img, _ = self._thumbnail_cache[path][size]
-                if old_img:
-                    self._cache_bytes_size -= old_img.sizeInBytes()
-
-            self._thumbnail_cache[path][size] = (img, mtime)
+            self._keep_image(path, size, img, mtime)
             self._path_to_inode[path] = (dev_id, inode_key)
-            self._cache_bytes_size += img_size
 
         # Enqueue asynchronous write to LMDB
         if self._cache_writer:
@@ -2231,9 +2329,8 @@ class ThumbnailCache(QObject):
                     inode_info = self._path_to_inode.pop(path, None)
                     entries_to_delete.append((path, inode_info))
             # Delete from LMDB outside the lock
-            for path, inode_info in entries_to_delete:
-                device_id, inode_key = inode_info if inode_info else (None, None)
-                self._delete_from_lmdb(path, device_id=device_id, inode_key=inode_key)
+            self._delete_thumbnails([info for _path, info in entries_to_delete
+                                     if info])
             logger.info(f"Removed {len(to_remove)} missing entries from cache")
 
         return len(to_remove)
@@ -2247,7 +2344,7 @@ class ThumbnailCache(QObject):
         path_len = struct.unpack('I', value[12:16])[0]
         if not path_len:
             return None
-        return bytes(value[16:16 + path_len]).decode('utf-8', errors='ignore')
+        return _path_text(value[16:16 + path_len])
 
     def _collect_thumbnail_entries(self, stop_check=None):
         """Read the thumbnail entries to check.
@@ -2260,21 +2357,14 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env:
             return collected
         # Named databases, one per device and size: "dev_{id}_{size}".
-        try:
-            with self._lmdb_env.begin(write=False) as txn:
-                db_names = [bytes(key) for key, _ in txn.cursor()
-                            if key.startswith(b'dev_')]
-        except Exception as e:
-            logger.error(f"Error listing DBs: {e}")
-            return collected
-
-        for db_name in db_names:
+        for db_name in [name for name in list(self._db_handles)
+                        if name.startswith(b'dev_')]:
             if stop_check and stop_check():
                 return None
             try:
                 parts = db_name.decode('utf-8').split('_')
                 db_dev = int(parts[1]) if len(parts) >= 3 else 0
-                db = self._lmdb_env.open_db(db_name, create=False)
+                db = self._get_db(db_name)
                 entries = []
                 # Buffers: only the header of each thumbnail is copied.
                 with self._lmdb_env.begin(db=db, write=False,
@@ -2319,8 +2409,8 @@ class ThumbnailCache(QObject):
             if not doomed:
                 continue
             try:
-                db = self._lmdb_env.open_db(db_name, create=False)
-                with self._lmdb_env.begin(db=db, write=True) as txn:
+                with self._lmdb_env.begin(db=self._get_db(db_name),
+                                          write=True) as txn:
                     for key, path in doomed:
                         value = txn.get(key)
                         if value is not None and \
@@ -2375,7 +2465,8 @@ class ThumbnailCache(QObject):
         from .regionutils import regions_from_json
 
         try:
-            with env.begin(write=False) as txn:
+            # Buffers: the image of each region thumbnail is not copied.
+            with env.begin(write=False, buffers=True) as txn:
                 for key, value in txn.cursor(db=self._regions_db):
                     if stop_check and stop_check():
                         return None
@@ -2396,12 +2487,12 @@ class ThumbnailCache(QObject):
                         return None
                     # Key: "<dev>-<inode hex>-<geometry>-m<margin>"
                     parts = bytes(key).decode('utf-8', errors='replace').split('-')
-                    record = self._unpack_path_record(value)
-                    if record is None or len(parts) < 4:
+                    path = self._record_path(value)
+                    if path is None or len(parts) < 4:
                         collected.corrupted_crops.append(bytes(key))
                         continue
                     collected.crops.append(
-                        (bytes(key), "-".join(parts[:2]), record[1], parts[2]))
+                        (bytes(key), "-".join(parts[:2]), path, parts[2]))
         except Exception as e:
             logger.error(f"Error reading region cache: {e}")
             return _RegionEntries()
@@ -2590,188 +2681,173 @@ class ThumbnailCache(QObject):
         except OSError as e:
             logger.warning(f"Cannot remove the cleared cache files: {e}")
 
-    def _batch_write_to_lmdb(self, batch):
-        """Write a batch of thumbnails to LMDB in a single transaction."""
-        env = self._lmdb_env
-        if not env or not batch:
-            return
+    def _pack_item(self, item):
+        """Return where and what to write for a queued item.
 
-        data_to_write = []
-        meta_to_write = []
-        dirs_to_write = []
-        regions_to_write = []
-        crops_to_write = []
+        Args:
+            item (tuple): See CacheWriter.enqueue.
 
-        # 1. Prepare the data outside the transaction. Thumbnails not encoded
-        # by their producer are encoded here.
-        for item in batch:
-            if len(item) >= 7 and item[4] == CACHE_WRITE_REGIONS_MARKER:
-                dev_id, inode_key, _, stamp, _, path, payload = item[:7]
-                lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
-                regions_to_write.append(
-                    (lmdb_key, self._pack_path_record(stamp, path, payload)))
-                continue
-            if len(item) >= 7 and item[4] == CACHE_WRITE_REGION_CROP_MARKER:
-                _, crop_key, _, mtime, _, path, png_bytes = item[:7]
-                crops_to_write.append(
-                    (crop_key, self._pack_path_record(mtime, path, png_bytes)))
-                continue
-            if len(item) >= 7 and item[4] == -1:  # Metadata Marker
-                dev_id, inode_key, _, mtime, _, _, (tags, rating, path) = item
-                lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
-                tags_str = "\0".join(tags)
-                path_bytes = path.encode('utf-8')
-                try:
-                    rating_byte = min(max(int(rating or 0), 0), 255)
-                except (TypeError, ValueError):
-                    rating_byte = 0
-                val = struct.pack('d', mtime) + bytes([rating_byte]) + \
-                    struct.pack('I', len(path_bytes)) + path_bytes + tags_str.encode('utf-8')
-                meta_to_write.append((lmdb_key, val))
-                continue
-            if len(item) >= 5 and item[4] == -2:  # Directory Marker
-                _, path_key, _, mtime, _, _, file_list = item
-                paths_str = "\0".join(file_list)
-                val = struct.pack('d', mtime) + paths_str.encode('utf-8')
-                dirs_to_write.append((path_key, val))
-                continue
-
-            if len(item) >= 6:
-                device_id, inode_key, img, mtime, size, path = item[:6]
-            else:
-                device_id, inode_key, img, mtime, size = item[:5]
-                path = None
-            # The scanner workers queue the PNG already encoded (see
-            # set_thumbnail); the other producers leave it to this thread.
-            img_data = item[6] if len(item) >= 7 else None
-
-            if not img_data and (not img or img.isNull()):
-                continue
-
+        Returns:
+            tuple[bytes, bytes, bytes] | None: The name of the database, the
+            key and the value; None when there is nothing to write.
+        """
+        marker = item[4]
+        if marker == CACHE_WRITE_REGIONS_MARKER:
+            dev_id, inode_key, _, stamp, _, path, payload = item
+            return (REGIONS_DB_NAME, f"{dev_id}-{inode_key.hex()}".encode('utf-8'),
+                    self._pack_path_record(stamp, path, payload))
+        if marker == CACHE_WRITE_REGION_CROP_MARKER:
+            _, crop_key, _, mtime, _, path, image_bytes = item
+            return (REGION_CROPS_DB_NAME, crop_key,
+                    self._pack_path_record(mtime, path, image_bytes))
+        if marker == -1:  # Metadata
+            dev_id, inode_key, _, ctime, _, _, (tags, rating, path) = item
+            path_bytes = _path_bytes(path)
             try:
-                if not img_data:
-                    img_data = self._image_to_bytes(img)
-                if not img_data:
-                    continue
+                rating_byte = min(max(int(rating or 0), 0), 255)
+            except (TypeError, ValueError):
+                rating_byte = 0
+            return (METADATA_DB_NAME, f"{dev_id}-{inode_key.hex()}".encode('utf-8'),
+                    struct.pack('d', ctime) + bytes([rating_byte])
+                    + struct.pack('I', len(path_bytes)) + path_bytes
+                    + "\0".join(tags).encode('utf-8'))
 
-                # Pack mtime as a double (8 bytes) and prepend to image data
-                mtime_bytes = struct.pack('d', mtime)
+        device_id, inode_key, img, mtime, size = item[:5]
+        path = item[5] if len(item) > 5 else None
+        # The scanner workers queue the image already encoded (see
+        # set_thumbnail); the other producers leave it to this thread.
+        img_data = item[6] if len(item) > 6 else None
+        if not img_data:
+            img_data = (self._image_to_bytes(img)
+                        if img and not img.isNull() else None)
+        if not img_data:
+            return None
+        path_bytes = _path_bytes(path)
+        return (self._device_db_name(device_id, size), inode_key,
+                struct.pack('d', mtime) + THUMBNAIL_CACHE_HEADER
+                + struct.pack('I', len(path_bytes)) + path_bytes + img_data)
 
-                path_encoded = path.encode('utf-8') if path else b''
-                header = mtime_bytes + THUMBNAIL_CACHE_HEADER + \
-                    struct.pack('I', len(path_encoded)) + path_encoded
-                value_bytes = header + img_data
-
-                data_to_write.append((device_id, size, inode_key, value_bytes))
-            except Exception as e:
-                logger.error(f"Error converting image for LMDB: {e}")
-
-        if not data_to_write and not meta_to_write and not dirs_to_write \
-                and not regions_to_write and not crops_to_write:
+    def _batch_write_to_lmdb(self, batch):
+        """Write a batch of queued items to LMDB in a single transaction."""
+        if not self._lmdb_env or not batch:
             return
 
-        # 2. Commit to DB in one transaction
+        # The data is prepared out of the transaction.
+        entries = []
+        for item in batch:
+            try:
+                entry = self._pack_item(item)
+            except Exception:  # One item must not lose the whole batch.
+                logger.exception("Error preparing an entry of the LMDB cache")
+                continue
+            if entry is not None:
+                entries.append(entry)
+        if not entries:
+            return
+
         try:
-            with env.begin(write=True) as txn:
-                # Write images
-                for device_id, size, inode_key, value_bytes in data_to_write:
-                    # Ensure DB exists (creates if needed) using the current transaction
-                    db = self._get_device_db(device_id, size, write=True, txn=txn)
-                    if db:
-                        try:
-                            txn.put(inode_key, value_bytes, db=db)
-                        except lmdb.Error as e:
-                            # Handle potential stale DB handles (EINVAL)
-                            # This happens if a previous transaction created the handle
-                            # but aborted.
-                            if "Invalid argument" in str(e):
-                                db_name = f"dev_{device_id}_{size}".encode('utf-8')
-                                self._db_lock.lock()
-                                if db_name in self._db_handles:
-                                    del self._db_handles[db_name]
-                                self._db_lock.unlock()
-                                # Retry open and put with fresh handle
-                                db = self._get_device_db(
-                                    device_id, size, write=True, txn=txn)
-                                if db:
-                                    txn.put(inode_key, value_bytes, db=db)
-                            else:
-                                raise
-
-                # Write metadata
-                if meta_to_write:
-                    meta_db = env.open_db(METADATA_DB_NAME, txn=txn, create=True)
-                    for k, v in meta_to_write:
-                        txn.put(k, v, db=meta_db)
-
-                # Write directory listings
-                if dirs_to_write:
-                    dir_db = env.open_db(DIRECTORY_DB_NAME, txn=txn, create=True)
-                    for k, v in dirs_to_write:
-                        txn.put(k, v, db=dir_db)
-
-                # Write region lists and region thumbnails
-                if regions_to_write:
-                    regions_db = env.open_db(REGIONS_DB_NAME, txn=txn, create=True)
-                    for k, v in regions_to_write:
-                        txn.put(k, v, db=regions_db)
-                if crops_to_write:
-                    crops_db = env.open_db(
-                        REGION_CROPS_DB_NAME, txn=txn, create=True)
-                    for k, v in crops_to_write:
-                        txn.put(k, v, db=crops_db)
-
-        except Exception as e:
+            size = sum(len(value) for _name, _key, value in entries)
+            self._make_room(size)
+            try:
+                self._write_entries(entries)
+            except lmdb.MapFullError:
+                self._make_room(size, force=True)
+                self._write_entries(entries)
+        except lmdb.Error as e:
             logger.error(f"Error committing batch to LMDB: {e}")
-            # If transaction failed, handles created within it are now invalid.
-            # Clear cache to be safe.
-            self._db_lock.lock()
-            self._db_handles.clear()
-            self._db_lock.unlock()
+
+    def _write_entries(self, entries):
+        """Write (database name, key, value) entries in one transaction."""
+        with self._write_transaction() as txn:
+            for name, key, value in entries:
+                txn.put(key, value, db=self._get_db(name, txn))
+
+    def _database_pages(self):
+        """Return the number of pages each database of the cache uses."""
+        pages = {}
+        with self._lmdb_env.begin() as txn:
+            for name, db in list(self._db_handles.items()):
+                stat = txn.stat(db)
+                pages[name] = (stat['branch_pages'] + stat['leaf_pages']
+                               + stat['overflow_pages'])
+        return pages
+
+    def _make_room(self, size, force=False):
+        """Discard images when the disk cache is almost full.
+
+        LMDB has a maximum size and writes nothing more once it is reached,
+        not even metadata. The images discarded, thumbnails or regions, are
+        generated again when they are shown. Nobody knows which ones are
+        used less (reading them is not recorded), so they are runs of keys
+        from random places of the largest databases. The space of a
+        transaction is only free after it ends, and deleting needs some too:
+        they are small, and start before the cache is full.
+
+        Args:
+            size (int): Bytes about to be written.
+            force (bool): Discard images in any case.
+
+        Raises:
+            lmdb.Error: There is not even room to delete.
+        """
+        page_size = self._lmdb_env.stat()['psize']
+        capacity = DISK_CACHE_MAX_BYTES // page_size
+        pages = self._database_pages()
+        used = sum(pages.values())
+        needed = size // page_size
+        limit = int(capacity * _DISK_CACHE_HIGH) - needed
+        if not force and used < limit:
+            return
+        # Each image needs its pages together: free more than its size.
+        target = min(used, limit) - max(int(capacity * _DISK_CACHE_FREED),
+                                        2 * needed)
+        images = {name: count for name, count in pages.items()
+                  if name == REGION_CROPS_DB_NAME or name.startswith(b'dev_')}
+        logger.info("The thumbnail cache is full: discarding %d MB",
+                    (used - target) * page_size >> 20)
+        while used > target:
+            name = max(images, key=images.get, default=None)
+            if name is None or not images[name]:
+                return
+            with self._lmdb_env.begin(write=True) as txn:
+                db = self._db_handles[name]
+                cursor = txn.cursor(db)
+                _move_to_random_key(cursor)
+                for _ in range(_DISCARDED_RUN):
+                    if not cursor.delete():
+                        break
+                stat = txn.stat(db)
+            left = (stat['branch_pages'] + stat['leaf_pages']
+                    + stat['overflow_pages'])
+            used -= images[name] - left
+            images[name] = left
+
+    def _delete_thumbnails(self, identities):
+        """Delete the thumbnails of some files, in one transaction.
+
+        Args:
+            identities (list[tuple[int, bytes]]): Device and inode key of
+                each file.
+        """
+        if not self._lmdb_env or not identities:
+            return
+        try:
+            with self._lmdb_env.begin(write=True) as txn:
+                for device_id, inode_key in identities:
+                    for size in THUMBNAIL_SIZES:
+                        db = self._get_device_db(device_id, size)
+                        if db is not None:
+                            txn.delete(inode_key, db=db)
+        except lmdb.Error as e:
+            logger.error(f"Error deleting from LMDB: {e}")
 
     def _delete_from_lmdb(self, path, device_id=None, inode_key=None):
         """Delete all thumbnail sizes for a path from LMDB."""
-        env = self._lmdb_env
-        if not env:
-            return
-
         if device_id is None or inode_key is None:
             device_id = self._get_device_id(path)
             inode_key = self._get_inode_key(path)
-
-        if not inode_key or device_id == 0:
-            return
-
-        for size in THUMBNAIL_SIZES:
-            try:
-                with env.begin(write=True) as txn:
-                    # Get DB handle using the current transaction and don't force create
-                    db = self._get_device_db(device_id, size, write=False, txn=txn)
-                    if not db:
-                        continue
-
-                    try:
-                        txn.delete(inode_key, db=db)
-                    except lmdb.Error as e:
-                        if "Invalid argument" in str(e):
-                            # Handle potential stale DB handles (EINVAL)
-                            db_name = f"dev_{device_id}_{size}".encode('utf-8')
-                            self._db_lock.lock()
-                            self._db_handles.pop(db_name, None)
-                            self._db_lock.unlock()
-                            # Retry with a fresh handle within the same transaction
-                            db = self._get_device_db(
-                                device_id, size, write=False, txn=txn)
-                            if db:
-                                txn.delete(inode_key, db=db)
-                        elif "not found" in str(e).lower():
-                            pass
-                        else:
-                            raise
-            except lmdb.NotFoundError:
-                pass
-            except Exception as e:
-                logger.error(f"Error deleting from LMDB for size {size}: {e}")
+        if inode_key and device_id:
+            self._delete_thumbnails([(device_id, inode_key)])
 
     @staticmethod
     def _image_to_bytes(img):
@@ -2831,6 +2907,11 @@ class ThumbnailCache(QObject):
             if old_path not in self._thumbnail_cache:
                 return False
 
+            if new_path != old_path:
+                # The file that had the new name, if any, is gone.
+                for img, _ in self._thumbnail_cache.pop(new_path, {}).values():
+                    if img:
+                        self._cache_bytes_size -= img.sizeInBytes()
             self._thumbnail_cache[new_path] = self._thumbnail_cache.pop(old_path)
             old_inode_info = self._path_to_inode.pop(old_path, None)
 
@@ -2855,15 +2936,6 @@ class ThumbnailCache(QObject):
                 self._cache_writer.enqueue(
                     (new_dev, new_inode_key, img, mtime, size, new_path),
                     block=False)
-
-            # Also update metadata cache path to prevent clean_stale_metadata from
-            # deleting it. Reuse current tags and rating.
-            if entries_to_rewrite:
-                m_mtime = entries_to_rewrite[0][2]
-                m_tags, m_rating, _ = self.get_metadata(old_dev, old_inode, m_mtime)
-                if m_tags is not None:
-                    self.set_metadata(new_dev, new_inode_key, m_mtime,
-                                      m_tags, m_rating, new_path)
 
         return True
 

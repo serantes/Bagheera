@@ -71,7 +71,7 @@ def library(tmp_path, cache):
         "vanished": str(root / "vanished"),
     }
     for folder in folders.values():
-        batch.append((None, folder.encode("utf-8"), None, 1.0, -2, None, []))
+        cache.set_directory_cache(folder, 1.0, [])
     cache._batch_write_to_lmdb(batch)
 
     os.remove(files["deleted"])

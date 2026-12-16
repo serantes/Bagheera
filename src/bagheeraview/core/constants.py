@@ -105,7 +105,7 @@ DIRECTORY_DB_NAME = b"directories"
 REGIONS_DB_NAME = b"regions"
 REGION_CROPS_DB_NAME = b"region_crops"
 # "size" markers of the CacheWriter items that are not thumbnails (-1 is
-# file metadata and -2 a directory listing).
+# file metadata).
 CACHE_WRITE_REGIONS_MARKER = -3
 CACHE_WRITE_REGION_CROP_MARKER = -4
 # RAM budget for the decoded region thumbnails kept in memory.
