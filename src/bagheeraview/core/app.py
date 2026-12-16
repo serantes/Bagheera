@@ -3219,6 +3219,31 @@ class MainWindow(QMainWindow):
         generator = self.thumbnail_generator
         if generator and generator.isRunning():
             generator.prioritize(self._priority_thumbnail_paths())
+        self._preload_nearby_thumbnails()
+
+    def _preload_nearby_thumbnails(self):
+        """Load the thumbnails of the pages next to the visible one."""
+        visible = self._viewport_thumbnail_paths()
+        rows = []
+        for path in (visible[0], visible[-1]) if visible else ():
+            ref = self._path_to_model_index.get(path)
+            if ref is not None and ref.isValid():
+                rows.append(
+                    self.proxy_model.mapFromSource(_model_index(ref)).row())
+        if len(rows) < 2 or min(rows) < 0:
+            return
+        page = rows[1] - rows[0] + 1
+        items = []
+        for row in (*range(rows[1] + 1, min(rows[1] + 1 + page,
+                                            self.proxy_model.rowCount())),
+                    *range(rows[0] - 1, max(-1, rows[0] - 1 - page), -1)):
+            index = self.proxy_model.index(row, 0)
+            inode = index.data(INODE_ROLE)
+            if index.data(ITEM_TYPE_ROLE) == "thumbnail" and inode:
+                items.append((index.data(PATH_ROLE), self._current_thumb_tier,
+                              index.data(MTIME_ROLE), inode,
+                              index.data(DEVICE_ROLE)))
+        self.cache.preload(items)
 
     def _priority_thumbnail_paths(self):
         paths = []
@@ -8004,10 +8029,17 @@ class MainWindow(QMainWindow):
         else:
             self.setFocus()
 
-    def generate_missing_thumbnails(self, size, force_thumbnail_refresh=False):
+    def generate_missing_thumbnails(self, size, force_thumbnail_refresh=False,
+                                    changed_paths=()):
         """
         Starts a background thread to generate thumbnails of a specific size for all
         currently loaded images.
+
+        Args:
+            size (int): Tier of the thumbnails.
+            force_thumbnail_refresh (bool): Generate them all again.
+            changed_paths (Iterable[str]): Images that may have changed since
+                they were scanned: their thumbnails are always checked.
         """
         self._thumbnail_generation += 1
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
@@ -8020,25 +8052,36 @@ class MainWindow(QMainWindow):
         if not paths:
             return
 
-        self._start_thumbnail_generator(paths, size, force_thumbnail_refresh)
+        changed = set(changed_paths)
+        known = () if force_thumbnail_refresh else [
+            (data[0], data[2], data[5], data[6])
+            for data in self.found_items_data
+            if len(data) > 6 and data[0] not in changed]
+        self._start_thumbnail_generator(
+            paths, size, force_thumbnail_refresh, known)
 
-    def _start_thumbnail_generator(self, paths, size, force_thumbnail_refresh=False):
+    def _start_thumbnail_generator(self, paths, size,
+                                   force_thumbnail_refresh=False,
+                                   known_files=()):
         # Generators restarted while earlier ones are blocked on storage
         # would pile up: wait for one of them to finish instead.
         def start():
             if not getattr(self, '_is_shutting_down', False):
                 self._start_thumbnail_generator_now(
-                    paths, size, force_thumbnail_refresh)
+                    paths, size, force_thumbnail_refresh, known_files)
 
         run_when_few_lingering(
             ThumbnailGenerator, start, key=(id(self), "thumbnail_generator"))
 
-    def _start_thumbnail_generator_now(self, paths, size, force_thumbnail_refresh=False):
+    def _start_thumbnail_generator_now(self, paths, size,
+                                       force_thumbnail_refresh=False,
+                                       known_files=()):
         self._thumbnail_generation += 1
         generation = self._thumbnail_generation
         self.thumbnail_generator = ThumbnailGenerator(
             self.cache, paths, size, self.thread_pool_manager,
-            force_thumbnail_refresh=force_thumbnail_refresh)
+            force_thumbnail_refresh=force_thumbnail_refresh,
+            known_files=known_files)
         generator = self.thumbnail_generator
         generator.prioritize(self._priority_thumbnail_paths())
         generator.generation_complete.connect(
@@ -8067,7 +8110,7 @@ class MainWindow(QMainWindow):
             if generator.size == size and generator.add_paths(paths):
                 generator.prioritize(paths + self._priority_thumbnail_paths())
                 return
-            self.generate_missing_thumbnails(size)
+            self.generate_missing_thumbnails(size, changed_paths=paths)
         else:
             self._start_thumbnail_generator(paths, size)
 

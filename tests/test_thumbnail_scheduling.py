@@ -939,3 +939,96 @@ def test_filmstrip_window_starts_loading_only_when_the_center_lacks_thumbnails(
     # Near the center: the whole window is loaded.
     load(viewer, 250)
     assert started == [250]
+
+
+@pytest.fixture
+def disk_cache(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(imagescanner, "APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(imagescanner, "CACHE_PATH", str(tmp_path / "cache"))
+    cache = imagescanner.ThumbnailCache()
+    try:
+        yield cache
+    finally:
+        cache.lmdb_close()
+
+
+def _stored_images(cache, folder, names):
+    """Store thumbnails of new files; return (path, mtime, inode, device)s."""
+    files, batch = [], []
+    image = QImage(8, 8, QImage.Format_RGB32)
+    image.fill(Qt.red)
+    for name in names:
+        path = folder / name
+        path.write_bytes(b"image")
+        stat = path.stat()
+        files.append((str(path), stat.st_mtime, stat.st_ino, stat.st_dev))
+        batch.append((stat.st_dev, struct.pack("Q", stat.st_ino), image,
+                      stat.st_mtime, 128, str(path), None))
+    cache._batch_write_to_lmdb(batch)
+    return files
+
+
+def test_generator_opens_only_the_files_without_a_stored_thumbnail(
+        disk_cache, tmp_path, monkeypatch):
+    files = _stored_images(disk_cache, tmp_path, ["a.png", "b.png", "c.png"])
+    files[1] = (files[1][0], files[1][1] + 5, *files[1][2:])  # Changed.
+    processed = []
+
+    def run_worker(worker):
+        processed.append(worker.path)
+        worker.done = True
+        worker.semaphore.release()
+
+    monkeypatch.setattr(imagescanner.ScannerWorker, "run", run_worker)
+    paths = [data[0] for data in files] + [str(tmp_path / "unknown.png")]
+
+    def generate(added=(), **arguments):
+        processed.clear()
+        generator = imagescanner.ThumbnailGenerator(
+            disk_cache, paths, 128, imagescanner.ThreadPoolManager(),
+            **arguments)
+        generator.add_paths(added)
+        generator.run()
+        return sorted(processed)
+
+    assert generate(known_files=files) == [paths[1], paths[3]]
+    # Files queued because they changed are always read.
+    assert generate([paths[0]], known_files=files) == [
+        paths[0], paths[1], paths[3]]
+    assert generate() == paths
+    assert generate(known_files=files, force_thumbnail_refresh=True) == paths
+
+
+def test_preloaded_thumbnails_wait_for_those_asked_for(
+        disk_cache, tmp_path, qapp):
+    files = _stored_images(
+        disk_cache, tmp_path, [f"{number}.png" for number in range(4)])
+    loaded, read = [], []
+    disk_cache.thumbnail_loaded.connect(lambda path, _size: loaded.append(path))
+    release = threading.Event()
+    get_thumbnail = disk_cache.get_thumbnail
+
+    def slow(path, *args, **kwargs):
+        if not kwargs.get("async_load"):
+            read.append(path)
+            release.wait(10)
+        return get_thumbnail(path, *args, **kwargs)
+
+    disk_cache.get_thumbnail = slow
+    disk_cache.preload([(path, 128, mtime, inode, device)
+                        for path, mtime, inode, device in files[:3]])
+    deadline = time.monotonic() + 10
+    while not read and time.monotonic() < deadline:
+        time.sleep(0.005)
+    path, mtime, inode, device = files[3]
+    get_thumbnail(path, 128, curr_mtime=mtime, inode=inode, device_id=device,
+                  async_load=True)
+    release.set()
+    while len(read) < 4 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    time.sleep(0.05)
+    qapp.processEvents()
+    assert read == [files[0][0], path, files[1][0], files[2][0]]
+    assert loaded == [path]
+    for path, mtime, inode, device in files:
+        assert disk_cache.get_available_tier(path, 128, mtime) == 128

@@ -1233,13 +1233,17 @@ class CacheLoader(QThread):
     Uses LIFO queue (deque) to prioritize most recently requested images.
     Implements a "drop-oldest" policy when full to ensure new requests (visible images)
     are prioritized over old pending ones (scrolled away).
+    When nothing is requested, it loads the images set by preload().
     """
     def __init__(self, cache):
         super().__init__()
         self.cache = cache
         # Use deque for LIFO behavior with drop-oldest capability
         self._queue = collections.deque()
-        self._max_size = 50
+        # More than the thumbnails a window shows at once: one dropped while
+        # visible would not be asked for again until the next repaint.
+        self._max_size = 500
+        self._preload = collections.deque()
         self._mutex = QMutex()
         self._condition = QWaitCondition()
         self._running = True
@@ -1265,6 +1269,13 @@ class CacheLoader(QThread):
             return True, dropped_item
         finally:
             self._mutex.unlock()
+
+    def preload(self, items):
+        """Set the images to load when idle, in place of the previous ones."""
+        self._mutex.lock()
+        self._preload = collections.deque(items)
+        self._condition.wakeOne()
+        self._mutex.unlock()
 
     def promote(self, path, size):
         """Moves an item to the front of the line (end of deque) if exists."""
@@ -1293,17 +1304,17 @@ class CacheLoader(QThread):
         self.setPriority(QThread.LowPriority)
         while self._running:
             self._mutex.lock()
-            if not self._queue:
-                # Wait up to 100ms for new items
-                self._condition.wait(self._mutex, 100)
-
-            if not self._queue:
-                self._mutex.unlock()
-                continue
-
+            while self._running and not self._queue and not self._preload:
+                self._condition.wait(self._mutex)
             # LIFO: Pop from right (newest)
-            item = self._queue.pop()
+            requested = bool(self._queue)
+            if requested:
+                item = self._queue.pop()
+            else:
+                item = self._preload.popleft() if self._preload else None
             self._mutex.unlock()
+            if item is None or not self._running:
+                continue
 
             path, size, mtime, inode, dev = item
 
@@ -1313,6 +1324,8 @@ class CacheLoader(QThread):
                 path, size, curr_mtime=mtime, inode=inode,
                 device_id=dev, async_load=False
             )
+            if not requested:
+                continue  # Nobody waits for it.
 
             if res.image:
                 self.cache.thumbnail_loaded.emit(path, size)
@@ -2163,6 +2176,67 @@ class ThumbnailCache(QObject):
             elif not success:
                 self._loading_set.discard((path, size))
 
+    def preload(self, items):
+        """Load thumbnails into memory once those asked for are loaded.
+
+        Args:
+            items (list[tuple]): The ``(path, size, mtime, inode, device)``
+                of each one, the most useful first. They replace those of
+                the previous call still to be loaded.
+        """
+        if self._cache_loader:
+            self._cache_loader.preload(items)
+
+    def stored_thumbnails(self, files, size, stop_check=None):
+        """Return which files have a valid thumbnail stored on disk.
+
+        It costs a hundredth of reading the thumbnails, or the files, to
+        find it out.
+
+        Args:
+            files (Iterable[tuple]): The ``(path, mtime, inode, device)`` of
+                each file.
+            size (int): Tier of the thumbnails.
+            stop_check (Callable[[], bool] | None): Whether to give up.
+
+        Returns:
+            set[str]: The paths of the files with a valid thumbnail.
+        """
+        stored = set()
+        if not self._lmdb_env:
+            return stored
+        databases = {}
+        try:
+            with self._lmdb_env.begin(buffers=True) as txn:
+                for path, mtime, inode, device in files:
+                    if stop_check is not None and stop_check():
+                        break
+                    if not inode or not device or mtime is None:
+                        continue
+                    if device not in databases:
+                        databases[device] = self._get_device_db(
+                            device, size, write=False, txn=txn)
+                    db = databases[device]
+                    value = txn.get(struct.pack('Q', inode), db=db) \
+                        if db else None
+                    if value is not None and self._is_valid_entry(
+                            value, path, mtime):
+                        stored.add(path)
+        except lmdb.Error as error:
+            logger.debug("Could not check the stored thumbnails: %s", error)
+        return stored
+
+    @staticmethod
+    def _is_valid_entry(value, path, mtime):
+        """Return whether a stored thumbnail is that of the file as it is."""
+        if len(value) <= 8 or \
+                abs(struct.unpack_from('d', value)[0] - mtime) > 0.001:
+            return False
+        # Old thumbnails for these formats may lack EXIF orientation.
+        return value[8:8 + len(THUMBNAIL_CACHE_HEADER)] == \
+            THUMBNAIL_CACHE_HEADER or os.path.splitext(path)[1].lower() \
+            not in ORIENTATION_SENSITIVE_EXTENSIONS
+
     def _check_disk_cache(self, path, search_order, mtime, dev_id, inode_key):
         """Helper to check LMDB synchronously."""
         # Only the LMDB read is serialized with invalidate_path; the
@@ -2217,17 +2291,9 @@ class ThumbnailCache(QObject):
                     continue
 
                 value_bytes = txn.get(inode_key, db=db)
-                if value_bytes and len(value_bytes) > 8:
-                    stored_mtime = struct.unpack('d', value_bytes[:8])[0]
-                    if abs(stored_mtime - mtime) > 0.001:  # Epsilon check
-                        continue
-
+                if value_bytes and self._is_valid_entry(
+                        value_bytes, path, mtime):
                     payload = value_bytes[8:]
-                    # Old thumbnails for these formats may lack EXIF orientation.
-                    if not payload.startswith(THUMBNAIL_CACHE_HEADER) and \
-                            os.path.splitext(path)[1].lower() in \
-                            ORIENTATION_SENSITIVE_EXTENSIONS:
-                        continue
                     if len(payload) >= 8 and payload[:4] in (
                             THUMBNAIL_CACHE_HEADER, LEGACY_THUMBNAIL_CACHE_HEADER):
                         path_len = struct.unpack('I', payload[4:8])[0]
@@ -3242,8 +3308,21 @@ class ThumbnailGenerator(QThread):
             self.progress_tick.emit()
 
     def __init__(self, cache, paths, size, thread_pool_manager,
-                 force_thumbnail_refresh=False):
+                 force_thumbnail_refresh=False, known_files=()):
+        """
+        Args:
+            cache (ThumbnailCache): Where the thumbnails are stored.
+            paths (list[str]): The files.
+            size (int): Tier of the thumbnails.
+            thread_pool_manager (ThreadPoolManager): Gives the thread pool.
+            force_thumbnail_refresh (bool): Generate them all again.
+            known_files (Iterable[tuple]): The ``(path, mtime, inode,
+                device)`` of files just scanned. Those with a thumbnail
+                stored are left out at once, without opening the file.
+        """
         super().__init__()
+        self._known_files = () if force_thumbnail_refresh else known_files
+        self._added = set()  # Files of add_paths(), never left out.
         self.cache = cache
         self.paths = paths
         self.size = size
@@ -3266,6 +3345,7 @@ class ThumbnailGenerator(QThread):
         try:
             if not self._accepting:
                 return False
+            self._added.update(paths)
             for path in paths:
                 if path not in self._pending:
                     self._pending.add(path)
@@ -3281,6 +3361,21 @@ class ThumbnailGenerator(QThread):
         try:
             self._priority_queue = collections.deque(
                 dict.fromkeys(path for path in paths if path in self._pending))
+        finally:
+            self._queue_mutex.unlock()
+
+    def _leave_out_stored(self):
+        """Forget the files that have their thumbnail already."""
+        files, self._known_files = self._known_files, ()
+        if not files:
+            return
+        stored = self.cache.stored_thumbnails(
+            files, self.size, lambda: self._abort)
+        self._queue_mutex.lock()
+        try:
+            # The queues may keep them: only the pending files are taken.
+            self._pending -= stored - self._added
+            self._total = len(self._pending)
         finally:
             self._queue_mutex.unlock()
 
@@ -3322,6 +3417,7 @@ class ThumbnailGenerator(QThread):
         """
         Main execution loop. Uses a thread pool to process paths in parallel.
         """
+        self._leave_out_stored()
         pool = self.thread_pool_manager.get_pool()
 
         emitter = self.SignalEmitter()
