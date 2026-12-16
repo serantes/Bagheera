@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bagheera-suite"
-version = "2.0.0b1"
+version = "2.0.0b2"
 authors = [{ name="Ignacio Serantes" }]
 description = "Bagheera Suite: Search Tool and Image Viewer for KDE/Baloo"
 readme = "README.MD"
