@@ -282,6 +282,9 @@ Version 2.0.0
   drive were not connected. It is still kept when the drive is not mounted or
   that cannot be known. The mount points seen are recorded for this in
   mount_points.json, in the data folder.
+- The menu of a tag, in Bagheera Image Viewer and Bagheera Tags, opens Bagheera
+  Manager at the person linked to the tag or, if there is none, at the tag
+  (bagheeramanager --tag).
 
 Version 1.5.0
 =============

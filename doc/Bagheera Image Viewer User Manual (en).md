@@ -314,6 +314,8 @@ some of them, and those shown in blue have changes that will be saved with
     indexed image that has it, or only in the images being shown.
   * **Edit tag information**: Opens the information card of the tag, a text with
     notes about it. Double-clicking a tag that already has a card also opens it.
+  * **Show in Bagheera Manager**: Opens Bagheera Manager at the person linked to
+    the tag or, if there is none, at the tag.
   * The alias options, described below.
 * The text font style and color convey specific information about the state of
   each tag:

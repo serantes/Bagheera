@@ -9,17 +9,16 @@ quick clicks search once) and drops the search still running.
 Classes:
     FilesPanel: The query, the files found and their actions.
 """
-import importlib.util
 import logging
 import os
-import shutil
-import sys
 
 from PySide6.QtCore import QProcess, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QLabel, QMenu, QPushButton, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget)
+
+from bagheerainfo.core.programs import suite_command
 
 from .i18n import i18nc, i18ncp
 from .workers import FileSearchWorker
@@ -38,18 +37,8 @@ FILE_LIMIT = 5000
 
 
 def bagheera_search_command():
-    """Return the program and first arguments of Bagheera Search GUI.
-
-    The one of the Python environment of Bagheera Manager, so that it is the
-    same version (another one may not take the query, or look for the names
-    in another way); the one in the PATH when it is not installed there.
-    """
-    if importlib.util.find_spec("bagheeragui") is not None:
-        return sys.executable, ["-m", "bagheeragui"]
-    program = shutil.which("bagheeragui")
-    if program:
-        return program, []
-    return sys.executable, ["-m", "bagheeragui"]
+    """Return the program and first arguments of Bagheera Search GUI."""
+    return suite_command("bagheeragui")
 
 
 class FilesPanel(QWidget):

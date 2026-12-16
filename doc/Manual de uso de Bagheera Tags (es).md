@@ -151,6 +151,8 @@ Haz clic derecho en una etiqueta para abrir su menú contextual:
   como alias de esa etiqueta.
 * **Editar la información de la etiqueta**: abre el editor de información de
   la etiqueta.
+* **Mostrar en Bagheera Manager**: abre Bagheera Manager en la persona vinculada
+  a la etiqueta o, si no hay ninguna, en la etiqueta.
 
 El diálogo **Renombrar Etiqueta** muestra cuántos archivos tienen la etiqueta
 y ofrece **Conservar el nombre anterior como alias**. Renombrar a una

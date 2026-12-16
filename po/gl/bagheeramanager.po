@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeramanager\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-16 10:57+0100\n"
+"POT-Creation-Date: 2026-12-16 15:07+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -450,132 +450,137 @@ msgctxt "@action"
 msgid "New person"
 msgstr "Nova persoa"
 
-#: src/bagheeramanager/gui/app.py:1320
+#: src/bagheeramanager/gui/app.py:1300
+msgctxt "@info:status"
+msgid "The tag '%1' is not in the list."
+msgstr "A etiqueta «%1» non está na lista."
+
+#: src/bagheeramanager/gui/app.py:1336
 msgctxt "@action:button"
 msgid "%1 problem"
 msgid_plural "%1 problems"
 msgstr[0] "%1 problema"
 msgstr[1] "%1 problemas"
 
-#: src/bagheeramanager/gui/app.py:1393
+#: src/bagheeramanager/gui/app.py:1409
 msgctxt "@action"
 msgid "Fix names"
 msgstr "Corrixir nomes"
 
-#: src/bagheeramanager/gui/app.py:1430 src/bagheeramanager/gui/app.py:1446
+#: src/bagheeramanager/gui/app.py:1446 src/bagheeramanager/gui/app.py:1462
 msgctxt "@title:window"
 msgid "Export Names"
 msgstr "Exportar nomes"
 
-#: src/bagheeramanager/gui/app.py:1432 src/bagheeramanager/gui/app.py:1455
+#: src/bagheeramanager/gui/app.py:1448 src/bagheeramanager/gui/app.py:1471
 msgctxt "@item:inlistbox file type"
 msgid "JSON files (*.json)"
 msgstr "Ficheiros JSON (*.json)"
 
-#: src/bagheeramanager/gui/app.py:1448
+#: src/bagheeramanager/gui/app.py:1464
 msgctxt "@info:status"
 msgid "%1 name exported."
 msgid_plural "%1 names exported."
 msgstr[0] "%1 nome exportado."
 msgstr[1] "%1 nomes exportados."
 
-#: src/bagheeramanager/gui/app.py:1454 src/bagheeramanager/gui/app.py:1464
+#: src/bagheeramanager/gui/app.py:1470 src/bagheeramanager/gui/app.py:1480
 msgctxt "@title:window"
 msgid "Import Names"
 msgstr "Importar nomes"
 
-#: src/bagheeramanager/gui/app.py:1462
+#: src/bagheeramanager/gui/app.py:1478
 msgctxt "@info"
 msgid "This is not a file of exported names."
 msgstr "Este non é un ficheiro de nomes exportados."
 
-#: src/bagheeramanager/gui/app.py:1484
+#: src/bagheeramanager/gui/app.py:1500
 msgctxt "@action"
 msgid "Import names"
 msgstr "Importar nomes"
 
-#: src/bagheeramanager/gui/app.py:1486
+#: src/bagheeramanager/gui/app.py:1502
 msgctxt "@info:status"
 msgid "%1 name imported."
 msgid_plural "%1 names imported."
 msgstr[0] "%1 nome importado."
 msgstr[1] "%1 nomes importados."
 
-#: src/bagheeramanager/gui/files.py:93
+#: src/bagheeramanager/gui/files.py:82
 msgctxt "@action:button"
 msgid "Open in Bagheera Search"
 msgstr "Abrir en Bagheera Search"
 
-#: src/bagheeramanager/gui/files.py:100 src/bagheeramanager/gui/model.py:734
+#: src/bagheeramanager/gui/files.py:89 src/bagheeramanager/gui/model.py:734
 #: src/bagheeramanager/gui/model.py:739
 msgctxt "@title:column"
 msgid "Name"
 msgstr "Nome"
 
-#: src/bagheeramanager/gui/files.py:101
+#: src/bagheeramanager/gui/files.py:90
 msgctxt "@title:column"
 msgid "Folder"
 msgstr "Cartafol"
 
-#: src/bagheeramanager/gui/files.py:150
+#: src/bagheeramanager/gui/files.py:139
 msgctxt "@info:status"
 msgid "Not searched yet"
 msgstr "Aínda sen buscar"
 
-#: src/bagheeramanager/gui/files.py:165
+#: src/bagheeramanager/gui/files.py:154
 msgctxt "@info"
 msgid "Select a name to see its files."
 msgstr "Selecciona un nome para ver os seus ficheiros."
 
-#: src/bagheeramanager/gui/files.py:167
+#: src/bagheeramanager/gui/files.py:156
 msgctxt "@info %1 is a query, %2 a folder"
 msgid "%1 in %2"
 msgstr "%1 en %2"
 
-#: src/bagheeramanager/gui/files.py:185
+#: src/bagheeramanager/gui/files.py:174
 #: src/bagheeramanager/gui/wikidata_dialog.py:77
 msgctxt "@info:status"
 msgid "Searching…"
 msgstr "Buscando…"
 
-#: src/bagheeramanager/gui/files.py:231
+#: src/bagheeramanager/gui/files.py:220
 msgctxt "@info:status"
 msgid "Only the first %1 files are listed."
 msgstr "Só se amosan os primeiros %1 ficheiros."
 
-#: src/bagheeramanager/gui/files.py:234
+#: src/bagheeramanager/gui/files.py:223
 msgctxt "@info:status"
 msgid "%1 file"
 msgid_plural "%1 files"
 msgstr[0] "%1 ficheiro"
 msgstr[1] "%1 ficheiros"
 
-#: src/bagheeramanager/gui/files.py:241
+#: src/bagheeramanager/gui/files.py:230
 msgctxt "@info:status"
 msgid "Search error: %1"
 msgstr "Erro de busca: %1"
 
-#: src/bagheeramanager/gui/files.py:272
+#: src/bagheeramanager/gui/files.py:261
 msgctxt "@action:inmenu"
 msgid "Open"
 msgstr "Abrir"
 
-#: src/bagheeramanager/gui/files.py:274
+#: src/bagheeramanager/gui/files.py:263
 msgctxt "@action:inmenu"
 msgid "Open Containing Folder"
 msgstr "Abrir o cartafol contedor"
 
-#: src/bagheeramanager/gui/files.py:279
+#: src/bagheeramanager/gui/files.py:268
 msgctxt "@action:inmenu"
 msgid "Baloo Information…"
 msgstr "Información de Baloo…"
 
-#: src/bagheeramanager/gui/files.py:284
+#: src/bagheeramanager/gui/files.py:273
 msgctxt "@action:inmenu"
 msgid "Copy Path"
 msgstr "Copiar ruta"
 
-#: src/bagheeramanager/gui/files.py:318
+#: src/bagheeramanager/gui/files.py:307
 msgctxt "@info:status"
 msgid "Bagheera Search could not be started."
 msgstr "Non se puido iniciar Bagheera Search."
@@ -945,6 +950,11 @@ msgstr "cartafol dos datos de Bagheera (información de etiquetas e alias)"
 msgctxt "@info:shell"
 msgid "do not read the names of the files at start (F5 reads them)"
 msgstr "non ler os nomes dos ficheiros ao iniciar (F5 leos)"
+
+#: src/bagheeramanager/gui/main.py:38
+msgctxt "@info:shell"
+msgid "show this tag, or the person linked to it"
+msgstr "amosa esta etiqueta, ou a persoa vinculada a ela"
 
 #: src/bagheeramanager/gui/model.py:91
 msgctxt "@title:tab"

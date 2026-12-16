@@ -140,6 +140,8 @@ Right-click a tag to open its context menu:
 * **Convert into alias of...**: merges the tag into another one and keeps its
   name as an alias of that tag.
 * **Edit tag information**: opens the tag information editor.
+* **Show in Bagheera Manager**: opens Bagheera Manager at the person linked to
+  the tag or, if there is none, at the tag.
 
 The **Rename Tag** dialog shows how many files have the tag and offers **Keep
 the old name as an alias**. Renaming onto a tag that already exists merges
