@@ -294,3 +294,42 @@ def test_window_texts_are_translated(window, ui_language):
     assert win.btn_cancel.text() == "Cancelar"
     assert win.tabs.tabText(1) == "Archivos (3/3)"
     assert win.lbl_status.text() == "3 de 3 archivos seleccionados"
+
+
+def test_the_list_adds_and_removes_runs_of_files():
+    """It behaves as one file at a time, with far fewer changes of the view."""
+    from bagheeratags.gui.filelist import TAGS_COLUMN, FileListModel
+
+    model = FileListModel()
+    inserted, removed, changed, selections = [], [], [], []
+    model.rowsInserted.connect(
+        lambda _parent, first, last: inserted.append((first, last)))
+    model.rowsRemoved.connect(
+        lambda _parent, first, last: removed.append((first, last)))
+    model.dataChanged.connect(
+        lambda first, last, *_: changed.append(
+            (first.row(), last.row(), first.column())))
+    model.selection_changed.connect(lambda: selections.append(
+        model.checked_count()))
+
+    assert model.add_files({f"/{name}": {name} for name in "gecA"}) == 4
+    assert model.paths() == ["/A", "/c", "/e", "/g"]
+    assert model.add_files(
+        {f"/{name}": {name} for name in "hdbBc"}, checked=False) == 4
+    assert model.paths() == ["/A", "/B", "/b", "/c", "/d", "/e", "/g", "/h"]
+    assert inserted == [(0, 3), (4, 4), (2, 2), (1, 2)]
+    assert model.tags("/c") == {"c"}
+    assert model.checked_paths() == ["/A", "/c", "/e", "/g"]
+    assert selections == [4]
+
+    model.set_tags({"/b": ["x"], "/e": ["y"], "/unknown": ["z"]})
+    assert changed == [(2, 5, TAGS_COLUMN)]
+    assert (model.tags("/b"), model.tags("/unknown")) == ({"x"}, set())
+
+    model.set_checked([0, 1], True)
+    assert model.checked_count() == len(model.checked_paths()) == 5
+    assert model.remove_rows([6, 1, 2, 99, 2]) == 3
+    assert removed == [(6, 6), (1, 2)]
+    assert model.paths() == ["/A", "/c", "/d", "/e", "/h"]
+    assert model.checked_count() == len(model.checked_paths()) == 3
+    assert selections == [4, 5, 3]

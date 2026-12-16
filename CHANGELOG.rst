@@ -265,6 +265,7 @@ Version 2.0.0
 - Bagheera Manager shows the result of each action about three times faster,
   and an action that fails halfway changes nothing. Joining two names keeps the
   real name and the description of the one joined.
+- Bagheera Tags opens thousands of files at once instead of in seconds.
 - Folders given as a ``file://`` address with encoded characters, such as
   spaces, are opened.
 
