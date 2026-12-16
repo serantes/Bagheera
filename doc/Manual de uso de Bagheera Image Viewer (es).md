@@ -209,6 +209,7 @@ En la captura hay cuatro imágenes seleccionadas. Las etiquetas en *cursiva* sol
   * **Añadir etiqueta a accesos rápidos** / **Eliminar etiqueta de accesos rápidos**: Añade o quita la etiqueta del menú **Etiquetas rápidas** (ver sección 4.11).
   * **Renombrar etiqueta en todos los archivos** / **sólo en archivos visibles**: Cambia el nombre en todas las imágenes indexadas que la tienen o solo en las que se están mostrando.
   * **Editar la información de la etiqueta**: Abre la ficha de la etiqueta, un texto con notas sobre ella. Un doble clic en una etiqueta que ya tiene ficha también la abre.
+  * **Mostrar en Bagheera Manager**: Abre Bagheera Manager en la persona vinculada a la etiqueta o, si no hay ninguna, en la etiqueta.
   * Las opciones de alias, descritas más abajo.
 * **Códigos de formato e indicación visual**:
   * *Texto en cursiva*: Indica una asignación parcial (la etiqueta no está presente en todos los archivos seleccionados).

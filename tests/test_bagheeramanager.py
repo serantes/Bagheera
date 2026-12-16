@@ -750,10 +750,47 @@ def test_files_are_searched_as_in_bagheera_search(monkeypatch):
 
 def test_bagheera_search_is_the_one_of_this_environment(monkeypatch):
     import sys
+    from bagheerainfo.core import programs
     from bagheeramanager.gui import files
     # Another one in the PATH may be an older version.
-    monkeypatch.setattr(files.shutil, "which", lambda name: "/usr/bin/bagheeragui")
+    monkeypatch.setattr(programs.shutil, "which", lambda name: "/usr/bin/bagheeragui")
     assert files.bagheera_search_command() == (sys.executable, ["-m", "bagheeragui"])
+
+
+def test_show_tag_selects_the_linked_persons(manager):
+    persons = manager.sections[0]
+    for name in ("Arthur C. Clarke", "Gentry Lee"):
+        entity = manager._entity(_id(persons, name))
+        manager.link_tag(entity, "People/Clarke")
+    manager.left_tabs.setCurrentWidget(manager.tag_section)
+
+    manager.show_tag("People/Clarke")
+
+    assert manager.left_tabs.currentWidget() is persons
+    names = {row.entity.name for _section, row in manager._selected_items()}
+    assert names == {"Arthur C. Clarke", "Gentry Lee"}
+
+
+def test_show_tag_selects_a_tag_linked_to_nobody(manager):
+    manager.show_tag("Places/Madrid")
+    assert manager.left_tabs.currentWidget() is manager.tag_section
+    assert manager._selected_items() == [("tag", "Places/Madrid")]
+    QApplication.processEvents()
+    # It stays when the index is read again after the start.
+    manager._on_harvested(_harvest())
+    QApplication.processEvents()
+    assert manager._selected_items() == [("tag", "Places/Madrid")]
+
+
+def test_show_tag_tells_when_the_tag_is_unknown(manager):
+    manager.show_tag("Places/Nowhere")
+    assert manager.status_label.text() == "The tag 'Places/Nowhere' is not in the list."
+
+
+def test_tag_option():
+    from bagheeramanager.gui.main import build_parser
+    assert build_parser().parse_args(["--tag=-odd/tag"]).tag == "-odd/tag"
+    assert build_parser().parse_args([]).tag is None
 
 
 def test_filtering_rows_away_keeps_the_card_of_the_selection(manager):

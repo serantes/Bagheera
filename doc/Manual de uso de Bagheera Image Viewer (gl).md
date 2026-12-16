@@ -206,6 +206,7 @@ Na captura hai catro imaxes seleccionadas. As etiquetas en *cursiva* só están 
   * **Engadir etiqueta aos accesos rápidos** / **Eliminar etiqueta dos accesos rápidos**: Engade ou quita a etiqueta do menú **Etiquetas rápidas** (ver sección 4.11).
   * **Renomear etiqueta en todos os ficheiros** / **só nos ficheiros visibles**: Cambia o nome en todas as imaxes indexadas que a teñen ou só nas que se están a amosar.
   * **Editar a información da etiqueta**: Abre a ficha da etiqueta, un texto con notas sobre ela. Un dobre clic nunha etiqueta que xa ten ficha tamén a abre.
+  * **Amosar en Bagheera Manager**: Abre Bagheera Manager na persoa vinculada á etiqueta ou, se non hai ningunha, na etiqueta.
   * As opcións de alias, descritas máis abaixo.
 * **Códigos de formato e indicación visual**:
   * *Texto en cursiva*: Indica unha asignación parcial (a etiqueta non está presente en todos os ficheiros seleccionados).

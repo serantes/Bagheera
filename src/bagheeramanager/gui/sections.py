@@ -488,7 +488,8 @@ class TagSection(QWidget):
         layout = QVBoxLayout(self)
         self.tag_widget = TagEditWidget(browse=True)
         layout.addWidget(self.tag_widget)
-        self._loaded = False
+        self._loaded = False  # Or about to be.
+        self._filled = False
         self._menu_extender = menu_extender
         if menu_extender is not None:
             self.tag_widget.tree_view.menu_extender = self._extend_menu
@@ -510,11 +511,24 @@ class TagSection(QWidget):
 
     @Slot()
     def _load(self):
+        if self._filled:
+            return  # Already done by select_tag.
+        self._filled = True
         self.tag_widget.set_files_data({})
 
     def current_tag(self):
         """Return the current tag, or ""."""
         return self.tag_widget.current_tag()
+
+    def select_tag(self, tag):
+        """Make a tag the current one, reading the tags if needed.
+
+        Returns:
+            bool: Whether the tag is in the tree.
+        """
+        self._loaded = True
+        self._load()
+        return self.tag_widget.select_tag(tag)
 
     def tags(self):
         """Return the known tags."""
@@ -526,9 +540,12 @@ class TagSection(QWidget):
             self.tag_widget.refresh_aliases()
 
     def refresh(self):
-        """Read the tags of Baloo again."""
+        """Read the tags of Baloo again, keeping the current one."""
         if self._loaded:
+            tag = self.current_tag()
             self.tag_widget.refresh_available_tags()
+            if tag and self.current_tag() != tag:
+                self.tag_widget.select_tag(tag)
 
     @Slot()
     def _on_tags_renamed(self):

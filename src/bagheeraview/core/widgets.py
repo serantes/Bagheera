@@ -34,11 +34,12 @@ from PySide6.QtGui import (
 )
 from PySide6.QtCore import (
     Signal, QSortFilterProxyModel, Slot, QStringListModel, Qt, QTimer, QEvent,
-    QModelIndex
+    QModelIndex, QProcess
 )
 
 from bagheerainfo.core.aliases import AliasIndex, normalize_name, tag_name
 from bagheerainfo.core.files import replace_file
+from bagheerainfo.core.programs import suite_command
 from bagheerainfo.core.store import get_tag_information_store
 from bagheerainfo.gui.aliasui import (
     AliasDelegate, NormalizedFilterProxyModel, alias_brush,
@@ -301,6 +302,7 @@ class TagTreeView(QTreeView):
     remove_from_quick_tags_requested = Signal(object)
     tag_info_requested = Signal(object)
     group_by_tag_requested = Signal(object)
+    manager_requested = Signal(object)
     # Tag aliases (see aliasui).
     add_alias_requested = Signal(object)
     convert_to_alias_requested = Signal(object)
@@ -420,6 +422,7 @@ class TagTreeView(QTreeView):
                 menu.addSeparator()
                 tag_info_action = menu.addAction(
                     QIcon.fromTheme("tag-edit"), i18nc("@action:inmenu", "Edit tag information"))
+                manager_action = self._add_manager_action(menu)
                 if self.menu_extender is not None:
                     menu.addSeparator()
                     # Its entries do their work through their own signals.
@@ -455,10 +458,24 @@ class TagTreeView(QTreeView):
                     self.rename_viewed_requested.emit(index)
                 elif action == tag_info_action:
                     self.tag_info_requested.emit(index)
+                elif action == manager_action:
+                    self.manager_requested.emit(index)
                 elif action == group_by_tag_action:
                     self.group_by_tag_requested.emit(index)
                 else:
                     super().contextMenuEvent(event)
+
+    def _add_manager_action(self, menu):
+        """Add the entry that opens Bagheera Manager, except in itself.
+
+        Returns:
+            QAction | None: The entry.
+        """
+        if self.browse:
+            return None
+        return menu.addAction(
+            QIcon.fromTheme("bagheeramanager", QIcon.fromTheme("im-user")),
+            i18nc("@action:inmenu", "Show in Bagheera Manager"))
 
     def _alias_context_menu(self, event, index, item):
         """Show the menu of an alias: the searches act on its tag."""
@@ -487,6 +504,7 @@ class TagTreeView(QTreeView):
         menu.addSeparator()
         tag_info_action = menu.addAction(
             QIcon.fromTheme("tag-edit"), i18nc("@action:inmenu", "Edit tag information"))
+        manager_action = self._add_manager_action(menu)
 
         signals = {
             rename_action: self.rename_alias_requested,
@@ -501,6 +519,8 @@ class TagTreeView(QTreeView):
                 add_and_action: self.add_and_requested,
                 add_or_action: self.add_or_requested,
             })
+        if manager_action is not None:
+            signals[manager_action] = self.manager_requested
         action = menu.exec(event.globalPos())
         if action in signals:
             signals[action].emit(index)
@@ -975,6 +995,7 @@ class TagEditWidget(QWidget):
         self.tree_view.add_to_quick_tags_requested.connect(self.on_add_to_quick_tags_requested)
         self.tree_view.remove_from_quick_tags_requested.connect(self.on_remove_from_quick_tags_requested)
         self.tree_view.tag_info_requested.connect(self.on_tag_info_requested)
+        self.tree_view.manager_requested.connect(self.show_in_manager)
         self.tree_view.group_by_tag_requested.connect(self.on_group_by_tag_requested)
         self.tree_view.add_alias_requested.connect(self.on_add_alias_requested)
         self.tree_view.convert_to_alias_requested.connect(self.on_convert_to_alias_requested)
@@ -1809,6 +1830,21 @@ class TagEditWidget(QWidget):
         tag = self._get_tag_path_from_proxy_index(proxy_index)
         if tag and (self.browse or self.tag_info_store.has_info(tag)):
             self.on_tag_info_requested(proxy_index)
+
+    @Slot(object)
+    def show_in_manager(self, proxy_index):
+        """Open Bagheera Manager at a tag, or at the person linked to it."""
+        tag = self._get_tag_path_from_proxy_index(proxy_index)
+        if not tag:
+            return
+        program, arguments = suite_command("bagheeramanager")
+        # Together: a tag may start with a dash.
+        started, _pid = QProcess.startDetached(
+            program, [*arguments, f"--tag={tag}"])
+        if not started:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "Bagheera Manager could not be started."))
 
     def _get_tag_path_from_proxy_index(self, proxy_index):
         """Reconstructs the full tag path from a proxy model index."""

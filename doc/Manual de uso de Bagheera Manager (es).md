@@ -32,7 +32,7 @@ Abre **Gestor Bagheera** desde el menú de aplicaciones, o desde la línea de
 órdenes:
 
 ```bash
-bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read]
+bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read] [--tag ETIQUETA]
 ```
 
 * `--config-dir DIR`: la carpeta de configuración de Bagheera, cuando Bagheera
@@ -40,6 +40,9 @@ bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read]
 * `--data-dir DIR`: la carpeta de datos de Bagheera, donde se guardan los
   nombres, los alias y las fichas, cuando Bagheera Image Viewer usa otra.
 * `--no-read`: no lee los nombres de los archivos al iniciar.
+* `--tag ETIQUETA`: muestra la persona vinculada a esta etiqueta o, si no hay
+  ninguna, la etiqueta. La usa el menú de una etiqueta en Bagheera Image Viewer
+  y Bagheera Tags.
 * `--version`: muestra la versión y termina.
 
 La primera vez se leen los nombres de todo el índice, lo que puede tardar varios

@@ -1283,15 +1283,31 @@ class ManagerWindow(QMainWindow):
             self._set_status(i18nc("@info:status", "Person '%1' created.", stored.name))
         return stored
 
-    def show_entity(self, entity_id):
-        """Show an entity in Persons."""
+    def show_tag(self, tag):
+        """Show the persons linked to a tag in Persons, or the tag in Tags.
+
+        Args:
+            tag (str): The full tag.
+        """
+        linked = [entity.id for entity in self.index.entities_for_tag(tag)
+                  if not entity.is_album]
+        if linked:
+            self.show_entity(*linked)
+            return
+        self.left_tabs.setCurrentWidget(self.tag_section)
+        if not self.tag_section.select_tag(tag):
+            self._set_status(i18nc(
+                "@info:status", "The tag '%1' is not in the list.", tag))
+
+    def show_entity(self, *entity_ids):
+        """Show one or more entities in Persons."""
         persons = self.sections[0]
         self.left_tabs.setCurrentWidget(persons)
         persons.refresh()
         if persons.kind_combo is not None:
             persons.kind_combo.setCurrentIndex(
                 persons.kind_combo.findData("all"))
-        persons.select_entities([entity_id])
+        persons.select_entities(entity_ids)
 
     # --- Integrity ---
 

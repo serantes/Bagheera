@@ -28,7 +28,7 @@ has indexed it and it has metadata.
 Open **Bagheera Manager** from the application menu, or from the command line:
 
 ```bash
-bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read]
+bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read] [--tag TAG]
 ```
 
 * `--config-dir DIR`: the configuration folder of Bagheera, when Bagheera
@@ -36,6 +36,8 @@ bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read]
 * `--data-dir DIR`: the data folder of Bagheera, where the names, the aliases
   and the cards are kept, when Bagheera Image Viewer uses another one.
 * `--no-read`: does not read the names of the files at start.
+* `--tag TAG`: shows the person linked to this tag or, if there is none, the
+  tag. The menu of a tag in Bagheera Image Viewer and Bagheera Tags uses it.
 * `--version`: shows the version and exits.
 
 The first time, the names are read from the whole index, which can take

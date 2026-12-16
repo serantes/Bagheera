@@ -146,6 +146,8 @@ Fai clic dereito nunha etiqueta para abrir o seu menú contextual:
   nome como alias desa etiqueta.
 * **Editar a información da etiqueta**: abre o editor de información da
   etiqueta.
+* **Amosar en Bagheera Manager**: abre Bagheera Manager na persoa vinculada á
+  etiqueta ou, se non hai ningunha, na etiqueta.
 
 O diálogo **Renomear Etiqueta** amosa cantos ficheiros teñen a etiqueta e
 ofrece **Conservar o nome anterior como alias**. Renomear a unha etiqueta

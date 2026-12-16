@@ -33,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-read", action="store_true",
         help=i18nc("@info:shell", "do not read the names of the files at start (F5 reads them)"))
+    parser.add_argument(
+        "--tag", metavar="TAG",
+        help=i18nc("@info:shell", "show this tag, or the person linked to it"))
     parser.add_argument("--version", action="version",
                         version=f"%(prog)s {__version__}")
     return parser
@@ -79,6 +82,8 @@ def main():
 
     window = ManagerWindow(harvest_on_start=not args.no_read)
     window.show()
+    if args.tag:
+        window.show_tag(args.tag)
     sys.exit(app.exec())
 
 

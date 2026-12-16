@@ -30,7 +30,7 @@ Os nomes saen do índice de **Baloo**, así que un ficheiro só aparece cando
 Abre **Xestor Bagheera** dende o menú de aplicacións, ou dende a liña de ordes:
 
 ```bash
-bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read]
+bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read] [--tag ETIQUETA]
 ```
 
 * `--config-dir DIR`: o cartafol de configuración de Bagheera, cando Bagheera
@@ -38,6 +38,9 @@ bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read]
 * `--data-dir DIR`: o cartafol de datos de Bagheera, onde se gardan os nomes, os
   alias e as fichas, cando Bagheera Image Viewer usa outro.
 * `--no-read`: non le os nomes dos ficheiros ao iniciar.
+* `--tag ETIQUETA`: amosa a persoa vinculada a esta etiqueta ou, se non hai
+  ningunha, a etiqueta. Úsaa o menú dunha etiqueta en Bagheera Image Viewer e
+  Bagheera Tags.
 * `--version`: amosa a versión e remata.
 
 A primeira vez lense os nomes de todo o índice, o que pode tardar varios segundos
