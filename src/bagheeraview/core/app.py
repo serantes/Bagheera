@@ -102,6 +102,7 @@ from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation, folder_image_path,
                            generate_thumbnail, uses_bagheera_engine)
+from .deletedfiles import DeletedFilesCleaner
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
 from .batchregions import BatchRegionsDialog
@@ -698,6 +699,52 @@ def _flush_moved_files(window):
             duplicate_cache.rename_entries(moves)
         except Exception:
             logger.exception("Could not move the duplicate cache entries")
+
+
+def _file_identities(window, paths):
+    """Return the identity the thumbnail list keeps of some files.
+
+    Args:
+        window (MainWindow): The main window.
+        paths (Iterable[str]): The files, which may be deleted already.
+
+    Returns:
+        dict[str, tuple | None]: Path to ``(st_dev, st_ino)``, or None when
+        the file is not in the list.
+    """
+    identities = dict.fromkeys(paths)
+    for item in window.found_items_data:
+        if item[0] in identities and len(item) > 6:
+            identities[item[0]] = (item[6], item[5])
+    return identities
+
+
+def _clean_deleted_files(window, deleted=(), external=None):
+    """Remove in the background the data kept about deleted files.
+
+    One thread runs at a time: the files that arrive meanwhile wait for it
+    to finish. See DeletedFilesCleaner.
+
+    Args:
+        window (MainWindow): The main window.
+        deleted (Iterable[str]): Files deleted by the application.
+        external (Mapping[str, tuple | None] | None): Files deleted by other
+            programs, with their identity.
+    """
+    window._deleted_to_clean.update(deleted)
+    window._external_to_clean.update(external or {})
+    if window.deleted_files_cleaner is not None or \
+            getattr(window, "_is_shutting_down", False) or \
+            not (window._deleted_to_clean or window._external_to_clean):
+        return
+    cleaner = DeletedFilesCleaner(
+        window.cache, window.duplicate_cache, window._deleted_to_clean,
+        window._external_to_clean)
+    window._deleted_to_clean = set()
+    window._external_to_clean = {}
+    window.deleted_files_cleaner = cleaner
+    cleaner.finished.connect(window._on_deleted_files_cleaner_finished)
+    cleaner.start()
 
 
 def _get_item_data(window, path):
@@ -2486,6 +2533,10 @@ class MainWindow(QMainWindow):
         self._rename_rebuild_timer.setInterval(100)
         self._rename_rebuild_timer.timeout.connect(
             lambda: self.rebuild_view(full_reset=False))
+        # Deleted files waiting for _clean_deleted_files.
+        self.deleted_files_cleaner = None
+        self._deleted_to_clean = set()
+        self._external_to_clean = {}
         # Moved files waiting for _flush_moved_files (external renames).
         self._pending_moves = {}
         self._rename_rebuild_timer.timeout.connect(
@@ -4510,7 +4561,8 @@ class MainWindow(QMainWindow):
             thread for thread in (getattr(self, "recognition_checker", None),
                                   getattr(self, "cache_cleaner", None),
                                   getattr(self, "hashes_maintenance_worker", None),
-                                  getattr(self, "ignored_pairs_loader", None))
+                                  getattr(self, "ignored_pairs_loader", None),
+                                  getattr(self, "deleted_files_cleaner", None))
             if thread is not None]
         for thread in maintenance_threads:
             thread.request_stop()
@@ -5185,14 +5237,13 @@ class MainWindow(QMainWindow):
             self.thumbnail_model.removeRows(rows[end - 1], end - position)
             position = end
 
+        # The files are already gone, so their identities come from the
+        # thumbnail list (the caches look the others up by path).
+        identities = _file_identities(self, paths)
+        self.cache.forget_files(identities)
         if self.duplicate_cache:
-            # The files are already gone, so their identities come from the
-            # thumbnail list (the cache looks the others up by path).
-            identities = dict.fromkeys(paths)
-            for item in self.found_items_data:
-                if item[0] in identities and len(item) > 6:
-                    identities[item[0]] = (item[6], item[5])
             self.duplicate_cache.forget_files(identities)
+        _clean_deleted_files(self, deleted=paths)
         for path in paths:
             self._known_paths.discard(path)
             # Also drops the path from the tag and name filter indexes.
@@ -5204,6 +5255,14 @@ class MainWindow(QMainWindow):
         # _group_info_cache is keyed by grouping criterion, not by path: the
         # groups of the remaining images are still valid.
         self._visible_paths_cache = None
+
+    def _on_deleted_files_cleaner_finished(self):
+        """Release the thread and go on with the files that were waiting."""
+        cleaner = self.deleted_files_cleaner
+        self.deleted_files_cleaner = None
+        if cleaner is not None:
+            cleaner.deleteLater()
+        _clean_deleted_files(self)
 
     def resolve_overwrite_target(self, source, target):
         """
@@ -9539,6 +9598,10 @@ class MainWindow(QMainWindow):
         if not paths:
             return
 
+        # Pending moves first: a renamed file may be the one deleted.
+        _flush_moved_files(self)
+        identities = _file_identities(self, paths)
+
         # Remove from internal data structures (one O(N) pass)
         self.found_items_data = [item for item in self.found_items_data
                                  if item[0] not in paths]
@@ -9546,6 +9609,8 @@ class MainWindow(QMainWindow):
             self._known_paths.discard(path)
             self.proxy_model.remove_from_cache(path)
             self.cache.invalidate_path(path)  # Clear from cache
+        _notify_region_browser(self, "notify_forget", paths)
+        _clean_deleted_files(self, external=identities)
 
         # Update any open viewers, once per viewer
         for w in QApplication.topLevelWidgets():

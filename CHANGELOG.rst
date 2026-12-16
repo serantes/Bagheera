@@ -270,6 +270,11 @@ Version 2.0.0
 - Bagheera Tags opens thousands of files at once instead of in seconds.
 - Folders given as a ``file://`` address with encoded characters, such as
   spaces, are opened.
+- Deleting an image also removes its thumbnails, cached tags and rating,
+  regions and similarity vector, which stayed on disk until the next
+  maintenance. The same is done, also with its duplicate hash, when another
+  program deletes an image that is shown; its reference faces and ignored pairs
+  are then kept, as the file may come back.
 
 Version 1.5.0
 =============

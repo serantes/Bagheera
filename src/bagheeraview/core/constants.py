@@ -109,6 +109,8 @@ REGION_CROPS_DB_NAME = b"region_crops"
 # file metadata).
 CACHE_WRITE_REGIONS_MARKER = -3
 CACHE_WRITE_REGION_CROP_MARKER = -4
+# This one removes every entry of some deleted files.
+CACHE_FORGET_FILES_MARKER = -5
 # RAM budget for the decoded region thumbnails kept in memory.
 REGION_CROP_MEMORY_BYTES = 128 * 1024 * 1024
 PERSON_RECOGNITION_DB_NAME = b"person_recognition"

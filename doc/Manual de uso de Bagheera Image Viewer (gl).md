@@ -512,7 +512,7 @@ As primeiras opcións abren cada lapela do panel lateral (sección 3). As demais
 ### 6.1. Xestión da caché
 
 * **Limpar caché (N elementos, N MB, N MB en disco)**: Elimina todas as miniaturas gardadas na memoria RAM e no disco duro. Esta acción non se pode desfacer.
-* **Mantemento de caché**: Elimina as miniaturas orfas de ficheiros que se borraron ou se moveron fóra da aplicación, xunto cos datos antigos de metadatos e cartafoles. Faise en segundo plano, co progreso na barra de estado. Consérvanse as entradas de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada.
+* **Mantemento de caché**: Elimina as miniaturas orfas de ficheiros que se borraron ou se moveron fóra da aplicación, xunto cos datos antigos de metadatos e cartafoles. Faise en segundo plano, co progreso na barra de estado. Consérvanse as entradas de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada. As entradas das imaxes borradas desde Bagheera, ou con outro programa mentres se amosan, elimínanse soas.
 
 ### 6.2. Detección de duplicados
 
