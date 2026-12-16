@@ -33,7 +33,6 @@ import uuid
 from pathlib import Path
 
 import lmdb
-import numpy as np
 from PIL import Image
 
 from .constants import (
@@ -41,7 +40,9 @@ from .constants import (
     _load_face_recognition as _import_face_recognition
 )
 from .regionutils import oriented_pil_image
-from .utils import call_abandonable
+from .utils import LazyModule, call_abandonable
+
+np = LazyModule("numpy")
 
 logger = logging.getLogger(__name__)
 
