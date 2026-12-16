@@ -877,8 +877,10 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
   as ignored.
 * **Delete all ignored pairs**: Forgets all the ignored pairs, after
   confirmation. They will be detected again in the next scan.
-* **Hashes maintenance**: Removes stale hash entries from the duplicate database
-  and rebuilds the internal index (BK-Tree) used for duplicate detection. It
+* **Hashes maintenance**: Removes the hashes, pending pairs and similarity
+  vectors of images that no longer exist and rebuilds the internal index
+  (BK-Tree) used for duplicate detection. The ignored pairs of those images are
+  only deleted if you confirm it. It
   runs in the background, with its progress in the status bar. The entries of
   files in folders that are not available, such as a disconnected drive, are
   kept.

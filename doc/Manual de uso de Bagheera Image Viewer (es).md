@@ -527,7 +527,7 @@ Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las de
 * **Detectar en todos los archivos ignorando la caché**: Recalcula las huellas de todas las imágenes de la biblioteca.
 * **Revisar parejas ignoradas**: Abre una ventana para gestionar las parejas marcadas previamente como ignoradas. En ella, el botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar parejas ignoradas**: Olvida todas las parejas ignoradas, tras confirmar. Se volverán a detectar en el próximo análisis.
-* **Mantenimiento de hashes**: Elimina registros antiguos de la base de datos de duplicados y reconstruye el árbol de búsqueda interno (*BK-Tree*). Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
+* **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Las parejas ignoradas de esas imágenes solo se eliminan si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
 * **Limpiar hashes (N ítems, N MB en disco)**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
 
 #### 6.2.1. Gestor de duplicados

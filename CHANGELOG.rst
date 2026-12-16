@@ -275,6 +275,8 @@ Version 2.0.0
   maintenance. The same is done, also with its duplicate hash, when another
   program deletes an image that is shown; its reference faces and ignored pairs
   are then kept, as the file may come back.
+- Hashes maintenance also removes the pending pairs and similarity vectors of
+  images that no longer exist and, if confirmed, their ignored pairs.
 
 Version 1.5.0
 =============

@@ -524,7 +524,7 @@ As primeiras opcións abren cada lapela do panel lateral (sección 3). As demais
 * **Detectar en todos os ficheiros ignorando a caché**: Recalcula as pegadas de todas as imaxes da biblioteca.
 * **Revisar parellas ignoradas**: Abre unha xanela para xestionar as parellas marcadas previamente como ignoradas. Nela, o botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar todas as parellas ignoradas**: Esquece todas as parellas ignoradas, despois de confirmar. Volveranse detectar na próxima análise.
-* **Mantemento de hashes**: Elimina rexistros antigos da base de datos de duplicados e reconstrúe a árbore de busca interna (*BK-Tree*). Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada.
+* **Mantemento de hashes**: Elimina os hashes, as parellas pendentes e os vectores de similitude de imaxes que xa non existen e reconstrúe a árbore de busca interna (*BK-Tree*). As parellas ignoradas desas imaxes só se eliminan se o confirmas. Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada.
 * **Limpar hashes (N elementos, N MB en disco)**: Elimina por completo os datos de análise de duplicados gardados. Esta acción non se pode desfacer.
 
 #### 6.2.1. Xestor de duplicados

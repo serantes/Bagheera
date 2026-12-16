@@ -79,3 +79,113 @@ def test_clean_stale_hashes_forgets_the_memory_copy(tmp_path):
         assert cache.check_reverse_index_integrity()["orphans"] == 0
     finally:
         cache.lmdb_close()
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    """A duplicate cache with four images and a vector for each one."""
+    import sqlite3
+    from bagheeraview.core import embeddingcache
+
+    database = str(tmp_path / "embeddings.db")
+    monkeypatch.setattr(embeddingcache, "FAISS_EMBEDDINGS_DB_PATH", database)
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    paths = []
+    with patch("bagheeraview.core.duplicatecache.DUPLICATE_CACHE_PATH",
+               str(tmp_path / "db")):
+        cache = DuplicateCache()
+    conn = sqlite3.connect(database)
+    conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY)")
+    embeddingcache.ensure_generation_table(conn)
+    for index, name in enumerate("abcd"):
+        path = folder / f"{name}.jpg"
+        path.write_bytes(name.encode())
+        paths.append(str(path))
+        cache.add_hash_for_path(str(path), f"{index + 1:016x}",
+                                os.path.getmtime(path))
+        conn.execute("INSERT INTO embeddings VALUES (?)", (str(path),))
+    # A counter whose vector is already gone.
+    conn.execute("INSERT INTO embedding_generations VALUES (?, 3)",
+                 (str(folder / "old.jpg"),))
+    conn.commit()
+    conn.close()
+    yield cache, paths
+    cache.lmdb_close()
+
+
+def _maintenance(cache):
+    """Run the maintenance and return the removed entries and stale pairs."""
+    from bagheeraview.core.duplicatecache import HashesMaintenance
+
+    removed, stale, errors = [], [], []
+    worker = HashesMaintenance(cache)
+    worker.maintenance_finished.connect(removed.append)
+    worker.stale_ignored_found.connect(stale.append)
+    worker.maintenance_failed.connect(errors.append)
+    worker.run()
+    assert not errors
+    return removed[0], stale[0] if stale else {}
+
+
+def _pair_paths(pairs):
+    return {tuple(sorted(min(side) for side in sides))
+            for _value, sides in pairs.values()}
+
+
+def test_maintenance_removes_pairs_and_vectors(library):
+    from bagheeraview.core.embeddingcache import stored_embedding_paths
+
+    cache, (a, b, c, d) = library
+    for first, second in ((a, b), (c, d)):
+        assert cache.mark_as_pending(first, second, True, similarity=97)
+    for first, second in ((a, c), (b, d)):
+        assert cache.mark_as_exception(first, second, True, similarity=91)
+    os.remove(a)
+
+    removed, stale = _maintenance(cache)
+
+    # The hash, the pending pair, the vector and the lone counter.
+    assert removed == 4
+    assert stored_embedding_paths() == {b, c, d}
+    pending, ignored = cache.stored_pairs()
+    assert _pair_paths(pending) == {(c, d)}
+    # The ignored pairs are only reported.
+    assert _pair_paths(stale) == {(a, c)}
+    assert _pair_paths(ignored) == {(a, c), (b, d)}
+    assert cache.remove_pairs(stale, ignored=True) == 1
+    assert _pair_paths(cache.stored_pairs()[1]) == {(b, d)}
+
+
+def test_maintenance_keeps_the_pairs_of_a_moved_file(library):
+    cache, (a, b, c, _d) = library
+    assert cache.mark_as_exception(a, b, True, similarity=91)
+    assert cache.mark_as_exception(a, c, True, similarity=91)
+    moved = a.replace("a.jpg", "moved.jpg")
+    os.rename(a, moved)
+    # A detection found it in its new place.
+    cache.add_hash_for_path(moved, f"{1:016x}", os.path.getmtime(moved))
+    os.remove(c)
+
+    _removed, stale = _maintenance(cache)
+
+    # The pair with c is stale although the other image was moved.
+    assert _pair_paths(stale) == {(a, c)}
+
+
+def test_maintenance_keeps_the_pairs_of_unavailable_folders(library):
+    cache, (a, b, _c, _d) = library
+    assert cache.mark_as_pending(a, b, True, similarity=97)
+    assert cache.mark_as_exception(a, b, True, similarity=91)
+    before = cache.stored_pairs()
+    shutil.rmtree(os.path.dirname(a))
+    assert _maintenance(cache) == (0, {})
+    assert cache.stored_pairs() == before
+
+
+def test_a_pair_changed_meanwhile_is_kept(library):
+    cache, (a, b, _c, _d) = library
+    assert cache.mark_as_exception(a, b, True, similarity=91, timestamp=1)
+    _pending, ignored = cache.stored_pairs()
+    assert cache.mark_as_exception(a, b, True, similarity=91, timestamp=2)
+    assert cache.remove_pairs(ignored, ignored=True) == 0
