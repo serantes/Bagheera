@@ -245,6 +245,9 @@ Version 2.0.0
 - A folder already seen before is loaded in about half the time. The scan no
   longer stops while other programs use every core, and an unexpected error in
   it does not leave the window loading forever.
+- Changing the tags or the rating of images with another program, or writing
+  other files in their folder, no longer loads the whole folder again nor
+  regenerates thumbnails.
 - Folders given as a ``file://`` address with encoded characters, such as
   spaces, are opened.
 

@@ -2490,6 +2490,7 @@ class MainWindow(QMainWindow):
         self._rename_rebuild_timer.timeout.connect(
             lambda: _flush_moved_files(self))
         self._pending_fs_modified = set()
+        self._pending_fs_attributes = set()
         self._fs_modified_timer = QTimer(self)
         self._fs_modified_timer.setSingleShot(True)
         self._fs_modified_timer.setInterval(150)
@@ -2849,6 +2850,8 @@ class MainWindow(QMainWindow):
         self.fs_watcher.file_created.connect(self.on_fs_file_created)
         self.fs_watcher.file_deleted.connect(self.on_fs_file_deleted)
         self.fs_watcher.file_modified.connect(self.on_fs_file_modified)
+        self.fs_watcher.file_attributes_changed.connect(
+            self.on_fs_file_attributes_changed)
         self.fs_watcher.directory_modified.connect(self.on_fs_directory_modified)
         self.fs_watcher.file_moved.connect(self.on_fs_file_moved)
         self.fs_watcher.directory_moved.connect(self.on_fs_directory_moved)
@@ -9400,7 +9403,12 @@ class MainWindow(QMainWindow):
 
     def on_fs_file_created(self, path):
         """Handles a new file being created in a monitored directory."""
-        if os.path.abspath(path) in self._paths_being_modified_by_app:
+        path = os.path.abspath(path)
+        if path in self._paths_being_modified_by_app:
+            return
+        if path in self._known_paths and path not in self._pending_fs_deletes:
+            # Replaced with another file, as many programs do to save.
+            self.on_fs_file_modified(path)
             return
         # Add to batch queue and (re)start the debounce timer
         self._fs_created_queue.add(path)
@@ -9453,10 +9461,13 @@ class MainWindow(QMainWindow):
             self.generate_missing_thumbnails(self._current_thumb_tier)
 
         if len(valid_new_items) == 1:
-            msg = f"New file detected: {os.path.basename(valid_new_items[0])}"
+            self.status_lbl.setText(i18nc(
+                "@info:status", "New file: %1",
+                os.path.basename(valid_new_items[0])))
         else:
-            msg = f"Detected {len(valid_new_items)} new files"
-        self.status_lbl.setText(msg)
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "%1 new file", "%1 new files",
+                len(valid_new_items)))
 
     def on_fs_file_deleted(self, path):
         """Handles a file being deleted from a monitored directory."""
@@ -9473,9 +9484,12 @@ class MainWindow(QMainWindow):
 
     def _process_pending_fs_modified(self):
         """Refreshes views once for all the externally modified files."""
-        paths = self._pending_fs_modified
+        written = self._pending_fs_modified & self._known_paths
+        attributes = getattr(self, "_pending_fs_attributes", set()) \
+            & self._known_paths
         self._pending_fs_modified = set()
-        paths = {p for p in paths if p in self._known_paths}
+        self._pending_fs_attributes = set()
+        paths = written | attributes
         if not paths:
             return
 
@@ -9488,7 +9502,8 @@ class MainWindow(QMainWindow):
             # Flat view: invalidate proxy model to update sorting and filtering on the item
             self.proxy_model.invalidate()
 
-        self._queue_thumbnail_refresh(list(paths))
+        if written:
+            self._queue_thumbnail_refresh(list(written))
 
         # Update sidebar/status panel if a modified file is selected
         if not paths.isdisjoint(self.get_selected_paths()):
@@ -9496,11 +9511,12 @@ class MainWindow(QMainWindow):
             self.update_info_widget()
 
         # Update other open viewers showing these files
-        _reload_viewers_image(self, paths)
+        _refresh_viewers_metadata(self, attributes - written)
+        _reload_viewers_image(self, written)
         for v in list(self.viewers):
             try:
                 if isinstance(v, ImageViewer) and v.isVisible() and \
-                        not paths.isdisjoint(v.controller.image_list):
+                        not written.isdisjoint(v.controller.image_list):
                     v.populate_filmstrip()
             except RuntimeError:
                 continue
@@ -9566,7 +9582,12 @@ class MainWindow(QMainWindow):
         is_new_img = os.path.splitext(new_path)[1].lower() in IMAGE_EXTENSIONS
 
         if is_old_img and is_new_img:
-            if old_path in self._known_paths:
+            if old_path in self._known_paths and \
+                    new_path in self._known_paths:
+                # It replaced another image that is shown too.
+                self.on_fs_file_deleted(old_path)
+                self.on_fs_file_created(new_path)
+            elif old_path in self._known_paths:
                 self.propagate_rename(old_path, new_path, defer=True)
             else:
                 self.on_fs_file_created(new_path)
@@ -9577,8 +9598,18 @@ class MainWindow(QMainWindow):
             # Moved in from outside
             self.on_fs_file_created(new_path)
 
-    def on_fs_file_modified(self, path):
-        """Handles a file being modified in a monitored directory."""
+    def on_fs_file_attributes_changed(self, path):
+        """Handles new tags, rating or dates of a file, with the same image."""
+        self.on_fs_file_modified(path, only_attributes=True)
+
+    def on_fs_file_modified(self, path, only_attributes=False):
+        """Handles a file being modified in a monitored directory.
+
+        Args:
+            path (str): The file.
+            only_attributes (bool): Nothing was written in it, so that its
+                thumbnails are still good, unless its date changed.
+        """
         path = os.path.abspath(path)
         if path not in self._known_paths:
             return  # Not a file we're tracking
@@ -9601,15 +9632,22 @@ class MainWindow(QMainWindow):
             if p_idx is not None and p_idx.isValid():
                 old_mtime = self.thumbnail_model.data(
                     _model_index(p_idx), MTIME_ROLE)
-            if old_mtime is None or \
-                    int(old_mtime * 1000) == int(new_mtime * 1000):
-                QPixmapCache.clear()
-            self.cache.invalidate_path(path)
-            # The regions may have changed too (read them again).
-            _notify_region_browser(self, "notify_file_modified", path)
+            same_mtime = old_mtime is not None and \
+                int(old_mtime * 1000) == int(new_mtime * 1000)
+            only_attributes = only_attributes and same_mtime
+            if only_attributes:
+                _notify_region_browser(self, "notify_tags_changed", [path])
+            else:
+                if same_mtime or old_mtime is None:
+                    QPixmapCache.clear()
+                self.cache.invalidate_path(path)
+                # The regions may have changed too (read them again).
+                _notify_region_browser(self, "notify_file_modified", path)
 
             # Re-read metadata from disk
-            res = load_common_metadata(path)
+            res = _reread_metadata(self.cache, path)
+            if res is None:
+                return  # Deleted meanwhile.
 
             # Update our internal tracking list
             self._update_internal_data(
@@ -9638,14 +9676,11 @@ class MainWindow(QMainWindow):
                         item.setData(new_stat.st_dev, DEVICE_ROLE)
 
                         # Clear fallback scan thumbnail to force high-res reload
-                        item.setData(None, IMAGE_DATA_ROLE)
+                        if not only_attributes:
+                            item.setData(None, IMAGE_DATA_ROLE)
 
                         # Update tooltip with new tags
-                        tooltip_text = f"{basename}\n{path}"
-                        if res.tags:
-                            display_tags = [t.split('/')[-1] for t in res.tags]
-                            tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(display_tags)}"
-                        item.setToolTip(tooltip_text)
+                        item.setToolTip(_thumbnail_tooltip(path, res.tags))
 
                         # Notify views that this item has changed
                         source_index = _model_index(p_idx)
@@ -9653,7 +9688,8 @@ class MainWindow(QMainWindow):
 
             # The view rebuild, thumbnail regeneration and viewer refresh are
             # costly: batch them, since a bulk edit sends one event per file.
-            self._pending_fs_modified.add(path)
+            (self._pending_fs_attributes if only_attributes
+             else self._pending_fs_modified).add(path)
             self._fs_modified_timer.start()
         except Exception:
             # Fallback to full refresh if error occurs

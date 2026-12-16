@@ -15,8 +15,18 @@ import queue
 import threading
 try:
     from watchdog.observers import Observer
-    from watchdog.events import FileSystemEventHandler
+    from watchdog.events import (
+        DirCreatedEvent, DirDeletedEvent, DirMovedEvent, FileClosedEvent,
+        FileCreatedEvent, FileDeletedEvent, FileModifiedEvent, FileMovedEvent,
+        FileSystemEventHandler)
     HAVE_WATCHDOG = True
+    # Without the events of the files opened and read, the kernel does not
+    # even send them: a scan of 10,000 images sent 20,000 of them to Python.
+    # The changes of a folder are not asked for either, as each file created
+    # or deleted in it has its own event.
+    _WATCHED_EVENTS = [
+        DirCreatedEvent, DirDeletedEvent, DirMovedEvent, FileClosedEvent,
+        FileCreatedEvent, FileDeletedEvent, FileModifiedEvent, FileMovedEvent]
 except ImportError:
     HAVE_WATCHDOG = False
 from PySide6.QtCore import QObject, Signal, Slot, QTimer
@@ -38,7 +48,11 @@ class FileSystemWatcher(QObject):
     file_created = Signal(str)
     file_deleted = Signal(str)
     file_modified = Signal(str)
-    _file_modified_from_handler = Signal(str)  # Internal signal from handler thread
+    # Nothing was written in the file: its tags, rating, permissions or dates
+    # changed.
+    file_attributes_changed = Signal(str)
+    # Internal, from the handler thread: path, whether the file was written.
+    _file_modified_from_handler = Signal(str, bool)
     file_moved = Signal(str, str)
     monitoring_status_changed = Signal(bool)  # New: Signal for monitoring status
     monitoring_error = Signal(str)
@@ -58,6 +72,7 @@ class FileSystemWatcher(QObject):
         super().__init__(parent)
         # Debounce queues {path: QTimer}; per instance, not shared by class.
         self._modified_events_queue = {}
+        self._written_files = set()  # Those of the queue with new content.
         self._directory_events_queue = {}
         self._watched_directories = set()
         # path -> ObservedWatch, so single watches can be unscheduled without
@@ -92,7 +107,7 @@ class FileSystemWatcher(QObject):
         else:
             self._observer = None  # Keep observer as None if watchdog is not available
 
-    def _on_file_modified_debounced(self, path):
+    def _on_file_modified_debounced(self, path, written=True):
         """
         Slot to handle modified events from the watchdog thread.
 
@@ -102,7 +117,11 @@ class FileSystemWatcher(QObject):
 
         Args:
             path (str): The path of the modified file.
+            written (bool): Whether a program finished writing it. The event
+                of a change is the same for the content and the attributes.
         """
+        if written:
+            self._written_files.add(path)
         # Debounce timer for modified events to avoid multiple signals for a single save
         if path in self._modified_events_queue:
             self._modified_events_queue[path].stop()
@@ -135,12 +154,17 @@ class FileSystemWatcher(QObject):
 
     def _emit_modified_after_debounce(self, path):
         """
-        Emits the file_modified signal after the debounce period.
+        Emits the signal of a modified file after the debounce period.
 
         Args:
             path (str): The path of the modified file.
         """
-        self.file_modified.emit(path)
+        # A file still being written looks like one whose attributes changed:
+        # its content is announced when it is closed.
+        written = path in self._written_files
+        self._written_files.discard(path)
+        (self.file_modified if written
+         else self.file_attributes_changed).emit(path)
         if path in self._modified_events_queue:
             # Safely delete the QTimer object when done
             self._modified_events_queue[path].deleteLater()
@@ -215,8 +239,7 @@ class FileSystemWatcher(QObject):
         self._pending[path] = object()
 
         def replace():
-            new_watch = self._observer.schedule(
-                self._event_handler, path, recursive=recursive)
+            new_watch = self._observe(path, recursive)
             try:
                 self._unschedule(path)
             except Exception:
@@ -326,10 +349,19 @@ class FileSystemWatcher(QObject):
         if self._jobs_thread is not None:
             self._jobs.join()
 
+    def _observe(self, path, recursive):
+        """Ask the observer to watch a folder and return the watch."""
+        try:
+            return self._observer.schedule(
+                self._event_handler, path, recursive=recursive,
+                event_filter=_WATCHED_EVENTS)
+        except TypeError:  # A watchdog older than the event filters.
+            return self._observer.schedule(
+                self._event_handler, path, recursive=recursive)
+
     def _schedule(self, path, recursive):
         """Watch a folder. Runs in the jobs thread."""
-        self._watch_handles[path] = self._observer.schedule(
-            self._event_handler, path, recursive=recursive)
+        self._watch_handles[path] = self._observe(path, recursive)
 
     def _unschedule(self, path):
         """Stop watching a folder. Runs in the jobs thread."""
@@ -419,9 +451,6 @@ class FileSystemWatcher(QObject):
             Translates low-level file system events into high-level application
             signals, filtering for supported image types.
             """
-            # Signal to communicate to main thread
-            file_modified_from_thread = Signal(str)
-
             def __init__(self, watcher):
                 """
                 Initializes the handler with a reference to the main watcher.
@@ -457,33 +486,18 @@ class FileSystemWatcher(QObject):
                     self.watcher.file_moved.emit(event.src_path, event.dest_path)
 
             def on_closed(self, event):
-                """Called when a file is closed."""
-                if event.is_directory:
-                    self.watcher._directory_modified_from_handler.emit(event.src_path)
-                    return
-                if self._is_image_file(event.src_path):
+                """Called when a file that was being written is closed."""
+                if not event.is_directory and self._is_image_file(event.src_path):
                     # Same debounce as on_modified: one save sends both
-                    # events and must produce a single file_modified.
-                    self.watcher._file_modified_from_handler.emit(event.src_path)
+                    # events and must produce a single signal.
+                    self.watcher._file_modified_from_handler.emit(
+                        event.src_path, True)
 
             def on_modified(self, event):
-                """Called when a file or directory is modified."""
-                if event.is_directory:
-                    self.watcher._directory_modified_from_handler.emit(event.src_path)
-                    return
-                if self._is_image_file(event.src_path):
-                    self.watcher._file_modified_from_handler.emit(event.src_path)
-
-            def _emit_modified(self, path):
-                """
-                Internal helper to emit the modified signal.
-
-                Args:
-                    path (str): The modified path.
-                """
-                self.watcher.file_modified.emit(path)
-                if path in self.watcher._modified_events_queue:
-                    del self.watcher._modified_events_queue[path]
+                """Called when the content or the attributes of a file change."""
+                if not event.is_directory and self._is_image_file(event.src_path):
+                    self.watcher._file_modified_from_handler.emit(
+                        event.src_path, False)
 
             def _is_image_file(self, path):
                 """

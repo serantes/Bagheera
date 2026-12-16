@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerasearch\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-12 01:23+0100\n"
+"POT-Creation-Date: 2026-12-15 14:33+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -15,6 +15,128 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
+
+#: src/bagheerarunner/help.py:19 src/bagheerarunner/runner.py:86
+msgctxt "@title"
+msgid "Search help"
+msgstr "Ayuda de búsqueda"
+
+#: src/bagheerarunner/runner.py:102
+msgctxt "@info"
+msgid "Show complete Bagheera Search help"
+msgstr "Mostrar la ayuda completa de Bagheera Search"
+
+#: src/bagheerarunner/runner.py:115
+msgctxt "@info"
+msgid "For all properties, use search help full."
+msgstr "Para ver todas las propiedades, use search help full."
+
+#: src/bagheerarunner/runner.py:119
+msgctxt "@info"
+msgid ""
+"HAVING filters results: NOT, !=, !:, case-sensitive == and comparisons like "
+"width>height. Without a property, a word matches the path."
+msgstr ""
+"HAVING filtra resultados: NOT, !=, !:, == distingue mayúsculas y "
+"comparaciones como width>height. Sin propiedad, una palabra se busca en la "
+"ruta."
+
+#: src/bagheerarunner/runner.py:121
+msgctxt "@info"
+msgid ""
+"SUBQUERY searches inside matching folders. AND, OR, AND NOT and OR EXCLUSIVE "
+"combine subqueries; HAVING can filter each search."
+msgstr ""
+"SUBQUERY busca en las carpetas encontradas. AND, OR, AND NOT y OR EXCLUSIVE "
+"combinan subconsultas; HAVING puede filtrar cada búsqueda."
+
+#: src/bagheerarunner/runner.py:123
+msgctxt "@info"
+msgid ""
+"Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. Tag "
+"aliases and person and musician names are expanded."
+msgstr ""
+"Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS o MODIFICADO HACE 3 MESES. Se "
+"expanden los alias de etiquetas y los nombres de personas y músicos."
+
+#: src/bagheerarunner/runner.py:125
+msgctxt "@info"
+msgid ""
+"folder:Photos finds the folders with that name, and resolution>=1920x1080 "
+"compares the width and the height. Use search help full for complete details."
+msgstr ""
+"folder:Photos encuentra las carpetas con ese nombre, y resolution>=1920x1080 "
+"compara el ancho y el alto. Use search help full para más detalles."
+
+#: src/bagheerarunner/runner.py:131
+msgctxt "@info"
+msgid ""
+"Search with Bagheera: use HAVING for exclusions and SUBQUERY to combine "
+"searches inside folders. Dates, tag aliases and person names are supported."
+msgstr ""
+"Busque con Bagheera: use HAVING para exclusiones y SUBQUERY para combinar "
+"búsquedas en carpetas. Se admiten fechas, alias de etiquetas y nombres de "
+"personas."
+
+#: src/bagheerarunner/runner.py:135
+msgctxt "@info"
+msgid "Show search examples"
+msgstr "Mostrar ejemplos de búsqueda"
+
+#: src/bagheerarunner/runner.py:136
+msgctxt "@info"
+msgid "Show supported types and properties"
+msgstr "Mostrar tipos y propiedades admitidos"
+
+#: src/bagheerarunner/runner.py:150
+msgctxt "@item"
+msgid "Recently used files and locations"
+msgstr "Archivos y ubicaciones usados recientemente"
+
+#: src/bagheerarunner/runner.py:152
+msgctxt "@item"
+msgid "Recently used files"
+msgstr "Archivos usados recientemente"
+
+#: src/bagheerarunner/runner.py:154
+msgctxt "@item"
+msgid "Recently used locations"
+msgstr "Ubicaciones usadas recientemente"
+
+#: src/bagheerarunner/runner.py:183
+msgctxt "@item"
+msgid "Modified files calendar"
+msgstr "Calendario de archivos modificados"
+
+#: src/bagheerarunner/runner.py:206
+msgctxt "@title"
+msgid "Search error"
+msgstr "Error de búsqueda"
+
+#: src/bagheerarunner/runner.py:319
+msgctxt "@item"
+msgid "Open full search in Bagheera"
+msgstr "Abrir búsqueda completa en Bagheera"
+
+#: src/bagheerarunner/runner.py:325
+msgctxt "@title:window"
+msgid "Files containing “%1”"
+msgstr "Ficheros que contienen “%1”"
+
+#: src/bagheerarunner/runner.py:327
+msgctxt "@item"
+msgid "Open full search in Dolphin"
+msgstr "Abrir búsqueda completa en Dolphin"
+
+#: src/bagheerarunner/runner.py:337
+msgctxt "@action"
+msgid "Open containing folder"
+msgstr "Abrir carpeta contenedora"
+
+#: src/bagheerarunner/runner.py:338
+msgctxt "@action"
+msgid "Show in KRunner"
+msgstr "Mostrar en KRunner"
 
 #: src/bagheerasearch/core/app.py:37
 msgctxt "@info:shell"
@@ -144,42 +266,42 @@ msgctxt "@info:shell"
 msgid "show version information"
 msgstr "mostrar información de la versión"
 
-#: src/bagheerasearch/core/app.py:269
+#: src/bagheerasearch/core/app.py:271
 msgctxt "@info:shell"
 msgid "Query: '%1'"
 msgstr "Consulta: '%1'"
 
-#: src/bagheerasearch/core/app.py:279
+#: src/bagheerasearch/core/app.py:280
 msgctxt "@info:shell"
 msgid "Query with aliases: '%1'"
 msgstr "Consulta con alias: '%1'"
 
-#: src/bagheerasearch/core/app.py:280
+#: src/bagheerasearch/core/app.py:281
 msgctxt "@info:shell"
 msgid "Main Options: %1"
 msgstr "Opciones principales: %1"
 
-#: src/bagheerasearch/core/app.py:281
+#: src/bagheerasearch/core/app.py:282
 msgctxt "@info:shell"
 msgid "Other Options: %1"
 msgstr "Otras opciones: %1"
 
-#: src/bagheerasearch/core/app.py:294
+#: src/bagheerasearch/core/app.py:295
 msgctxt "@info:shell %1 is the Baloo document ID"
 msgid " [ID: %1]"
 msgstr " [ID: %1]"
 
-#: src/bagheerasearch/core/app.py:316
+#: src/bagheerasearch/core/app.py:317
 msgctxt "@info:shell"
 msgid "No results found."
 msgstr "No se encontraron resultados."
 
-#: src/bagheerasearch/core/app.py:318
+#: src/bagheerasearch/core/app.py:319
 msgctxt "@info:shell"
 msgid "Total: %1 files found in %2 seconds."
 msgstr "Total: %1 archivos encontrados en %2 segundos."
 
-#: src/bagheerasearch/core/app.py:325 src/bagheerasearch/core/app.py:342
+#: src/bagheerasearch/core/app.py:326 src/bagheerasearch/core/app.py:343
 msgctxt "@info:shell"
 msgid ""
 "\n"
@@ -188,12 +310,12 @@ msgstr ""
 "\n"
 "Búsqueda cancelada a petición del usuario."
 
-#: src/bagheerasearch/core/app.py:333
+#: src/bagheerasearch/core/app.py:334
 msgctxt "@info:shell"
 msgid "Error executing search: %1"
 msgstr "Error ejecutando la búsqueda: %1"
 
-#: src/bagheerasearch/core/app.py:348
+#: src/bagheerasearch/core/app.py:349
 msgctxt "@info:shell"
 msgid "Critical error: %1"
 msgstr "Error crítico: %1"
@@ -401,8 +523,10 @@ msgid ""
 "help in those languages lists them.\n"
 "\n"
 "Two properties are shortcuts of others, also in HAVING:\n"
-"  · folder: 'folder:Photos' finds the folders with that word in their names; it is 'type:folder AND filename:Photos'.\n"
-"  · resolution: 'resolution>=1920x1080' compares the width and the height; it is 'width>=1920 AND height>=1080'.\n"
+"  · folder: 'folder:Photos' finds the folders with that word in their names; "
+"it is 'type:folder AND filename:Photos'.\n"
+"  · resolution: 'resolution>=1920x1080' compares the width and the height; "
+"it is 'width>=1920 AND height>=1080'.\n"
 "\n"
 "- SUBQUERY clause -\n"
 "\n"
@@ -715,8 +839,10 @@ msgstr ""
 "naturales completos.\n"
 "\n"
 "Dos propiedades son atajos de otras, también en HAVING:\n"
-"  · folder: 'folder:Photos' encuentra las carpetas con esa palabra en su nombre; es 'type:folder AND filename:Photos'.\n"
-"  · resolution: 'resolution>=1920x1080' compara el ancho y el alto; es 'width>=1920 AND height>=1080'.\n"
+"  · folder: 'folder:Photos' encuentra las carpetas con esa palabra en su "
+"nombre; es 'type:folder AND filename:Photos'.\n"
+"  · resolution: 'resolution>=1920x1080' compara el ancho y el alto; es "
+"'width>=1920 AND height>=1080'.\n"
 "\n"
 "- Cláusula SUBQUERY -\n"
 "\n"
@@ -821,86 +947,6 @@ msgstr ""
 "\"Ciencia Ficción\".\n"
 "\n"
 "    %2 tags=Ciencia HAVING \"NOT tags=Ficción\" "
-
-msgctxt "@title"
-msgid "Search help"
-msgstr "Ayuda de búsqueda"
-
-msgctxt "@info"
-msgid "For all properties, use search help full."
-msgstr "Para ver todas las propiedades, use search help full."
-
-msgctxt "@info"
-msgid "HAVING filters results: NOT, !=, !:, case-sensitive == and comparisons like width>height. Without a property, a word matches the path."
-msgstr "HAVING filtra resultados: NOT, !=, !:, == distingue mayúsculas y comparaciones como width>height. Sin propiedad, una palabra se busca en la ruta."
-
-msgctxt "@info"
-msgid "SUBQUERY searches inside matching folders. AND, OR, AND NOT and OR EXCLUSIVE combine subqueries; HAVING can filter each search."
-msgstr "SUBQUERY busca en las carpetas encontradas. AND, OR, AND NOT y OR EXCLUSIVE combinan subconsultas; HAVING puede filtrar cada búsqueda."
-
-msgctxt "@info"
-msgid "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS or MODIFICADO HACE 3 MESES. Tag aliases and person and musician names are expanded."
-msgstr "Use MODIFIED TODAY, MODIFIED LAST 2 WEEKS o MODIFICADO HACE 3 MESES. Se expanden los alias de etiquetas y los nombres de personas y músicos."
-
-msgctxt "@info"
-msgid "folder:Photos finds the folders with that name, and resolution>=1920x1080 compares the width and the height. Use search help full for complete details."
-msgstr "folder:Photos encuentra las carpetas con ese nombre, y resolution>=1920x1080 compara el ancho y el alto. Use search help full para más detalles."
-
-msgctxt "@info"
-msgid "Search with Bagheera: use HAVING for exclusions and SUBQUERY to combine searches inside folders. Dates, tag aliases and person names are supported."
-msgstr "Busque con Bagheera: use HAVING para exclusiones y SUBQUERY para combinar búsquedas en carpetas. Se admiten fechas, alias de etiquetas y nombres de personas."
-
-msgctxt "@info"
-msgid "Show search examples"
-msgstr "Mostrar ejemplos de búsqueda"
-
-msgctxt "@info"
-msgid "Show supported types and properties"
-msgstr "Mostrar tipos y propiedades admitidos"
-
-msgctxt "@info"
-msgid "Show complete Bagheera Search help"
-msgstr "Mostrar la ayuda completa de Bagheera Search"
-
-msgctxt "@item"
-msgid "Recently used files and locations"
-msgstr "Archivos y ubicaciones usados recientemente"
-
-msgctxt "@item"
-msgid "Recently used files"
-msgstr "Archivos usados recientemente"
-
-msgctxt "@item"
-msgid "Recently used locations"
-msgstr "Ubicaciones usadas recientemente"
-
-msgctxt "@item"
-msgid "Modified files calendar"
-msgstr "Calendario de archivos modificados"
-
-msgctxt "@item"
-msgid "Open full search in Bagheera"
-msgstr "Abrir búsqueda completa en Bagheera"
-
-msgctxt "@title:window"
-msgid "Files containing “%1”"
-msgstr "Ficheros que contienen “%1”"
-
-msgctxt "@title"
-msgid "Search error"
-msgstr "Error de búsqueda"
-
-msgctxt "@item"
-msgid "Open full search in Dolphin"
-msgstr "Abrir búsqueda completa en Dolphin"
-
-msgctxt "@action"
-msgid "Open containing folder"
-msgstr "Abrir carpeta contenedora"
-
-msgctxt "@action"
-msgid "Show in KRunner"
-msgstr "Mostrar en KRunner"
 
 #~ msgctxt "@info:shell"
 #~ msgid "subquery results indent character"
