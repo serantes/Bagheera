@@ -13,6 +13,7 @@ its "unlinked person tags" filter: the people only found in tags.
 Classes:
     Section: What a section shows.
     TagRow: A person tag linked to nobody.
+    EntityModel: The tree of a section.
     SectionFilterProxy: Filter by name, kind and suggestions.
 
 Functions:
@@ -24,8 +25,9 @@ Functions:
 """
 from dataclasses import dataclass
 
-from PySide6.QtCore import QSortFilterProxyModel, Qt
-from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtCore import (
+    QAbstractItemModel, QModelIndex, QSortFilterProxyModel, Qt)
+from PySide6.QtGui import QFont
 
 from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.names import (
@@ -200,96 +202,511 @@ def unlinked_person_tags(catalog, tags, roots, alias_index=None):
             if not catalog.index.entities_for_tag(tag)]
 
 
-# The views do not edit: the items are left editable, which is cheaper
-# than changing their flags one by one.
+class _Row:
+    """A row of the tree; its cells are made when they are asked for.
+
+    Most rows are never seen: only what sorts them is read for all.
+
+    Attributes:
+        id (int): Its position in the original order, from 1.
+        position (int): Its position now (see EntityModel.sort).
+    """
+
+    def __init__(self):
+        self.id = 0
+        self.position = 0
+        self._children = None
+
+    def children(self):
+        """Return the rows below, in their original order."""
+        if self._children is None:
+            self._children = self._make_children()
+            for position, child in enumerate(self._children):
+                child.id = position + 1
+                child.position = position
+        return self._children
+
+    def _make_children(self):
+        return []
+
+    def sort_key(self, column):
+        """Return what a column is sorted by: a number or a text."""
+        value = self.value(column)
+        return value.casefold() if isinstance(value, str) else value
+
+    def value(self, column):
+        """Return the number of files or the text of a cell."""
+        raise NotImplementedError
+
+    def text(self, column):
+        """Return the text shown in a cell."""
+        value = self.value(column)
+        if isinstance(value, str):
+            return value
+        return str(value) if value else NO_FILES
+
+    def tooltip(self, column):
+        """Return the tooltip of a cell, or an empty text."""
+        return ""
+
+    def font(self, column):
+        """Return the font of a cell, or None for the usual one."""
+        return None
+
+    def foreground(self, column):
+        """Return the brush of the text of a cell, or None."""
+        return None
+
+    def role(self, role):
+        """Return the data of the row for one of the roles of this module."""
+        return None
 
 
-def _count_item(count, tooltip=""):
-    item = QStandardItem(str(count) if count else NO_FILES)
-    item.setData(count, SORT_ROLE)
-    item.setTextAlignment(_COUNT_ALIGNMENT)
-    if tooltip:
-        item.setToolTip(tooltip)
-    return item
+class _NameRow(_Row):
+    """A name of an entity, below its row."""
+
+    def __init__(self, entity_id, name, kind, last_column, count=0,
+                 real=False):
+        super().__init__()
+        self.entity_id = entity_id
+        self.name = name
+        self.kind = kind
+        self.last_column = last_column
+        self.count = count
+        self.real = real
+        self.is_alias = kind in ("alias", "imported", "title")
+
+    def value(self, column):
+        if column == 0:
+            return self.name
+        return self.count if column == self.last_column else ""
+
+    def text(self, column):
+        return str(self.value(column) or "")
+
+    def tooltip(self, column):
+        if column == 0 and self.kind == "tag":
+            return i18nc("@info:tooltip", "Linked tag")
+        return ""
+
+    def font(self, column):
+        return style_alias_font(QFont()) \
+            if self.is_alias and column == 0 else None
+
+    def foreground(self, column):
+        return alias_brush() if self.is_alias and column == 0 else None
+
+    def role(self, role):
+        if role == NAME_ROLE:
+            return self.name
+        if role == NAME_KIND_ROLE:
+            return self.kind
+        if role == ALIAS_OF_ROLE:
+            return self.entity_id if self.is_alias else None
+        if role == REAL_NAME_ROLE:
+            return self.real or None
+        return None
 
 
-def _largest_first(model, columns):
-    """Sort some columns from the largest count on their first click."""
-    for column in columns:
-        model.horizontalHeaderItem(column).setData(Qt.DescendingOrder,
-                                                   Qt.InitialSortOrderRole)
+class _EntityRow(_Row):
+    """The row of an entity, with what every section shows of it."""
+
+    def __init__(self, entity):
+        super().__init__()
+        self.entity = entity
+        self._filter_text = None
+
+    @property
+    def key(self):
+        """Return what identifies the row (see sections.Selected.key)."""
+        return self.entity.id
+
+    def names(self):
+        """Return every name that the filter looks for."""
+        raise NotImplementedError
+
+    def suggestions(self):
+        """Return the rows of the entities that may be the same."""
+        return ()
+
+    def sort_key(self, column):
+        return self.entity.name.casefold() if column == 0 \
+            else super().sort_key(column)
+
+    def filter_text(self):
+        """Return the comparison forms of the names, joined."""
+        if self._filter_text is None:
+            self._filter_text = " ".join(map(name_key, self.names()))
+        return self._filter_text
+
+    def name_text(self):
+        """Return the text of the first column."""
+        name = self.entity.name
+        return f"{name} {SUGGESTION_MARK}" if self.suggestions() else name
+
+    def name_tooltip(self):
+        """Return the tooltip of the first column."""
+        entity = self.entity
+        tips = [entity.name, kind_title(entity.kind)]
+        if entity.description:
+            tips.append(entity.description)
+        found = self.suggestions()
+        if found:
+            tips.append(_same_as(found))
+        return "\n".join(tips)
+
+    def font(self, column):
+        if column or not self.entity.info:
+            return None
+        font = QFont()
+        font.setUnderline(True)
+        return font
+
+    def role(self, role):
+        entity = self.entity
+        if role == ENTITY_ROLE:
+            return entity.id
+        if role == KIND_ROLE:
+            return entity.kind or ""
+        if role == SUGGESTION_ROLE:
+            return bool(self.suggestions())
+        if role == FILTER_ROLE:
+            return self.filter_text()
+        if role == REAL_NAME_ROLE:
+            return (entity.real is not None
+                    and name_key(entity.real) == name_key(entity.name)) or None
+        return None
 
 
-def _text_item(text, sort=None):
-    item = QStandardItem(text or "")
-    item.setData((sort if sort is not None else text or "").casefold(),
-                 SORT_ROLE)
-    return item
+def _same_as(rows):
+    return i18nc("@info:tooltip", "Maybe the same as: %1",
+                 "; ".join(row.entity.name for row in rows))
 
 
-def _name_row(entity_id, name, kind, columns, count=0, real=False):
-    """Return the cells of a name row below an entity."""
-    item = _text_item(name)
-    item.setData(name, NAME_ROLE)
-    item.setData(kind, NAME_KIND_ROLE)
-    if kind in ("alias", "imported", "title"):
-        item.setData(entity_id, ALIAS_OF_ROLE)
-        item.setFont(style_alias_font(item.font()))
-        item.setForeground(alias_brush())
-    if kind == "tag":
-        item.setToolTip(i18nc("@info:tooltip", "Linked tag"))
-    if real:
-        item.setData(True, REAL_NAME_ROLE)
-    cells = [item]
-    for _column in columns[1:-1]:
-        cells.append(_text_item(""))
-    cells.append(_count_item(count) if count else _text_item(""))
-    return cells
+class _PersonRow(_EntityRow):
+    """A person, group or organization of a person section."""
+
+    def __init__(self, row, context):
+        super().__init__(row.entity)
+        self.row = row
+        self.context = context
+        self._suggestions = None
+
+    def names(self):
+        return [*self.context.catalog.index.person_names(self.entity),
+                *self.row.spellings]
+
+    def suggestions(self):
+        if self._suggestions is None:
+            self._suggestions = self.context.catalog.suggestions(self.row)
+        return self._suggestions
+
+    def value(self, column):
+        if column == 0:
+            return self.name_text()
+        roles = self.context.columns[column][1]
+        if isinstance(roles, tuple) and roles[0] == "kind":
+            return self.context.kind_counts[self.entity.id][roles[1]]
+        if roles == "tags":
+            return self.row.tag_count()
+        if roles == "total":
+            return self.row.total_count()
+        return self.row.count(list(roles))
+
+    def tooltip(self, column):
+        if column == 0:
+            return self.name_tooltip()
+        row = self.row
+        roles = self.context.columns[column][1]
+        if isinstance(roles, tuple) and roles[0] == "kind":
+            return ""
+        if roles == "tags":
+            return "\n".join(f"{tag}: {len(files)}" for tag, files
+                             in sorted(row.tag_files.items()))
+        if roles == "total":
+            tips = [_role_tooltip(row, PERSON_ROLES)]
+            if row.tag_files:
+                title = i18nc("@title:column files with a tag of the person",
+                              "Tagged")
+                tips.append(f"{title}: {row.tag_count()}")
+            return "\n".join(filter(None, tips))
+        return _role_tooltip(row, roles)
+
+    def _make_children(self):
+        entity = self.entity
+        real = entity.real
+        last = len(self.context.columns) - 1
+        names = [(name, "alias", 0) for name in entity.aliases]
+        names += [(name, "imported", 0) for name in entity.imported_names()]
+        names += [(name, "spelling", count)
+                  for name, count in self.row.spelling_counts()
+                  if name != entity.name and name not in entity.aliases]
+        rows = [_NameRow(entity.id, name, kind, last, count, real == name)
+                for name, kind, count in names]
+        if self.context.section.include_tags:
+            rows += [_NameRow(entity.id, tag, "tag", last, len(files))
+                     for tag, files in sorted(self.row.tag_files.items())]
+        return rows
 
 
-def _entity_item(entity, names, suggestion, kinds):
-    text = entity.name
-    item = _text_item(text)
-    item.setData(entity.id, ENTITY_ROLE)
-    item.setData(entity.kind or "", KIND_ROLE)
-    item.setData(bool(suggestion), SUGGESTION_ROLE)
-    item.setData(" ".join(name_key(name) for name in names), FILTER_ROLE)
-    if entity.real and name_key(entity.real) == name_key(entity.name):
-        item.setData(True, REAL_NAME_ROLE)
-    font = item.font()
-    font.setUnderline(bool(entity.info))
-    item.setFont(font)
-    tips = [entity.name, kinds.get(entity.kind) or kind_title(entity.kind)]
-    if entity.description:
-        tips.append(entity.description)
-    if suggestion:
-        tips.append(i18nc("@info:tooltip", "Maybe the same as: %1",
-                          "; ".join(row.entity.name for row in suggestion)))
-        item.setText(f"{text} {SUGGESTION_MARK}")
-    item.setToolTip("\n".join(tips))
-    return item
+class _AlbumRow(_EntityRow):
+    """An album: its title, its artist, its year and its tracks."""
+
+    def __init__(self, row):
+        super().__init__(row.entity)
+        self.row = row
+        # The folder stands for the artist of an album without it.
+        self.by_folder = bool(not row.artist and row.folder)
+
+    def names(self):
+        return [*self.entity.names(), *self.row.titles]
+
+    def value(self, column):
+        row = self.row
+        if column == 0:
+            return self.name_text()
+        if column == 1:
+            return row.folder.rpartition("/")[2] or row.folder \
+                if self.by_folder else row.artist or ""
+        return str(row.year or "") if column == 2 else len(row.files)
+
+    def tooltip(self, column):
+        if column == 0:
+            return self.name_tooltip()
+        return self.row.folder if column == 1 and self.by_folder else ""
+
+    def foreground(self, column):
+        return alias_brush() if column == 1 and self.by_folder else None
+
+    def _make_children(self):
+        entity = self.entity
+        rows = [_NameRow(entity.id, alias, "alias", 3)
+                for alias in entity.aliases]
+        rows += [_NameRow(entity.id, title, "title", 3, count)
+                 for title, count in sorted(self.row.titles.items(),
+                                            key=lambda item: -item[1])
+                 if title != entity.name]
+        return rows
 
 
-def _children(entity, row, columns, include_tags):
-    """Return the name rows of an entity row."""
-    rows = []
-    real = entity.real
-    for alias in entity.aliases:
-        rows.append(_name_row(entity.id, alias, "alias", columns,
-                              real=real == alias))
-    for name in entity.imported_names():
-        rows.append(_name_row(entity.id, name, "imported", columns,
-                              real=real == name))
-    if row is not None:
-        for name, count in row.spelling_counts():
-            if name != entity.name and name not in entity.aliases:
-                rows.append(_name_row(entity.id, name, "spelling", columns,
-                                      count, real=real == name))
-        if include_tags:
-            for tag, files in sorted(row.tag_files.items()):
-                rows.append(_name_row(entity.id, tag, "tag", columns,
-                                      len(files)))
-    return rows
+class _UnlinkedTagRow(_Row):
+    """A person tag linked to nobody."""
+
+    def __init__(self, tag_row, context):
+        super().__init__()
+        self.tag_row = tag_row
+        self.context = context
+        self._found = None
+
+    @property
+    def key(self):
+        """Return what identifies the row (see sections.Selected.key)."""
+        return ("tag", self.tag_row.tag)
+
+    def suggestions(self):
+        """Return the rows of the entities with the name of the tag."""
+        if self._found is None:
+            self._found = self.context.catalog.find_persons(self.tag_row.name)
+        return self._found
+
+    def sort_key(self, column):
+        return self.tag_row.tag.casefold() if column == 0 \
+            else self.value(column)
+
+    def value(self, column):
+        if column == 0:
+            tag = self.tag_row.tag
+            return f"{tag} {SUGGESTION_MARK}" if self.suggestions() else tag
+        # In the last columns: the tagged files and the total.
+        return self.tag_row.count \
+            if column >= len(self.context.columns) - 2 else 0
+
+    def tooltip(self, column):
+        if column:
+            return ""
+        tips = [self.tag_row.tag,
+                i18nc("@info:tooltip", "Tag linked to nobody"),
+                i18nc("@info:tooltip", "Name of its person: %1",
+                      self.tag_row.name)]
+        if self.suggestions():
+            tips.append(_same_as(self.suggestions()))
+        return "\n".join(tips)
+
+    def filter_text(self):
+        """Return the comparison forms of the names, joined."""
+        return " ".join(map(name_key, (self.tag_row.name,
+                                       *self.tag_row.tag.split("/"))))
+
+    def role(self, role):
+        if role == TAG_ROLE:
+            return self.tag_row.tag
+        if role == KIND_ROLE:
+            return UNLINKED_TAG_KIND
+        if role == FILTER_ROLE:
+            return self.filter_text()
+        if role == SUGGESTION_ROLE:
+            return bool(self.suggestions()) or None
+        return None
+
+
+@dataclass
+class _Context:
+    """What the rows of a section share.
+
+    Attributes:
+        catalog (Catalog): The names harvest joined with the entities.
+        section (Section): The section.
+        columns (list[tuple]): Its columns (see _person_columns).
+        kind_counts (dict | None): The files of each kind of each entity.
+    """
+
+    catalog: object
+    section: Section
+    columns: list
+    kind_counts: dict | None = None
+
+
+class EntityModel(QAbstractItemModel):
+    """The tree of a section: a row per entity, with its names below.
+
+    The internal id of an index is 0 for the entities, and the id of the
+    entity for its names. The view sorts through SectionFilterProxy, which
+    asks this model: sorting here reads each key once.
+    """
+
+    def __init__(self, titles, rows, count_columns, parent=None):
+        """Create the model.
+
+        Args:
+            titles (list[str]): The titles of the columns.
+            rows (list[_Row]): The rows of the entities.
+            count_columns (Iterable[int]): The columns of numbers of files.
+            parent (QObject | None): The parent object.
+        """
+        super().__init__(parent)
+        self._titles = list(titles)
+        self._count_columns = frozenset(count_columns)
+        self._all = rows  # In the original order: the row of id n is n - 1.
+        self._rows = list(rows)
+        self._sorting = None  # (column, order)
+        self._sorted_children = {}  # Row id to its names, as they are shown.
+        self._by_key = None
+        for position, row in enumerate(rows):
+            row.id = position + 1
+            row.position = position
+
+    def row_at(self, position):
+        """Return the row of an entity."""
+        return self._rows[position]
+
+    def indexes_of(self, keys):
+        """Return the index of each key (see sections.Selected.key) found."""
+        if self._by_key is None:
+            self._by_key = {row.key: row for row in self._all}
+        rows = {key: self._by_key[key] for key in keys if key in self._by_key}
+        return {key: self.index(row.position, 0) for key, row in rows.items()}
+
+    def _children(self, row):
+        children = self._sorted_children.get(row.id)
+        if children is None:
+            children = self._sorted(row.children())
+            for position, child in enumerate(children):
+                child.position = position
+            self._sorted_children[row.id] = children
+        return children
+
+    def _sorted(self, rows):
+        """Return some rows in order; the equal ones keep the original."""
+        if self._sorting is None:
+            return list(rows)
+        column, order = self._sorting
+        # The names without files have no number in the column of files.
+        return sorted(rows, key=lambda row: row.sort_key(column),
+                      reverse=order == Qt.DescendingOrder)
+
+    def _row_of(self, index):
+        if index.internalId() == 0:
+            return self._rows[index.row()]
+        return self._children(self._all[index.internalId() - 1])[index.row()]
+
+    # --- Model ---
+
+    def index(self, row, column, parent=QModelIndex()):
+        """Return the index of a cell."""
+        if not self.hasIndex(row, column, parent):
+            return QModelIndex()
+        return self.createIndex(
+            row, column, self._rows[parent.row()].id if parent.isValid() else 0)
+
+    def parent(self, index):
+        """Return the index of the entity of a name."""
+        if not index.isValid() or index.internalId() == 0:
+            return QModelIndex()
+        return self.createIndex(
+            self._all[index.internalId() - 1].position, 0, 0)
+
+    def rowCount(self, parent=QModelIndex()):
+        """Return the number of entities, or of names of an entity."""
+        if not parent.isValid():
+            return len(self._rows)
+        if parent.column() or parent.internalId():
+            return 0
+        return len(self._rows[parent.row()].children())
+
+    def columnCount(self, _parent=QModelIndex()):
+        """Return the number of columns."""
+        return len(self._titles)
+
+    def headerData(self, section, orientation, role=Qt.DisplayRole):
+        """Return the titles; the files are sorted from the most first."""
+        if orientation != Qt.Horizontal or \
+                not 0 <= section < len(self._titles):
+            return None
+        if role == Qt.DisplayRole:
+            return self._titles[section]
+        if role == Qt.InitialSortOrderRole and section in self._count_columns:
+            return Qt.DescendingOrder
+        return None
+
+    def data(self, index, role=Qt.DisplayRole):
+        """Return the data of a cell."""
+        if not index.isValid():
+            return None
+        row, column = self._row_of(index), index.column()
+        if role == Qt.DisplayRole:
+            return row.text(column)
+        if role == Qt.ToolTipRole:
+            return row.tooltip(column) or None
+        if role == Qt.FontRole:
+            return row.font(column)
+        if role == Qt.ForegroundRole:
+            return row.foreground(column)
+        if role == Qt.TextAlignmentRole:
+            return _COUNT_ALIGNMENT if column in self._count_columns else None
+        if role == SORT_ROLE:
+            return row.sort_key(column)
+        return row.role(role) if column == 0 and role > Qt.UserRole else None
+
+    def sort(self, column, order=Qt.AscendingOrder):
+        """Sort the entities, and the names of each one."""
+        if not 0 <= column < len(self._titles):
+            return
+        self.layoutAboutToBeChanged.emit()
+        old = self.persistentIndexList()
+        kept = [(index.column(), index.internalId(), self._row_of(index))
+                for index in old]
+        self._sorting = (column, order)
+        self._rows = self._sorted(self._all)
+        for position, row in enumerate(self._rows):
+            row.position = position
+        self._sorted_children.clear()
+        for _column, entity_id, _row in kept:
+            if entity_id:
+                self._children(self._all[entity_id - 1])
+        self.changePersistentIndexList(old, [
+            self.createIndex(row.position, index_column, entity_id)
+            for index_column, entity_id, row in kept])
+        self.layoutChanged.emit()
 
 
 # Kinds of file of the columns of a section by kind (see
@@ -333,11 +750,11 @@ def _person_columns(section, rows, kind_counts=None):
     return columns
 
 
-def _role_tooltip(row, roles, titles):
+def _role_tooltip(row, roles):
     """Return the files of each property, for a column of several."""
     if len(roles) < 2:
         return ""
-    parts = [f"{titles[role]}: {len(row.role_files[role])}"
+    parts = [f"{role_title(role)}: {len(row.role_files[role])}"
              for role in roles if row.role_files.get(role)]
     return "\n".join(parts)
 
@@ -363,110 +780,26 @@ def build_model(catalog, section, parent=None, tag_rows=()):
             after the entities (Persons only).
 
     Returns:
-        QStandardItemModel: One row per entity, with its name rows.
+        EntityModel: One row per entity, with its name rows.
     """
-    model = QStandardItemModel(parent)
     if section.is_albums:
-        _fill_albums(model, catalog)
-        return model
-    rows = section_rows(catalog, section)
+        titles = [i18nc("@title:column", "Album"),
+                  i18nc("@title:column", "Album artist"),
+                  i18nc("@title:column", "Year"),
+                  i18nc("@title:column", "Tracks")]
+        rows = [_AlbumRow(row) for row in catalog.albums.values()
+                if row.files or row.entity.stored]
+        return EntityModel(titles, rows, (3,), parent)
+    persons = section_rows(catalog, section)
     kind_counts = ({row.entity.id: catalog.kind_counts(row.files(section.roles))
-                    for row in rows} if section.by_kind else None)
-    columns = _person_columns(section, rows, kind_counts)
-    model.setHorizontalHeaderLabels([title for title, _roles in columns])
-    _largest_first(model, range(1, len(columns)))
-    root = model.invisibleRootItem()
-    titles = {role: role_title(role) for role in PERSON_ROLES}
-    tagged_title = i18nc("@title:column files with a tag of the person", "Tagged")
-    kinds = {kind: kind_title(kind)
-             for kind in ("", "person", "group", "organization")}
-    for row in rows:
-        entity = row.entity
-        names = [*catalog.index.person_names(entity), *row.spellings]
-        suggestion = catalog.suggestions(row)
-        first = _entity_item(entity, names, suggestion, kinds)
-        cells = [first]
-        for _title, roles in columns[1:]:
-            if isinstance(roles, tuple) and roles[0] == "kind":
-                cells.append(_count_item(kind_counts[entity.id][roles[1]]))
-            elif roles == "tags":
-                cells.append(_count_item(row.tag_count(), "\n".join(
-                    f"{tag}: {len(files)}" for tag, files in
-                    sorted(row.tag_files.items()))))
-            elif roles == "total":
-                tips = [_role_tooltip(row, PERSON_ROLES, titles)]
-                if row.tag_files:
-                    tips.append(f"{tagged_title}: {row.tag_count()}")
-                cells.append(_count_item(row.total_count(),
-                                         "\n".join(filter(None, tips))))
-            else:
-                cells.append(_count_item(row.count(list(roles)),
-                                         _role_tooltip(row, roles, titles)))
-        for child in _children(entity, row, columns, section.include_tags):
-            first.appendRow(child)
-        root.appendRow(cells)
+                    for row in persons} if section.by_kind else None)
+    columns = _person_columns(section, persons, kind_counts)
+    context = _Context(catalog, section, columns, kind_counts)
+    rows = [_PersonRow(row, context) for row in persons]
     if section.key == "persons":
-        for tag_row in tag_rows:
-            root.appendRow(_tag_cells(tag_row, catalog, len(columns)))
-    return model
-
-
-def _tag_cells(tag_row, catalog, column_count):
-    """Return the cells of the row of a tag linked to nobody."""
-    item = _text_item(tag_row.tag)
-    item.setData(tag_row.tag, TAG_ROLE)
-    item.setData(UNLINKED_TAG_KIND, KIND_ROLE)
-    item.setData(" ".join(name_key(name) for name in
-                          (tag_row.name, *tag_row.tag.split("/"))), FILTER_ROLE)
-    tips = [tag_row.tag, i18nc("@info:tooltip", "Tag linked to nobody"),
-            i18nc("@info:tooltip", "Name of its person: %1", tag_row.name)]
-    found = catalog.find_persons(tag_row.name)
-    if found:
-        item.setData(True, SUGGESTION_ROLE)
-        item.setText(f"{tag_row.tag} {SUGGESTION_MARK}")
-        tips.append(i18nc("@info:tooltip", "Maybe the same as: %1",
-                          "; ".join(row.entity.name for row in found)))
-    item.setToolTip("\n".join(tips))
-    cells = [item]
-    for _column in range(1, column_count - 2):
-        cells.append(_count_item(0))
-    cells.append(_count_item(tag_row.count))  # Tagged
-    cells.append(_count_item(tag_row.count))  # Total files
-    return cells
-
-
-def _fill_albums(model, catalog):
-    columns = [i18nc("@title:column", "Album"),
-               i18nc("@title:column", "Album artist"),
-               i18nc("@title:column", "Year"),
-               i18nc("@title:column", "Tracks")]
-    model.setHorizontalHeaderLabels(columns)
-    _largest_first(model, (len(columns) - 1,))
-    root = model.invisibleRootItem()
-    kinds = {kind: kind_title(kind) for kind in ("", "album")}
-    for row in catalog.albums.values():
-        if not row.files and not row.entity.stored:
-            continue
-        entity = row.entity
-        names = [*entity.names(), *row.titles]
-        first = _entity_item(entity, names, None, kinds)
-        artist = row.artist or ""
-        if not artist and row.folder:
-            artist_item = _text_item(row.folder.rpartition("/")[2] or row.folder)
-            artist_item.setToolTip(row.folder)
-            artist_item.setForeground(alias_brush())
-        else:
-            artist_item = _text_item(artist)
-        cells = [first, artist_item, _text_item(row.year or ""),
-                 _count_item(len(row.files))]
-        for alias in entity.aliases:
-            first.appendRow(_name_row(entity.id, alias, "alias", columns))
-        for title, count in sorted(row.titles.items(),
-                                   key=lambda item: -item[1]):
-            if title != entity.name:
-                first.appendRow(_name_row(entity.id, title, "title", columns,
-                                          count))
-        root.appendRow(cells)
+        rows += [_UnlinkedTagRow(tag_row, context) for tag_row in tag_rows]
+    return EntityModel([title for title, _roles in columns], rows,
+                       range(1, len(columns)), parent)
 
 
 class SectionFilterProxy(QSortFilterProxyModel):
@@ -475,6 +808,8 @@ class SectionFilterProxy(QSortFilterProxyModel):
     Only the entity rows are filtered; their name rows follow them. The
     names are compared by name_key, so case, accents and letters like "ł"
     are ignored.
+
+    The rows are shown in the order of the model, which sorts them.
     """
 
     def __init__(self, parent=None):
@@ -482,8 +817,12 @@ class SectionFilterProxy(QSortFilterProxyModel):
         self._needle = ""
         self._kinds = None
         self._suggestions_only = False
-        self.setSortRole(SORT_ROLE)
-        self.setSortCaseSensitivity(Qt.CaseInsensitive)
+
+    def sort(self, column, order=Qt.AscendingOrder):
+        """Sort the model instead of the rows shown."""
+        model = self.sourceModel()
+        if isinstance(model, EntityModel):  # Not before the first one.
+            model.sort(column, order)
 
     def _changed(self, apply):
         if hasattr(self, "beginFilterChange"):  # Qt 6.10 and later
@@ -520,15 +859,13 @@ class SectionFilterProxy(QSortFilterProxyModel):
         """
         if source_parent.isValid():
             return True
-        index = self.sourceModel().index(source_row, 0, source_parent)
-        kind = index.data(KIND_ROLE) or ""
+        row = self.sourceModel().row_at(source_row)
+        kind = row.role(KIND_ROLE)
         if self._kinds is None:
             if kind == UNLINKED_TAG_KIND:
                 return False
         elif kind not in self._kinds:
             return False
-        if self._suggestions_only and not index.data(SUGGESTION_ROLE):
+        if self._suggestions_only and not row.suggestions():
             return False
-        if self._needle:
-            return self._needle in (index.data(FILTER_ROLE) or "")
-        return True
+        return not self._needle or self._needle in row.filter_text()

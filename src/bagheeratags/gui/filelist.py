@@ -8,6 +8,7 @@ checked files.
 import logging
 import os
 from bisect import bisect_left
+from itertools import groupby
 from urllib.parse import unquote, urlparse
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
@@ -94,6 +95,7 @@ class FileListModel(QAbstractTableModel):
         self._paths: list[str] = []
         self._keys: list[tuple[str, str]] = []
         self._checked: dict[str, bool] = {}
+        self._checked_count = 0
         self._tags: dict[str, set[str]] = {}
 
     # --- Qt model interface ---
@@ -164,6 +166,10 @@ class FileListModel(QAbstractTableModel):
         """Return the checked files, sorted by path."""
         return [path for path in self._paths if self._checked[path]]
 
+    def checked_count(self) -> int:
+        """Return the number of checked files."""
+        return self._checked_count
+
     def is_checked(self, path: str) -> bool:
         """Return whether a file is checked."""
         return self._checked.get(path, False)
@@ -184,22 +190,24 @@ class FileListModel(QAbstractTableModel):
         Returns:
             The number of files added.
         """
-        added = 0
-        for path, tags in files.items():
-            if path in self._checked:
-                continue
-            key = _sort_key(path)
-            row = bisect_left(self._keys, key)
-            self.beginInsertRows(QModelIndex(), row, row)
-            self._paths.insert(row, path)
-            self._keys.insert(row, key)
-            self._checked[path] = checked
-            self._tags[path] = set(tags)
+        new = sorted((_sort_key(path), path) for path in files
+                     if path not in self._checked)
+        # The files that go to the same place are one insertion. From the
+        # last one, the places of the others do not move.
+        places = [(row, list(group)) for row, group in groupby(
+            new, key=lambda item: bisect_left(self._keys, item[0]))]
+        for row, group in reversed(places):
+            self.beginInsertRows(QModelIndex(), row, row + len(group) - 1)
+            self._paths[row:row] = [path for _key, path in group]
+            self._keys[row:row] = [key for key, _path in group]
+            for _key, path in group:
+                self._checked[path] = checked
+                self._tags[path] = set(files[path])
+            self._checked_count += len(group) if checked else 0
             self.endInsertRows()
-            added += 1
-        if added and checked:
+        if new and checked:
             self.selection_changed.emit()
-        return added
+        return len(new)
 
     def remove_rows(self, rows) -> int:
         """Remove files from the list.
@@ -212,17 +220,19 @@ class FileListModel(QAbstractTableModel):
         """
         rows = sorted({row for row in rows if 0 <= row < len(self._paths)},
                       reverse=True)
-        checked_removed = False
-        for row in rows:
-            path = self._paths[row]
-            checked_removed |= self._checked[path]
-            self.beginRemoveRows(QModelIndex(), row, row)
-            del self._paths[row]
-            del self._keys[row]
-            del self._checked[path]
-            self._tags.pop(path, None)
+        checked_before = self._checked_count
+        # Each run of consecutive rows at once, from the last one.
+        for _run, group in groupby(enumerate(rows), key=lambda item: sum(item)):
+            group = [row for _number, row in group]
+            first, last = group[-1], group[0]
+            self.beginRemoveRows(QModelIndex(), first, last)
+            for path in self._paths[first:last + 1]:
+                self._checked_count -= self._checked.pop(path)
+                self._tags.pop(path, None)
+            del self._paths[first:last + 1]
+            del self._keys[first:last + 1]
             self.endRemoveRows()
-        if checked_removed:
+        if self._checked_count != checked_before:
             self.selection_changed.emit()
         return len(rows)
 
@@ -234,12 +244,13 @@ class FileListModel(QAbstractTableModel):
                 not in the list are ignored.
         """
         for path, tags in files.items():
-            if path not in self._checked:
-                continue
-            self._tags[path] = set(tags)
-            row = self._paths.index(path)
-            index = self.index(row, TAGS_COLUMN)
-            self.dataChanged.emit(index, index, [Qt.DisplayRole])
+            if path in self._checked:
+                self._tags[path] = set(tags)
+        rows = [row for row, path in enumerate(self._paths) if path in files]
+        if rows:
+            self.dataChanged.emit(self.index(rows[0], TAGS_COLUMN),
+                                  self.index(rows[-1], TAGS_COLUMN),
+                                  [Qt.DisplayRole])
 
     def reload_tags(self) -> None:
         """Read again the tags of every file from disk."""
@@ -281,6 +292,7 @@ class FileListModel(QAbstractTableModel):
             return
         for row in changed:
             self._checked[self._paths[row]] = states[row]
+            self._checked_count += 1 if states[row] else -1
         first = self.index(min(changed), CHECK_COLUMN)
         last = self.index(max(changed), CHECK_COLUMN)
         self.dataChanged.emit(first, last, [Qt.CheckStateRole])

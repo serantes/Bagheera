@@ -270,7 +270,7 @@ class FilmstripLoader(QThread):
         self.target_index = index
 
     def run(self):
-        self.setPriority(QThread.IdlePriority)
+        self.setPriority(QThread.LowPriority)
         if self._abort or not self.items:
             return
         pending = _FilmstripPriority(self.items)
@@ -871,6 +871,12 @@ class FaceCanvas(QLabel):
     def _clear_zoom_indicator(self):
         self.zoom_indicator_point = None
         self.update()
+
+    def stop_region_edition(self):
+        """Stop moving or resizing a region with the mouse."""
+        self.editing = False
+        self.edit_index = -1
+        self.edit_handle = None
 
     def map_from_source(self, face_data):
         """Maps original normalized face data to current canvas QRect."""
@@ -1575,9 +1581,7 @@ class FaceCanvas(QLabel):
             event.accept()
         elif self.editing:
             # Finish editing
-            self.editing = False
-            self.edit_index = -1
-            self.edit_handle = None
+            self.stop_region_edition()
             self.controller.save_regions()
             event.accept()
         elif self.dragging:
@@ -1887,6 +1891,10 @@ class ImagePane(QWidget):
         # Connect signals
         self.controller.metadata_changed.connect(self.viewer.on_metadata_changed)
         self.controller.list_updated.connect(self.viewer.on_controller_list_updated)
+        # Queued: it is sent in the middle of the operation that wrote them,
+        # sometimes from another thread.
+        self.controller.regions_written.connect(
+            self._on_regions_written, Qt.QueuedConnection)
 
         self.zoom_manager = ZoomManager(self)
         self.canvas = FaceCanvas(self)
@@ -1936,6 +1944,27 @@ class ImagePane(QWidget):
     def update_view(self, resize_win=False):
         """Updates this pane's view."""
         self.viewer.update_view_for_pane(self, resize_win)
+
+    def refresh_metadata(self, regions=False):
+        """Show the tags, the rating and the regions the file has now.
+
+        Args:
+            regions (bool): Read the regions too. They are left for later
+                while the mouse is moving one, which is saved at the end.
+        """
+        regions = regions and not self.canvas.editing
+        if not self.controller.refresh_metadata(regions):
+            return
+        self.canvas.update()
+        update_status_bar = getattr(self.viewer, "update_status_bar", None)
+        if update_status_bar is not None and self.viewer.active_pane == self:
+            update_status_bar()
+
+    @Slot(str)
+    def _on_regions_written(self, path):
+        """Show the regions of the image that were changed elsewhere."""
+        if path == self.controller.get_current_path():
+            self.refresh_metadata(regions=True)
 
     def _on_scroll(self):
         if self._suppress_scroll_signal:
@@ -2855,12 +2884,34 @@ class ImageViewer(QWidget):
             should_resize = True
         return available_w, available_h, should_resize
 
+    def reload_changed_image(self, path):
+        """Show again an image whose file changed on disk.
+
+        Args:
+            path (str): The file.
+        """
+        for pane in self.panes:
+            if pane.controller.forget_image(path):
+                self.load_and_fit_image_for_pane(pane, keep_view=True)
+
     def load_and_fit_image_for_pane(self, pane, restore_config=None,
-                                    resize_win=False):
+                                    resize_win=False, keep_view=False):
         """
         Logic for loading image into a specific pane.
+
+        Args:
+            pane (ImagePane): The pane.
+            restore_config (dict | None): Saved view to restore.
+            resize_win (bool): Adjust the window to an image already loaded.
+            keep_view (bool): Keep the zoom, the rotation and the flips if
+                the new image has the size of the one shown until now.
         """
-        success, reloaded = pane.controller.load_image()
+        controller = pane.controller
+        if keep_view:
+            previous_size = controller.pixmap_original.size()
+            previous_view = (controller.zoom_factor, controller.rotation,
+                             controller.flip_h, controller.flip_v)
+        success, reloaded = controller.load_image()
 
         if not success:
             if pane.movie:
@@ -2878,14 +2929,12 @@ class ImageViewer(QWidget):
                 pane.movie.stop()
                 pane.movie = None
             pane.canvas.crop_rect = QRect()  # Clear crop rect on new image
+            # The region being moved with the mouse is not in this image.
+            pane.canvas.stop_region_edition()
             if path:
                 reader = QImageReader(path)
                 if reader.supportsAnimation() and reader.imageCount() > 1:
-                    pane.movie = QMovie(path)
-                    pane.movie.setCacheMode(QMovie.CacheAll)
-                    pane.movie.frameChanged.connect(
-                        lambda: self._on_movie_frame_for_pane(pane))
-                    pane.movie.start()
+                    self._start_movie_for_pane(pane, path)
 
         self.reset_inactivity_timer()
         if restore_config:
@@ -2902,6 +2951,11 @@ class ImageViewer(QWidget):
             pane.update_view(resize_win=False)
             QTimer.singleShot(
                 0, lambda: self.restore_scroll_for_pane(pane, restore_config))
+        elif reloaded and keep_view and \
+                controller.pixmap_original.size() == previous_size:
+            (controller.zoom_factor, controller.rotation,
+             controller.flip_h, controller.flip_v) = previous_view
+            pane.update_view(resize_win=False)
         elif reloaded:
             if len(self.panes) > 1:
                 # Adding panes fits all of them at the end
@@ -2986,6 +3040,14 @@ class ImageViewer(QWidget):
         """Handles the controller's list_updated signal to refresh the UI."""
         self.populate_filmstrip()
         self.update_status_bar(index=new_index)
+
+    def _start_movie_for_pane(self, pane, path):
+        """Play an animated image in a pane."""
+        pane.movie = QMovie(path)
+        pane.movie.setCacheMode(QMovie.CacheAll)
+        pane.movie.frameChanged.connect(
+            lambda: self._on_movie_frame_for_pane(pane))
+        pane.movie.start()
 
     def _on_movie_frame_for_pane(self, pane):
         """Updates the view with the current frame from the movie for a specific
@@ -3111,10 +3173,6 @@ class ImageViewer(QWidget):
                 self.main_win._mark_path_as_app_modified(old_path)
                 self.main_win._mark_path_as_app_modified(new_path)
 
-            if self.movie:
-                self.movie.stop()
-                self.movie = None
-
             if os.path.exists(new_path):
                 QMessageBox.warning(self, i18nc("@title:window", "Error"),
                                     i18nc("@info", "File '%1' already exists.", new_filename))
@@ -3122,21 +3180,38 @@ class ImageViewer(QWidget):
 
             try:
                 os.rename(old_path, new_path)
-                # A viewer navigating regions lists a path once per region.
-                image_list = self.controller.image_list
-                for position, path in enumerate(image_list):
-                    if path == old_path:
-                        image_list[position] = new_path
-                self.rename_region_focus_path(old_path, new_path)
+                self.follow_rename(old_path, new_path)
                 if self.main_win:
                     self.main_win.propagate_rename(old_path, new_path, self)
-                self.update_view(resize_win=False)
                 self.populate_filmstrip()
-                self.update_title()
             except Exception as e:
                 QMessageBox.critical(self,
                                      i18nc("@title:window", "System Error"),
                                      i18nc("@info", "Could not rename file: %1", str(e)))
+
+    def follow_rename(self, old_path, new_path):
+        """Keep showing a file that was renamed, here or anywhere else.
+
+        Args:
+            old_path (str): The path before the rename.
+            new_path (str): The new path.
+
+        Returns:
+            bool: Whether the file is in the list of images.
+        """
+        self.rename_region_focus_path(old_path, new_path)
+        # The panes of a comparison usually share their list.
+        listed = any(old_path in pane.controller.image_list
+                     for pane in self.panes)
+        for pane in self.panes:
+            if not pane.controller.rename_path(old_path, new_path):
+                continue
+            if pane.movie:
+                # It reads the file again by its name.
+                pane.movie.stop()
+                self._start_movie_for_pane(pane, new_path)
+            pane.update_view(resize_win=False)
+        return listed
 
     def toggle_crop_mode(self):
         """Toggles the crop selection mode."""
@@ -4045,7 +4120,7 @@ class ImageViewer(QWidget):
 
                 else:
                     # If user cancels, remove the face that was temporarily added
-                    self.controller.regions.pop()
+                    self.controller.discard_region(new_face)
                     if self.canvas:
                         self.canvas.update()
 
@@ -4107,7 +4182,7 @@ class ImageViewer(QWidget):
                     self.main_win.pet_names_history = updated_history
                 added_count += 1
             else:
-                self.controller.regions.pop()
+                self.controller.discard_region(new_pet)
                 if self.canvas:
                     self.canvas.update()
 
@@ -4171,7 +4246,7 @@ class ImageViewer(QWidget):
                     self.main_win.body_names_history = updated_history
                 added_count += 1
             else:
-                self.controller.regions.pop()
+                self.controller.discard_region(new_body)
                 if self.canvas:
                     self.canvas.update()
 

@@ -27,14 +27,12 @@ from contextlib import closing, contextmanager
 import lmdb
 from pathlib import Path
 import PIL.Image
-import numpy as np
 
 from PySide6.QtCore import (
     QObject, QThread, Signal, QMutex, QSemaphore, QReadWriteLock,
     QMutexLocker, QReadLocker, QWriteLocker, QRunnable, Qt
 )
 
-import imagehash  # For perceptual hashing
 
 from .constants import (
     DUPLICATE_CACHE_PATH, DUPLICATE_HASH_DB_NAME,
@@ -48,7 +46,10 @@ from .constants import (
 from .i18n import i18nc
 from .embeddingcache import ensure_generation_table
 from .imagelibrary import iter_library_images_background
-from .utils import call_abandonable, check_paths, stop_thread
+from .utils import LazyModule, call_abandonable, check_paths, stop_thread
+
+np = LazyModule("numpy")
+imagehash = LazyModule("imagehash")  # For perceptual hashing
 
 logger = logging.getLogger(__name__)
 

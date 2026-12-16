@@ -1,3 +1,4 @@
+import os
 from collections import Counter
 from types import SimpleNamespace
 
@@ -5,7 +6,8 @@ import pytest
 from PySide6.QtCore import QItemSelectionModel
 
 from bagheeraview.core import constants
-from bagheeraview.core.constants import DIR_ROLE, ITEM_TYPE_ROLE, PATH_ROLE
+from bagheeraview.core.constants import (
+    DIR_ROLE, ITEM_TYPE_ROLE, PATH_ROLE, XATTR_NAME)
 from bagheeraview.core.i18n import i18nc
 from test_sidebar_tabs import sidebar_window_factory  # noqa: F401
 
@@ -94,6 +96,7 @@ def test_tag_edit_moves_image_to_its_new_group(window, tmp_path):
                 window._path_to_model_index[target].row(), 0))
         window.thumbnail_view.selectionModel().select(
             index, QItemSelectionModel.ClearAndSelect)
+        os.setxattr(target, XATTR_NAME, ",".join(new_tags).encode())
         window.on_tags_edited({target: new_tags})
         window.rebuild_timer.stop()
         window.rebuild_view()

@@ -204,16 +204,16 @@ def generate_region_crops(path, regions, margin=0, size=REGION_THUMBNAIL_SIZE):
     return crops
 
 
-def _encode_png(image):
+def _encode(image):
     """Encode a thumbnail as the thumbnail cache does."""
     from .imagescanner import ThumbnailCache
     return ThumbnailCache._image_to_bytes(image)
 
 
-def _decode_png(data):
+def _decode(data):
     """Decode a stored thumbnail as the thumbnail cache does."""
-    from .imagescanner import decode_thumbnail_png
-    return decode_thumbnail_png(data)
+    from .imagescanner import decode_thumbnail
+    return decode_thumbnail(data)
 
 
 class _CancelToken:
@@ -273,7 +273,7 @@ class RegionCropJob(QRunnable):
                 record = self._store.get_region_crop(key) \
                     if self._store is not None else None
                 if record is not None and abs(record[0] - self._mtime) < 0.001:
-                    image = _decode_png(record[2])
+                    image = _decode(record[2])
                     if not image.isNull():
                         results[key] = image
                         continue
@@ -285,7 +285,7 @@ class RegionCropJob(QRunnable):
                     image = crops.get(region.geom)
                     results[key] = image
                     if image is not None and self._store is not None:
-                        data = _encode_png(image)
+                        data = _encode(image)
                         if data:
                             self._store.set_region_crop(
                                 key, self._mtime, self._path, data)

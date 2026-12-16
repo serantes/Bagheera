@@ -24,6 +24,7 @@ import contextlib
 
 from PySide6.QtCore import Qt
 
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.gui.i18n import set_language as set_info_language
 
 from .. import paths
@@ -105,7 +106,7 @@ DIRECTORY_DB_NAME = b"directories"
 REGIONS_DB_NAME = b"regions"
 REGION_CROPS_DB_NAME = b"region_crops"
 # "size" markers of the CacheWriter items that are not thumbnails (-1 is
-# file metadata and -2 a directory listing).
+# file metadata).
 CACHE_WRITE_REGIONS_MARKER = -3
 CACHE_WRITE_REGION_CROP_MARKER = -4
 # RAM budget for the decoded region thumbnails kept in memory.
@@ -177,7 +178,7 @@ def save_app_config():
         # Default values for session properties must be reset.
         # config_to_save["last_region_type"] = "Face"
         # config_to_save["last_region_name"] = ""
-        with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+        with replace_file(CONFIG_PATH) as f:
             json.dump(config_to_save, f, indent=4)
     except Exception as e:
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")

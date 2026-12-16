@@ -29,7 +29,7 @@ Functions:
 import json
 import logging
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .aliases import tag_name
 from .names import (
@@ -106,6 +106,15 @@ class Entity:
     artist: str | None = None
     folder: str | None = None
     description: str | None = None
+
+    def copy(self):
+        """Return a copy that can be modified without changing this one."""
+        return replace(
+            self, aliases=list(self.aliases),
+            imported={source: list(names)
+                      for source, names in self.imported.items()},
+            ids=dict(self.ids), tags=list(self.tags),
+            roles=None if self.roles is None else list(self.roles))
 
     @property
     def stored(self):

@@ -220,6 +220,56 @@ Version 2.0.0
   corrected.
 - The stars of the Information tab are shown with any icon theme. With the
   themes that do not have them, such as Breeze, they were invisible.
+- Bagheera Image Viewer no longer undoes changes made elsewhere. Adding a tag
+  from the viewer, or going back to the previous image, could bring back the
+  tags that the image had when it was opened, and drawing, moving or deleting
+  a region restored the regions renamed or deleted in the meantime in the
+  Regions tab, in another viewer or in another program. Changing the rating in
+  one window and the tags in another could also show the old value again the
+  next time the folder was opened.
+- An open viewer shows the image again when its file is rotated or flipped
+  from the main window or changed by another program, in all its panes.
+- The regions of an image are moved when it is rotated or flipped from the main
+  window. They stayed where they were, on other parts of the image.
+- An animated image can be renamed from the viewer.
+- When the thumbnail cache reaches its maximum size, thumbnails are discarded
+  to make room. Nothing else was stored from then on, not even the tags and the
+  ratings, and the same thumbnails were generated again in every session.
+- Some thumbnails were not stored when they were written while others were
+  read, and a file whose name is not valid UTF-8 prevented storing the ones
+  processed with it and could stop the listing of its folder.
+- The viewer could stop responding when it looked for thumbnails of a drive, or
+  of a size, not seen before while others were being stored.
+- The thumbnails are stored as high quality JPEG, not PNG, except those with
+  transparency. They take less than half the space, and those of the regions
+  a seventh, and are read and written several times faster. The stored ones are
+  still used.
+- A folder already seen before is loaded in about half the time. The scan no
+  longer stops while other programs use every core, and an unexpected error in
+  it does not leave the window loading forever.
+- Changing the tags or the rating of images with another program, or writing
+  other files in their folder, no longer loads the whole folder again nor
+  regenerates thumbnails.
+- The viewer starts a little faster and with less memory.
+- Accepting an article of Wikipedia before it is shown no longer closes the
+  dialog without it, or with nothing when it could not be read, and the error
+  of a failed search is shown.
+- Closing a program while it reads Wikipedia, or just after a search is
+  canceled, no longer makes it crash, and Bagheera Manager does not wait for
+  Wikidata to close.
+- The buttons of the card editor are translated.
+- Bagheera Search GUI tells when the results cannot be exported or a program
+  cannot be started, and opens the folder of a file if Dolphin is not
+  installed. Bagheera Manager tells when Bagheera Search cannot be started.
+- The settings, history, bookmarks, layouts, cards saved to a file and
+  exported aliases are no longer lost if the disk fills up or the program ends
+  while they are written.
+- Bagheera Manager shows the result of each action about three times faster,
+  and an action that fails halfway changes nothing. Joining two names keeps the
+  real name and the description of the one joined.
+- Bagheera Tags opens thousands of files at once instead of in seconds.
+- Folders given as a ``file://`` address with encoded characters, such as
+  spaces, are opened.
 
 Version 1.5.0
 =============

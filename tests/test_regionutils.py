@@ -1,9 +1,12 @@
 """Pure helpers of the region browser: geometry keys, names and trees."""
+import pytest
+from PySide6.QtGui import QImage, QTransform
+
 from bagheeraview.core.regionutils import (
     FileRegions, RegionSelection, clamp_region_geometry, file_cache_key,
     normalize_region_type, region_geom_key, region_tag_tree,
     region_type_for_tag, regions_from_dicts, regions_from_json,
-    regions_to_json, resolve_region_tag)
+    regions_to_json, resolve_region_tag, transform_region)
 
 CONFIG = {"person_tags": "Person", "pet_tags": "Pets", "body_tags": "",
           "object_tags": "", "landmark_tags": ""}
@@ -171,3 +174,32 @@ def test_region_tag_tree_cache_resolves_only_changed_files(monkeypatch):
     assert calls == ["Ann"]
     assert tree["Face"]["unnamed"] == 1
     assert tree["Face"]["tags"] == {"Person": 1, "Person/Joe": 1}
+
+
+@pytest.mark.parametrize("transform", [
+    QTransform().rotate(90), QTransform().rotate(180), QTransform().rotate(-90),
+    QTransform().scale(-1, 1), QTransform().scale(1, -1)],
+    ids=["right", "half turn", "left", "mirror", "upside down"])
+def test_transformed_region_follows_the_pixels(transform):
+    """The region covers the same part of the image as before."""
+    image = QImage(80, 40, QImage.Format_RGB32)
+    image.fill(0)
+    for x in range(8, 24):  # 16x8 pixels from (8, 28).
+        for y in range(28, 36):
+            image.setPixel(x, y, 0xffffff)
+    region = {"name": "Ana", "type": "Face",
+              "x": 16 / 80, "y": 32 / 40, "w": 16 / 80, "h": 8 / 40}
+
+    result = image.transformed(transform)
+    moved = transform_region(region, transform)
+    width, height = result.width(), result.height()
+    white = [(x, y) for x in range(width) for y in range(height)
+             if result.pixel(x, y) & 0xffffff]
+    left, top = min(white)
+    right, bottom = max(white)
+    assert (moved["name"], moved["type"]) == ("Ana", "Face")
+    assert [(moved["x"] - moved["w"] / 2) * width,
+            (moved["y"] - moved["h"] / 2) * height,
+            (moved["x"] + moved["w"] / 2) * width,
+            (moved["y"] + moved["h"] / 2) * height] == pytest.approx(
+                [left, top, right + 1, bottom + 1])

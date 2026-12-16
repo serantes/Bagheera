@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeragui\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-13 16:48+0100\n"
+"POT-Creation-Date: 2026-12-16 10:39+0100\n"
 "PO-Revision-Date: 2026-12-10 00:30+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -16,67 +16,67 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
-#: src/bagheeragui/gui/app.py:90
+#: src/bagheeragui/gui/app.py:104
 msgctxt "@item file type"
 msgid "Image"
 msgstr "Imaxe"
 
-#: src/bagheeragui/gui/app.py:91
+#: src/bagheeragui/gui/app.py:105
 msgctxt "@item file type"
 msgid "Audio"
 msgstr "Audio"
 
-#: src/bagheeragui/gui/app.py:92
+#: src/bagheeragui/gui/app.py:106
 msgctxt "@item file type"
 msgid "Video"
 msgstr "Vídeo"
 
-#: src/bagheeragui/gui/app.py:93
+#: src/bagheeragui/gui/app.py:107
 msgctxt "@item file type"
 msgid "Document"
 msgstr "Documento"
 
-#: src/bagheeragui/gui/app.py:94
+#: src/bagheeragui/gui/app.py:108
 msgctxt "@item file type"
 msgid "Folder"
 msgstr "Cartafol"
 
-#: src/bagheeragui/gui/app.py:95
+#: src/bagheeragui/gui/app.py:109
 msgctxt "@item file type"
 msgid "Text"
 msgstr "Texto"
 
-#: src/bagheeragui/gui/app.py:96
+#: src/bagheeragui/gui/app.py:110
 msgctxt "@item file type"
 msgid "Archive"
 msgstr "Arquivo"
 
-#: src/bagheeragui/gui/app.py:97
+#: src/bagheeragui/gui/app.py:111
 msgctxt "@item file type"
 msgid "Spreadsheet"
 msgstr "Folla de cálculo"
 
-#: src/bagheeragui/gui/app.py:98
+#: src/bagheeragui/gui/app.py:112
 msgctxt "@item file type"
 msgid "Presentation"
 msgstr "Presentación"
 
-#: src/bagheeragui/gui/app.py:99
+#: src/bagheeragui/gui/app.py:113
 msgctxt "@item file type"
 msgid "Unknown"
 msgstr "Descoñecido"
 
-#: src/bagheeragui/gui/app.py:133 src/bagheeragui/gui/app.py:142
+#: src/bagheeragui/gui/app.py:147 src/bagheeragui/gui/app.py:156
 msgctxt "@info:tooltip"
 msgid "Clear value"
 msgstr "Borrar valor"
 
-#: src/bagheeragui/gui/app.py:134 src/bagheeragui/gui/app.py:141
+#: src/bagheeragui/gui/app.py:148 src/bagheeragui/gui/app.py:155
 msgctxt "@label"
 msgid "Clear value"
 msgstr "Borrar valor"
 
-#: src/bagheeragui/gui/app.py:331
+#: src/bagheeragui/gui/app.py:344
 msgctxt "@info:tooltip"
 msgid ""
 "Combines this subquery with the preceding subqueries. For the first "
@@ -85,170 +85,170 @@ msgstr ""
 "Combina esta subconsulta coas anteriores. Na primeira subconsulta ignóranse "
 "AND e OR, pero aplícase NOT."
 
-#: src/bagheeragui/gui/app.py:338
+#: src/bagheeragui/gui/app.py:351
 msgctxt "@info:tooltip"
 msgid "Remove subquery"
 msgstr "Eliminar subconsulta"
 
-#: src/bagheeragui/gui/app.py:339
+#: src/bagheeragui/gui/app.py:352
 msgctxt "@label"
 msgid "Remove subquery"
 msgstr "Eliminar subconsulta"
 
-#: src/bagheeragui/gui/app.py:342
+#: src/bagheeragui/gui/app.py:355
 msgctxt "@label"
 msgid "Operator:"
 msgstr "Operador:"
 
-#: src/bagheeragui/gui/app.py:350
+#: src/bagheeragui/gui/app.py:363
 msgctxt "@info:placeholder"
 msgid "Internal query for files in folders"
 msgstr "Consulta interna para ficheiros en carpetas"
 
-#: src/bagheeragui/gui/app.py:356 src/bagheeragui/gui/app.py:384
-#: src/bagheeragui/gui/app.py:459 src/bagheeragui/gui/app.py:528
-#: src/bagheeragui/gui/app.py:656
+#: src/bagheeragui/gui/app.py:369 src/bagheeragui/gui/app.py:397
+#: src/bagheeragui/gui/app.py:472 src/bagheeragui/gui/app.py:541
+#: src/bagheeragui/gui/app.py:669
 msgctxt "@info:tooltip"
 msgid "Clear History"
 msgstr "Limpar historial"
 
-#: src/bagheeragui/gui/app.py:360
+#: src/bagheeragui/gui/app.py:373
 msgctxt "@label"
 msgid "Subquery:"
 msgstr "Subconsulta:"
 
-#: src/bagheeragui/gui/app.py:367 src/bagheeragui/gui/app.py:651
+#: src/bagheeragui/gui/app.py:380 src/bagheeragui/gui/app.py:664
 msgctxt "@info:placeholder"
 msgid "e.g.: width > height"
 msgstr "p. ex.: width > height"
 
-#: src/bagheeragui/gui/app.py:376 src/bagheeragui/gui/app.py:472
-#: src/bagheeragui/gui/app.py:668
+#: src/bagheeragui/gui/app.py:389 src/bagheeragui/gui/app.py:485
+#: src/bagheeragui/gui/app.py:681
 msgctxt "@info:tooltip"
 msgid "Syntax Help"
 msgstr "Axuda de sintaxe"
 
-#: src/bagheeragui/gui/app.py:388 src/bagheeragui/gui/app.py:676
+#: src/bagheeragui/gui/app.py:401 src/bagheeragui/gui/app.py:689
 msgctxt "@label"
 msgid "Having:"
 msgstr "Having:"
 
-#: src/bagheeragui/gui/app.py:447
+#: src/bagheeragui/gui/app.py:460
 msgctxt "@info:placeholder"
 msgid "Search... e.g. album HAVING rating=5 SUBQUERY cat"
 msgstr "Busca... p. ex. album HAVING rating=5 SUBQUERY cat"
 
-#: src/bagheeragui/gui/app.py:476
+#: src/bagheeragui/gui/app.py:489
 msgctxt "@action:button"
 msgid "Search"
 msgstr "Buscar"
 
-#: src/bagheeragui/gui/app.py:480
+#: src/bagheeragui/gui/app.py:493
 msgctxt "@action:button"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheeragui/gui/app.py:485
+#: src/bagheeragui/gui/app.py:498
 msgctxt "@action:button"
 msgid "Clear"
 msgstr "Limpar"
 
-#: src/bagheeragui/gui/app.py:491
+#: src/bagheeragui/gui/app.py:504
 msgctxt "@info:tooltip"
 msgid "Export to CSV"
 msgstr "Exportar a CSV"
 
-#: src/bagheeragui/gui/app.py:508
+#: src/bagheeragui/gui/app.py:521
 msgctxt "@title:group"
 msgid "Basic Filters"
 msgstr "Filtros Básicos"
 
-#: src/bagheeragui/gui/app.py:538
+#: src/bagheeragui/gui/app.py:551
 msgctxt "@label"
 msgid "Directory:"
 msgstr "Directorio:"
 
-#: src/bagheeragui/gui/app.py:546 src/bagheeragui/gui/app.py:620
-#: src/bagheeragui/gui/app.py:627 src/bagheeragui/gui/app.py:632
-#: src/bagheeragui/gui/app.py:1010 src/bagheeragui/gui/app.py:1015
-#: src/bagheeragui/gui/app.py:1017 src/bagheeragui/gui/app.py:1077
-#: src/bagheeragui/gui/app.py:1085 src/bagheeragui/gui/app.py:1107
-#: src/bagheeragui/gui/app.py:1322
+#: src/bagheeragui/gui/app.py:559 src/bagheeragui/gui/app.py:633
+#: src/bagheeragui/gui/app.py:640 src/bagheeragui/gui/app.py:645
+#: src/bagheeragui/gui/app.py:1038 src/bagheeragui/gui/app.py:1043
+#: src/bagheeragui/gui/app.py:1045 src/bagheeragui/gui/app.py:1105
+#: src/bagheeragui/gui/app.py:1113 src/bagheeragui/gui/app.py:1135
+#: src/bagheeragui/gui/app.py:1350
 msgctxt "@item:inlistbox"
 msgid "Any"
 msgstr "Calquera"
 
-#: src/bagheeragui/gui/app.py:547
+#: src/bagheeragui/gui/app.py:560
 msgctxt "@item:inlistbox"
 msgid "Image"
 msgstr "Imaxe"
 
-#: src/bagheeragui/gui/app.py:548
+#: src/bagheeragui/gui/app.py:561
 msgctxt "@item:inlistbox"
 msgid "Folder"
 msgstr "Cartafol"
 
-#: src/bagheeragui/gui/app.py:549
+#: src/bagheeragui/gui/app.py:562
 msgctxt "@item:inlistbox"
 msgid "Audio"
 msgstr "Audio"
 
-#: src/bagheeragui/gui/app.py:550
+#: src/bagheeragui/gui/app.py:563
 msgctxt "@item:inlistbox"
 msgid "Video"
 msgstr "Vídeo"
 
-#: src/bagheeragui/gui/app.py:551
+#: src/bagheeragui/gui/app.py:564
 msgctxt "@item:inlistbox"
 msgid "Document"
 msgstr "Documento"
 
-#: src/bagheeragui/gui/app.py:552
+#: src/bagheeragui/gui/app.py:565
 msgctxt "@item:inlistbox"
 msgid "Text"
 msgstr "Texto"
 
-#: src/bagheeragui/gui/app.py:559
+#: src/bagheeragui/gui/app.py:572
 msgctxt "@item:inlistbox"
 msgid "Auto"
 msgstr "Automático"
 
-#: src/bagheeragui/gui/app.py:560
+#: src/bagheeragui/gui/app.py:573
 msgctxt "@item:inlistbox"
 msgid "None"
 msgstr "Ningún"
 
-#: src/bagheeragui/gui/app.py:561
+#: src/bagheeragui/gui/app.py:574
 msgctxt "@item:inlistbox"
 msgid "Modified"
 msgstr "Modificado"
 
-#: src/bagheeragui/gui/app.py:562
+#: src/bagheeragui/gui/app.py:575
 msgctxt "@item:inlistbox"
 msgid "Filename"
 msgstr "Nome do ficheiro"
 
-#: src/bagheeragui/gui/app.py:563
+#: src/bagheeragui/gui/app.py:576
 msgctxt "@item:inlistbox"
 msgid "Size"
 msgstr "Tamaño"
 
-#: src/bagheeragui/gui/app.py:568
+#: src/bagheeragui/gui/app.py:581
 msgctxt "@label"
 msgid "Type:"
 msgstr "Tipo:"
 
-#: src/bagheeragui/gui/app.py:569
+#: src/bagheeragui/gui/app.py:582
 msgctxt "@label"
 msgid "Order:"
 msgstr "Orde:"
 
-#: src/bagheeragui/gui/app.py:572
+#: src/bagheeragui/gui/app.py:585
 msgctxt "@option:check"
 msgid "Hide Icons"
 msgstr "Ocultar iconas"
 
-#: src/bagheeragui/gui/app.py:575
+#: src/bagheeragui/gui/app.py:588
 msgctxt "@info:tooltip"
 msgid ""
 "Hiding icons skips thumbnail generation: the thumbnails of the rows on "
@@ -257,107 +257,107 @@ msgstr ""
 "Ocultar as iconas evita xerar as miniaturas: as das filas visibles lense dos "
 "seus ficheiros despois de amosar os resultados."
 
-#: src/bagheeragui/gui/app.py:582
+#: src/bagheeragui/gui/app.py:595
 msgctxt "@title:group"
 msgid "Limits and Dates"
 msgstr "Límites e Datas"
 
-#: src/bagheeragui/gui/app.py:597
+#: src/bagheeragui/gui/app.py:610
 msgctxt "@info:tooltip"
 msgid "Previous"
 msgstr "Anterior"
 
-#: src/bagheeragui/gui/app.py:598
+#: src/bagheeragui/gui/app.py:611
 msgctxt "@label"
 msgid "Previous"
 msgstr "Anterior"
 
-#: src/bagheeragui/gui/app.py:606
+#: src/bagheeragui/gui/app.py:619
 msgctxt "@info:tooltip"
 msgid "Next"
 msgstr "Seguinte"
 
-#: src/bagheeragui/gui/app.py:607
+#: src/bagheeragui/gui/app.py:620
 msgctxt "@label"
 msgid "Next"
 msgstr "Seguinte"
 
-#: src/bagheeragui/gui/app.py:635
+#: src/bagheeragui/gui/app.py:648
 msgctxt "@label"
 msgid "Max Results:"
 msgstr "Máx. Resultados:"
 
-#: src/bagheeragui/gui/app.py:636
+#: src/bagheeragui/gui/app.py:649
 msgctxt "@label"
 msgid "Offset:"
 msgstr "Desprazamento:"
 
-#: src/bagheeragui/gui/app.py:637
+#: src/bagheeragui/gui/app.py:650
 msgctxt "@label"
 msgid "Year:"
 msgstr "Ano:"
 
-#: src/bagheeragui/gui/app.py:638
+#: src/bagheeragui/gui/app.py:651
 msgctxt "@label"
 msgid "Month:"
 msgstr "Mes:"
 
-#: src/bagheeragui/gui/app.py:639
+#: src/bagheeragui/gui/app.py:652
 msgctxt "@label"
 msgid "Day:"
 msgstr "Día:"
 
-#: src/bagheeragui/gui/app.py:642
+#: src/bagheeragui/gui/app.py:655
 msgctxt "@title:group"
 msgid "Advanced"
 msgstr "Avanzado"
 
-#: src/bagheeragui/gui/app.py:678
+#: src/bagheeragui/gui/app.py:691
 msgctxt "@option:check"
 msgid "Activate Subquery"
 msgstr "Activar Subconsulta"
 
-#: src/bagheeragui/gui/app.py:688
+#: src/bagheeragui/gui/app.py:701
 msgctxt "@action:button"
 msgid "+ Add subquery"
 msgstr "+ Engadir subconsulta"
 
-#: src/bagheeragui/gui/app.py:720
+#: src/bagheeragui/gui/app.py:733
 msgctxt "@title:column"
 msgid "Icon"
 msgstr "Icona"
 
-#: src/bagheeragui/gui/app.py:720
+#: src/bagheeragui/gui/app.py:733
 msgctxt "@title:column"
 msgid "Path"
 msgstr "Ruta"
 
-#: src/bagheeragui/gui/app.py:720
+#: src/bagheeragui/gui/app.py:733
 msgctxt "@title:column"
 msgid "Type"
 msgstr "Tipo"
 
-#: src/bagheeragui/gui/app.py:754 src/bagheeragui/gui/app.py:1533
+#: src/bagheeragui/gui/app.py:767 src/bagheeragui/gui/app.py:1563
 msgctxt "@info:status"
 msgid "Ready"
 msgstr "Listo"
 
-#: src/bagheeragui/gui/app.py:759
+#: src/bagheeragui/gui/app.py:772
 msgctxt "@info:status"
 msgid "Library Error"
 msgstr "ERRO: Non se atopou a libraría bagheerasearch"
 
-#: src/bagheeragui/gui/app.py:800
+#: src/bagheeragui/gui/app.py:819
 msgctxt "@title:window"
 msgid "Select Directory"
 msgstr "Seleccionar Directorio"
 
-#: src/bagheeragui/gui/app.py:814 src/bagheeragui/gui/app.py:842
+#: src/bagheeragui/gui/app.py:833 src/bagheeragui/gui/app.py:861
 msgctxt "@title:window"
 msgid "Syntax Help"
 msgstr "Axuda de sintaxe"
 
-#: src/bagheeragui/gui/app.py:816
+#: src/bagheeragui/gui/app.py:835
 msgctxt "@info"
 msgid ""
 "Search and natural language examples:\n"
@@ -405,7 +405,7 @@ msgstr ""
 "AND / AND NOT teñen prioridade sobre OR EXCLUSIVE (XOR) e despois OR / OR "
 "NOT. A primeira subconsulta inicia o conxunto e respecta NOT."
 
-#: src/bagheeragui/gui/app.py:845
+#: src/bagheeragui/gui/app.py:864
 msgctxt "@info"
 msgid ""
 "Syntax examples for 'Having':\n"
@@ -430,112 +430,122 @@ msgstr ""
 "\n"
 "Operadores: =, ==, !=, :, !:, >, >=, <, <="
 
-#: src/bagheeragui/gui/app.py:863
+#: src/bagheeragui/gui/app.py:882
 msgctxt "@action:inmenu"
 msgid "Default Application"
 msgstr "Aplicación predeterminada"
 
-#: src/bagheeragui/gui/app.py:867
+#: src/bagheeragui/gui/app.py:886
 msgctxt "@title:menu"
 msgid "Open with..."
 msgstr "Abrir con..."
 
-#: src/bagheeragui/gui/app.py:872
+#: src/bagheeragui/gui/app.py:891
 msgctxt "@action:inmenu"
-msgid "Open with..."
-msgstr "Abrir con..."
-
-#: src/bagheeragui/gui/app.py:880
-msgctxt "@title:window"
 msgid "Open with..."
 msgstr "Abrir con..."
 
 #: src/bagheeragui/gui/app.py:899
+msgctxt "@title:window"
+msgid "Open with..."
+msgstr "Abrir con..."
+
+#: src/bagheeragui/gui/app.py:905
+msgctxt "@info"
+msgid "'%1' could not be started."
+msgstr "Non se puido iniciar «%1»."
+
+#: src/bagheeragui/gui/app.py:925
 msgctxt "@title:menu"
 msgid "Open"
 msgstr "Abrir"
 
-#: src/bagheeragui/gui/app.py:903
+#: src/bagheeragui/gui/app.py:929
 msgctxt "@action:inmenu"
 msgid "Open location"
 msgstr "Abrir localización"
 
-#: src/bagheeragui/gui/app.py:909
+#: src/bagheeragui/gui/app.py:935
 msgctxt "@action:inmenu"
 msgid "Baloo Information…"
 msgstr "Información de Baloo…"
 
-#: src/bagheeragui/gui/app.py:915
+#: src/bagheeragui/gui/app.py:941
 msgctxt "@title:menu"
 msgid "Clipboard"
 msgstr "Portapapeis"
 
-#: src/bagheeragui/gui/app.py:918
+#: src/bagheeragui/gui/app.py:944
 msgctxt "@action:inmenu"
 msgid "Copy File Path"
 msgstr "Copiar ruta do ficheiro"
 
-#: src/bagheeragui/gui/app.py:921
+#: src/bagheeragui/gui/app.py:947
 msgctxt "@action:inmenu"
 msgid "Copy Directory Path"
 msgstr "Copiar ruta do directorio"
 
-#: src/bagheeragui/gui/app.py:925
+#: src/bagheeragui/gui/app.py:951
 msgctxt "@action:inmenu"
 msgid "Copy File URL"
 msgstr "Copiar URL do ficheiro"
 
-#: src/bagheeragui/gui/app.py:974
+#: src/bagheeragui/gui/app.py:1002
 msgctxt "@title:window"
 msgid "Search"
 msgstr "Buscar"
 
-#: src/bagheeragui/gui/app.py:975
+#: src/bagheeragui/gui/app.py:1003
 msgctxt "@info"
 msgid "Options must be selected using the controls: %1"
 msgstr "As opcións deben seleccionarse cos controis: %1"
 
-#: src/bagheeragui/gui/app.py:1046
+#: src/bagheeragui/gui/app.py:1074
 msgctxt "@info:status"
 msgid "Searching..."
 msgstr "Buscando ..."
 
-#: src/bagheeragui/gui/app.py:1364
+#: src/bagheeragui/gui/app.py:1392
 msgctxt "@title:window"
 msgid "Clear History"
 msgstr "Limpar historial"
 
-#: src/bagheeragui/gui/app.py:1365
+#: src/bagheeragui/gui/app.py:1393
 msgctxt "@info"
 msgid "Are you sure you want to clear the history for this field?"
 msgstr "¿Estás seguro de que desexas borrar o historial deste campo?"
 
-#: src/bagheeragui/gui/app.py:1432
+#: src/bagheeragui/gui/app.py:1460
 msgctxt "@info:status"
 msgid "Showing %1-%2 results"
 msgstr "Amosando %1-%2 resultados"
 
-#: src/bagheeragui/gui/app.py:1435
+#: src/bagheeragui/gui/app.py:1463
 msgctxt "@info:status"
 msgid "No results found."
 msgstr "Non se atoparon resultados."
 
-#: src/bagheeragui/gui/app.py:1453
+#: src/bagheeragui/gui/app.py:1481
 msgctxt "@info:status"
 msgid "Search Canceled"
 msgstr "Busca cancelada"
 
-#: src/bagheeragui/gui/app.py:1465
+#: src/bagheeragui/gui/app.py:1493
 msgctxt "@item:inlistbox"
 msgid "CSV Files (*.csv)"
 msgstr "Ficheiros CSV (*.csv)"
 
-#: src/bagheeragui/gui/app.py:1465
+#: src/bagheeragui/gui/app.py:1493
 msgctxt "@title:window"
 msgid "Save CSV"
 msgstr "Gardar CSV"
 
-#: src/bagheeragui/gui/app.py:1501
+#: src/bagheeragui/gui/app.py:1519
+msgctxt "@info"
+msgid "The results could not be exported: %1"
+msgstr "Non se puideron exportar os resultados: %1"
+
+#: src/bagheeragui/gui/app.py:1531
 msgctxt "@info:status"
 msgid "Search error: %1"
 msgstr "Erro de busca: %1"

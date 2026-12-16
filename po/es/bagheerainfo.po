@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerainfo\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-13 17:49+0100\n"
+"POT-Creation-Date: 2026-12-16 10:57+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -53,7 +53,7 @@ msgstr "Seleccionar"
 
 #: src/bagheerainfo/gui/card.py:79 src/bagheerainfo/gui/card.py:138
 #: src/bagheerainfo/gui/card.py:744 src/bagheerainfo/gui/card.py:819
-#: src/bagheerainfo/gui/md_editor.py:894
+#: src/bagheerainfo/gui/md_editor.py:901
 msgctxt "@label"
 msgid "Cancel"
 msgstr "Cancelar"
@@ -272,7 +272,7 @@ msgid "Could not open the web browser."
 msgstr "No se pudo abrir el navegador web."
 
 #: src/bagheerainfo/gui/card.py:770 src/bagheerainfo/gui/card.py:787
-#: src/bagheerainfo/gui/md_editor.py:953
+#: src/bagheerainfo/gui/md_editor.py:960
 msgctxt "@title:window"
 msgid "Error"
 msgstr "Error"
@@ -294,12 +294,12 @@ msgstr ""
 "La información del tag tiene cambios sin guardar. ¿Guardarlos antes de "
 "cerrar?"
 
-#: src/bagheerainfo/gui/md_editor.py:532
+#: src/bagheerainfo/gui/md_editor.py:526
 msgctxt "@title:window"
 msgid "Local File Detected"
 msgstr "Archivo local detectado"
 
-#: src/bagheerainfo/gui/md_editor.py:533
+#: src/bagheerainfo/gui/md_editor.py:527
 msgctxt "@info"
 msgid ""
 "Accessing file path:\n"
@@ -308,42 +308,137 @@ msgstr ""
 "Accediendo a la ruta del archivo:\n"
 "%1"
 
-#: src/bagheerainfo/gui/md_editor.py:640
+#: src/bagheerainfo/gui/md_editor.py:634
 msgctxt "@info:status"
 msgid "Could not load Wikipedia image: %1"
 msgstr "No se pudo cargar la imagen de Wikipedia: %1"
 
-#: src/bagheerainfo/gui/md_editor.py:671
+#: src/bagheerainfo/gui/md_editor.py:665
 msgctxt "@info:tooltip"
 msgid "Save the document (Ctrl+S)"
 msgstr "Guardar el documento (Ctrl+S)"
 
-#: src/bagheerainfo/gui/md_editor.py:682 src/bagheerainfo/gui/md_editor.py:861
+#: src/bagheerainfo/gui/md_editor.py:676 src/bagheerainfo/gui/md_editor.py:868
 msgctxt "@info:tooltip"
 msgid "Switch to Edit Mode (plain text)"
 msgstr "Cambiar al modo de edición (texto sin formato)"
 
-#: src/bagheerainfo/gui/md_editor.py:696
+#: src/bagheerainfo/gui/md_editor.py:690
 msgctxt "@info:tooltip"
 msgid "Search Wikipedia for the current tag"
 msgstr "Buscar en Wikipedia la etiqueta actual"
 
-#: src/bagheerainfo/gui/md_editor.py:855
+#: src/bagheerainfo/gui/md_editor.py:715
+msgctxt "@info:tooltip"
+msgid "Bold (Ctrl+B)"
+msgstr "Negrita (Ctrl+B)"
+
+#: src/bagheerainfo/gui/md_editor.py:718
+msgctxt "@info:tooltip"
+msgid "Italic (Ctrl+I)"
+msgstr "Cursiva (Ctrl+I)"
+
+#: src/bagheerainfo/gui/md_editor.py:721
+msgctxt "@info:tooltip"
+msgid "Strikethrough"
+msgstr "Tachado"
+
+#: src/bagheerainfo/gui/md_editor.py:724
+msgctxt "@info:tooltip"
+msgid "Inline code"
+msgstr "Código en línea"
+
+#: src/bagheerainfo/gui/md_editor.py:729
+msgctxt "@info:tooltip"
+msgid "Heading 1"
+msgstr "Título 1"
+
+#: src/bagheerainfo/gui/md_editor.py:732
+msgctxt "@info:tooltip"
+msgid "Heading 2"
+msgstr "Título 2"
+
+#: src/bagheerainfo/gui/md_editor.py:735
+msgctxt "@info:tooltip"
+msgid "Heading 3"
+msgstr "Título 3"
+
+#: src/bagheerainfo/gui/md_editor.py:739
+msgctxt "@action:button"
+msgid "• List"
+msgstr "• Lista"
+
+#: src/bagheerainfo/gui/md_editor.py:740
+msgctxt "@info:tooltip"
+msgid "Bullet list"
+msgstr "Lista con viñetas"
+
+#: src/bagheerainfo/gui/md_editor.py:742
+msgctxt "@action:button"
+msgid "1. List"
+msgstr "1. Lista"
+
+#: src/bagheerainfo/gui/md_editor.py:743
+msgctxt "@info:tooltip"
+msgid "Numbered list"
+msgstr "Lista numerada"
+
+#: src/bagheerainfo/gui/md_editor.py:745
+msgctxt "@action:button"
+msgid "❝ Quote"
+msgstr "❝ Cita"
+
+#: src/bagheerainfo/gui/md_editor.py:746
+msgctxt "@info:tooltip"
+msgid "Block quote"
+msgstr "Bloque de cita"
+
+#: src/bagheerainfo/gui/md_editor.py:750
+msgctxt "@action:button"
+msgid "🔗 Link"
+msgstr "🔗 Enlace"
+
+#: src/bagheerainfo/gui/md_editor.py:751
+msgctxt "@info:tooltip"
+msgid "Link (Ctrl+K)"
+msgstr "Enlace (Ctrl+K)"
+
+#: src/bagheerainfo/gui/md_editor.py:753
+msgctxt "@action:button"
+msgid "{ } Block"
+msgstr "{ } Bloque"
+
+#: src/bagheerainfo/gui/md_editor.py:754
+msgctxt "@info:tooltip"
+msgid "Code block"
+msgstr "Bloque de código"
+
+#: src/bagheerainfo/gui/md_editor.py:756
+msgctxt "@action:button"
+msgid "― Rule"
+msgstr "― Línea"
+
+#: src/bagheerainfo/gui/md_editor.py:757
+msgctxt "@info:tooltip"
+msgid "Horizontal rule"
+msgstr "Línea horizontal"
+
+#: src/bagheerainfo/gui/md_editor.py:862
 msgctxt "@info:tooltip"
 msgid "Switch to View Mode (rendered Markdown)"
 msgstr "Cambiar al modo de vista (Markdown representado)"
 
-#: src/bagheerainfo/gui/md_editor.py:857
+#: src/bagheerainfo/gui/md_editor.py:864
 msgctxt "@info:status"
 msgid "Edit mode activated (Plain text)"
 msgstr "Modo de edición activado (texto sin formato)"
 
-#: src/bagheerainfo/gui/md_editor.py:863
+#: src/bagheerainfo/gui/md_editor.py:870
 msgctxt "@info:status"
 msgid "View mode activated (Rendered Markdown)"
 msgstr "Modo de vista activado (Markdown representado)"
 
-#: src/bagheerainfo/gui/md_editor.py:886
+#: src/bagheerainfo/gui/md_editor.py:893
 msgctxt "@info"
 msgid ""
 "The editor already contains text. What would you like to do with the "
@@ -351,22 +446,22 @@ msgid ""
 msgstr ""
 "El editor ya contiene texto. ¿Qué deseas hacer con el contenido de Wikipedia?"
 
-#: src/bagheerainfo/gui/md_editor.py:888
+#: src/bagheerainfo/gui/md_editor.py:895
 msgctxt "@label"
 msgid "Overwrite"
 msgstr "Sobrescribir"
 
-#: src/bagheerainfo/gui/md_editor.py:891
+#: src/bagheerainfo/gui/md_editor.py:898
 msgctxt "@label"
 msgid "Append"
 msgstr "Añadir"
 
-#: src/bagheerainfo/gui/md_editor.py:924
+#: src/bagheerainfo/gui/md_editor.py:931
 msgctxt "@title:window"
 msgid "Template Error"
 msgstr "Error de plantilla"
 
-#: src/bagheerainfo/gui/md_editor.py:925
+#: src/bagheerainfo/gui/md_editor.py:932
 msgctxt "@info"
 msgid ""
 "Could not read the template file:\n"
@@ -375,7 +470,7 @@ msgstr ""
 "No se pudo leer el archivo de plantilla:\n"
 "%1"
 
-#: src/bagheerainfo/gui/md_editor.py:954
+#: src/bagheerainfo/gui/md_editor.py:961
 msgctxt "@info"
 msgid ""
 "Could not read the file:\n"
@@ -384,17 +479,17 @@ msgstr ""
 "No se pudo leer el archivo:\n"
 "%1"
 
-#: src/bagheerainfo/gui/md_editor.py:960
+#: src/bagheerainfo/gui/md_editor.py:967
 msgctxt "@info:status"
 msgid "File loaded: %1"
 msgstr "Archivo cargado: %1"
 
-#: src/bagheerainfo/gui/md_editor.py:997
+#: src/bagheerainfo/gui/md_editor.py:1004
 msgctxt "@title:window"
 msgid "Save Error"
 msgstr "Error al guardar"
 
-#: src/bagheerainfo/gui/md_editor.py:998
+#: src/bagheerainfo/gui/md_editor.py:1005
 msgctxt "@info"
 msgid ""
 "Could not write to the file:\n"
@@ -403,17 +498,17 @@ msgstr ""
 "No se pudo escribir en el archivo:\n"
 "%1"
 
-#: src/bagheerainfo/gui/md_editor.py:1005
+#: src/bagheerainfo/gui/md_editor.py:1012
 msgctxt "@info:status"
 msgid "Changes saved to: %1"
 msgstr "Cambios guardados en: %1"
 
-#: src/bagheerainfo/gui/md_editor.py:1162
+#: src/bagheerainfo/gui/md_editor.py:1169
 msgctxt "@title:window"
 msgid "Unsaved Changes"
 msgstr "Cambios sin guardar"
 
-#: src/bagheerainfo/gui/md_editor.py:1163
+#: src/bagheerainfo/gui/md_editor.py:1170
 msgctxt "@info"
 msgid ""
 "The document has unsaved changes.\n"
@@ -422,7 +517,7 @@ msgstr ""
 "El documento tiene cambios sin guardar.\n"
 "¿Quieres guardarlos antes de cerrar?"
 
-#: src/bagheerainfo/gui/md_editor.py:1193
+#: src/bagheerainfo/gui/md_editor.py:1200
 msgctxt "@title:window"
 msgid "Dual-Mode Markdown Editor (View / Edit)"
 msgstr "Editor de Markdown de doble modo (vista / edición)"
@@ -532,52 +627,57 @@ msgctxt "@info kind of suggestion"
 msgid "previous search"
 msgstr "búsqueda anterior"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:479
+#: src/bagheerainfo/gui/wikipedia_summary.py:455
 msgctxt "@title:window"
 msgid "Wikipedia Article Selector"
 msgstr "Selector de artículos de Wikipedia"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:508
+#: src/bagheerainfo/gui/wikipedia_summary.py:484
 msgctxt "@info:placeholder"
 msgid "Enter search query..."
 msgstr "Introduce la búsqueda..."
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:515
+#: src/bagheerainfo/gui/wikipedia_summary.py:491
 msgctxt "@info:placeholder"
 msgid "Languages (e.g., en,es,gl,ja,ko,zh)"
 msgstr "Idiomas (p. ej., en,es,gl,ja,ko,zh)"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:520
+#: src/bagheerainfo/gui/wikipedia_summary.py:496
 msgctxt "@action:button"
 msgid "Search"
 msgstr "Buscar"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:533
+#: src/bagheerainfo/gui/wikipedia_summary.py:509
 msgctxt "@title:column"
 msgid "Language"
 msgstr "Idioma"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:534
+#: src/bagheerainfo/gui/wikipedia_summary.py:510
 msgctxt "@title:column"
 msgid "Title"
 msgstr "Título"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:555
+#: src/bagheerainfo/gui/wikipedia_summary.py:531
 msgctxt "@action:button"
 msgid "Accept"
 msgstr "Aceptar"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:560
+#: src/bagheerainfo/gui/wikipedia_summary.py:536
 msgctxt "@action:button"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:599
+#: src/bagheerainfo/gui/wikipedia_summary.py:575
 msgctxt "@label"
 msgid "Searching…"
 msgstr "Buscando…"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:672
+#: src/bagheerainfo/gui/wikipedia_summary.py:603
+msgctxt "@info:status"
+msgid "The search failed: %1"
+msgstr "La búsqueda ha fallado: %1"
+
+#: src/bagheerainfo/gui/wikipedia_summary.py:661
 msgctxt "@info:status"
 msgid "Error loading article summary: %1"
 msgstr "Error al cargar el resumen del artículo: %1"

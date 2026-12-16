@@ -12,6 +12,7 @@ Classes:
 Functions:
     add_regions_saved_listener: Be notified after regions are written.
     remove_regions_saved_listener: Stop being notified.
+    notify_regions_saved: Tell the listeners that the regions of a file changed.
 
 Dependencies:
     - python-exiv2: The Python binding for the exiv2 library. The module will
@@ -69,7 +70,7 @@ def remove_regions_saved_listener(listener):
         if ref() is not None and ref() != listener]
 
 
-def _notify_regions_saved(path, regions):
+def notify_regions_saved(path, regions):
     """Call the registered listeners; a failing listener is logged."""
     for ref in list(_regions_saved_listeners):
         listener = ref()
@@ -157,8 +158,73 @@ class XmpManager:
         except Exception as e:
             if strict:
                 raise
-            print(f"Error loading regions from XMP: {e}")
+            logger.info("Could not read the regions of %s: %s", path, e)
         return regions
+
+    @staticmethod
+    def write_regions(path, regions):
+        """
+        Replaces the MWG Regions of a file, without any other precaution.
+
+        For copies that still have to replace the original file: nobody is
+        told (see notify_regions_saved) and the modification time changes.
+        Use save_regions for the files of the user.
+
+        Args:
+            path (str): The path to the image file.
+            regions (list): A list of region dictionaries to save.
+        """
+        # Register required XMP namespaces to ensure they are recognized.
+        exiv2.XmpProperties.registerNs(
+            "http://www.metadataworkinggroup.com/schemas/regions/", "mwg-rs")
+        exiv2.XmpProperties.registerNs(
+            "http://ns.adobe.com/xmp/sType/Area#", "stArea")
+        img = exiv2.ImageFactory.open(path)
+        img.readMetadata()
+        xmp = img.xmpData()
+
+        # 1) Remove all existing RegionList entries to prevent conflicts.
+        keys_to_delete = [
+            d.key() for d in xmp
+            if d.key().startswith("Xmp.mwg-rs.Regions/mwg-rs:RegionList")
+        ]
+        for key in sorted(keys_to_delete, reverse=True):
+            xmp_key = exiv2.XmpKey(key)
+            it = xmp.findKey(xmp_key)
+            if it != xmp.end():
+                xmp.erase(it)
+
+        # 2) Recreate the RegionList from the provided regions list.
+        if regions:
+            # To initialize an XMP list (rdf:Bag), it is necessary to
+            # register the key as an array before it can be indexed.
+            # Failing to do so causes the "XMP Toolkit error 102:
+            # Indexing applied to non-array". A compatible way to do
+            # this with the python-exiv2 binding is to assign an
+            # XmpTextValue and specify its type as 'Bag', which
+            # correctly creates the empty array structure.
+            if exiv2 and hasattr(exiv2, 'XmpTextValue'):
+                xmp["Xmp.mwg-rs.Regions/mwg-rs:RegionList"] = \
+                    exiv2.XmpTextValue("type=Bag")
+
+            for i, region in enumerate(regions):
+                # The index for XMP arrays is 1-based.
+                base = f"Xmp.mwg-rs.Regions/mwg-rs:RegionList[{i+1}]"
+                # A region without a name (MWG allows it) is written
+                # without one, so it reads back as the region given to
+                # the listeners of notify_regions_saved.
+                name = region.get('name')
+                if name is not None:
+                    xmp[f"{base}/mwg-rs:Name"] = str(name)
+                xmp[f"{base}/mwg-rs:Type"] = region.get('type', 'Face')  # Default to 'Face' if type is missing
+                area_base = f"{base}/mwg-rs:Area"
+                xmp[f"{area_base}/stArea:x"] = str(region.get('x', 0))
+                xmp[f"{area_base}/stArea:y"] = str(region.get('y', 0))
+                xmp[f"{area_base}/stArea:w"] = str(region.get('w', 0))
+                xmp[f"{area_base}/stArea:h"] = str(region.get('h', 0))
+                xmp[f"{area_base}/stArea:unit"] = 'normalized'
+
+        img.writeMetadata()
 
     @staticmethod
     def save_regions(path, regions):
@@ -179,62 +245,12 @@ class XmpManager:
         if not exiv2 or not path:
             return False
         try:
-            # Register required XMP namespaces to ensure they are recognized.
-            exiv2.XmpProperties.registerNs(
-                "http://www.metadataworkinggroup.com/schemas/regions/", "mwg-rs")
-            exiv2.XmpProperties.registerNs(
-                "http://ns.adobe.com/xmp/sType/Area#", "stArea")
             with _staged_metadata_write(path, exiv2) as temporary:
-                img = exiv2.ImageFactory.open(temporary)
-                img.readMetadata()
-                xmp = img.xmpData()
-
-                # 1) Remove all existing RegionList entries to prevent conflicts.
-                keys_to_delete = [
-                    d.key() for d in xmp
-                    if d.key().startswith("Xmp.mwg-rs.Regions/mwg-rs:RegionList")
-                ]
-                for key in sorted(keys_to_delete, reverse=True):
-                    xmp_key = exiv2.XmpKey(key)
-                    it = xmp.findKey(xmp_key)
-                    if it != xmp.end():
-                        xmp.erase(it)
-
-                # 2) Recreate the RegionList from the provided regions list.
-                if regions:
-                    # To initialize an XMP list (rdf:Bag), it is necessary to
-                    # register the key as an array before it can be indexed.
-                    # Failing to do so causes the "XMP Toolkit error 102:
-                    # Indexing applied to non-array". A compatible way to do
-                    # this with the python-exiv2 binding is to assign an
-                    # XmpTextValue and specify its type as 'Bag', which
-                    # correctly creates the empty array structure.
-                    if exiv2 and hasattr(exiv2, 'XmpTextValue'):
-                        xmp["Xmp.mwg-rs.Regions/mwg-rs:RegionList"] = \
-                            exiv2.XmpTextValue("type=Bag")
-
-                    for i, region in enumerate(regions):
-                        # The index for XMP arrays is 1-based.
-                        base = f"Xmp.mwg-rs.Regions/mwg-rs:RegionList[{i+1}]"
-                        # A region without a name (MWG allows it) is written
-                        # without one, so it reads back as the region given to
-                        # the listeners of _notify_regions_saved.
-                        name = region.get('name')
-                        if name is not None:
-                            xmp[f"{base}/mwg-rs:Name"] = str(name)
-                        xmp[f"{base}/mwg-rs:Type"] = region.get('type', 'Face')  # Default to 'Face' if type is missing
-                        area_base = f"{base}/mwg-rs:Area"
-                        xmp[f"{area_base}/stArea:x"] = str(region.get('x', 0))
-                        xmp[f"{area_base}/stArea:y"] = str(region.get('y', 0))
-                        xmp[f"{area_base}/stArea:w"] = str(region.get('w', 0))
-                        xmp[f"{area_base}/stArea:h"] = str(region.get('h', 0))
-                        xmp[f"{area_base}/stArea:unit"] = 'normalized'
-
-                img.writeMetadata()
+                XmpManager.write_regions(temporary, regions)
 
             warn_without_baloo()
             mark_app_modified(path)
-            _notify_regions_saved(path, regions)
+            notify_regions_saved(path, regions)
             return True
         except Exception as e:
             if _is_jpeg_segment_too_large(e):

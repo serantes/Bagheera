@@ -89,3 +89,37 @@ def test_flat_rebuild_and_incremental_add_insert_in_one_block(window):
         index = window._path_to_model_index[path]
         assert window.thumbnail_model.data(
             app._model_index(index), PATH_ROLE) == path
+
+
+def test_flat_rebuild_adds_only_the_images_still_queued(window):
+    """The end of a scan does not create again the rows it already has."""
+    window.found_items_data = _items("a", 5)
+    window.rebuild_view(full_reset=True)
+    first = window.thumbnail_model.item(0)
+    inserted = []
+    window.thumbnail_model.rowsInserted.connect(
+        lambda _parent, first, last: inserted.append((first, last)))
+
+    window.collect_found_images(_items("b", 3))
+    assert len(window._model_update_queue) == 3
+    window.rebuild_view()
+
+    assert inserted == [(5, 7)]
+    assert window.thumbnail_model.item(0) is first
+    assert not window._model_update_queue
+    assert sorted(_model_rows(window)) == sorted(
+        item[0] for item in window.found_items_data)
+
+
+def test_large_folders_are_added_in_large_insertions(window, monkeypatch):
+    monkeypatch.setattr(app, "MODEL_UPDATE_MANY_ROWS", 150)
+    window.found_items_data = _items("a", 1)
+    window.rebuild_view(full_reset=True)
+    inserted = []
+    window.thumbnail_model.rowsInserted.connect(
+        lambda _parent, first, last: inserted.append(last - first + 1))
+    window.collect_found_images(_items("b", 600))
+    while window._model_update_queue:
+        window._process_model_update_queue()
+    assert inserted == [100, 100, 400]
+    assert window._model_update_timer.interval() == 250

@@ -27,7 +27,7 @@ import sys
 from typing import Callable, List, Optional
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QEvent, QObject, QThread, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QDesktopServices,
@@ -51,6 +51,8 @@ from PySide6.QtWidgets import (
 )
 
 if __package__:
+    from ..core.files import replace_file
+    from .background import BackgroundCall
     from .i18n import i18nc
     from .wikipedia_summary import (
         WikipediaError,
@@ -58,6 +60,8 @@ if __package__:
         select_wikipedia_summary,
     )
 else:
+    from bagheerainfo.core.files import replace_file
+    from background import BackgroundCall
     from i18n import i18nc
     from wikipedia_summary import (
         WikipediaError,
@@ -323,29 +327,17 @@ class PlainTextEdit(QPlainTextEdit):
 # Downloaded Wikimedia images by URL, shared by every editor (bounded).
 _IMAGE_CACHE = {}
 _IMAGE_CACHE_MAX = 64
-# Image download threads kept alive until they finish.
-_image_fetchers = set()
 
 
-class _ImageFetcher(QThread):
-    """Downloads images off the GUI thread."""
-    fetched = Signal(dict, list)  # {url: bytes}, [error messages]
-
-    def __init__(self, urls):
-        super().__init__()
-        self._urls = list(urls)
-        _image_fetchers.add(self)
-        self.finished.connect(lambda: _image_fetchers.discard(self))
-        self.finished.connect(self.deleteLater)
-
-    def run(self):
-        images, errors = {}, []
-        for url in self._urls:
-            try:
-                images[url] = fetch_image(url)
-            except WikipediaError as exception:
-                errors.append(str(exception))
-        self.fetched.emit(images, errors)
+def _fetch_images(urls):
+    """Download some images; return {url: bytes} and the error messages."""
+    images, errors = {}, []
+    for url in urls:
+        try:
+            images[url] = fetch_image(url)
+        except WikipediaError as exception:
+            errors.append(str(exception))
+    return images, errors
 
 
 class DualModeMarkdownWidget(QStackedWidget):
@@ -436,8 +428,9 @@ class DualModeMarkdownWidget(QStackedWidget):
         self.viewer.setMarkdown(self._markdown_for_view(self.raw_markdown))
         self.setCurrentWidget(self.viewer)
 
-    def _on_images_fetched(self, images, errors):
+    def _on_images_fetched(self, _urls, result, error):
         """Caches downloaded images and re-renders the view with them."""
+        images, errors = result or ({}, [str(error)])
         for url, data in images.items():
             if len(_IMAGE_CACHE) >= _IMAGE_CACHE_MAX:
                 _IMAGE_CACHE.pop(next(iter(_IMAGE_CACHE)))
@@ -483,9 +476,10 @@ class DualModeMarkdownWidget(QStackedWidget):
         rendered = image_pattern.sub(embed_image, markdown)
         if missing:
             self._fetching_urls.update(missing)
-            fetcher = _ImageFetcher(dict.fromkeys(missing))
-            fetcher.fetched.connect(self._on_images_fetched)
-            fetcher.start()
+            urls = list(dict.fromkeys(missing))
+            call = BackgroundCall(lambda: _fetch_images(urls))
+            call.done.connect(self._on_images_fetched)
+            call.start()
         return rendered
 
     def set_edit_mode(self):
@@ -717,37 +711,50 @@ class MarkdownEditorWidget(QWidget):
         editor = self.text_area.editor
         groups = [
             [
-                ("B", "Bold (Ctrl+B)", "Ctrl+B", "bold",
+                ("B",
+                 i18nc("@info:tooltip", "Bold (Ctrl+B)"), "Ctrl+B", "bold",
                  lambda: editor.wrap_selection("**", "**", "bold text")),
-                ("I", "Italic (Ctrl+I)", "Ctrl+I", "italic",
+                ("I",
+                 i18nc("@info:tooltip", "Italic (Ctrl+I)"), "Ctrl+I", "italic",
                  lambda: editor.wrap_selection("*", "*", "italic text")),
-                ("S", "Strikethrough", None, "strike",
+                ("S",
+                 i18nc("@info:tooltip", "Strikethrough"), None, "strike",
                  lambda: editor.wrap_selection("~~", "~~", "text")),
-                ("<>", "Inline code", None, None,
+                ("<>",
+                 i18nc("@info:tooltip", "Inline code"), None, None,
                  lambda: editor.wrap_selection("`", "`", "code")),
             ],
             [
-                ("H1", "Heading 1", None, None,
+                ("H1",
+                 i18nc("@info:tooltip", "Heading 1"), None, None,
                  lambda: editor.set_heading(1)),
-                ("H2", "Heading 2", None, None,
+                ("H2",
+                 i18nc("@info:tooltip", "Heading 2"), None, None,
                  lambda: editor.set_heading(2)),
-                ("H3", "Heading 3", None, None,
+                ("H3",
+                 i18nc("@info:tooltip", "Heading 3"), None, None,
                  lambda: editor.set_heading(3)),
             ],
             [
-                ("• List", "Bullet list", None, None,
+                (i18nc("@action:button", "• List"),
+                 i18nc("@info:tooltip", "Bullet list"), None, None,
                  editor.toggle_bullet_list),
-                ("1. List", "Numbered list", None, None,
+                (i18nc("@action:button", "1. List"),
+                 i18nc("@info:tooltip", "Numbered list"), None, None,
                  editor.toggle_numbered_list),
-                ("❝ Quote", "Block quote", None, None,
+                (i18nc("@action:button", "❝ Quote"),
+                 i18nc("@info:tooltip", "Block quote"), None, None,
                  editor.toggle_quote),
             ],
             [
-                ("🔗 Link", "Link (Ctrl+K)", "Ctrl+K", None,
+                (i18nc("@action:button", "🔗 Link"),
+                 i18nc("@info:tooltip", "Link (Ctrl+K)"), "Ctrl+K", None,
                  editor.insert_link),
-                ("{ } Block", "Code block", None, None,
+                (i18nc("@action:button", "{ } Block"),
+                 i18nc("@info:tooltip", "Code block"), None, None,
                  editor.insert_code_block),
-                ("― Rule", "Horizontal rule", None, None,
+                (i18nc("@action:button", "― Rule"),
+                 i18nc("@info:tooltip", "Horizontal rule"), None, None,
                  editor.insert_rule),
             ],
         ]
@@ -989,7 +996,7 @@ class MarkdownEditorWidget(QWidget):
 
         text = self.get_markdown_text()
         try:
-            with open(target, "w", encoding="utf-8") as file_obj:
+            with replace_file(target) as file_obj:
                 file_obj.write(text)
         except OSError as exception:
             QMessageBox.critical(

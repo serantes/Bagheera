@@ -16,7 +16,7 @@ class FakeObserver:
         self.unscheduled = 0
         self.stopped = False
 
-    def schedule(self, handler, path, recursive=True):
+    def schedule(self, handler, path, recursive=True, event_filter=None):
         watch = (path, recursive)
         self.scheduled.append(watch)
         return watch
@@ -48,7 +48,7 @@ class BlockingObserver(FakeObserver):
         self.release = threading.Event()
         self.fail_first = fail_first
 
-    def schedule(self, handler, path, recursive=True):
+    def schedule(self, handler, path, recursive=True, event_filter=None):
         self.started.set()
         assert self.release.wait(5)
         if self.fail_first:

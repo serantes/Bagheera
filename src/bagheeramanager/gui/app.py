@@ -12,7 +12,6 @@ index has changed, joined with the entities of the tag information store
 (see bagheerainfo.core.catalog). Every action only writes the store; the
 files are never changed, except by renaming a tag.
 """
-import copy
 import html
 import json
 import logging
@@ -30,6 +29,7 @@ from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
     PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.integrity import NOTE, find_problems
 from bagheerainfo.core.names import PERSON_ROLES, name_key, split_credits
 from bagheerainfo.core.store import TagInformationConflict, get_store
@@ -52,7 +52,7 @@ from .pickers import (
     person_tag_roots)
 from .sections import EntitySection, TagSection
 from .wikidata_dialog import WikidataDialog
-from .workers import CallWorker, HarvestWorker, start_worker, wait_for_workers
+from .workers import CallWorker, HarvestWorker
 
 logger = logging.getLogger(__name__)
 
@@ -302,7 +302,7 @@ class ManagerWindow(QMainWindow):
         entities, credits = self.store.entity_records()
         # Copies: the store shares its lists, and the actions modify the
         # entities they save.
-        entities = [copy.deepcopy(entity) for entity in entities]
+        entities = [entity.copy() for entity in entities]
         self.index = EntityIndex(entities, credits, self.alias_index)
         self.catalog = Catalog(self.harvest, self.index)
         self._generation = self.store.generation()
@@ -553,7 +553,7 @@ class ManagerWindow(QMainWindow):
             subject = TagSubject(self.store, value)
         else:
             row = value
-            entity = copy.deepcopy(row.entity)
+            entity = row.entity.copy()
             spellings = ([name for name, _count in row.spelling_counts()]
                          if hasattr(row, "spelling_counts") else [])
             subject = EntitySubject(self.store, entity,
@@ -635,7 +635,8 @@ class ManagerWindow(QMainWindow):
         before = self.store.snapshot_entities() if undoable else None
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            result = function()
+            with self.store.batch():
+                result = function()
         except Exception as error:  # noqa: BLE001 - reported to the user
             QApplication.restoreOverrideCursor()
             logger.warning("Action failed: %s", text, exc_info=True)
@@ -675,7 +676,7 @@ class ManagerWindow(QMainWindow):
     def _entity(self, entity_id):
         """Return a copy of an entity of the catalog, or None."""
         row = self.catalog.person(entity_id) or self.catalog.album(entity_id)
-        return copy.deepcopy(row.entity) if row is not None else None
+        return row.entity.copy() if row is not None else None
 
     def _has_card(self, entities, tags=()):
         return any(entity.info for entity in entities) or any(
@@ -874,7 +875,7 @@ class ManagerWindow(QMainWindow):
         if dialog.exec() != MainNameDialog.Accepted:
             return
         name = dialog.name()
-        entities = [copy.deepcopy(row.entity) for row in rows]
+        entities = [row.entity.copy() for row in rows]
         # The stored entity with most files is kept (its card and links).
         entities.sort(key=lambda entity: not entity.stored)
         target, sources = entities[0], entities[1:]
@@ -1019,7 +1020,7 @@ class ManagerWindow(QMainWindow):
         worker.succeeded.connect(lambda item: self._apply_wikidata(entity, item))
         worker.failed.connect(lambda message: self._set_status(i18nc(
             "@info:status", "Wikidata could not be read: %1", message)))
-        start_worker(worker)
+        worker.start()
 
     def _apply_wikidata(self, entity, item):
         current = self._entity(entity.id) or entity
@@ -1057,7 +1058,7 @@ class ManagerWindow(QMainWindow):
             "@action:inmenu", "Link to Person…"), lambda: self.link_tag_to_entity(tag))
         for entity in linked:
             menu.addAction(i18nc("@action:inmenu", "Unlink from '%1'", entity.name),
-                           lambda entity=entity: self.unlink_tag(copy.deepcopy(entity), tag))
+                           lambda entity=entity: self.unlink_tag(entity.copy(), tag))
             menu.addAction(i18nc("@action:inmenu", "Show '%1'", entity.name),
                            lambda entity=entity: self.show_entity(entity.id))
 
@@ -1439,7 +1440,7 @@ class ManagerWindow(QMainWindow):
                         for value, names in credits.values()],
         }
         try:
-            with open(path, "w", encoding="utf-8") as file:
+            with replace_file(path) as file:
                 json.dump(data, file, ensure_ascii=False, indent=1)
         except OSError as error:
             QMessageBox.warning(self, i18nc("@title:window", "Export Names"), str(error))
@@ -1498,7 +1499,6 @@ class ManagerWindow(QMainWindow):
         if self._integrity_dialog is not None:
             self._integrity_dialog.close()
         self.files_panel.stop()
-        wait_for_workers()
         for section in self.sections:
             section.save_state()
         self.settings.setValue("geometry", self.saveGeometry())

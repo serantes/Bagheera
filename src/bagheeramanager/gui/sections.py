@@ -385,13 +385,12 @@ class EntitySection(QWidget):
             emit (bool): Emit selection_changed.
         """
         wanted = list(dict.fromkeys(entity_ids))
-        wanted_set = set(wanted)
         positions = {}
-        for row in range(self.proxy.rowCount()):
-            index = self.proxy.index(row, 0)
-            key = _row_key(index)
-            if key in wanted_set:
-                positions[key] = index
+        if self._model is not None:
+            for key, source in self._model.indexes_of(wanted).items():
+                index = self.proxy.mapFromSource(source)
+                if index.isValid():
+                    positions[key] = index
         selection_model = self.view.selectionModel()
         blocked = selection_model.blockSignals(not emit)
         try:

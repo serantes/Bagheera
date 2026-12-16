@@ -1,6 +1,10 @@
 import importlib
+import threading
+import time
+from unittest.mock import Mock
 
 import pytest
+from PySide6.QtCore import QDeadlineTimer, QThread
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QApplication, QHeaderView, QToolButton
 
@@ -775,3 +779,74 @@ def test_choosing_an_order_shows_it_over_the_sorted_column(window, searches):
     window.query_input.setEditText("word")
     window.perform_search()
     assert searches[0][1]["sort"] == "size"
+
+
+class _StuckWorker(QThread):
+    """A search that only ends when it is canceled, after a while."""
+
+    def __init__(self, seconds=0.2):
+        super().__init__()
+        self.seconds = seconds
+        self.canceled = threading.Event()
+
+    def run(self):
+        self.canceled.wait(10)
+        time.sleep(self.seconds)
+
+    def cancel(self):
+        self.canceled.set()
+
+
+def test_closing_waits_for_the_searches_canceled_before(window):
+    """Destroying their running threads aborted the process."""
+    worker = _StuckWorker()
+    worker.start()
+    window._cancelled_workers.add(worker)
+    window.close()
+    assert worker.isFinished()
+    assert not gui._unfinished_workers
+
+
+def test_leaving_with_a_search_stuck_does_not_wait_for_it(window, monkeypatch):
+    worker = _StuckWorker(seconds=1)
+    worker.start()
+    window._cancelled_workers.add(worker)
+    monkeypatch.setattr(gui, "QDeadlineTimer", lambda _ms: QDeadlineTimer(10))
+    monkeypatch.setattr(gui, "_unfinished_workers", set())
+    monkeypatch.setattr(gui.os, "_exit", Mock(side_effect=SystemExit("forced")))
+    window.close()
+    with pytest.raises(SystemExit, match="forced"):
+        gui.leave_application(0)
+    window._cancelled_workers.clear()
+    assert worker.wait(5000)
+    with pytest.raises(SystemExit) as left:
+        gui.leave_application(3)
+    assert left.value.code == 3
+
+
+def test_a_failed_export_is_told_to_the_user(window, tmp_path, monkeypatch):
+    warning = Mock()
+    monkeypatch.setattr(gui.QMessageBox, "warning", warning)
+    monkeypatch.setattr(
+        gui.QFileDialog, "getSaveFileName",
+        lambda *_args: (str(tmp_path / "missing" / "a.csv"), ""))
+    window.results_table.setRowCount(1)
+    window._export_to_csv()
+    warning.assert_called_once()
+    window.results_table.setRowCount(0)
+
+
+def test_the_folder_is_opened_without_dolphin(window, tmp_path, monkeypatch):
+    path = tmp_path / "a.txt"
+    path.touch()
+    opened = []
+    monkeypatch.setattr(gui.QDesktopServices, "openUrl", opened.append)
+    for started in (True, False):
+        process = Mock()
+        process.startDetached.return_value = (started, 1)
+        monkeypatch.setattr(gui, "QProcess", process)
+        window._open_location(str(path))
+        process.startDetached.assert_called_once_with(
+            "dolphin", ["--select", str(path)])
+        assert [url.toLocalFile() for url in opened] == (
+            [] if started else [str(tmp_path)])

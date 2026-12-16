@@ -337,7 +337,7 @@ class TagManagerWindow(QMainWindow):
     @Slot()
     def _update_status(self, *_args):
         total = self.files_model.rowCount()
-        checked = len(self.files_model.checked_paths())
+        checked = self.files_model.checked_count()
         self.tabs.setTabText(1, i18nc("@title:tab %1 checked files, %2 files",
                                       "Files (%1/%2)", checked, total))
         self.lbl_status.setText(i18ncp(

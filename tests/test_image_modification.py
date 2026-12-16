@@ -9,6 +9,7 @@ from PIL import Image, ImageOps
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import app
+from bagheeraview.core.xmpmanager import XmpManager
 
 
 @pytest.fixture
@@ -294,3 +295,26 @@ def test_symlink_still_points_to_transformed_image(window, tmp_path):
     assert link.is_symlink()
     with Image.open(path) as image:
         assert image.size == (10, 20)
+
+
+@pytest.mark.parametrize("extension", ["jpg", "png"])
+@pytest.mark.parametrize("action, expected", [
+    ("rotate", (.7, .2, .2, .1)), ("rotate_left", (.3, .8, .2, .1)),
+    ("horizontal", (.8, .3, .1, .2)), ("vertical", (.2, .7, .1, .2))])
+def test_regions_follow_the_image(window, tmp_path, extension, action, expected):
+    """They stayed where they were: the faces got the names of other places."""
+    pytest.importorskip("exiv2")
+    if extension == "jpg" and not shutil.which("exiftool"):
+        pytest.skip("exiftool is not installed")
+    path = str(tmp_path / f"image.{extension}")
+    Image.new("RGB", (20, 10), "red").save(path)
+    XmpManager.save_regions(path, [
+        {"name": "Ana", "type": "Face", "x": .2, "y": .3, "w": .1, "h": .2}])
+    before = os.stat(path)
+    window.path = path
+    _edit(window, action)
+    assert not window.warnings
+    region, = XmpManager.load_regions(path)
+    assert region["name"] == "Ana"
+    assert [region[key] for key in "xywh"] == pytest.approx(expected)
+    assert os.stat(path).st_mtime_ns == before.st_mtime_ns

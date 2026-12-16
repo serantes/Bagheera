@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
 import re
 import ssl
@@ -59,7 +60,7 @@ __all__ = [
 
 # --- Configuration ----------------------------------------------------------
 
-USER_AGENT = "BagheeraView/1.0 (kde@aynoa.net)"
+USER_AGENT = "BagheeraView/1.0 (https://github.com/serantes/Bagheera)"
 DEFAULT_LANG = "en"
 TIMEOUT = 10.0                      # seconds
 MAX_IMAGE_BYTES = 5 * 1024 * 1024   # refuse to download bigger images
@@ -249,7 +250,7 @@ def _http_get(url: str, accept: str = "application/json",
         if exc.code == 404:
             raise WikipediaNotFound(url) from exc
         raise WikipediaNetworkError(f"HTTP {exc.code} for {url}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (OSError, http.client.HTTPException) as exc:
         raise WikipediaNetworkError(f"{exc} ({url})") from exc
 
     if max_bytes and len(data) > max_bytes:
@@ -389,7 +390,7 @@ def fetch_html(url: str, lang: str, max_bytes: int = MAX_HTML_BYTES) -> str:
 # --- GUI (PySide6) ----------------------------------------------------------
 
 try:
-    from PySide6.QtCore import Qt, QThread, QTimer, Signal
+    from PySide6.QtCore import Qt, QTimer
     from PySide6.QtWidgets import (
         QApplication,
         QDialog,
@@ -403,36 +404,11 @@ try:
         QTextBrowser,
         QVBoxLayout,
     )
+    from .background import BackgroundCall
     from .i18n import i18nc
     HAS_PYSIDE6 = True
 except ImportError:
     HAS_PYSIDE6 = False
-
-
-# Background tasks kept alive until they finish: a dialog closed while a
-# request is pending must not destroy the running thread.
-_running_tasks = set()
-
-
-class _NetworkTask(QThread):
-    """Runs one blocking network call off the GUI thread."""
-    done = Signal(object, object, object)  # token, result, error
-
-    def __init__(self, token, func, *args, **kwargs):
-        super().__init__()
-        self._token = token
-        self._call = (func, args, kwargs)
-        _running_tasks.add(self)
-        self.finished.connect(lambda: _running_tasks.discard(self))
-        self.finished.connect(self.deleteLater)
-
-    def run(self):
-        func, args, kwargs = self._call
-        try:
-            result, error = func(*args, **kwargs), None
-        except Exception as exc:  # noqa: BLE001 - reported to the GUI
-            result, error = None, exc
-        self.done.emit(self._token, result, error)
 
 
 def _load_preview(title, lang):
@@ -482,12 +458,12 @@ class WikipediaSelectorDialog(QDialog):
         self._selected_markdown: Optional[str] = None
         self._search_results: List[Tuple[str, str]] = []  # List of (lang, title)
         self._last_searched_query: str = ""
-        # Network calls run in _NetworkTask threads. Each kind has a token so
+        # Network calls run in the background. Each kind has a token so
         # results of superseded requests (fast typing/arrow keys) are dropped.
         self._search_token = 0
         self._preview_token = 0
         self._summaries = {}  # (lang, title) -> WikipediaSummary
-        self._accept_pending = False
+        self._accept_pending = None  # (lang, title) to accept once loaded
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(250)
@@ -597,8 +573,9 @@ class WikipediaSelectorDialog(QDialog):
         self._search_token += 1
         self.search_button.setEnabled(False)
         self.viewer.setPlainText(i18nc("@label", "Searching…"))
-        task = _NetworkTask(self._search_token, search_with_lang,
-                            query, langs, limit=10)
+        task = BackgroundCall(
+            lambda: search_with_lang(query, langs, limit=10),
+            self._search_token)
         task.done.connect(self._on_search_done)
         task.start()
 
@@ -606,8 +583,6 @@ class WikipediaSelectorDialog(QDialog):
         if token != self._search_token:
             return
         self.search_button.setEnabled(True)
-        if error is not None:
-            print(f"GUI Search error: {error}", file=sys.stderr)
         self._search_results = results or []
 
         self.table.setRowCount(0)
@@ -623,6 +598,9 @@ class WikipediaSelectorDialog(QDialog):
         if self._search_results:
             self.table.selectRow(0)
             self.table.setFocus()
+        elif error is not None:
+            self.viewer.setPlainText(
+                i18nc("@info:status", "The search failed: %1", error))
         else:
             self.viewer.clear()
 
@@ -641,8 +619,16 @@ class WikipediaSelectorDialog(QDialog):
 
     def _on_selection_changed(self) -> None:
         """Debounces the preview load (arrow keys move quickly)."""
-        if self._selected_article() is not None:
+        article = self._selected_article()
+        if article != self._accept_pending:
+            self._set_accept_pending(None)
+        if article is not None:
             self._preview_timer.start()
+
+    def _set_accept_pending(self, article) -> None:
+        """Wait for an article to accept it, or stop waiting with None."""
+        self._accept_pending = article
+        self.accept_button.setEnabled(article is None)
 
     def _load_selected_preview(self) -> None:
         """Fetches and renders the summary of the selected row in a worker."""
@@ -652,8 +638,8 @@ class WikipediaSelectorDialog(QDialog):
         lang, title = article
         self._preview_token += 1
         # Bound-method slot: PySide disconnects it if the dialog is deleted
-        task = _NetworkTask((self._preview_token, article), _load_preview,
-                            title, lang)
+        task = BackgroundCall(lambda: _load_preview(title, lang),
+                              (self._preview_token, article))
         task.done.connect(self._on_preview_done)
         task.start()
 
@@ -661,11 +647,14 @@ class WikipediaSelectorDialog(QDialog):
         token, key = token_key
         if result is not None:
             self._summaries[key] = result[0]
-        if self._accept_pending:
-            self._accept_pending = False
-            self._finish_accept()
-            return
-        if token != self._preview_token:
+        # Only the answer of the article to accept counts: that of the one
+        # selected before may arrive first.
+        if key == self._accept_pending:
+            self._set_accept_pending(None)
+            if error is None:
+                self._finish_accept()
+                return
+        elif token != self._preview_token:
             return
         if error is not None:
             self.viewer.setPlainText(
@@ -692,8 +681,7 @@ class WikipediaSelectorDialog(QDialog):
             self._finish_accept()
             return
         # Not loaded yet: fetch it now and accept when it arrives
-        self._accept_pending = True
-        self.accept_button.setEnabled(False)
+        self._set_accept_pending(article)
         self._preview_timer.stop()
         self._load_selected_preview()
 

@@ -77,6 +77,12 @@ class TagInformationConflict(ValueError):
         self.destination = destination
 
 
+class _Batch(threading.local):
+    """The transaction of the batch of writes of each thread, if any."""
+
+    txn = None
+
+
 class TagInformationStore:
     """Store tag information, aliases, entities and templates in LMDB."""
 
@@ -101,6 +107,33 @@ class TagInformationStore:
         # built at (see generation).
         self._alias_index_cache = None
         self._entities_cache = None
+        self._batch = _Batch()
+
+    @contextlib.contextmanager
+    def batch(self):
+        """Make several writes one: all of them are kept, or none.
+
+        What this thread writes and reads until the end goes through a
+        single transaction. An error undoes everything, not only the write
+        that failed. The other processes wait to write meanwhile, so nothing
+        should be asked to the user inside.
+        """
+        if self._batch.txn is not None:
+            yield
+            return
+        with self.env.begin(write=True) as txn:
+            self._batch.txn = txn
+            try:
+                yield
+            finally:
+                self._batch.txn = None
+
+    @contextlib.contextmanager
+    def _read(self, db=None):
+        """Open a transaction to read what is stored, batch included."""
+        with self.env.begin(db=db, parent=self._batch.txn,
+                            write=self._batch.txn is not None) as txn:
+            yield txn
 
     @contextlib.contextmanager
     def _write(self, db=None):
@@ -109,7 +142,8 @@ class TagInformationStore:
         The counter is raised in the same transaction, so it changes only
         when the transaction is committed.
         """
-        with self.env.begin(write=True, db=db) as txn:
+        with self.env.begin(write=True, db=db,
+                            parent=self._batch.txn) as txn:
             yield txn
             value = txn.get(_GENERATION_KEY, db=self.meta_db)
             txn.put(_GENERATION_KEY, str(int(value or 0) + 1).encode(),
@@ -120,7 +154,7 @@ class TagInformationStore:
 
         Every committed write raises it, whichever process made it.
         """
-        with self.env.begin(db=self.meta_db) as txn:
+        with self._read(db=self.meta_db) as txn:
             value = txn.get(_GENERATION_KEY)
         return int(value or 0)
 
@@ -133,11 +167,11 @@ class TagInformationStore:
         return value.decode("utf-8") if value is not None else None
 
     def get_info_key(self, tag):
-        with self.env.begin(db=self.tags_db) as txn:
+        with self._read(db=self.tags_db) as txn:
             return self._decode(txn.get(self._encode(tag)))
 
     def get_info(self, tag):
-        with self.env.begin() as txn:
+        with self._read() as txn:
             info_key = txn.get(self._encode(tag), db=self.tags_db)
             if info_key is None:
                 return None
@@ -388,12 +422,12 @@ class TagInformationStore:
 
     def get_aliases(self, tag):
         """Return the aliases of a tag, in their order."""
-        with self.env.begin(db=self.aliases_db) as txn:
+        with self._read(db=self.aliases_db) as txn:
             return decode_aliases(txn.get(self._encode(tag)))[0]
 
     def get_real_name(self, tag):
         """Return the name marked as the real name of a tag, or ``None``."""
-        with self.env.begin(db=self.aliases_db) as txn:
+        with self._read(db=self.aliases_db) as txn:
             return decode_aliases(txn.get(self._encode(tag)))[1]
 
     def set_aliases(self, tag, aliases, real_name=_KEEP):
@@ -456,7 +490,7 @@ class TagInformationStore:
             dict[str, tuple[list[str], str | None]]: Tag to its aliases and
             real name.
         """
-        with self.env.begin(db=self.aliases_db) as txn:
+        with self._read(db=self.aliases_db) as txn:
             return {self._decode(bytes(key)): decode_aliases(value)
                     for key, value in txn.cursor()}
 
@@ -473,18 +507,19 @@ class TagInformationStore:
         if cached is not None and cached[0] == generation:
             return cached[1]
         index = AliasIndex(self.all_aliases())
-        self._alias_index_cache = (generation, index)
+        if self._batch.txn is None:  # It may still be undone.
+            self._alias_index_cache = (generation, index)
         return index
 
     def templates(self):
-        with self.env.begin(db=self.templates_db) as txn:
+        with self._read(db=self.templates_db) as txn:
             return sorted(
                 self._decode(key)
                 for key, _ in txn.cursor()
             )
 
     def get_template(self, name):
-        with self.env.begin(db=self.templates_db) as txn:
+        with self._read(db=self.templates_db) as txn:
             return self._decode(txn.get(self._encode(name)))
 
     def save_template(self, name, markdown):
@@ -509,7 +544,7 @@ class TagInformationStore:
         """
         needle = filter_text.casefold()
         aliases = self.alias_index() if needle else AliasIndex()
-        with self.env.begin() as txn:
+        with self._read() as txn:
             result = []
             cursor = txn.cursor(self.tags_db)
             for tag_key, info_key in cursor:
@@ -581,7 +616,7 @@ class TagInformationStore:
                 txn.put(bytes(key), entity.encode(), db=self.entities_db)
 
     def _read_entities(self):
-        with self.env.begin() as txn:
+        with self._read() as txn:
             entities = []
             for key, value in txn.cursor(self.entities_db):
                 entity = decode_entity(self._decode(bytes(key)), value)
@@ -609,7 +644,8 @@ class TagInformationStore:
         if cached is not None and cached[0] == generation:
             return cached[1], cached[2]
         entities, credits = self._read_entities()
-        self._entities_cache = (generation, entities, credits)
+        if self._batch.txn is None:  # It may still be undone.
+            self._entities_cache = (generation, entities, credits)
         return entities, credits
 
     def check_records(self):
@@ -626,7 +662,7 @@ class TagInformationStore:
         entities, credits = self.entity_records()
         readable = {entity.id for entity in entities}
         unreadable = []
-        with self.env.begin() as txn:
+        with self._read() as txn:
             for name, db, known in (
                     ("entities", self.entities_db, readable),
                     ("credits", self.credits_db, credits)):
@@ -653,7 +689,7 @@ class TagInformationStore:
 
     def get_entity(self, entity_id):
         """Return a stored entity, or None."""
-        with self.env.begin(db=self.entities_db) as txn:
+        with self._read(db=self.entities_db) as txn:
             value = txn.get(self._encode(entity_id))
         return decode_entity(entity_id, value) if value is not None else None
 
@@ -726,7 +762,8 @@ class TagInformationStore:
         """Join entities into one; their names become its aliases.
 
         The tags, identifiers and imported names of the sources are added to
-        the target. A card of a source moves to a target without one; when
+        the target, which also takes the real name and the description of a
+        source when it has none. A card of a source moves to a target without one; when
         both have different cards, the source's text is appended.
 
         Args:
@@ -759,8 +796,9 @@ class TagInformationStore:
                 for key, value in source.ids.items():
                     target.ids.setdefault(key, value)
                 target.tags.extend(source.tags)
-                if not target.kind:
-                    target.kind = source.kind
+                target.kind = target.kind or source.kind
+                target.real = target.real or source.real
+                target.description = target.description or source.description
                 if source.info and source.info != target.info:
                     if not target.info:
                         target.info = source.info
@@ -816,7 +854,7 @@ class TagInformationStore:
         """Return the Markdown card of an entity, or None."""
         if not entity.info:
             return None
-        with self.env.begin(db=self.information_db) as txn:
+        with self._read(db=self.information_db) as txn:
             return self._decode(txn.get(self._encode(entity.info)))
 
     def save_entity_info(self, entity, markdown):
@@ -944,7 +982,7 @@ class TagInformationStore:
 
     def snapshot_entities(self):
         """Return the raw entity and credit records, to undo changes."""
-        with self.env.begin() as txn:
+        with self._read() as txn:
             return {
                 "entities": {bytes(key): bytes(value) for key, value
                              in txn.cursor(self.entities_db)},

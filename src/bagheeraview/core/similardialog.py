@@ -868,7 +868,7 @@ class SimilarImagesDialog(QDialog):
                     self.main_win.face_names_history = updated_history
                 added_count += 1
             else:
-                controller.regions.pop()
+                controller.discard_region(new_reg)
                 canvas.update()
 
         if added_count > 0:

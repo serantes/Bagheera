@@ -6,7 +6,7 @@ from io import BytesIO
 
 import pytest
 from PIL import Image, ImageFile, PngImagePlugin
-from PySide6.QtCore import QThread, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QThread, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
@@ -142,15 +142,36 @@ def _thumbnail(fmt):
 
 def _qt_decoded(data):
     image = QImage()
-    assert image.loadFromData(data, "PNG")
+    assert image.loadFromData(data)
     return image
+
+
+def _png_bytes(image):
+    """Encode a thumbnail as version 1.5 did."""
+    data = QByteArray()
+    buffer = QBuffer(data)
+    assert buffer.open(QIODevice.WriteOnly) and image.save(buffer, "PNG")
+    return data.data()
+
+
+def _looks_like(image, expected, tolerance=24):
+    """Whether two images are equal but for the loss of a JPEG."""
+    assert image.size() == expected.size()
+    for y in range(image.height()):
+        for x in range(image.width()):
+            one, other = image.pixelColor(x, y), expected.pixelColor(x, y)
+            if max(abs(one.red() - other.red()), abs(one.green() - other.green()),
+                   abs(one.blue() - other.blue())) > tolerance:
+                return False
+    return True
 
 
 @pytest.mark.parametrize("fmt", [
     QImage.Format_RGB32, QImage.Format_ARGB32,
     QImage.Format_ARGB32_Premultiplied, QImage.Format_Grayscale8])
 def test_cached_thumbnails_decode_as_qt_decodes_them(qapp, monkeypatch, fmt):
-    data = imagescanner.ThumbnailCache._image_to_bytes(_thumbnail(fmt))
+    """Those of previous versions: always PNG."""
+    data = _png_bytes(_thumbnail(fmt))
     expected = _qt_decoded(data)
 
     class NoQtDecoding(QImage):
@@ -158,27 +179,49 @@ def test_cached_thumbnails_decode_as_qt_decodes_them(qapp, monkeypatch, fmt):
             raise AssertionError("Qt decoded the thumbnail")
 
     monkeypatch.setattr(imagescanner, "QImage", NoQtDecoding)
-    decoded = imagescanner.decode_thumbnail_png(data)
+    decoded = imagescanner.decode_thumbnail(data)
 
     assert decoded.format() == expected.format()
     assert decoded == expected
 
 
+@pytest.mark.parametrize("fmt, kind, result", [
+    (QImage.Format_RGB32, b"\xff\xd8", QImage.Format_RGB32),
+    (QImage.Format_RGB888, b"\xff\xd8", QImage.Format_RGB32),
+    (QImage.Format_BGR888, b"\xff\xd8", QImage.Format_RGB32),
+    (QImage.Format_Grayscale8, b"\xff\xd8", QImage.Format_Grayscale8),
+    (QImage.Format_ARGB32, b"\x89PNG", QImage.Format_ARGB32)])
+def test_opaque_thumbnails_are_stored_as_jpeg(qapp, fmt, kind, result):
+    image = _thumbnail(QImage.Format_RGB32).convertToFormat(fmt) \
+        if fmt != QImage.Format_ARGB32 else _thumbnail(fmt)
+    data = imagescanner.ThumbnailCache._image_to_bytes(image)
+    assert data.startswith(kind)
+    decoded = imagescanner.decode_thumbnail(data)
+    assert decoded.format() == result
+    assert _looks_like(decoded, image)
+    if kind != b"\x89PNG":
+        # Cut short: Qt says what to do, Pillow does not fill the rest.
+        cut = data[:len(data) // 3]
+        expected = QImage()
+        expected.loadFromData(cut, "JPG")
+        assert imagescanner.decode_thumbnail(cut) == expected
+
+
 @pytest.mark.parametrize("fmt", [QImage.Format_Grayscale16, QImage.Format_RGBA64])
 def test_other_png_modes_are_left_to_qt(qapp, fmt):
     data = imagescanner.ThumbnailCache._image_to_bytes(_thumbnail(fmt))
-    assert imagescanner.decode_thumbnail_png(data) == _qt_decoded(data)
+    assert imagescanner.decode_thumbnail(data) == _qt_decoded(data)
 
 
 def test_indexed_thumbnails_are_left_to_qt(qapp):
     indexed = _thumbnail(QImage.Format_RGB32).convertToFormat(
         QImage.Format_Indexed8)
     data = imagescanner.ThumbnailCache._image_to_bytes(indexed)
-    assert imagescanner.decode_thumbnail_png(data) == _qt_decoded(data)
+    assert imagescanner.decode_thumbnail(data) == _qt_decoded(data)
 
 
 def test_damaged_thumbnail_data_gives_a_null_image(qapp):
-    assert imagescanner.decode_thumbnail_png(b"\x89PNG\r\n\x1a\nbroken").isNull()
+    assert imagescanner.decode_thumbnail(b"\x89PNG\r\n\x1a\nbroken").isNull()
 
 
 @pytest.mark.parametrize("load_truncated", [False, True])
@@ -186,12 +229,11 @@ def test_thumbnails_pillow_cannot_decode_are_left_to_qt(
         qapp, monkeypatch, load_truncated):
     # face_recognition turns LOAD_TRUNCATED_IMAGES on when it is imported.
     monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", load_truncated)
-    data = imagescanner.ThumbnailCache._image_to_bytes(
-        _thumbnail(QImage.Format_RGB32))
+    data = _png_bytes(_thumbnail(QImage.Format_RGB32))
     truncated = data[:len(data) // 2]
     expected = QImage()
     expected.loadFromData(truncated, "PNG")
-    assert imagescanner.decode_thumbnail_png(truncated) == expected
+    assert imagescanner.decode_thumbnail(truncated) == expected
 
 
 # Encoding new thumbnails in the workers.
@@ -239,7 +281,7 @@ def test_writer_stores_the_png_it_receives_without_encoding(
     cache._batch_write_to_lmdb([(dev, key, image, mtime, 128, str(path), png)])
 
     stored = cache._check_disk_cache(str(path), [128], mtime, dev, key)
-    assert stored.image == _qt_decoded(png)
+    assert stored.image == imagescanner.decode_thumbnail(png)
 
 
 def test_writer_still_encodes_the_thumbnails_of_other_producers(
@@ -254,8 +296,8 @@ def test_writer_still_encodes_the_thumbnails_of_other_producers(
     cache._batch_write_to_lmdb([(dev, key, image, mtime, 512, str(path), None)])
 
     for size in (256, 512):
-        assert cache._check_disk_cache(
-            str(path), [size], mtime, dev, key).image == image
+        assert _looks_like(cache._check_disk_cache(
+            str(path), [size], mtime, dev, key).image, image)
 
 
 def test_writer_thread_does_not_run_at_idle_priority(cache):

@@ -71,7 +71,7 @@ def library(tmp_path, cache):
         "vanished": str(root / "vanished"),
     }
     for folder in folders.values():
-        batch.append((None, folder.encode("utf-8"), None, 1.0, -2, None, []))
+        cache.set_directory_cache(folder, 1.0, [])
     cache._batch_write_to_lmdb(batch)
 
     os.remove(files["deleted"])
@@ -160,3 +160,32 @@ def test_cleaner_stops_at_once_while_a_check_is_blocked(cache, library, monkeypa
         release.set()
     files = library[0]
     assert files["deleted"] in _metadata_paths(cache)
+
+
+def test_thumbnails_are_read_while_new_databases_are_written(cache):
+    """Looking for thumbnails never waits for the transaction that writes."""
+    image = QImage(8, 8, QImage.Format.Format_RGB32)
+    image.fill(0x336699)
+    key = struct.pack("Q", 1)
+    sizes = imagescanner.THUMBNAIL_SIZES
+    found = []
+
+    def look():
+        found.append(cache._get_device_db(7, sizes[0]))
+
+    with cache._write_transaction() as txn:
+        reader = threading.Thread(target=look, daemon=True)
+        reader.start()
+        reader.join(5)
+        assert not reader.is_alive()
+        cache._get_device_db(8, sizes[0], write=True, txn=txn)
+    assert found == [None]
+
+    cache._batch_write_to_lmdb(
+        [(device, key, image, 1.0, size, f"/x/{device}")
+         for device in (7, 8) for size in sizes])
+    with cache._lmdb_env.begin() as txn:
+        for device in (7, 8):
+            for size in sizes:
+                db = cache._get_device_db(device, size)
+                assert txn.stat(db)["entries"] == 1

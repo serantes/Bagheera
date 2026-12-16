@@ -77,13 +77,14 @@ from .constants import (
     THUMBNAILS_FOLDER_NAME_LINES_DEFAULT,
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
-    THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES, XATTR_NAME,
+    THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES,
     save_app_config, set_session_value, clear_session_value,
     PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, NAME_SORT_ROLE, DATE_SORT_ROLE,
     deepest_region_tags, get_region_roots
 )
+from bagheerainfo.core.files import replace_file
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from .i18n import i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
@@ -109,7 +110,7 @@ from .personrecognition import (
 from .recognitionmaintenance import (
     ReferenceFaceChecker, confirm_reference_faces_deletion)
 from .regionbrowser import RegionBrowser
-from .regionutils import region_type_for_tag
+from .regionutils import region_type_for_tag, transform_region
 from .regioncrops import region_thumbnail_margin
 from .propertiesdialog import PropertiesDialog
 from .geomapwidget import GeoMapWidget
@@ -121,8 +122,9 @@ from .widgets import (
     view_mode_index
 )
 from .metadatamanager import (
-    MetadataManager, XattrManager, load_common_metadata
+    MetadataManager, XattrManager, change_file_tags, load_common_metadata
 )
+from .xmpmanager import XmpManager, notify_regions_saved
 from .filesystemwatcher import FileSystemWatcher
 from . import trash
 from .trash import restore_from_trash
@@ -140,6 +142,10 @@ logger = logging.getLogger(__name__)
 
 # Files trashed by a single `gio trash` process (keeps argv short).
 _TRASH_CHUNK_SIZE = 200
+
+# Rows in the model from which the images found by a scan are added in fewer
+# and larger insertions (see MainWindow._process_model_update_queue).
+MODEL_UPDATE_MANY_ROWS = 500
 
 
 def month_names():
@@ -488,6 +494,162 @@ def _notify_region_browser(window, method, *args):
     if browser is not None:
         return getattr(browser, method)(*args)
     return None
+
+
+def _reread_metadata(cache, path):
+    """Read the tags and the rating that a file has now.
+
+    Both are also kept in the metadata cache. They must come from the file:
+    the entry is as new as the file, so a value that the caller knew from
+    before would come back each time the folder is opened.
+
+    Args:
+        cache (ThumbnailCache): The cache of the window.
+        path (str): The file.
+
+    Returns:
+        The result of load_common_metadata, or None if the file is not there.
+    """
+    try:
+        # Before reading: if the file changes meanwhile the entry is not used.
+        info = os.stat(path)
+    except OSError:
+        return None
+    data = load_common_metadata(path)
+    cache.set_metadata(info.st_dev, info.st_ino, info.st_ctime,
+                       data.tags, data.rating, path)
+    return data
+
+
+def _thumbnail_tooltip(path, tags):
+    """Return the tooltip of a thumbnail: its name, path and tags."""
+    text = f"{os.path.basename(path)}\n{path}"
+    if tags:
+        names = ', '.join(tag.split('/')[-1] for tag in tags)
+        text += f"\n{i18nc("@title:tab", "Tags")}: {names}"
+    return text
+
+
+def _show_item_metadata(window, item, path, tags, rating):
+    """Show the tags and the rating of a file in its thumbnail.
+
+    The data kept out of the model (the images found and the tags of the
+    filters) follow them.
+    """
+    item.setData(tags, TAGS_ROLE)
+    item.setData(rating, RATING_ROLE)
+    item.setToolTip(_thumbnail_tooltip(path, tags))
+    # Also tells the region browser when the tags changed.
+    window._update_internal_data(path, tags=tags, rating=rating)
+    window.proxy_model.add_to_cache(path, tags)
+    index = item.index()
+    window.thumbnail_model.dataChanged.emit(
+        index, index, [TAGS_ROLE, RATING_ROLE])
+
+
+def _viewers_showing(window, paths):
+    """Return the open viewers that show one of some files in any pane."""
+    viewers = []
+    for viewer in list(getattr(window, "viewers", ())):
+        try:
+            if isinstance(viewer, ImageViewer) and any(
+                    pane.controller.get_current_path() in paths
+                    for pane in viewer.panes):
+                viewers.append(viewer)
+        except RuntimeError:  # Its window was deleted.
+            continue
+    return viewers
+
+
+def _refresh_viewers_metadata(window, paths):
+    """Show in the open viewers the tags and the ratings changed elsewhere.
+
+    A viewer keeps the ones its image had when it was loaded: they are in its
+    status bar and give their names to the regions.
+    """
+    paths = set(paths)
+    for viewer in _viewers_showing(window, paths):
+        for pane in viewer.panes:
+            if pane.controller.get_current_path() in paths:
+                pane.refresh_metadata()
+
+
+def _reload_viewers_image(window, paths):
+    """Show again in the open viewers the images changed on disk."""
+    paths = set(paths)
+    for viewer in _viewers_showing(window, paths):
+        for path in {pane.controller.get_current_path()
+                     for pane in viewer.panes} & paths:
+            viewer.reload_changed_image(path)
+
+
+def _transform_selected_image(window, transform, orientations):
+    """Rotate or flip the file of the selected image and show the result.
+
+    The file keeps its dates, permissions and attributes.
+
+    Args:
+        window (MainWindow): The window.
+        transform (QTransform): What to do with the image shown.
+        orientations (dict | None): New EXIF orientation for each current
+            one, with which a JPEG image changes without encoding it again.
+    """
+    path = window.get_current_selected_path()
+    if not path:
+        return
+
+    if not window._can_modify_image(path):
+        QMessageBox.warning(
+            window, i18nc("@title:window", "Warning"), i18nc(
+                "@info",
+                "This image cannot be safely rotated or flipped. The file has not been modified:\n"
+                "%1",
+                path))
+        return
+
+    try:
+        window._modify_image_safely(path, transform, orientations)
+    except Exception as e:
+        QMessageBox.warning(window, i18nc("@title:window", "Warning"),
+                            i18nc(
+                                "@info",
+                                "Could not safely modify the image. The original file has not been modified:\n"
+                                "%1",
+                                e))
+        return
+
+    # Invalidate all cached thumbnails for this path. They will be regenerated
+    # on demand.
+    window.cache.invalidate_path(path)
+    try:
+        full_img = read_image(path)
+        if not full_img.isNull():
+            # Regenerate the smallest thumbnail for immediate UI update
+            info = os.stat(path)
+            smallest_size = min(SCANNER_GENERATE_SIZES) \
+                if SCANNER_GENERATE_SIZES else THUMBNAIL_SIZES[0]
+            thumb_img = full_img.scaled(smallest_size, smallest_size,
+                                        Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            window.cache.set_thumbnail(path, thumb_img, info.st_mtime, smallest_size,
+                                       inode=info.st_ino, device_id=info.st_dev)
+
+            # Update model item
+            p_idx = window._path_to_model_index.get(path)
+            if p_idx is not None and p_idx.isValid():
+                item = window.thumbnail_model.itemFromIndex(_model_index(p_idx))
+                item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
+                item.setData(info.st_mtime, MTIME_ROLE)
+                _set_sort_keys(item, item.text(), info.st_mtime)
+                item.setData(info.st_ino, INODE_ROLE)
+                item.setData(info.st_dev, DEVICE_ROLE)
+                window._update_internal_data(
+                    path, qi=thumb_img, mtime=info.st_mtime,
+                    inode=info.st_ino, dev=info.st_dev)
+    except Exception:
+        logger.exception("Could not update the thumbnail of %s", path)
+
+    _notify_region_browser(window, "notify_file_modified", path)
+    _reload_viewers_image(window, [path])
 
 
 def _request_thread_stop(thread):
@@ -2329,6 +2491,7 @@ class MainWindow(QMainWindow):
         self._rename_rebuild_timer.timeout.connect(
             lambda: _flush_moved_files(self))
         self._pending_fs_modified = set()
+        self._pending_fs_attributes = set()
         self._fs_modified_timer = QTimer(self)
         self._fs_modified_timer.setSingleShot(True)
         self._fs_modified_timer.setInterval(150)
@@ -2688,6 +2851,8 @@ class MainWindow(QMainWindow):
         self.fs_watcher.file_created.connect(self.on_fs_file_created)
         self.fs_watcher.file_deleted.connect(self.on_fs_file_deleted)
         self.fs_watcher.file_modified.connect(self.on_fs_file_modified)
+        self.fs_watcher.file_attributes_changed.connect(
+            self.on_fs_file_attributes_changed)
         self.fs_watcher.directory_modified.connect(self.on_fs_directory_modified)
         self.fs_watcher.file_moved.connect(self.on_fs_file_moved)
         self.fs_watcher.directory_moved.connect(self.on_fs_directory_moved)
@@ -2944,13 +3109,13 @@ class MainWindow(QMainWindow):
             self._model_update_timer.stop()
             return
 
-        # Process a chunk of items (e.g. 100 items per tick) to maintain responsiveness
-        chunk = []
-        try:
-            for _ in range(100):
-                chunk.append(self._model_update_queue.popleft())
-        except IndexError:
-            pass
+        # Process a chunk of items per tick to maintain responsiveness. Every
+        # insertion lays out the whole view again: once there is more than a
+        # few screens of images, make fewer and larger insertions.
+        many = self.thumbnail_model.rowCount() >= MODEL_UPDATE_MANY_ROWS
+        self._model_update_timer.setInterval(250 if many else 30)
+        chunk = [self._model_update_queue.popleft() for _ in range(
+            min(1000 if many else 100, len(self._model_update_queue)))]
 
         if chunk:
             self._incremental_add_to_model(chunk)
@@ -3058,6 +3223,31 @@ class MainWindow(QMainWindow):
         generator = self.thumbnail_generator
         if generator and generator.isRunning():
             generator.prioritize(self._priority_thumbnail_paths())
+        self._preload_nearby_thumbnails()
+
+    def _preload_nearby_thumbnails(self):
+        """Load the thumbnails of the pages next to the visible one."""
+        visible = self._viewport_thumbnail_paths()
+        rows = []
+        for path in (visible[0], visible[-1]) if visible else ():
+            ref = self._path_to_model_index.get(path)
+            if ref is not None and ref.isValid():
+                rows.append(
+                    self.proxy_model.mapFromSource(_model_index(ref)).row())
+        if len(rows) < 2 or min(rows) < 0:
+            return
+        page = rows[1] - rows[0] + 1
+        items = []
+        for row in (*range(rows[1] + 1, min(rows[1] + 1 + page,
+                                            self.proxy_model.rowCount())),
+                    *range(rows[0] - 1, max(-1, rows[0] - 1 - page), -1)):
+            index = self.proxy_model.index(row, 0)
+            inode = index.data(INODE_ROLE)
+            if index.data(ITEM_TYPE_ROLE) == "thumbnail" and inode:
+                items.append((index.data(PATH_ROLE), self._current_thumb_tier,
+                              index.data(MTIME_ROLE), inode,
+                              index.data(DEVICE_ROLE)))
+        self.cache.preload(items)
 
     def _priority_thumbnail_paths(self):
         paths = []
@@ -3225,7 +3415,7 @@ class MainWindow(QMainWindow):
                 viewer["geometry"] = geometries[viewer["layout_role"]]
 
         try:
-            with open(filename, 'w') as f:
+            with replace_file(filename) as f:
                 json.dump(layout_data, f, indent=4)
             self.status_lbl.setText(i18nc("@info:status", "Layout '%1' saved.", name))
             layouts = self._sidebar_content.get(getattr(self, "layouts_tab", None))
@@ -3282,7 +3472,7 @@ class MainWindow(QMainWindow):
         data.setdefault("created_at", os.path.getmtime(filepath))
         data["last_used_at"] = time.time()
         try:
-            with open(filepath, "w", encoding="utf-8") as file_obj:
+            with replace_file(filepath) as file_obj:
                 json.dump(data, file_obj, indent=4)
         except (OSError, TypeError, ValueError) as e:
             QMessageBox.warning(
@@ -5339,10 +5529,11 @@ class MainWindow(QMainWindow):
                 original = _apply_exif_orientation(original, apply_orientation)
             components = (transform.m11(), transform.m12(),
                           transform.m21(), transform.m22())
-            mode = (Qt.FastTransformation
-                    if all(abs(value - round(value)) < 1e-10 for value in components)
-                    else Qt.SmoothTransformation)
-            transformed = original.transformed(transform, mode)
+            right_angle = all(abs(value - round(value)) < 1e-10
+                              for value in components)
+            transformed = original.transformed(
+                transform, Qt.FastTransformation if right_angle
+                else Qt.SmoothTransformation)
             if transformed.isNull():
                 raise OSError("Image transformation failed")
 
@@ -5394,6 +5585,13 @@ class MainWindow(QMainWindow):
                         output.setXmpData(xmp)
                     output.writeMetadata()
 
+            # The regions are relative to the image as it is shown.
+            regions = XmpManager.load_regions(temporary) if right_angle else []
+            if regions:
+                regions = [transform_region(region, transform)
+                           for region in regions]
+                XmpManager.write_regions(temporary, regions)
+
             with Image.open(temporary) as image:
                 if getattr(image, "n_frames", 1) != 1:
                     raise OSError("Modified image has multiple frames")
@@ -5427,230 +5625,32 @@ class MainWindow(QMainWindow):
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
+        if regions:
+            notify_regions_saved(path, regions)
 
     def rotate_current_image(self, degrees):
         """Rotates the selected image, attempting soft rotation via exiftool first."""
-        path = self.get_current_selected_path()
-        if not path:
-            return
-
         norm_degrees = degrees % 360
         if norm_degrees == 0:
             return
-
-        if not self._can_modify_image(path):
-            QMessageBox.warning(
-                self, i18nc("@title:window", "Warning"), i18nc(
-                    "@info",
-                    "This image cannot be safely rotated or flipped. The file has not been modified:\n"
-                    "%1",
-                    path))
-            return
-
-        # Capture original file timestamps (atime and mtime)
-        orig_atime, orig_mtime = None, None
-        try:
-            st = os.stat(path)
-            orig_atime = st.st_atime_ns
-            orig_mtime = st.st_mtime_ns
-        except Exception:
-            pass
-
-        # Capture extended attributes (xattrs / user tags)
-        xattrs_orig = {}
-        try:
-            for k in os.listxattr(path):
-                try:
-                    xattrs_orig[k] = os.getxattr(path, k)
-                except Exception:
-                    pass
-        except Exception:
-            pass
 
         orientations = {
             90: {1: 6, 2: 7, 3: 8, 4: 5, 5: 2, 6: 3, 7: 4, 8: 1},
             180: {1: 3, 2: 4, 3: 1, 4: 2, 5: 7, 6: 8, 7: 5, 8: 6},
             270: {1: 8, 2: 5, 3: 6, 4: 7, 5: 4, 6: 1, 7: 2, 8: 3},
         }
-        try:
-            self._modify_image_safely(
-                path, QTransform().rotate(degrees), orientations.get(norm_degrees))
-        except Exception as e:
-            QMessageBox.warning(self, i18nc("@title:window", "Warning"),
-                                i18nc(
-                                    "@info",
-                                    "Could not safely modify the image. The original file has not been modified:\n"
-                                    "%1",
-                                    e))
-            return
-
-        # Restore extended attributes if any were present
-        if xattrs_orig:
-            for k, v in xattrs_orig.items():
-                try:
-                    os.setxattr(path, k, v)
-                except Exception:
-                    pass
-
-        # Restore original timestamps (mtime and atime)
-        if orig_mtime is not None:
-            try:
-                atime = orig_atime if orig_atime is not None else orig_mtime
-                os.utime(path, ns=(atime, orig_mtime))
-            except Exception:
-                pass
-
-        # Invalidate all cached thumbnails for this path. They will be regenerated
-        # on demand.
-        self.cache.invalidate_path(path)
-        try:
-            reader = QImageReader(path)
-            reader.setAutoTransform(True)
-            full_img = reader.read()
-            if not full_img.isNull():
-                # Regenerate the smallest thumbnail for immediate UI update
-                stat_res = os.stat(path)
-                new_mtime = stat_res.st_mtime
-                new_inode = stat_res.st_ino
-                new_dev = stat_res.st_dev
-
-                smallest_size = min(SCANNER_GENERATE_SIZES) \
-                    if SCANNER_GENERATE_SIZES else THUMBNAIL_SIZES[0]
-                thumb_img = full_img.scaled(smallest_size, smallest_size,
-                                            Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                self.cache.set_thumbnail(path, thumb_img, new_mtime, smallest_size,
-                                         inode=new_inode, device_id=new_dev)
-
-                # Update model item
-                if path in self._path_to_model_index:
-                    p_idx = self._path_to_model_index[path]
-                    if p_idx.isValid():
-                        item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
-                        item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
-                        item.setData(new_mtime, MTIME_ROLE)
-                        _set_sort_keys(item, item.text(), new_mtime)
-                        item.setData(new_inode, INODE_ROLE)
-                        item.setData(new_dev, DEVICE_ROLE)
-                        self._update_internal_data(path, qi=thumb_img, mtime=new_mtime,
-                                                   inode=new_inode, dev=new_dev)
-        except Exception:
-            pass
-
-        # Update any open viewers showing this image
-        for w in QApplication.topLevelWidgets():
-            if isinstance(w, ImageViewer):
-                if w.controller.get_current_path() == path:
-                    w.load_and_fit_image()
+        _transform_selected_image(self, QTransform().rotate(degrees),
+                                  orientations.get(norm_degrees))
 
     def flip_current_image(self, horizontal: bool = True):
         """Flips the selected image horizontally or vertically, attempting soft flip via exiftool first."""
-        path = self.get_current_selected_path()
-        if not path:
-            return
-
-        if not self._can_modify_image(path):
-            QMessageBox.warning(
-                self, i18nc("@title:window", "Warning"), i18nc(
-                    "@info",
-                    "This image cannot be safely rotated or flipped. The file has not been modified:\n"
-                    "%1",
-                    path))
-            return
-
-        # Capture original file timestamps (atime and mtime)
-        orig_atime, orig_mtime = None, None
-        try:
-            st = os.stat(path)
-            orig_atime = st.st_atime_ns
-            orig_mtime = st.st_mtime_ns
-        except Exception:
-            pass
-
-        # Capture extended attributes (xattrs / user tags)
-        xattrs_orig = {}
-        try:
-            for k in os.listxattr(path):
-                try:
-                    xattrs_orig[k] = os.getxattr(path, k)
-                except Exception:
-                    pass
-        except Exception:
-            pass
-
         orientations = (
             {1: 2, 2: 1, 3: 4, 4: 3, 5: 6, 6: 5, 7: 8, 8: 7}
             if horizontal else
             {1: 4, 2: 3, 3: 2, 4: 1, 5: 8, 6: 7, 7: 6, 8: 5})
-        try:
-            transform = QTransform().scale(-1 if horizontal else 1,
-                                           1 if horizontal else -1)
-            self._modify_image_safely(path, transform, orientations)
-        except Exception as e:
-            QMessageBox.warning(self, i18nc("@title:window", "Warning"),
-                                i18nc(
-                                    "@info",
-                                    "Could not safely modify the image. The original file has not been modified:\n"
-                                    "%1",
-                                    e))
-            return
-
-        # Restore extended attributes if any were present
-        if xattrs_orig:
-            for k, v in xattrs_orig.items():
-                try:
-                    os.setxattr(path, k, v)
-                except Exception:
-                    pass
-
-        # Restore original timestamps (mtime and atime)
-        if orig_mtime is not None:
-            try:
-                atime = orig_atime if orig_atime is not None else orig_mtime
-                os.utime(path, ns=(atime, orig_mtime))
-            except Exception:
-                pass
-
-        # Invalidate all cached thumbnails for this path. They will be regenerated
-        # on demand.
-        self.cache.invalidate_path(path)
-        try:
-            reader = QImageReader(path)
-            reader.setAutoTransform(True)
-            full_img = reader.read()
-            if not full_img.isNull():
-                # Regenerate the smallest thumbnail for immediate UI update
-                stat_res = os.stat(path)
-                new_mtime = stat_res.st_mtime
-                new_inode = stat_res.st_ino
-                new_dev = stat_res.st_dev
-
-                smallest_size = min(SCANNER_GENERATE_SIZES) \
-                    if SCANNER_GENERATE_SIZES else THUMBNAIL_SIZES[0]
-                thumb_img = full_img.scaled(smallest_size, smallest_size,
-                                            Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                self.cache.set_thumbnail(path, thumb_img, new_mtime, smallest_size,
-                                         inode=new_inode, device_id=new_dev)
-
-                # Update model item
-                if path in self._path_to_model_index:
-                    p_idx = self._path_to_model_index[path]
-                    if p_idx.isValid():
-                        item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
-                        item.setIcon(QIcon(QPixmap.fromImage(thumb_img)))
-                        item.setData(new_mtime, MTIME_ROLE)
-                        _set_sort_keys(item, item.text(), new_mtime)
-                        item.setData(new_inode, INODE_ROLE)
-                        item.setData(new_dev, DEVICE_ROLE)
-                        self._update_internal_data(path, qi=thumb_img, mtime=new_mtime,
-                                                   inode=new_inode, dev=new_dev)
-        except Exception:
-            pass
-
-        # Update any open viewers showing this image
-        for w in QApplication.topLevelWidgets():
-            if isinstance(w, ImageViewer):
-                if w.controller.get_current_path() == path:
-                    w.load_and_fit_image()
+        _transform_selected_image(
+            self, QTransform().scale(-1 if horizontal else 1,
+                                     1 if horizontal else -1), orientations)
 
     def start_scan(self, paths, sync_viewer=False, active_viewer=None,
                    select_paths=None, scan_max_level=None,
@@ -6359,7 +6359,19 @@ class MainWindow(QMainWindow):
                 # or every rebuild would recreate all the items.
                 thumb_rows = self.thumbnail_model.rowCount() - \
                     getattr(self, "_navigation_row_count", 0)
-                if full_reset or thumb_rows != len(self.found_items_data):
+                missing = len(self.found_items_data) - thumb_rows
+                if not full_reset and thumb_rows > 0 and missing > 0:
+                    # The images still to be added by the timer above.
+                    new_data = [data for data in self.found_items_data
+                                if data[0] not in self._path_to_model_index]
+                    if len(new_data) == missing:
+                        self._insert_model_rows(
+                            self.thumbnail_model.rowCount(), [
+                                self._create_thumbnail_item(
+                                    p, q, m, os.path.dirname(p), t, r, ino, d)
+                                for p, q, m, t, r, ino, d in new_data])
+                        missing = 0
+                if full_reset or missing:
                     # This would clear the model and reset it, but we want to preserve existing items if possible.
                     # self._set_thumbnail_model()
                     self.thumbnail_model.clear()
@@ -6999,48 +7011,20 @@ class MainWindow(QMainWindow):
             tags_per_file = dict.fromkeys(self._sidebar_selected_paths())
         outside = []
         for path, tags in tags_per_file.items():
-            if tags is None:
-                try:
-                    raw = os.getxattr(path, XATTR_NAME).decode('utf-8')
-                    tags = sorted(
-                        set(t.strip() for t in raw.split(',') if t.strip()))
-                except Exception:
-                    tags = []
             item = self._model_item_of(path)
             if item is None:
                 outside.append(path)
                 continue
-            item.setData(tags, TAGS_ROLE)
-            tooltip_text = f"{os.path.basename(path)}\n{path}"
-            if tags:
-                display_tags = [t.split('/')[-1] for t in tags]
-                tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(
-                    display_tags)}"
-            item.setToolTip(tooltip_text)
-
-            # Also tells the region browser when the tags changed.
-            self._update_internal_data(path, tags=tags)
-
-            # Update LMDB metadata cache (keep the current rating)
-            try:
-                st = os.stat(path)
-                rating = item.data(RATING_ROLE) or 0
-                self.cache.set_metadata(st.st_dev, st.st_ino, st.st_ctime,
-                                        tags, rating, path)
-            except OSError:
-                pass
-
-            # Update proxy filter cache immediately
-            self.proxy_model.add_to_cache(path, tags)
-
-            # Notify the view that the data has changed
-            source_idx = item.index()
-            self.thumbnail_model.dataChanged.emit(
-                source_idx, source_idx, [TAGS_ROLE])
+            rating = item.data(RATING_ROLE) or 0
+            data = _reread_metadata(self.cache, path)
+            if data is not None:
+                tags, rating = data.tags, data.rating
+            _show_item_metadata(self, item, path, tags or [], rating)
         if outside:
             # Files shown by the region browser only ("Only in displayed
             # images" unchecked).
             _notify_region_browser(self, "notify_tags_changed", outside)
+        _refresh_viewers_metadata(self, tags_per_file)
 
         self.update_tag_list()
         self.apply_filters()
@@ -7063,33 +7047,12 @@ class MainWindow(QMainWindow):
             paths = self.get_selected_paths()
         for path in paths:
             item = self._model_item_of(path)
-            if item is None:
-                continue
-            # Re-read rating from xattr to be sure of the value
-            new_rating = 0
-            try:
-                raw_rating = os.getxattr(path, RATING_XATTR_NAME).decode('utf-8')
-                new_rating = int(raw_rating)
-            except (OSError, ValueError, AttributeError):
-                pass
-
-            # Update the model data, which will trigger a view update.
-            item.setData(new_rating, RATING_ROLE)
-
-            # Update LMDB metadata cache
-            try:
-                st = os.stat(path)
-                tags = item.data(TAGS_ROLE) or []
-                self.cache.set_metadata(
-                    st.st_dev, st.st_ino, st.st_ctime,
-                    tags, new_rating, path)
-            except OSError:
-                pass
-
-            self._update_internal_data(path, rating=new_rating)
-        # The region rows keep the rating of their file (e.g. to keep it
-        # when a region is renamed).
+            data = None if item is None else _reread_metadata(self.cache, path)
+            if data is not None:
+                _show_item_metadata(self, item, path, data.tags, data.rating)
+        # The region rows keep the rating of their file.
         _notify_region_browser(self, "notify_tags_changed", list(paths))
+        _refresh_viewers_metadata(self, paths)
 
     def update_tag_list(self):
         """Updates the list of available tags in the filter panel from all loaded
@@ -7771,7 +7734,7 @@ class MainWindow(QMainWindow):
     def save_full_history(self):
         """Saves the persistent browsing/search history to its JSON file."""
         try:
-            with open(HISTORY_PATH, 'w') as f:
+            with replace_file(HISTORY_PATH) as f:
                 json.dump(self.full_history, f, indent=4)
         except Exception:
             pass
@@ -7810,60 +7773,38 @@ class MainWindow(QMainWindow):
         self.save_config()  # Save on change
 
     def update_metadata_for_path(self, path, metadata=None, refresh=True):
-        """Finds an item by path and updates its metadata in the model and internal
-        data.
+        """Show the tags and the rating a file has after changing them.
 
-        Pass refresh=False when updating many paths, then call
-        _refresh_after_metadata_change() once at the end."""
+        Args:
+            path (str): The file.
+            metadata (dict | None): The 'tags' and the 'rating' that the
+                caller knows. Only used if the file is not there: another
+                window or program may have changed the value that the caller
+                did not edit.
+            refresh (bool): Update the sidebar and the filters too. Pass
+                False when updating many paths, then call
+                _refresh_after_metadata_change() once at the end.
+        """
         if not path:
             return
 
-        # Determine tags and rating based on provided metadata or disk read
-        if metadata:
+        path = os.path.abspath(os.path.expanduser(path))
+        data = _reread_metadata(self.cache, path)
+        if data is not None:
+            tags, rating = data.tags, data.rating
+        else:
+            metadata = metadata or {}
             tags = metadata.get('tags', [])
             rating = metadata.get('rating', 0)
+
+        item = self._model_item_of(path)
+        if item is not None:
+            _show_item_metadata(self, item, path, tags, rating)
         else:
-            res = load_common_metadata(path)
-            tags, rating = res.tags, res.rating
-
-        # Use cache for O(1) lookup in the source model
-        path = os.path.abspath(os.path.expanduser(path))
-        in_model = False
-        if path in self._path_to_model_index:
-            p_idx = self._path_to_model_index[path]
-            if p_idx.isValid():
-                in_model = True
-                item = self.thumbnail_model.itemFromIndex(_model_index(p_idx))
-                item.setData(tags, TAGS_ROLE)
-                item.setData(rating, RATING_ROLE)
-
-                tooltip_text = f"{os.path.basename(path)}\n{path}"
-                if tags:
-                    display_tags = [t.split('/')[-1] for t in tags]
-                    tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(display_tags)}"
-                item.setToolTip(tooltip_text)
-
-                # Notify the view that the data has changed
-                source_idx = _model_index(p_idx)
-                self.thumbnail_model.dataChanged.emit(
-                    source_idx, source_idx, [TAGS_ROLE, RATING_ROLE])
-
-                # Update internal data structure to prevent stale data on rebuild
-                self._update_internal_data(path, tags=tags, rating=rating)
-
-                # Update proxy filter cache to prevent stale filtering
-                self.proxy_model.add_to_cache(path, tags)
-
-                # Update LMDB metadata cache
-                try:
-                    st = os.stat(path)
-                    self.cache.set_metadata(st.st_dev, st.st_ino, st.st_ctime, tags, rating, path)
-                except OSError:
-                    pass
-        if not in_model:
             # A file outside the current set, e.g. shown by the region
             # browser with "Only in displayed images" unchecked.
             _notify_region_browser(self, "notify_tags_changed", [path])
+        _refresh_viewers_metadata(self, [path])
 
         if refresh:
             self._refresh_after_metadata_change()
@@ -8092,10 +8033,17 @@ class MainWindow(QMainWindow):
         else:
             self.setFocus()
 
-    def generate_missing_thumbnails(self, size, force_thumbnail_refresh=False):
+    def generate_missing_thumbnails(self, size, force_thumbnail_refresh=False,
+                                    changed_paths=()):
         """
         Starts a background thread to generate thumbnails of a specific size for all
         currently loaded images.
+
+        Args:
+            size (int): Tier of the thumbnails.
+            force_thumbnail_refresh (bool): Generate them all again.
+            changed_paths (Iterable[str]): Images that may have changed since
+                they were scanned: their thumbnails are always checked.
         """
         self._thumbnail_generation += 1
         if self.thumbnail_generator and self.thumbnail_generator.isRunning():
@@ -8108,25 +8056,36 @@ class MainWindow(QMainWindow):
         if not paths:
             return
 
-        self._start_thumbnail_generator(paths, size, force_thumbnail_refresh)
+        changed = set(changed_paths)
+        known = () if force_thumbnail_refresh else [
+            (data[0], data[2], data[5], data[6])
+            for data in self.found_items_data
+            if len(data) > 6 and data[0] not in changed]
+        self._start_thumbnail_generator(
+            paths, size, force_thumbnail_refresh, known)
 
-    def _start_thumbnail_generator(self, paths, size, force_thumbnail_refresh=False):
+    def _start_thumbnail_generator(self, paths, size,
+                                   force_thumbnail_refresh=False,
+                                   known_files=()):
         # Generators restarted while earlier ones are blocked on storage
         # would pile up: wait for one of them to finish instead.
         def start():
             if not getattr(self, '_is_shutting_down', False):
                 self._start_thumbnail_generator_now(
-                    paths, size, force_thumbnail_refresh)
+                    paths, size, force_thumbnail_refresh, known_files)
 
         run_when_few_lingering(
             ThumbnailGenerator, start, key=(id(self), "thumbnail_generator"))
 
-    def _start_thumbnail_generator_now(self, paths, size, force_thumbnail_refresh=False):
+    def _start_thumbnail_generator_now(self, paths, size,
+                                       force_thumbnail_refresh=False,
+                                       known_files=()):
         self._thumbnail_generation += 1
         generation = self._thumbnail_generation
         self.thumbnail_generator = ThumbnailGenerator(
             self.cache, paths, size, self.thread_pool_manager,
-            force_thumbnail_refresh=force_thumbnail_refresh)
+            force_thumbnail_refresh=force_thumbnail_refresh,
+            known_files=known_files)
         generator = self.thumbnail_generator
         generator.prioritize(self._priority_thumbnail_paths())
         generator.generation_complete.connect(
@@ -8155,7 +8114,7 @@ class MainWindow(QMainWindow):
             if generator.size == size and generator.add_paths(paths):
                 generator.prioritize(paths + self._priority_thumbnail_paths())
                 return
-            self.generate_missing_thumbnails(size)
+            self.generate_missing_thumbnails(size, changed_paths=paths)
         else:
             self._start_thumbnail_generator(paths, size)
 
@@ -9057,15 +9016,8 @@ class MainWindow(QMainWindow):
         added_tag = False
         for path in paths:
             try:
-                current_tags = set(load_common_metadata(path).tags)
-                if add_tag:
-                    current_tags.add(tag)
-                else:
-                    current_tags.discard(tag)
-                new_tags = sorted(current_tags)
-                XattrManager.set_attribute(
-                    path, XATTR_NAME,
-                    ",".join(new_tags) if new_tags else None)
+                change_file_tags(
+                    path, lambda tags: tags | {tag} if add_tag else tags - {tag})
             except OSError as exc:
                 failed_paths.append(f"{path}: {exc}")
                 continue
@@ -9452,7 +9404,12 @@ class MainWindow(QMainWindow):
 
     def on_fs_file_created(self, path):
         """Handles a new file being created in a monitored directory."""
-        if os.path.abspath(path) in self._paths_being_modified_by_app:
+        path = os.path.abspath(path)
+        if path in self._paths_being_modified_by_app:
+            return
+        if path in self._known_paths and path not in self._pending_fs_deletes:
+            # Replaced with another file, as many programs do to save.
+            self.on_fs_file_modified(path)
             return
         # Add to batch queue and (re)start the debounce timer
         self._fs_created_queue.add(path)
@@ -9505,10 +9462,13 @@ class MainWindow(QMainWindow):
             self.generate_missing_thumbnails(self._current_thumb_tier)
 
         if len(valid_new_items) == 1:
-            msg = f"New file detected: {os.path.basename(valid_new_items[0])}"
+            self.status_lbl.setText(i18nc(
+                "@info:status", "New file: %1",
+                os.path.basename(valid_new_items[0])))
         else:
-            msg = f"Detected {len(valid_new_items)} new files"
-        self.status_lbl.setText(msg)
+            self.status_lbl.setText(i18ncp(
+                "@info:status", "%1 new file", "%1 new files",
+                len(valid_new_items)))
 
     def on_fs_file_deleted(self, path):
         """Handles a file being deleted from a monitored directory."""
@@ -9525,9 +9485,12 @@ class MainWindow(QMainWindow):
 
     def _process_pending_fs_modified(self):
         """Refreshes views once for all the externally modified files."""
-        paths = self._pending_fs_modified
+        written = self._pending_fs_modified & self._known_paths
+        attributes = getattr(self, "_pending_fs_attributes", set()) \
+            & self._known_paths
         self._pending_fs_modified = set()
-        paths = {p for p in paths if p in self._known_paths}
+        self._pending_fs_attributes = set()
+        paths = written | attributes
         if not paths:
             return
 
@@ -9540,7 +9503,8 @@ class MainWindow(QMainWindow):
             # Flat view: invalidate proxy model to update sorting and filtering on the item
             self.proxy_model.invalidate()
 
-        self._queue_thumbnail_refresh(list(paths))
+        if written:
+            self._queue_thumbnail_refresh(list(written))
 
         # Update sidebar/status panel if a modified file is selected
         if not paths.isdisjoint(self.get_selected_paths()):
@@ -9548,14 +9512,13 @@ class MainWindow(QMainWindow):
             self.update_info_widget()
 
         # Update other open viewers showing these files
+        _refresh_viewers_metadata(self, attributes - written)
+        _reload_viewers_image(self, written)
         for v in list(self.viewers):
             try:
-                if isinstance(v, ImageViewer) and v.isVisible():
-                    if v.controller.get_current_path() in paths:
-                        v.update_view(resize_win=False)
-                        v.populate_filmstrip()
-                    elif not paths.isdisjoint(v.controller.image_list):
-                        v.populate_filmstrip()
+                if isinstance(v, ImageViewer) and v.isVisible() and \
+                        not written.isdisjoint(v.controller.image_list):
+                    v.populate_filmstrip()
             except RuntimeError:
                 continue
 
@@ -9620,7 +9583,12 @@ class MainWindow(QMainWindow):
         is_new_img = os.path.splitext(new_path)[1].lower() in IMAGE_EXTENSIONS
 
         if is_old_img and is_new_img:
-            if old_path in self._known_paths:
+            if old_path in self._known_paths and \
+                    new_path in self._known_paths:
+                # It replaced another image that is shown too.
+                self.on_fs_file_deleted(old_path)
+                self.on_fs_file_created(new_path)
+            elif old_path in self._known_paths:
                 self.propagate_rename(old_path, new_path, defer=True)
             else:
                 self.on_fs_file_created(new_path)
@@ -9631,8 +9599,18 @@ class MainWindow(QMainWindow):
             # Moved in from outside
             self.on_fs_file_created(new_path)
 
-    def on_fs_file_modified(self, path):
-        """Handles a file being modified in a monitored directory."""
+    def on_fs_file_attributes_changed(self, path):
+        """Handles new tags, rating or dates of a file, with the same image."""
+        self.on_fs_file_modified(path, only_attributes=True)
+
+    def on_fs_file_modified(self, path, only_attributes=False):
+        """Handles a file being modified in a monitored directory.
+
+        Args:
+            path (str): The file.
+            only_attributes (bool): Nothing was written in it, so that its
+                thumbnails are still good, unless its date changed.
+        """
         path = os.path.abspath(path)
         if path not in self._known_paths:
             return  # Not a file we're tracking
@@ -9655,15 +9633,22 @@ class MainWindow(QMainWindow):
             if p_idx is not None and p_idx.isValid():
                 old_mtime = self.thumbnail_model.data(
                     _model_index(p_idx), MTIME_ROLE)
-            if old_mtime is None or \
-                    int(old_mtime * 1000) == int(new_mtime * 1000):
-                QPixmapCache.clear()
-            self.cache.invalidate_path(path)
-            # The regions may have changed too (read them again).
-            _notify_region_browser(self, "notify_file_modified", path)
+            same_mtime = old_mtime is not None and \
+                int(old_mtime * 1000) == int(new_mtime * 1000)
+            only_attributes = only_attributes and same_mtime
+            if only_attributes:
+                _notify_region_browser(self, "notify_tags_changed", [path])
+            else:
+                if same_mtime or old_mtime is None:
+                    QPixmapCache.clear()
+                self.cache.invalidate_path(path)
+                # The regions may have changed too (read them again).
+                _notify_region_browser(self, "notify_file_modified", path)
 
             # Re-read metadata from disk
-            res = load_common_metadata(path)
+            res = _reread_metadata(self.cache, path)
+            if res is None:
+                return  # Deleted meanwhile.
 
             # Update our internal tracking list
             self._update_internal_data(
@@ -9692,14 +9677,11 @@ class MainWindow(QMainWindow):
                         item.setData(new_stat.st_dev, DEVICE_ROLE)
 
                         # Clear fallback scan thumbnail to force high-res reload
-                        item.setData(None, IMAGE_DATA_ROLE)
+                        if not only_attributes:
+                            item.setData(None, IMAGE_DATA_ROLE)
 
                         # Update tooltip with new tags
-                        tooltip_text = f"{basename}\n{path}"
-                        if res.tags:
-                            display_tags = [t.split('/')[-1] for t in res.tags]
-                            tooltip_text += f"\n{i18nc("@title:tab", "Tags")}: {', '.join(display_tags)}"
-                        item.setToolTip(tooltip_text)
+                        item.setToolTip(_thumbnail_tooltip(path, res.tags))
 
                         # Notify views that this item has changed
                         source_index = _model_index(p_idx)
@@ -9707,7 +9689,8 @@ class MainWindow(QMainWindow):
 
             # The view rebuild, thumbnail regeneration and viewer refresh are
             # costly: batch them, since a bulk edit sends one event per file.
-            self._pending_fs_modified.add(path)
+            (self._pending_fs_attributes if only_attributes
+             else self._pending_fs_modified).add(path)
             self._fs_modified_timer.start()
         except Exception:
             # Fallback to full refresh if error occurs
@@ -9837,18 +9820,9 @@ class MainWindow(QMainWindow):
         # path once per region)
         for v in list(self.viewers):
             try:
-                if isinstance(v, ImageViewer) and v.isVisible():
-                    v.rename_region_focus_path(old_path, new_path)
-                if v is not source_viewer and isinstance(v, ImageViewer) and v.isVisible():
-                    image_list = v.controller.image_list
-                    positions = [i for i, p in enumerate(image_list)
-                                 if p == old_path]
-                    for idx in positions:
-                        image_list[idx] = new_path
-                    if positions:
-                        if v.controller.index in positions:
-                            v.update_view(resize_win=False)
-                        v.populate_filmstrip()
+                if v is not source_viewer and isinstance(v, ImageViewer) \
+                        and v.isVisible() and v.follow_rename(old_path, new_path):
+                    v.populate_filmstrip()
             except RuntimeError:
                 continue
 

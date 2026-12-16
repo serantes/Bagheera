@@ -235,7 +235,8 @@ def test_initial_zoom_accounts_for_controls_before_viewer_is_shown(
     pane = SimpleNamespace(
         controller=controller,
         movie=None,
-        canvas=SimpleNamespace(crop_rect=None),
+        canvas=SimpleNamespace(
+            crop_rect=None, stop_region_edition=lambda: None),
         reset_inactivity_timer=lambda: None,
         zoom_manager=SimpleNamespace(
             calculate_initial_zoom=lambda *args: zoom_args.append(args)),

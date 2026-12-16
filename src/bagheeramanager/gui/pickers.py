@@ -492,12 +492,26 @@ class PersonsFromTagsDialog(QDialog):
                 for row in range(self.tree.topLevelItemCount())]
 
     def _check_all(self, state):
-        for item in self._items():
-            if item.flags() & Qt.ItemIsEnabled:
-                item.setCheckState(0, state)
+        # One update at the end: each one looks for a checked tag.
+        blocked = self.tree.blockSignals(True)
+        try:
+            for item in self._items():
+                if item.flags() & Qt.ItemIsEnabled:
+                    item.setCheckState(0, state)
+        finally:
+            self.tree.blockSignals(blocked)
+        self.tree.viewport().update()
+        self._update_ok()
+
+    @staticmethod
+    def _is_chosen(item):
+        return bool(item.flags() & Qt.ItemIsEnabled
+                    and item.checkState(0) == Qt.Checked)
 
     def _update_ok(self, *_args):
-        self.ok_button.setEnabled(bool(self.chosen()))
+        self.ok_button.setEnabled(any(
+            self._is_chosen(self.tree.topLevelItem(row))
+            for row in range(self.tree.topLevelItemCount())))
 
     def chosen(self):
         """Return the tags checked and what is done to each.
@@ -508,8 +522,7 @@ class PersonsFromTagsDialog(QDialog):
         """
         result = []
         for item in self._items():
-            if not item.flags() & Qt.ItemIsEnabled or \
-                    item.checkState(0) != Qt.Checked:
+            if not self._is_chosen(item):
                 continue
             candidate = item.data(0, Qt.UserRole)
             entity_id = candidate.matches[0][0] if candidate.matches else None

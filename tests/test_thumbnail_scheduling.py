@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QObject, Signal, Qt
-from PySide6.QtGui import QIcon, QImage
+from PySide6.QtGui import QColor, QIcon, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -25,6 +25,12 @@ from bagheeraview.core.i18n import i18nc
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+def _same_colour(colour, expected):
+    """Whether two colours are equal but for the rounding of a JPEG."""
+    return all(abs(one - other) <= 3 for one, other in zip(
+        colour.getRgb(), QColor(expected).getRgb()))
 
 
 def test_filmstrip_reuses_file_identity_for_cache_lookup(qapp, tmp_path):
@@ -397,7 +403,8 @@ def test_context_regeneration_replaces_cached_tiers_and_updates_view(
         assert item.data(IMAGE_DATA_ROLE) is None
         assert window.found_items_data[0][1] is None
         result = cache.get_thumbnail(path, window._current_thumb_tier)
-        assert result.image.pixelColor(0, 0) == image.pixelColor(0, 0)
+        assert _same_colour(result.image.pixelColor(0, 0),
+                            image.pixelColor(0, 0))
         assert cache.get_broken_info(path, window._current_thumb_tier,
                                      stat.st_mtime, stat.st_ino, stat.st_dev) is None
 
@@ -416,7 +423,8 @@ def test_context_regeneration_replaces_cached_tiers_and_updates_view(
         result = cache._check_disk_cache(
             path, [window._current_thumb_tier], stat.st_mtime, stat.st_dev,
             struct.pack("Q", stat.st_ino))
-        assert result.image.pixelColor(0, 0) == image.pixelColor(0, 0)
+        assert _same_colour(result.image.pixelColor(0, 0),
+                            image.pixelColor(0, 0))
         for size in (128, 256, 512):
             if size != window._current_thumb_tier:
                 assert not cache._check_disk_cache(
@@ -740,8 +748,8 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
         assert set(calls) == set(paths) - {cached_path}
         assert all(model.is_loaded(i) for i in range(len(paths)))
         assert all(
-            model.icon(i).pixmap(16, 16).toImage()
-            .pixelColor(8, 8) == Qt.red for i in range(len(paths)))
+            _same_colour(model.icon(i).pixmap(16, 16).toImage()
+                         .pixelColor(8, 8), Qt.red) for i in range(len(paths)))
 
         model.discard_thumbnail(paths[0])
         viewer._on_filmstrip_thumb_loaded(0, paths[1], image)
@@ -931,3 +939,96 @@ def test_filmstrip_window_starts_loading_only_when_the_center_lacks_thumbnails(
     # Near the center: the whole window is loaded.
     load(viewer, 250)
     assert started == [250]
+
+
+@pytest.fixture
+def disk_cache(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(imagescanner, "APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(imagescanner, "CACHE_PATH", str(tmp_path / "cache"))
+    cache = imagescanner.ThumbnailCache()
+    try:
+        yield cache
+    finally:
+        cache.lmdb_close()
+
+
+def _stored_images(cache, folder, names):
+    """Store thumbnails of new files; return (path, mtime, inode, device)s."""
+    files, batch = [], []
+    image = QImage(8, 8, QImage.Format_RGB32)
+    image.fill(Qt.red)
+    for name in names:
+        path = folder / name
+        path.write_bytes(b"image")
+        stat = path.stat()
+        files.append((str(path), stat.st_mtime, stat.st_ino, stat.st_dev))
+        batch.append((stat.st_dev, struct.pack("Q", stat.st_ino), image,
+                      stat.st_mtime, 128, str(path), None))
+    cache._batch_write_to_lmdb(batch)
+    return files
+
+
+def test_generator_opens_only_the_files_without_a_stored_thumbnail(
+        disk_cache, tmp_path, monkeypatch):
+    files = _stored_images(disk_cache, tmp_path, ["a.png", "b.png", "c.png"])
+    files[1] = (files[1][0], files[1][1] + 5, *files[1][2:])  # Changed.
+    processed = []
+
+    def run_worker(worker):
+        processed.append(worker.path)
+        worker.done = True
+        worker.semaphore.release()
+
+    monkeypatch.setattr(imagescanner.ScannerWorker, "run", run_worker)
+    paths = [data[0] for data in files] + [str(tmp_path / "unknown.png")]
+
+    def generate(added=(), **arguments):
+        processed.clear()
+        generator = imagescanner.ThumbnailGenerator(
+            disk_cache, paths, 128, imagescanner.ThreadPoolManager(),
+            **arguments)
+        generator.add_paths(added)
+        generator.run()
+        return sorted(processed)
+
+    assert generate(known_files=files) == [paths[1], paths[3]]
+    # Files queued because they changed are always read.
+    assert generate([paths[0]], known_files=files) == [
+        paths[0], paths[1], paths[3]]
+    assert generate() == paths
+    assert generate(known_files=files, force_thumbnail_refresh=True) == paths
+
+
+def test_preloaded_thumbnails_wait_for_those_asked_for(
+        disk_cache, tmp_path, qapp):
+    files = _stored_images(
+        disk_cache, tmp_path, [f"{number}.png" for number in range(4)])
+    loaded, read = [], []
+    disk_cache.thumbnail_loaded.connect(lambda path, _size: loaded.append(path))
+    release = threading.Event()
+    get_thumbnail = disk_cache.get_thumbnail
+
+    def slow(path, *args, **kwargs):
+        if not kwargs.get("async_load"):
+            read.append(path)
+            release.wait(10)
+        return get_thumbnail(path, *args, **kwargs)
+
+    disk_cache.get_thumbnail = slow
+    disk_cache.preload([(path, 128, mtime, inode, device)
+                        for path, mtime, inode, device in files[:3]])
+    deadline = time.monotonic() + 10
+    while not read and time.monotonic() < deadline:
+        time.sleep(0.005)
+    path, mtime, inode, device = files[3]
+    get_thumbnail(path, 128, curr_mtime=mtime, inode=inode, device_id=device,
+                  async_load=True)
+    release.set()
+    while len(read) < 4 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    time.sleep(0.05)
+    qapp.processEvents()
+    assert read == [files[0][0], path, files[1][0], files[2][0]]
+    assert loaded == [path]
+    for path, mtime, inode, device in files:
+        assert disk_cache.get_available_tier(path, 128, mtime) == 128

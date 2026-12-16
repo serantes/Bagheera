@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from bagheerainfo.core.wikidata import search_items
 
 from .i18n import i18nc
-from .workers import CallWorker, start_worker
+from .workers import CallWorker
 
 
 class WikidataDialog(QDialog):
@@ -81,7 +81,7 @@ class WikidataDialog(QDialog):
             lambda found: self._on_found(request, found))
         worker.failed.connect(
             lambda message: self._on_failed(request, message))
-        start_worker(worker)
+        worker.start()
 
     def _on_found(self, request, found):
         if request != self._request:

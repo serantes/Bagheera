@@ -9,6 +9,7 @@ them: check_paths, which tells a deleted file from one that is only out of
 reach (an unmounted drive), and call_abandonable, which runs file system
 checks so that the thread waiting for them can always stop at once.
 """
+import importlib
 import logging
 import os
 import queue
@@ -41,6 +42,25 @@ _MAX_IDLE_THREADS = 8
 _IDLE_THREAD_SECONDS = 30.0
 _idle_threads = []
 _idle_lock = threading.Lock()
+
+
+class LazyModule:
+    """A module imported when it is first used.
+
+    For those slow to import that most sessions never need, at the top of a
+    module that does::
+
+        np = LazyModule("numpy")
+    """
+
+    def __init__(self, name):
+        self.__name__ = name
+        self._module = None
+
+    def __getattr__(self, attribute):
+        if self._module is None:
+            self._module = importlib.import_module(self.__name__)
+        return getattr(self._module, attribute)
 
 
 def filter_hidden_entries(dirs, files, scan_hidden_dirs, scan_hidden_files):

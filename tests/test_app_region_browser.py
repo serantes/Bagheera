@@ -154,7 +154,7 @@ def test_rename_refreshes_rows_without_regenerating_thumbnails(window, photos):
     renamed = [dict(r) for r in regions[paths[1]]]
     renamed[1]["name"] = "Anna"
     from bagheeraview.core import xmpmanager
-    xmpmanager._notify_regions_saved(paths[1], renamed)
+    xmpmanager.notify_regions_saved(paths[1], renamed)
     window._update_internal_data(paths[1], tags=["Person/Joe", "Person/Anna"])
     browser.index.flush()
     QApplication.processEvents()
@@ -378,7 +378,7 @@ def test_all_regions_of_the_library(window, photos, tmp_path, monkeypatch):
     renamed = [dict(r) for r in regions[paths[1]]]
     renamed[1]["name"] = "Anna"
     from bagheeraview.core import xmpmanager
-    xmpmanager._notify_regions_saved(paths[1], renamed)
+    xmpmanager.notify_regions_saved(paths[1], renamed)
     tags[paths[1]] = ["Person/Joe", "Person/Anna"]
     window.update_metadata_for_path(paths[1], {"tags": tags[paths[1]],
                                                "rating": 0})

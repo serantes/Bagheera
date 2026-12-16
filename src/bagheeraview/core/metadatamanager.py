@@ -6,6 +6,11 @@ like EXIF, IPTC, and XMP, using the exiv2 library.
 
 Classes:
     MetadataManager: A class with static methods to read metadata from files.
+    XattrManager: Reading and writing of extended attributes.
+
+Functions:
+    load_common_metadata: The tags and the rating of a file.
+    change_file_tags: Change the tags of a file from the ones it has now.
 """
 import errno
 import os
@@ -204,15 +209,54 @@ def warn_without_baloo() -> None:
                        "not be found by the searches until it starts.")
 
 
+def split_tags(raw_tags):
+    """Return the set of tags of a tag attribute value.
+
+    Args:
+        raw_tags (str | None): Comma-separated tags, as saved in the file.
+
+    Returns:
+        set[str]: The tags, without blanks or empty ones.
+    """
+    return {tag.strip() for tag in (raw_tags or "").split(",") if tag.strip()}
+
+
+def change_file_tags(path, change):
+    """Change the tags of a file, starting from the ones it has now.
+
+    The tags are read again just before writing, so the ones that another
+    window or program saved meanwhile are kept. A file whose tags do not
+    change is not written: writing it would change its ctime, which
+    invalidates its metadata cache and makes Baloo index it again.
+
+    Args:
+        path (str): The file.
+        change (Callable[[set[str]], Iterable[str]]): Receives the tags of
+            the file and returns the new ones.
+
+    Returns:
+        list[str]: The tags of the file after the change, sorted.
+
+    Raises:
+        OSError: The tags could not be read or written. An unreadable
+            attribute is never taken for an empty one.
+    """
+    try:
+        current = split_tags(XattrManager.read_attribute(path, XATTR_NAME))
+    except UnicodeDecodeError as error:
+        raise OSError(f"The tags of {path} are not readable: {error}") from error
+    tags = {tag.strip() for tag in change(set(current)) if tag.strip()}
+    new_tags = sorted(tags)
+    if tags != current:
+        XattrManager.set_attribute(path, XATTR_NAME, ",".join(new_tags) or None)
+    return new_tags
+
+
 def load_common_metadata(path):
     """
     Loads tag and rating data for a path using extended attributes.
     """
-    tags = []
-    raw_tags = XattrManager.get_attribute(path, XATTR_NAME)
-    if raw_tags:
-        tags = sorted(list(set(t.strip()
-                               for t in raw_tags.split(',') if t.strip())))
+    tags = sorted(split_tags(XattrManager.get_attribute(path, XATTR_NAME)))
 
     raw_rating = XattrManager.get_attribute(path, RATING_XATTR_NAME, "0")
     try:

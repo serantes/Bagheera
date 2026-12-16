@@ -1,3 +1,4 @@
+import os
 from collections import deque
 from types import SimpleNamespace
 
@@ -5,6 +6,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from bagheeraview.core import app as app_module
 from bagheeraview.core.app import MainWindow
+from bagheeraview.core.constants import XATTR_NAME
 from bagheeraview.core.i18n import i18nc
 
 
@@ -44,28 +46,22 @@ def test_thumbnail_quick_tags_menu_shows_mru_and_selected_tags(monkeypatch):
     assert i18nc("@label", "Add tag") in actions
 
 
-def test_thumbnail_quick_tag_applies_to_all_selected_images(monkeypatch):
-    written = []
+def test_thumbnail_quick_tag_applies_to_all_selected_images(tmp_path):
     refreshed = []
     mru = []
-    monkeypatch.setattr(
-        app_module, "load_common_metadata",
-        lambda path: SimpleNamespace(tags=["existing"]))
-    monkeypatch.setattr(
-        app_module.XattrManager, "set_attribute",
-        lambda path, name, value: written.append((path, name, value)))
-
     window = SimpleNamespace(
         add_to_mru_tags=mru.append,
         update_metadata_for_path=lambda path, refresh=True: refreshed.append(path),
         _refresh_after_metadata_change=lambda: refreshed.append("refresh"),
     )
-    paths = ["/images/one.jpg", "/images/two.jpg"]
+    paths = [str(tmp_path / name) for name in ("one.jpg", "two.jpg")]
+    for path in paths:
+        open(path, "w").close()
+        os.setxattr(path, XATTR_NAME, b"existing")
     MainWindow.apply_quick_tag_to_selection(window, "new", True, paths)
 
-    assert [(path, value) for path, _name, value in written] == [
-        (path, "existing,new") for path in paths
-    ]
+    assert [os.getxattr(path, XATTR_NAME) for path in paths] == [
+        b"existing,new", b"existing,new"]
     # Per-path updates, then a single sidebar/filter refresh
     assert refreshed == paths + ["refresh"]
     assert mru == ["new"]

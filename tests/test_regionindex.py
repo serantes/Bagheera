@@ -138,7 +138,7 @@ def test_xmp_manager_notifies_the_index(qapp, image):
     index, changes = _make_index()
     try:
         index.ensure([image])
-        xmpmanager._notify_regions_saved(image, [FACE])
+        xmpmanager.notify_regions_saved(image, [FACE])
         QApplication.processEvents()
         index.flush()
         assert [r.name for r in index.get(image).regions] == ["Joe"]
@@ -146,7 +146,7 @@ def test_xmp_manager_notifies_the_index(qapp, image):
     finally:
         index.stop()
     # A stopped index is no longer notified.
-    xmpmanager._notify_regions_saved(image, [FACE, PET])
+    xmpmanager.notify_regions_saved(image, [FACE, PET])
     QApplication.processEvents()
     assert len(index.get(image).regions) == 1
 
@@ -163,7 +163,7 @@ def test_listener_failures_do_not_stop_other_listeners(image):
     xmpmanager.add_regions_saved_listener(broken)
     xmpmanager.add_regions_saved_listener(working)
     try:
-        xmpmanager._notify_regions_saved(image, [FACE])
+        xmpmanager.notify_regions_saved(image, [FACE])
     finally:
         xmpmanager.remove_regions_saved_listener(broken)
         xmpmanager.remove_regions_saved_listener(working)

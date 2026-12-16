@@ -22,6 +22,7 @@ Key Features:
 """
 import os
 import logging
+import random
 import re
 import shlex
 import shutil
@@ -85,9 +86,23 @@ LEGACY_THUMBNAIL_CACHE_HEADER = b"PTH\0"
 ORIENTATION_SENSITIVE_EXTENSIONS = RAW_IMAGE_EXTENSIONS | {".png", ".webp"}
 
 
-_THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache PNG encoding
+_THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache._image_to_bytes
+_THUMBNAIL_JPEG_QUALITY = 95
+# Formats of the opaque images with 8 bits for each channel, the ones stored
+# as JPEG: the Pillow mode and the raw mode of their bytes (little-endian).
+_JPEG_FORMATS = {
+    QImage.Format.Format_RGB32: ("RGB", "BGRX"),
+    QImage.Format.Format_RGB888: ("RGB", "RGB"),
+    QImage.Format.Format_BGR888: ("RGB", "BGR"),
+    QImage.Format.Format_Grayscale8: ("L", "L"),
+}
 # Minimum seconds between two system memory pressure checks of the cache.
 _MEMORY_CHECK_INTERVAL = 0.5
+# Share of the disk cache in use at which images are discarded, the share
+# discarded each time, and how many go in each transaction.
+_DISK_CACHE_HIGH = 0.95
+_DISK_CACHE_FREED = 0.05
+_DISCARDED_RUN = 64
 
 
 class SearchArgumentParser(argparse.ArgumentParser):
@@ -269,6 +284,12 @@ def _open_scan_image(path, should_stop):
 _OPENED_AHEAD_WAIT_SECONDS = 0.5
 _OPENER_POLL_SECONDS = 0.05
 _OPEN_AHEAD_MIN_DEPTH = 64
+# The same when the scanner reads the cached metadata by itself, and the
+# largest chunk it reads then (see ImageScanner._read_cached). The files of
+# the window are open: the depth must stay well below the usual limit of
+# 1024 descriptors.
+_OPEN_AHEAD_BULK_DEPTH = 192
+_BULK_CHUNK_MAX = 64
 
 
 class _OpenAhead:
@@ -403,6 +424,51 @@ class _OpenAhead:
         if isinstance(result, OSError):
             raise result
         return result
+
+    def peek(self, paths, should_stop):
+        """Return what is known of some files, leaving them in the window.
+
+        It waits for those still being opened, as take() does: briefly, and
+        not at all after a blocked file. The files can still be taken by a
+        worker, or closed with drop().
+
+        Args:
+            paths (list[str]): The files.
+            should_stop (Callable[[], bool]): Whether to stop waiting.
+
+        Returns:
+            dict[str, os.stat_result | OSError]: The state, or the error
+            found opening it, of each file that is ready.
+        """
+        deadline = time.monotonic() + _OPENED_AHEAD_WAIT_SECONDS
+        with self._ready:
+            while True:
+                ready = {path: self._opened[path] for path in paths
+                         if path in self._opened}
+                if (self._closed or self._stalled or not self._running
+                        or all(path in ready or path not in self._expected
+                               for path in paths)
+                        or should_stop()):
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._stalled = True
+                    break
+                self._ready.wait(min(remaining, _OPENER_POLL_SECONDS))
+        return {path: result if isinstance(result, OSError) else result[1]
+                for path, result in ready.items()}
+
+    def drop(self, paths):
+        """Close files of the window that need no worker."""
+        closing = []
+        with self._ready:
+            for path in paths:
+                self._expected.pop(path, None)
+                result = self._opened.pop(path, None)
+                if isinstance(result, tuple):
+                    closing.append((path, result[0]))
+        for path, fd in closing:
+            _close_quietly(fd, path)
 
     def close(self):
         """Close the files no worker took; later ones are closed when opened."""
@@ -573,6 +639,16 @@ class ScannerWorker(QRunnable):
             self.done = True
             if self.semaphore:
                 self.semaphore.release()
+
+
+class _ScannedFile:
+    """The result of a file that needed no worker (see ScannerWorker)."""
+
+    __slots__ = ("path", "result")
+
+    def __init__(self, path, result):
+        self.path = path
+        self.result = result
 
 
 # How long the scanners wait for a worker before checking for a stop
@@ -795,7 +871,7 @@ def generate_thumbnail(path, size):
         # QImageReader holds a global Qt lock while it probes the device, and
         # every virtual call on a device created from Python needs the GIL.
         # Another thread that decodes while holding the GIL (as
-        # QImage.loadFromData does, see decode_thumbnail_png) then deadlocks
+        # QImage.loadFromData does, see decode_thumbnail) then deadlocks
         # with this one and freezes the whole application.
         reader = QImageReader(path)
 
@@ -897,9 +973,11 @@ _PNG_MODE_FORMATS = {
 }
 # Every PNG ends with an empty IEND chunk, whose CRC is fixed.
 _PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+_JPEG_START = b"\xff\xd8"
+_JPEG_END = b"\xff\xd9"
 
 
-def decode_thumbnail_png(data):
+def decode_thumbnail(data):
     """Decode a cached thumbnail without holding the GIL.
 
     QImage.loadFromData keeps the GIL while it decodes, about 1 ms per
@@ -910,28 +988,33 @@ def decode_thumbnail_png(data):
     thumbnails, are left to Qt: Pillow would not give the same image. So is
     everything on big-endian systems, and data that does not end with the
     IEND chunk: face_recognition turns on Pillow's LOAD_TRUNCATED_IMAGES,
-    and Pillow would then fill a truncated thumbnail that Qt rejects.
+    and Pillow would then fill a truncated thumbnail that Qt rejects. The
+    same is done with JPEG data without its end marker.
 
     Args:
-        data (bytes): PNG data.
+        data (bytes): JPEG data, or PNG (transparent images and the
+            thumbnails of version 1.5 and earlier).
 
     Returns:
         QImage: The thumbnail; a null image when the data cannot be decoded.
     """
     pixels = None
-    if sys.byteorder == "little" and data.endswith(_PNG_END):
+    is_jpeg = data.startswith(_JPEG_START)
+    if sys.byteorder == "little" and \
+            data.endswith(_JPEG_END if is_jpeg else _PNG_END):
         try:
-            with Image.open(BytesIO(data)) as png:
-                formats = _PNG_MODE_FORMATS.get(png.mode)
-                # IHDR, always the first chunk, holds the bit depth at
-                # byte 24.
-                if formats is not None and data[24:25] == b"\x08" and \
-                        "transparency" not in png.info:
+            with Image.open(BytesIO(data)) as image:
+                formats = _PNG_MODE_FORMATS.get(image.mode)
+                # IHDR, always the first chunk of a PNG, holds the bit depth
+                # at byte 24.
+                if formats is not None and (
+                        is_jpeg or data[24:25] == b"\x08" and
+                        "transparency" not in image.info):
                     mode, raw_mode, depth, qt_format = formats
-                    png.load()
-                    pixels = (png if png.mode == mode else png.convert(mode)
+                    image.load()
+                    pixels = (image if image.mode == mode else image.convert(mode)
                               ).tobytes("raw", raw_mode)
-                    width, height = png.size
+                    width, height = image.size
         except Exception as exc:
             logger.debug("Pillow could not decode a cached thumbnail: %s", exc)
             pixels = None
@@ -942,8 +1025,40 @@ def decode_thumbnail_png(data):
         # thumbnails in the cache: the heap did not reuse the smaller holes.
         return QImage(pixels, width, height, depth * width, qt_format).copy()
     image = QImage()
-    image.loadFromData(data, "PNG")
+    image.loadFromData(data, "JPG" if is_jpeg else "PNG")
     return image
+
+
+def _path_bytes(path):
+    """Return a path as stored in the cache.
+
+    File names are bytes that may not be valid UTF-8 (e.g. from an old CD or
+    a zip file): Python keeps the wrong ones as surrogates, which the UTF-8
+    codec refuses.
+    """
+    return os.fsencode(path or "")
+
+
+def _path_text(data):
+    """Return the path stored with _path_bytes."""
+    return os.fsdecode(bytes(data))
+
+
+def _move_to_random_key(cursor):
+    """Place an LMDB cursor on any key of a database that is not empty."""
+    if not cursor.first():
+        return
+    first = cursor.key()
+    cursor.last()
+    last = cursor.key()
+    # The keys of regions start with the number of their device: random bytes
+    # would be out of the range of the keys, always at the same end.
+    common = os.path.commonprefix([first, last])
+    position = len(common)
+    if position < min(len(first), len(last)):
+        common += bytes([random.randint(first[position], last[position])])
+    if not cursor.set_range(common + random.randbytes(8)):
+        cursor.first()
 
 
 class CacheWriter(QThread):
@@ -969,7 +1084,7 @@ class CacheWriter(QThread):
         """Queue an item for writing.
 
         A thumbnail item is ``(device_id, inode_key, img, mtime, size, path,
-        png)``, where png holds the encoded image or None. The other items
+        data)``, where data holds the encoded image or None. The other items
         carry a negative marker in place of the size (metadata, folders,
         regions; see ThumbnailCache._batch_write_to_lmdb).
 
@@ -1118,13 +1233,17 @@ class CacheLoader(QThread):
     Uses LIFO queue (deque) to prioritize most recently requested images.
     Implements a "drop-oldest" policy when full to ensure new requests (visible images)
     are prioritized over old pending ones (scrolled away).
+    When nothing is requested, it loads the images set by preload().
     """
     def __init__(self, cache):
         super().__init__()
         self.cache = cache
         # Use deque for LIFO behavior with drop-oldest capability
         self._queue = collections.deque()
-        self._max_size = 50
+        # More than the thumbnails a window shows at once: one dropped while
+        # visible would not be asked for again until the next repaint.
+        self._max_size = 500
+        self._preload = collections.deque()
         self._mutex = QMutex()
         self._condition = QWaitCondition()
         self._running = True
@@ -1151,6 +1270,13 @@ class CacheLoader(QThread):
         finally:
             self._mutex.unlock()
 
+    def preload(self, items):
+        """Set the images to load when idle, in place of the previous ones."""
+        self._mutex.lock()
+        self._preload = collections.deque(items)
+        self._condition.wakeOne()
+        self._mutex.unlock()
+
     def promote(self, path, size):
         """Moves an item to the front of the line (end of deque) if exists."""
         if not self._running:
@@ -1175,20 +1301,20 @@ class CacheLoader(QThread):
         self._mutex.unlock()
 
     def run(self):
-        self.setPriority(QThread.IdlePriority)
+        self.setPriority(QThread.LowPriority)
         while self._running:
             self._mutex.lock()
-            if not self._queue:
-                # Wait up to 100ms for new items
-                self._condition.wait(self._mutex, 100)
-
-            if not self._queue:
-                self._mutex.unlock()
-                continue
-
+            while self._running and not self._queue and not self._preload:
+                self._condition.wait(self._mutex)
             # LIFO: Pop from right (newest)
-            item = self._queue.pop()
+            requested = bool(self._queue)
+            if requested:
+                item = self._queue.pop()
+            else:
+                item = self._preload.popleft() if self._preload else None
             self._mutex.unlock()
+            if item is None or not self._running:
+                continue
 
             path, size, mtime, inode, dev = item
 
@@ -1198,6 +1324,8 @@ class CacheLoader(QThread):
                 path, size, curr_mtime=mtime, inode=inode,
                 device_id=dev, async_load=False
             )
+            if not requested:
+                continue  # Nobody waits for it.
 
             if res.image:
                 self.cache.thumbnail_loaded.emit(path, size)
@@ -1257,8 +1385,7 @@ class ThumbnailCache(QObject):
         # Bumped by invalidate_path; lets disk lookups decode outside the
         # lock and still avoid caching an entry invalidated meanwhile.
         self._invalidation_gen = 0
-        self._db_lock = QMutex()  # Lock specifically for _db_handles access
-        self._db_handles = {}  # Cache for LMDB database handles (dbi)
+        self._db_handles = {}  # Name -> LMDB handle (see _open_databases)
         self._cancel_loading = False
         self._metadata_db = None
         self._directory_db = None
@@ -1287,21 +1414,19 @@ class ThumbnailCache(QObject):
         self._remove_cleared_cache_files()
 
         try:
-            # map_size: 1024MB max database size
+            # map_size: the limit of the cache plus some room to delete, which
+            # also takes space: older versions could leave it full to the
+            # last page (see _make_room).
             # max_dbs: 512 named databases (one per device + main DB)
             self._lmdb_env = lmdb.open(
                 CACHE_PATH,
-                map_size=DISK_CACHE_MAX_BYTES,
+                map_size=DISK_CACHE_MAX_BYTES + DISK_CACHE_MAX_BYTES // 16,
                 max_dbs=512,
                 readonly=False,
                 create=True
             )
             logger.info(f"LMDB cache opened: {CACHE_PATH}")
-            self._metadata_db = self._lmdb_env.open_db(METADATA_DB_NAME, create=True)
-            self._directory_db = self._lmdb_env.open_db(DIRECTORY_DB_NAME, create=True)
-            self._regions_db = self._lmdb_env.open_db(REGIONS_DB_NAME, create=True)
-            self._region_crops_db = self._lmdb_env.open_db(
-                REGION_CROPS_DB_NAME, create=True)
+            self._open_databases()
 
             # Start the async writer thread
             self._cache_writer = CacheWriter(self)
@@ -1375,37 +1500,91 @@ class ThumbnailCache(QObject):
         except OSError:
             return 0
 
+    def _open_databases(self):
+        """Open every database of the environment, for all the threads.
+
+        LMDB does not allow opening databases from two transactions at the
+        same time: both would use the same handle for different databases,
+        and the write that came second was lost. So they are only opened in
+        write transactions, of which there is only one at a time: the
+        existing ones here and the new ones when something is written to them
+        (see _get_db). The other threads use the handles kept in
+        _db_handles.
+        """
+        fixed = (METADATA_DB_NAME, DIRECTORY_DB_NAME, REGIONS_DB_NAME,
+                 REGION_CROPS_DB_NAME)
+        handles = {}
+        with self._lmdb_env.begin(write=True) as txn:
+            for name in fixed:
+                handles[name] = self._lmdb_env.open_db(name, txn=txn, create=True)
+            names = [bytes(key) for key in txn.cursor().iternext(values=False)]
+            for name in names:
+                if name in handles:
+                    continue
+                try:
+                    handles[name] = self._lmdb_env.open_db(
+                        name, txn=txn, create=False)
+                except lmdb.IncompatibleError:
+                    continue  # A plain key of the main database.
+                except lmdb.DbsFullError:
+                    logger.warning("The thumbnail cache has too many databases; "
+                                   "some thumbnails will not be used")
+                    break
+        self._db_handles = handles
+        (self._metadata_db, self._directory_db, self._regions_db,
+         self._region_crops_db) = (handles[name] for name in fixed)
+
+    @staticmethod
+    def _device_db_name(device_id, size):
+        """Return the name of the database of a device and thumbnail tier."""
+        return f"dev_{device_id}_{size}".encode('utf-8')
+
+    def _get_db(self, name, txn=None):
+        """Return the handle of a named database.
+
+        Args:
+            name (bytes): The name.
+            txn (lmdb.Transaction | None): A write transaction, in which the
+                database is created if it does not exist.
+
+        Returns:
+            The handle, or None if there is no such database.
+        """
+        db = self._db_handles.get(name)
+        if db is None and txn is not None:
+            db = self._lmdb_env.open_db(name, txn=txn, create=True)
+            self._db_handles[name] = db
+        return db
+
     def _get_device_db(self, device_id, size, write=False, txn=None):
-        """Get or create a named database for the given device."""
-        env = self._lmdb_env
-        if not env:
+        """Get or create the database of a device and thumbnail tier.
+
+        Args:
+            device_id (int): The device.
+            size (int): The thumbnail tier.
+            write (bool): Create it if it does not exist.
+            txn (lmdb.Transaction | None): The write transaction to create
+                it in.
+        """
+        if not self._lmdb_env:
             return None
+        return self._get_db(self._device_db_name(device_id, size),
+                            txn if write else None)
 
-        db_name = f"dev_{device_id}_{size}".encode('utf-8')
+    @contextmanager
+    def _write_transaction(self):
+        """Run a write transaction, forgetting its new databases if it fails.
 
-        # Protect access to _db_handles which is not thread-safe by default
-        self._db_lock.lock()
+        Their handles are not valid when the transaction is undone.
+        """
+        known = set(self._db_handles)
         try:
-            # Return cached handle if available
-            if db_name in self._db_handles:
-                return self._db_handles[db_name]
-
-            # Not in cache, try to open/create
-            db = env.open_db(db_name, create=write, integerkey=False, txn=txn)
-            # A handle opened in a read transaction becomes invalid when it ends.
-            if write or txn is None:
-                self._db_handles[db_name] = db
-            return db
-
-        except lmdb.NotFoundError:
-            # Expected when reading from non-existent DB (cache miss)
-            return None
-        except Exception as e:
-            logger.error(f"Error opening device DB for dev {device_id} "
-                         f"size {size}: {e}")
-            return None
-        finally:
-            self._db_lock.unlock()
+            with self._lmdb_env.begin(write=True) as txn:
+                yield txn
+        except BaseException:
+            for name in set(self._db_handles) - known:
+                self._db_handles.pop(name, None)
+            raise
 
     def get_metadata(self, dev_id, inode, mtime):
         """Retrieves cached metadata (tags, rating) using dev/inode.
@@ -1422,18 +1601,51 @@ class ThumbnailCache(QObject):
         try:
             with self._lmdb_env.begin(db=self._metadata_db, write=False) as txn:
                 val = txn.get(lmdb_key)
-                if val and len(val) >= 13:
-                    stored_mtime = struct.unpack('d', val[:8])[0]
-                    if abs(stored_mtime - mtime) < 0.001:  # Epsilon check
-                        rating = int(val[8])
-                        path_len = struct.unpack('I', val[9:13])[0]
-                        path = val[13:13+path_len].decode('utf-8')
-                        tags_str = val[13+path_len:].decode('utf-8')
-                        tags = [t for t in tags_str.split('\0') if t]
-                        return tags, rating, path
+            found = self._unpack_metadata(val, mtime)
+            if found is not None:
+                path_len = struct.unpack('I', val[9:13])[0]
+                return *found, _path_text(val[13:13+path_len])
         except Exception:
             pass
         return None, 0, None
+
+    @staticmethod
+    def _unpack_metadata(val, stamp):
+        """Return the ``(tags, rating)`` of an entry, or None if outdated."""
+        if not val or len(val) < 13:
+            return None
+        if abs(struct.unpack('d', val[:8])[0] - stamp) >= 0.001:
+            return None
+        path_len = struct.unpack('I', val[9:13])[0]
+        tags = val[13 + path_len:].decode('utf-8').split('\0')
+        return [tag for tag in tags if tag], int(val[8])
+
+    def get_metadata_many(self, files):
+        """Return the cached metadata of several files in one transaction.
+
+        Args:
+            files (list[tuple[int, int, float]]): The device, the inode and
+                the ``st_ctime`` of each file.
+
+        Returns:
+            list[tuple[list[str], int] | None]: The tags and the rating of
+            each file, None for those that must be read.
+        """
+        found = [None] * len(files)
+        if not self._lmdb_env or not self._metadata_db or not files:
+            return found
+        try:
+            with self._lmdb_env.begin(db=self._metadata_db) as txn:
+                for number, (dev_id, inode, ctime) in enumerate(files):
+                    key = f"{dev_id}-{struct.pack('Q', inode).hex()}"
+                    try:
+                        found[number] = self._unpack_metadata(
+                            txn.get(key.encode('utf-8')), ctime)
+                    except (ValueError, struct.error):
+                        pass  # A damaged entry: the file is read.
+        except lmdb.Error as error:
+            logger.debug("Could not read the metadata cache: %s", error)
+        return found
 
     def set_metadata(self, dev_id, inode, mtime, tags, rating, path):
         """Queues a metadata update for the cache."""
@@ -1451,10 +1663,10 @@ class ThumbnailCache(QObject):
             return 0, []
         try:
             with self._lmdb_env.begin(db=self._directory_db, write=False) as txn:
-                val = txn.get(path.encode('utf-8'))
+                val = txn.get(_path_bytes(path))
                 if val and len(val) >= 8:
                     mtime = struct.unpack('d', val[:8])[0]
-                    files = val[8:].decode('utf-8').split('\0')
+                    files = _path_text(val[8:]).split('\0')
                     return mtime, [f for f in files if f]
         except Exception:
             pass
@@ -1464,17 +1676,17 @@ class ThumbnailCache(QObject):
         """Stores the file listing for a directory."""
         if not self._lmdb_env or not self._directory_db:
             return
-        val = struct.pack('d', mtime) + '\0'.join(file_list).encode('utf-8')
+        val = struct.pack('d', mtime) + _path_bytes('\0'.join(file_list))
         try:
             with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
-                txn.put(path.encode('utf-8'), val)
-        except Exception:
-            pass
+                txn.put(_path_bytes(path), val)
+        except lmdb.Error as e:
+            logger.debug("Could not cache the list of %s: %s", path, e)
 
     @staticmethod
     def _pack_path_record(stamp, path, payload):
         """Pack a stamp, a path and a payload: stamp(8) + len(4) + path."""
-        path_bytes = (path or "").encode('utf-8')
+        path_bytes = _path_bytes(path)
         return struct.pack('d', stamp) + struct.pack('I', len(path_bytes)) + \
             path_bytes + bytes(payload)
 
@@ -1488,8 +1700,17 @@ class ThumbnailCache(QObject):
         path_len = struct.unpack('I', value[8:12])[0]
         if len(value) < 12 + path_len:
             return None
-        path = value[12:12 + path_len].decode('utf-8', errors='replace')
-        return stamp, path, value[12 + path_len:]
+        return stamp, _path_text(value[12:12 + path_len]), value[12 + path_len:]
+
+    @staticmethod
+    def _record_path(value):
+        """Return only the path of a packed record, or None."""
+        if len(value) < 12:
+            return None
+        path_len = struct.unpack('I', value[8:12])[0]
+        if len(value) < 12 + path_len:
+            return None
+        return _path_text(value[12:12 + path_len])
 
     def get_regions_record(self, file_key):
         """Return the region list stored for a file.
@@ -1535,7 +1756,7 @@ class ThumbnailCache(QObject):
             crop_key (str): The region thumbnail key.
 
         Returns:
-            tuple[float, str, bytes] | None: ``(mtime, path, png_bytes)``,
+            tuple[float, str, bytes] | None: ``(mtime, path, image_bytes)``,
             where the mtime is the ``st_mtime`` of the image it was cropped
             from.
         """
@@ -1549,20 +1770,20 @@ class ThumbnailCache(QObject):
             logger.debug(f"Error reading region thumbnail {crop_key}: {e}")
             return None
 
-    def set_region_crop(self, crop_key, mtime, path, png_bytes):
+    def set_region_crop(self, crop_key, mtime, path, image_bytes):
         """Queue a region thumbnail for writing.
 
         Args:
             crop_key (str): The region thumbnail key.
             mtime (float): ``st_mtime`` of the source image.
             path (str): Source image path (used to clean orphan entries).
-            png_bytes (bytes): The encoded thumbnail.
+            image_bytes (bytes): The encoded thumbnail.
         """
-        if not self._cache_writer or not png_bytes:
+        if not self._cache_writer or not image_bytes:
             return
         self._cache_writer.enqueue(
             (0, crop_key.encode('utf-8'), None, mtime,
-             CACHE_WRITE_REGION_CROP_MARKER, path, bytes(png_bytes)),
+             CACHE_WRITE_REGION_CROP_MARKER, path, bytes(image_bytes)),
             block=False)
 
     def invalidate_directory_cache(self, path):
@@ -1571,7 +1792,7 @@ class ThumbnailCache(QObject):
             return
         try:
             with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
-                txn.delete(path.encode('utf-8'))
+                txn.delete(_path_bytes(path))
         except lmdb.Error:
             pass
 
@@ -1741,7 +1962,7 @@ class ThumbnailCache(QObject):
         if len(value) < 13:
             raise ValueError("Metadata entry too short")
         path_len = struct.unpack('I', value[9:13])[0]
-        return bytes(value[13:13 + path_len]).decode('utf-8')
+        return _path_text(value[13:13 + path_len])
 
     @staticmethod
     def _same_entry_path(value, path, entry_path):
@@ -1837,12 +2058,10 @@ class ThumbnailCache(QObject):
             for key, value in txn.cursor():
                 if stop_check and stop_check():
                     return None
-                try:
-                    if len(value) < 8:
-                        raise ValueError("Directory entry too short")
-                    entries[bytes(key)] = bytes(key).decode('utf-8')
-                except (ValueError, UnicodeDecodeError):
+                if len(value) < 8:
                     corrupted.append(bytes(key))
+                else:
+                    entries[bytes(key)] = _path_text(key)
         return entries, corrupted
 
     def _remove_stale_directories(self, collected, checked):
@@ -1957,10 +2176,71 @@ class ThumbnailCache(QObject):
             elif not success:
                 self._loading_set.discard((path, size))
 
+    def preload(self, items):
+        """Load thumbnails into memory once those asked for are loaded.
+
+        Args:
+            items (list[tuple]): The ``(path, size, mtime, inode, device)``
+                of each one, the most useful first. They replace those of
+                the previous call still to be loaded.
+        """
+        if self._cache_loader:
+            self._cache_loader.preload(items)
+
+    def stored_thumbnails(self, files, size, stop_check=None):
+        """Return which files have a valid thumbnail stored on disk.
+
+        It costs a hundredth of reading the thumbnails, or the files, to
+        find it out.
+
+        Args:
+            files (Iterable[tuple]): The ``(path, mtime, inode, device)`` of
+                each file.
+            size (int): Tier of the thumbnails.
+            stop_check (Callable[[], bool] | None): Whether to give up.
+
+        Returns:
+            set[str]: The paths of the files with a valid thumbnail.
+        """
+        stored = set()
+        if not self._lmdb_env:
+            return stored
+        databases = {}
+        try:
+            with self._lmdb_env.begin(buffers=True) as txn:
+                for path, mtime, inode, device in files:
+                    if stop_check is not None and stop_check():
+                        break
+                    if not inode or not device or mtime is None:
+                        continue
+                    if device not in databases:
+                        databases[device] = self._get_device_db(
+                            device, size, write=False, txn=txn)
+                    db = databases[device]
+                    value = txn.get(struct.pack('Q', inode), db=db) \
+                        if db else None
+                    if value is not None and self._is_valid_entry(
+                            value, path, mtime):
+                        stored.add(path)
+        except lmdb.Error as error:
+            logger.debug("Could not check the stored thumbnails: %s", error)
+        return stored
+
+    @staticmethod
+    def _is_valid_entry(value, path, mtime):
+        """Return whether a stored thumbnail is that of the file as it is."""
+        if len(value) <= 8 or \
+                abs(struct.unpack_from('d', value)[0] - mtime) > 0.001:
+            return False
+        # Old thumbnails for these formats may lack EXIF orientation.
+        return value[8:8 + len(THUMBNAIL_CACHE_HEADER)] == \
+            THUMBNAIL_CACHE_HEADER or os.path.splitext(path)[1].lower() \
+            not in ORIENTATION_SENSITIVE_EXTENSIONS
+
     def _check_disk_cache(self, path, search_order, mtime, dev_id, inode_key):
         """Helper to check LMDB synchronously."""
-        # Only the LMDB read is serialized with invalidate_path; the PNG
-        # decode, the slow part, runs outside the lock.
+        # Only the LMDB read is serialized with invalidate_path; the
+        # decoding, the slow part, runs outside the lock.
         self._disk_cache_lock.lock()
         try:
             found = self._read_disk_cache_locked(
@@ -1972,7 +2252,7 @@ class ThumbnailCache(QObject):
             return EMPTY_THUMBNAIL
 
         size, img_data = found
-        img = decode_thumbnail_png(img_data)
+        img = decode_thumbnail(img_data)
         if img.isNull():
             return EMPTY_THUMBNAIL
         with self._write_lock():
@@ -1980,14 +2260,25 @@ class ThumbnailCache(QObject):
                 if path not in self._thumbnail_cache:
                     self._ensure_cache_limit()
                     self._thumbnail_cache[path] = {}
-                self._thumbnail_cache[path][size] = (img, mtime)
-                self._cache_bytes_size += img.sizeInBytes()
+                self._keep_image(path, size, img, mtime)
                 self._path_to_inode[path] = (dev_id, inode_key)
         return ThumbnailResult(img, mtime, size)
 
+    def _keep_image(self, path, size, img, mtime):
+        """Keep a thumbnail in memory in place of the one it had, if any.
+
+        Must be called with the write lock held.
+        """
+        sizes = self._thumbnail_cache[path]
+        replaced = sizes.get(size)
+        if replaced and replaced[0]:
+            self._cache_bytes_size -= replaced[0].sizeInBytes()
+        sizes[size] = (img, mtime)
+        self._cache_bytes_size += img.sizeInBytes()
+
     def _read_disk_cache_locked(self, path, search_order, mtime, dev_id,
                                 inode_key):
-        """Returns (size, png_bytes) of the first valid tier, or None."""
+        """Returns (size, image bytes) of the first valid tier, or None."""
         if not self._lmdb_env or not inode_key or dev_id == 0:
             return None
 
@@ -2000,17 +2291,9 @@ class ThumbnailCache(QObject):
                     continue
 
                 value_bytes = txn.get(inode_key, db=db)
-                if value_bytes and len(value_bytes) > 8:
-                    stored_mtime = struct.unpack('d', value_bytes[:8])[0]
-                    if abs(stored_mtime - mtime) > 0.001:  # Epsilon check
-                        continue
-
+                if value_bytes and self._is_valid_entry(
+                        value_bytes, path, mtime):
                     payload = value_bytes[8:]
-                    # Old thumbnails for these formats may lack EXIF orientation.
-                    if not payload.startswith(THUMBNAIL_CACHE_HEADER) and \
-                            os.path.splitext(path)[1].lower() in \
-                            ORIENTATION_SENSITIVE_EXTENSIONS:
-                        continue
                     if len(payload) >= 8 and payload[:4] in (
                             THUMBNAIL_CACHE_HEADER, LEGACY_THUMBNAIL_CACHE_HEADER):
                         path_len = struct.unpack('I', payload[4:8])[0]
@@ -2124,18 +2407,15 @@ class ThumbnailCache(QObject):
             inode (int | None): Inode number; read from the file when None.
             device_id (int | None): Device id; read from the file when None.
             block (bool): Wait for room in the write queue. Only the
-                scanner workers pass True, and they also encode the PNG
+                scanner workers pass True, and they also encode the image
                 here, in parallel: the single writer thread then only
-                writes. Encoding takes about 3 ms per thumbnail and
-                QImage.save releases the GIL.
+                writes.
 
         Returns:
             bool: Whether the thumbnail was stored.
         """
         if not img or img.isNull() or size not in THUMBNAIL_SIZES:
             return False
-
-        img_size = img.sizeInBytes()
 
         if inode is not None and device_id is not None:
             dev_id = device_id
@@ -2155,21 +2435,14 @@ class ThumbnailCache(QObject):
                 # Mark as recently used (LRU behavior).
                 self._thumbnail_cache.move_to_end(path)
 
-            # If replacing, subtract old size
-            if size in self._thumbnail_cache.get(path, {}):
-                old_img, _ = self._thumbnail_cache[path][size]
-                if old_img:
-                    self._cache_bytes_size -= old_img.sizeInBytes()
-
-            self._thumbnail_cache[path][size] = (img, mtime)
+            self._keep_image(path, size, img, mtime)
             self._path_to_inode[path] = (dev_id, inode_key)
-            self._cache_bytes_size += img_size
 
         # Enqueue asynchronous write to LMDB
         if self._cache_writer:
-            png = self._image_to_bytes(img) if block else None
+            data = self._image_to_bytes(img) if block else None
             self._cache_writer.enqueue(
-                (dev_id, inode_key, img, mtime, size, path, png), block=block)
+                (dev_id, inode_key, img, mtime, size, path, data), block=block)
         self.thumbnail_loaded.emit(path, size)
         return True
 
@@ -2231,9 +2504,8 @@ class ThumbnailCache(QObject):
                     inode_info = self._path_to_inode.pop(path, None)
                     entries_to_delete.append((path, inode_info))
             # Delete from LMDB outside the lock
-            for path, inode_info in entries_to_delete:
-                device_id, inode_key = inode_info if inode_info else (None, None)
-                self._delete_from_lmdb(path, device_id=device_id, inode_key=inode_key)
+            self._delete_thumbnails([info for _path, info in entries_to_delete
+                                     if info])
             logger.info(f"Removed {len(to_remove)} missing entries from cache")
 
         return len(to_remove)
@@ -2247,7 +2519,7 @@ class ThumbnailCache(QObject):
         path_len = struct.unpack('I', value[12:16])[0]
         if not path_len:
             return None
-        return bytes(value[16:16 + path_len]).decode('utf-8', errors='ignore')
+        return _path_text(value[16:16 + path_len])
 
     def _collect_thumbnail_entries(self, stop_check=None):
         """Read the thumbnail entries to check.
@@ -2260,21 +2532,14 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env:
             return collected
         # Named databases, one per device and size: "dev_{id}_{size}".
-        try:
-            with self._lmdb_env.begin(write=False) as txn:
-                db_names = [bytes(key) for key, _ in txn.cursor()
-                            if key.startswith(b'dev_')]
-        except Exception as e:
-            logger.error(f"Error listing DBs: {e}")
-            return collected
-
-        for db_name in db_names:
+        for db_name in [name for name in list(self._db_handles)
+                        if name.startswith(b'dev_')]:
             if stop_check and stop_check():
                 return None
             try:
                 parts = db_name.decode('utf-8').split('_')
                 db_dev = int(parts[1]) if len(parts) >= 3 else 0
-                db = self._lmdb_env.open_db(db_name, create=False)
+                db = self._get_db(db_name)
                 entries = []
                 # Buffers: only the header of each thumbnail is copied.
                 with self._lmdb_env.begin(db=db, write=False,
@@ -2319,8 +2584,8 @@ class ThumbnailCache(QObject):
             if not doomed:
                 continue
             try:
-                db = self._lmdb_env.open_db(db_name, create=False)
-                with self._lmdb_env.begin(db=db, write=True) as txn:
+                with self._lmdb_env.begin(db=self._get_db(db_name),
+                                          write=True) as txn:
                     for key, path in doomed:
                         value = txn.get(key)
                         if value is not None and \
@@ -2375,7 +2640,8 @@ class ThumbnailCache(QObject):
         from .regionutils import regions_from_json
 
         try:
-            with env.begin(write=False) as txn:
+            # Buffers: the image of each region thumbnail is not copied.
+            with env.begin(write=False, buffers=True) as txn:
                 for key, value in txn.cursor(db=self._regions_db):
                     if stop_check and stop_check():
                         return None
@@ -2396,12 +2662,12 @@ class ThumbnailCache(QObject):
                         return None
                     # Key: "<dev>-<inode hex>-<geometry>-m<margin>"
                     parts = bytes(key).decode('utf-8', errors='replace').split('-')
-                    record = self._unpack_path_record(value)
-                    if record is None or len(parts) < 4:
+                    path = self._record_path(value)
+                    if path is None or len(parts) < 4:
                         collected.corrupted_crops.append(bytes(key))
                         continue
                     collected.crops.append(
-                        (bytes(key), "-".join(parts[:2]), record[1], parts[2]))
+                        (bytes(key), "-".join(parts[:2]), path, parts[2]))
         except Exception as e:
             logger.error(f"Error reading region cache: {e}")
             return _RegionEntries()
@@ -2590,192 +2856,195 @@ class ThumbnailCache(QObject):
         except OSError as e:
             logger.warning(f"Cannot remove the cleared cache files: {e}")
 
-    def _batch_write_to_lmdb(self, batch):
-        """Write a batch of thumbnails to LMDB in a single transaction."""
-        env = self._lmdb_env
-        if not env or not batch:
-            return
+    def _pack_item(self, item):
+        """Return where and what to write for a queued item.
 
-        data_to_write = []
-        meta_to_write = []
-        dirs_to_write = []
-        regions_to_write = []
-        crops_to_write = []
+        Args:
+            item (tuple): See CacheWriter.enqueue.
 
-        # 1. Prepare the data outside the transaction. Thumbnails not encoded
-        # by their producer are encoded here.
-        for item in batch:
-            if len(item) >= 7 and item[4] == CACHE_WRITE_REGIONS_MARKER:
-                dev_id, inode_key, _, stamp, _, path, payload = item[:7]
-                lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
-                regions_to_write.append(
-                    (lmdb_key, self._pack_path_record(stamp, path, payload)))
-                continue
-            if len(item) >= 7 and item[4] == CACHE_WRITE_REGION_CROP_MARKER:
-                _, crop_key, _, mtime, _, path, png_bytes = item[:7]
-                crops_to_write.append(
-                    (crop_key, self._pack_path_record(mtime, path, png_bytes)))
-                continue
-            if len(item) >= 7 and item[4] == -1:  # Metadata Marker
-                dev_id, inode_key, _, mtime, _, _, (tags, rating, path) = item
-                lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
-                tags_str = "\0".join(tags)
-                path_bytes = path.encode('utf-8')
-                try:
-                    rating_byte = min(max(int(rating or 0), 0), 255)
-                except (TypeError, ValueError):
-                    rating_byte = 0
-                val = struct.pack('d', mtime) + bytes([rating_byte]) + \
-                    struct.pack('I', len(path_bytes)) + path_bytes + tags_str.encode('utf-8')
-                meta_to_write.append((lmdb_key, val))
-                continue
-            if len(item) >= 5 and item[4] == -2:  # Directory Marker
-                _, path_key, _, mtime, _, _, file_list = item
-                paths_str = "\0".join(file_list)
-                val = struct.pack('d', mtime) + paths_str.encode('utf-8')
-                dirs_to_write.append((path_key, val))
-                continue
-
-            if len(item) >= 6:
-                device_id, inode_key, img, mtime, size, path = item[:6]
-            else:
-                device_id, inode_key, img, mtime, size = item[:5]
-                path = None
-            # The scanner workers queue the PNG already encoded (see
-            # set_thumbnail); the other producers leave it to this thread.
-            img_data = item[6] if len(item) >= 7 else None
-
-            if not img_data and (not img or img.isNull()):
-                continue
-
+        Returns:
+            tuple[bytes, bytes, bytes] | None: The name of the database, the
+            key and the value; None when there is nothing to write.
+        """
+        marker = item[4]
+        if marker == CACHE_WRITE_REGIONS_MARKER:
+            dev_id, inode_key, _, stamp, _, path, payload = item
+            return (REGIONS_DB_NAME, f"{dev_id}-{inode_key.hex()}".encode('utf-8'),
+                    self._pack_path_record(stamp, path, payload))
+        if marker == CACHE_WRITE_REGION_CROP_MARKER:
+            _, crop_key, _, mtime, _, path, image_bytes = item
+            return (REGION_CROPS_DB_NAME, crop_key,
+                    self._pack_path_record(mtime, path, image_bytes))
+        if marker == -1:  # Metadata
+            dev_id, inode_key, _, ctime, _, _, (tags, rating, path) = item
+            path_bytes = _path_bytes(path)
             try:
-                if not img_data:
-                    img_data = self._image_to_bytes(img)
-                if not img_data:
-                    continue
+                rating_byte = min(max(int(rating or 0), 0), 255)
+            except (TypeError, ValueError):
+                rating_byte = 0
+            return (METADATA_DB_NAME, f"{dev_id}-{inode_key.hex()}".encode('utf-8'),
+                    struct.pack('d', ctime) + bytes([rating_byte])
+                    + struct.pack('I', len(path_bytes)) + path_bytes
+                    + "\0".join(tags).encode('utf-8'))
 
-                # Pack mtime as a double (8 bytes) and prepend to image data
-                mtime_bytes = struct.pack('d', mtime)
+        device_id, inode_key, img, mtime, size = item[:5]
+        path = item[5] if len(item) > 5 else None
+        # The scanner workers queue the image already encoded (see
+        # set_thumbnail); the other producers leave it to this thread.
+        img_data = item[6] if len(item) > 6 else None
+        if not img_data:
+            img_data = (self._image_to_bytes(img)
+                        if img and not img.isNull() else None)
+        if not img_data:
+            return None
+        path_bytes = _path_bytes(path)
+        return (self._device_db_name(device_id, size), inode_key,
+                struct.pack('d', mtime) + THUMBNAIL_CACHE_HEADER
+                + struct.pack('I', len(path_bytes)) + path_bytes + img_data)
 
-                path_encoded = path.encode('utf-8') if path else b''
-                header = mtime_bytes + THUMBNAIL_CACHE_HEADER + \
-                    struct.pack('I', len(path_encoded)) + path_encoded
-                value_bytes = header + img_data
-
-                data_to_write.append((device_id, size, inode_key, value_bytes))
-            except Exception as e:
-                logger.error(f"Error converting image for LMDB: {e}")
-
-        if not data_to_write and not meta_to_write and not dirs_to_write \
-                and not regions_to_write and not crops_to_write:
+    def _batch_write_to_lmdb(self, batch):
+        """Write a batch of queued items to LMDB in a single transaction."""
+        if not self._lmdb_env or not batch:
             return
 
-        # 2. Commit to DB in one transaction
+        # The data is prepared out of the transaction.
+        entries = []
+        for item in batch:
+            try:
+                entry = self._pack_item(item)
+            except Exception:  # One item must not lose the whole batch.
+                logger.exception("Error preparing an entry of the LMDB cache")
+                continue
+            if entry is not None:
+                entries.append(entry)
+        if not entries:
+            return
+
         try:
-            with env.begin(write=True) as txn:
-                # Write images
-                for device_id, size, inode_key, value_bytes in data_to_write:
-                    # Ensure DB exists (creates if needed) using the current transaction
-                    db = self._get_device_db(device_id, size, write=True, txn=txn)
-                    if db:
-                        try:
-                            txn.put(inode_key, value_bytes, db=db)
-                        except lmdb.Error as e:
-                            # Handle potential stale DB handles (EINVAL)
-                            # This happens if a previous transaction created the handle
-                            # but aborted.
-                            if "Invalid argument" in str(e):
-                                db_name = f"dev_{device_id}_{size}".encode('utf-8')
-                                self._db_lock.lock()
-                                if db_name in self._db_handles:
-                                    del self._db_handles[db_name]
-                                self._db_lock.unlock()
-                                # Retry open and put with fresh handle
-                                db = self._get_device_db(
-                                    device_id, size, write=True, txn=txn)
-                                if db:
-                                    txn.put(inode_key, value_bytes, db=db)
-                            else:
-                                raise
-
-                # Write metadata
-                if meta_to_write:
-                    meta_db = env.open_db(METADATA_DB_NAME, txn=txn, create=True)
-                    for k, v in meta_to_write:
-                        txn.put(k, v, db=meta_db)
-
-                # Write directory listings
-                if dirs_to_write:
-                    dir_db = env.open_db(DIRECTORY_DB_NAME, txn=txn, create=True)
-                    for k, v in dirs_to_write:
-                        txn.put(k, v, db=dir_db)
-
-                # Write region lists and region thumbnails
-                if regions_to_write:
-                    regions_db = env.open_db(REGIONS_DB_NAME, txn=txn, create=True)
-                    for k, v in regions_to_write:
-                        txn.put(k, v, db=regions_db)
-                if crops_to_write:
-                    crops_db = env.open_db(
-                        REGION_CROPS_DB_NAME, txn=txn, create=True)
-                    for k, v in crops_to_write:
-                        txn.put(k, v, db=crops_db)
-
-        except Exception as e:
+            size = sum(len(value) for _name, _key, value in entries)
+            self._make_room(size)
+            try:
+                self._write_entries(entries)
+            except lmdb.MapFullError:
+                self._make_room(size, force=True)
+                self._write_entries(entries)
+        except lmdb.Error as e:
             logger.error(f"Error committing batch to LMDB: {e}")
-            # If transaction failed, handles created within it are now invalid.
-            # Clear cache to be safe.
-            self._db_lock.lock()
-            self._db_handles.clear()
-            self._db_lock.unlock()
+
+    def _write_entries(self, entries):
+        """Write (database name, key, value) entries in one transaction."""
+        with self._write_transaction() as txn:
+            for name, key, value in entries:
+                txn.put(key, value, db=self._get_db(name, txn))
+
+    def _database_pages(self):
+        """Return the number of pages each database of the cache uses."""
+        pages = {}
+        with self._lmdb_env.begin() as txn:
+            for name, db in list(self._db_handles.items()):
+                stat = txn.stat(db)
+                pages[name] = (stat['branch_pages'] + stat['leaf_pages']
+                               + stat['overflow_pages'])
+        return pages
+
+    def _make_room(self, size, force=False):
+        """Discard images when the disk cache is almost full.
+
+        LMDB has a maximum size and writes nothing more once it is reached,
+        not even metadata. The images discarded, thumbnails or regions, are
+        generated again when they are shown. Nobody knows which ones are
+        used less (reading them is not recorded), so they are runs of keys
+        from random places of the largest databases. The space of a
+        transaction is only free after it ends, and deleting needs some too:
+        they are small, and start before the cache is full.
+
+        Args:
+            size (int): Bytes about to be written.
+            force (bool): Discard images in any case.
+
+        Raises:
+            lmdb.Error: There is not even room to delete.
+        """
+        page_size = self._lmdb_env.stat()['psize']
+        capacity = DISK_CACHE_MAX_BYTES // page_size
+        pages = self._database_pages()
+        used = sum(pages.values())
+        needed = size // page_size
+        limit = int(capacity * _DISK_CACHE_HIGH) - needed
+        if not force and used < limit:
+            return
+        # Each image needs its pages together: free more than its size.
+        target = min(used, limit) - max(int(capacity * _DISK_CACHE_FREED),
+                                        2 * needed)
+        images = {name: count for name, count in pages.items()
+                  if name == REGION_CROPS_DB_NAME or name.startswith(b'dev_')}
+        logger.info("The thumbnail cache is full: discarding %d MB",
+                    (used - target) * page_size >> 20)
+        while used > target:
+            name = max(images, key=images.get, default=None)
+            if name is None or not images[name]:
+                return
+            with self._lmdb_env.begin(write=True) as txn:
+                db = self._db_handles[name]
+                cursor = txn.cursor(db)
+                _move_to_random_key(cursor)
+                for _ in range(_DISCARDED_RUN):
+                    if not cursor.delete():
+                        break
+                stat = txn.stat(db)
+            left = (stat['branch_pages'] + stat['leaf_pages']
+                    + stat['overflow_pages'])
+            used -= images[name] - left
+            images[name] = left
+
+    def _delete_thumbnails(self, identities):
+        """Delete the thumbnails of some files, in one transaction.
+
+        Args:
+            identities (list[tuple[int, bytes]]): Device and inode key of
+                each file.
+        """
+        if not self._lmdb_env or not identities:
+            return
+        try:
+            with self._lmdb_env.begin(write=True) as txn:
+                for device_id, inode_key in identities:
+                    for size in THUMBNAIL_SIZES:
+                        db = self._get_device_db(device_id, size)
+                        if db is not None:
+                            txn.delete(inode_key, db=db)
+        except lmdb.Error as e:
+            logger.error(f"Error deleting from LMDB: {e}")
 
     def _delete_from_lmdb(self, path, device_id=None, inode_key=None):
         """Delete all thumbnail sizes for a path from LMDB."""
-        env = self._lmdb_env
-        if not env:
-            return
-
         if device_id is None or inode_key is None:
             device_id = self._get_device_id(path)
             inode_key = self._get_inode_key(path)
-
-        if not inode_key or device_id == 0:
-            return
-
-        for size in THUMBNAIL_SIZES:
-            try:
-                with env.begin(write=True) as txn:
-                    # Get DB handle using the current transaction and don't force create
-                    db = self._get_device_db(device_id, size, write=False, txn=txn)
-                    if not db:
-                        continue
-
-                    try:
-                        txn.delete(inode_key, db=db)
-                    except lmdb.Error as e:
-                        if "Invalid argument" in str(e):
-                            # Handle potential stale DB handles (EINVAL)
-                            db_name = f"dev_{device_id}_{size}".encode('utf-8')
-                            self._db_lock.lock()
-                            self._db_handles.pop(db_name, None)
-                            self._db_lock.unlock()
-                            # Retry with a fresh handle within the same transaction
-                            db = self._get_device_db(
-                                device_id, size, write=False, txn=txn)
-                            if db:
-                                txn.delete(inode_key, db=db)
-                        elif "not found" in str(e).lower():
-                            pass
-                        else:
-                            raise
-            except lmdb.NotFoundError:
-                pass
-            except Exception as e:
-                logger.error(f"Error deleting from LMDB for size {size}: {e}")
+        if inode_key and device_id:
+            self._delete_thumbnails([(device_id, inode_key)])
 
     @staticmethod
     def _image_to_bytes(img):
-        """Convert QImage to PNG bytes."""
+        """Encode a thumbnail: JPEG if it is opaque, PNG otherwise.
+
+        A JPEG of this quality cannot be told from the thumbnail, takes less
+        than half the space of the PNG and is written and read several times
+        faster.
+        """
+        modes = _JPEG_FORMATS.get(img.format())
+        if modes is not None and sys.byteorder == "little":
+            try:
+                mode, raw_mode = modes
+                output = BytesIO()
+                Image.frombuffer(
+                    mode, (img.width(), img.height()), img.constBits(), "raw",
+                    raw_mode, img.bytesPerLine(), 1).save(
+                        output, "JPEG", quality=_THUMBNAIL_JPEG_QUALITY,
+                        subsampling=0)
+                return output.getvalue()
+            except Exception as e:
+                logger.warning(f"Could not encode a thumbnail as JPEG: {e}")
         buf = None
         try:
             ba = QByteArray()
@@ -2831,6 +3100,11 @@ class ThumbnailCache(QObject):
             if old_path not in self._thumbnail_cache:
                 return False
 
+            if new_path != old_path:
+                # The file that had the new name, if any, is gone.
+                for img, _ in self._thumbnail_cache.pop(new_path, {}).values():
+                    if img:
+                        self._cache_bytes_size -= img.sizeInBytes()
             self._thumbnail_cache[new_path] = self._thumbnail_cache.pop(old_path)
             old_inode_info = self._path_to_inode.pop(old_path, None)
 
@@ -2855,15 +3129,6 @@ class ThumbnailCache(QObject):
                 self._cache_writer.enqueue(
                     (new_dev, new_inode_key, img, mtime, size, new_path),
                     block=False)
-
-            # Also update metadata cache path to prevent clean_stale_metadata from
-            # deleting it. Reuse current tags and rating.
-            if entries_to_rewrite:
-                m_mtime = entries_to_rewrite[0][2]
-                m_tags, m_rating, _ = self.get_metadata(old_dev, old_inode, m_mtime)
-                if m_tags is not None:
-                    self.set_metadata(new_dev, new_inode_key, m_mtime,
-                                      m_tags, m_rating, new_path)
 
         return True
 
@@ -3004,7 +3269,7 @@ class CacheCleaner(QThread):
         return not self._is_running
 
     def run(self):
-        self.setPriority(QThread.IdlePriority)
+        self.setPriority(QThread.LowPriority)
         if not self._is_running:
             return
         try:
@@ -3043,8 +3308,21 @@ class ThumbnailGenerator(QThread):
             self.progress_tick.emit()
 
     def __init__(self, cache, paths, size, thread_pool_manager,
-                 force_thumbnail_refresh=False):
+                 force_thumbnail_refresh=False, known_files=()):
+        """
+        Args:
+            cache (ThumbnailCache): Where the thumbnails are stored.
+            paths (list[str]): The files.
+            size (int): Tier of the thumbnails.
+            thread_pool_manager (ThreadPoolManager): Gives the thread pool.
+            force_thumbnail_refresh (bool): Generate them all again.
+            known_files (Iterable[tuple]): The ``(path, mtime, inode,
+                device)`` of files just scanned. Those with a thumbnail
+                stored are left out at once, without opening the file.
+        """
         super().__init__()
+        self._known_files = () if force_thumbnail_refresh else known_files
+        self._added = set()  # Files of add_paths(), never left out.
         self.cache = cache
         self.paths = paths
         self.size = size
@@ -3067,6 +3345,7 @@ class ThumbnailGenerator(QThread):
         try:
             if not self._accepting:
                 return False
+            self._added.update(paths)
             for path in paths:
                 if path not in self._pending:
                     self._pending.add(path)
@@ -3082,6 +3361,21 @@ class ThumbnailGenerator(QThread):
         try:
             self._priority_queue = collections.deque(
                 dict.fromkeys(path for path in paths if path in self._pending))
+        finally:
+            self._queue_mutex.unlock()
+
+    def _leave_out_stored(self):
+        """Forget the files that have their thumbnail already."""
+        files, self._known_files = self._known_files, ()
+        if not files:
+            return
+        stored = self.cache.stored_thumbnails(
+            files, self.size, lambda: self._abort)
+        self._queue_mutex.lock()
+        try:
+            # The queues may keep them: only the pending files are taken.
+            self._pending -= stored - self._added
+            self._total = len(self._pending)
         finally:
             self._queue_mutex.unlock()
 
@@ -3123,6 +3417,7 @@ class ThumbnailGenerator(QThread):
         """
         Main execution loop. Uses a thread pool to process paths in parallel.
         """
+        self._leave_out_stored()
         pool = self.thread_pool_manager.get_pool()
 
         emitter = self.SignalEmitter()
@@ -3308,13 +3603,19 @@ class ImageScanner(QThread):
         self.mutex.unlock()
 
     def run(self):
-        # LowPriority ensures UI thread gets CPU time to process events (mouse, draw)
-        self.setPriority(QThread.IdlePriority)
-        if self._directory_navigation:
-            self._scan_navigation_directory()
-        else:
-            self.progress_msg.emit(i18nc("@info:status", "Scanning directories..."))
-            self.scan_files()
+        # Not IdlePriority, which stops the scan while other programs use
+        # every core (see CacheWriter.run).
+        self.setPriority(QThread.LowPriority)
+        try:
+            if self._directory_navigation:
+                self._scan_navigation_directory()
+            else:
+                self.progress_msg.emit(
+                    i18nc("@info:status", "Scanning directories..."))
+                self.scan_files()
+        except Exception:
+            # The files found until now are still shown.
+            logger.exception("Could not list every file to show")
 
         while self._is_running:
             self.mutex.lock()
@@ -3328,7 +3629,15 @@ class ImageScanner(QThread):
             i, to_load = self.pending_tasks.pop(0)
             self.mutex.unlock()
 
-            self._process_images(i, to_load)
+            try:
+                self._process_images(i, to_load)
+            except Exception:
+                # The window waits for the end of the scan to be usable.
+                logger.exception("The scan of the images failed")
+                workers = self._cancel_workers()
+                _abandon_workers(self.pool, workers)
+                self._forget_chunk((None, workers))
+                self.finished_scan.emit(self.count)
 
     def _scan_navigation_directory(self):
         """List child directories and scan images in the current directory only."""
@@ -3339,10 +3648,10 @@ class ImageScanner(QThread):
                 raw_path = QUrl(raw_path).toLocalFile()
             elif raw_path.startswith("file:/"):
                 raw_path = raw_path[6:]
-            directory = Path(os.path.abspath(os.path.expanduser(raw_path)))
-            if directory.is_file():
-                directory = directory.parent
-            if not directory.is_dir():
+            directory = os.path.abspath(os.path.expanduser(raw_path))
+            if os.path.isfile(directory):
+                directory = os.path.dirname(directory)
+            if not os.path.isdir(directory):
                 continue
             directories = []
             include_hidden = APP_CONFIG.get(
@@ -3350,24 +3659,36 @@ class ImageScanner(QThread):
                 APP_CONFIG.get("scan_hidden_dirs",
                                SCANNER_SETTINGS_DEFAULTS.get(
                                    "scan_hidden_dirs", False)))
+            # The entries know their type, and only the links must be
+            # resolved one by one: a folder of 10,000 images is listed in
+            # 30 ms instead of 500.
+            real_directory = os.path.realpath(directory)
             try:
-                for child in directory.iterdir():
-                    if not self._is_running:
-                        return
-                    if child.is_dir() and (
-                            include_hidden or not child.name.startswith(".")):
-                        directories.append(str(child))
-                    elif child.is_file() and child.suffix.lower() in IMAGE_EXTENSIONS \
-                            and (self._scan_hidden_files or
-                                 not child.name.startswith(".")):
-                        path = str(child.resolve())
+                with os.scandir(directory) as entries:
+                    for child in entries:
+                        if not self._is_running:
+                            return
+                        hidden = child.name.startswith(".")
+                        if child.is_dir():
+                            if include_hidden or not hidden:
+                                directories.append(child.path)
+                            continue
+                        if (hidden and not self._scan_hidden_files
+                                or os.path.splitext(child.name)[1].lower()
+                                not in IMAGE_EXTENSIONS
+                                or not child.is_file()):
+                            continue
+                        if child.is_symlink():
+                            path = os.path.realpath(child.path)
+                        else:
+                            path = os.path.join(real_directory, child.name)
                         if path not in self._seen_files:
                             self.all_files.append(path)
                             self._seen_files.add(path)
             except OSError as exc:
                 logger.warning("Could not list subdirectories of %s: %s",
                                directory, exc)
-            self.directories_found.emit(str(directory), directories)
+            self.directories_found.emit(directory, directories)
             self._update_viewers(force=True)
             return
 
@@ -3409,7 +3730,9 @@ class ImageScanner(QThread):
                 return
             try:
                 if path.startswith("file://"):
-                    path = path[7:]
+                    url, path = path, path[7:]
+                    if not os.path.exists(path):
+                        path = QUrl(url).toLocalFile()  # "%20"...
                 elif path.startswith("file:/"):
                     path = path[6:]
 
@@ -3640,13 +3963,56 @@ class ImageScanner(QThread):
             i += 1
         return tasks, i
 
-    def _submit_chunk(self, paths, opener=None):
-        """Start the workers of a chunk.
+    def _read_cached(self, paths, opener):
+        """Read by itself the files whose metadata is in the cache.
+
+        A worker per file costs several times more than the work, when no
+        thumbnail is wanted and the metadata is cached: both the thread
+        switches and one read transaction per file.
+
+        Args:
+            paths (list[str]): The files of a chunk.
+            opener (_OpenAhead): Opens the files of the scan.
 
         Returns:
-            tuple | None: ``(semaphore, workers)``, or None when the scan
-            was stopped.
+            dict[str, tuple | None]: The result of each file that needs no
+            worker, None for those that cannot be read.
         """
+        ready = opener.peek(paths, lambda: not self._is_running)
+        results = {}
+        files = []
+        for path, stat_res in ready.items():
+            if isinstance(stat_res, OSError):
+                logger.debug("Skipping %s due to access issue: %s",
+                             path, stat_res)
+                results[path] = None
+            else:
+                files.append((path, stat_res))
+        found = self.cache.get_metadata_many(
+            [(st.st_dev, st.st_ino, st.st_ctime) for _path, st in files])
+        for (path, st), metadata in zip(files, found):
+            if metadata is not None:
+                results[path] = (path, None, st.st_mtime, *metadata,
+                                 st.st_ino, st.st_dev)
+        opener.drop(results)
+        return results
+
+    def _submit_chunk(self, paths, opener=None, cached=None):
+        """Start the workers of a chunk.
+
+        Args:
+            paths (list[str]): The files of the chunk.
+            opener (_OpenAhead | None): Opens the files of the scan.
+            cached (dict[str, tuple | None] | None): The results of the
+                files that need no worker (see _read_cached).
+
+        Returns:
+            tuple | None: ``(semaphore, workers, entries)``, or None when
+            the scan was stopped. The entries are, in the order of the
+            files, what will have the result of each one.
+        """
+        cached = cached or {}
+        entries = []
         sem = QSemaphore(0)
         runnables = []
         self._current_workers_mutex.lock()
@@ -3654,17 +4020,21 @@ class ImageScanner(QThread):
             if not self._is_running:
                 return None
             for f_path in paths:
+                if f_path in cached:
+                    entries.append(_ScannedFile(f_path, cached[f_path]))
+                    continue
                 r = ScannerWorker(
                     self.cache, f_path, semaphore=sem, target_sizes=self.target_sizes,
                     force_thumbnail_refresh=self.force_thumbnail_refresh,
                     opened_ahead=opener)
                 r.setAutoDelete(False)
                 runnables.append(r)
+                entries.append(r)
                 self._current_workers.append(r)
                 self.pool.start(r)
         finally:
             self._current_workers_mutex.unlock()
-        return sem, runnables
+        return sem, runnables, entries
 
     def _wait_chunk(self, chunk):
         """Wait for the workers of a chunk, still listening to stop requests.
@@ -3676,7 +4046,7 @@ class ImageScanner(QThread):
             bool: True when every worker finished; False when the scan was
             stopped (the workers are abandoned, see _abandon_workers).
         """
-        sem, runnables = chunk
+        sem, runnables = chunk[:2]
         pending = len(runnables)
         grace = _STOP_GRACE_POLLS
         while pending:
@@ -3728,14 +4098,19 @@ class ImageScanner(QThread):
                 "generation_threads",
                 SCANNER_SETTINGS_DEFAULTS.get("generation_threads", 4))
             self.pool.setMaxThreadCount(max_threads)
-        chunk_size = max_threads * 2
+        min_chunk_size = chunk_size = max_threads * 2
+        # Without thumbnails to check, only the files with no metadata in
+        # the cache need a worker. The chunks grow while there are none.
+        bulk = self.target_sizes is not None and not self.target_sizes
         opener = opener_holder[0] = _OpenAhead(
-            self.all_files, i, depth=max(_OPEN_AHEAD_MIN_DEPTH, chunk_size * 8))
+            self.all_files, i,
+            depth=max(_OPEN_AHEAD_BULK_DEPTH if bulk
+                      else _OPEN_AHEAD_MIN_DEPTH, chunk_size * 8))
 
         images_loaded = 0
         batch = []
         last_percent = -1
-        current = None  # (semaphore, workers) of the chunk waited for
+        current = None  # The chunk waited for (see _submit_chunk)
         current_paths = set()
         current_end = ahead_end = i  # Index after the files in sequence
         while True:
@@ -3752,11 +4127,21 @@ class ImageScanner(QThread):
             ahead, ahead_paths = None, set()
             limit_reached = to_load > 0 and images_loaded >= to_load
             if i < len(self.all_files) and not limit_reached:
-                tasks, i = self._take_chunk(i, chunk_size, current_paths)
+                wanted = chunk_size
+                if to_load > 0:  # Do not load many more than asked for.
+                    wanted = min(wanted, max(min_chunk_size,
+                                             to_load - images_loaded))
+                tasks, i = self._take_chunk(i, wanted, current_paths)
                 ahead_end = i
                 opener.advance(i)
                 if tasks:
-                    ahead = self._submit_chunk(tasks, opener)
+                    cached = self._read_cached(tasks, opener) if bulk else None
+                    if cached and len(cached) == len(tasks):
+                        chunk_size = max(chunk_size, min(
+                            chunk_size * 2, _BULK_CHUNK_MAX))
+                    else:
+                        chunk_size = min_chunk_size
+                    ahead = self._submit_chunk(tasks, opener, cached)
                     if ahead is None:
                         continue  # Stopped: handled at the top.
                     ahead_paths = set(tasks)
@@ -3778,7 +4163,7 @@ class ImageScanner(QThread):
                 return
 
             # Process results
-            for r in current[1]:
+            for r in current[2]:
                 if r.result:
                     self._processed_paths.add(r.path)
                     batch.append(r.result)
@@ -3801,7 +4186,7 @@ class ImageScanner(QThread):
             if len(batch) >= target_batch_size:
                 self.images_found.emit(batch)
                 batch = []
-                self.msleep(10)  # Yield to UI
+                self.msleep(1)  # Yield to UI
 
             # Check if loading limit reached (the chunk queued ahead is
             # handled first, so its files are not processed twice).
@@ -3845,6 +4230,15 @@ class ImageScanner(QThread):
         """Stop the scan and wait for the thread, for a bounded time."""
         stop_thread(self)
 
+    def _cancel_workers(self):
+        """Cancel the workers queued or running, and return them."""
+        self._current_workers_mutex.lock()
+        workers = list(self._current_workers)
+        self._current_workers_mutex.unlock()
+        for worker in workers:
+            worker.shutdown()
+        return workers
+
     def request_stop(self):
         """Ask the scan to stop, without waiting for the thread.
 
@@ -3853,12 +4247,7 @@ class ImageScanner(QThread):
         """
         logger.info("ImageScanner stop requested")
         self._is_running = False
-
-        # Cancel currently running workers in the active batch
-        self._current_workers_mutex.lock()
-        for worker in self._current_workers:
-            worker.shutdown()
-        self._current_workers_mutex.unlock()
+        self._cancel_workers()
 
         # Wake up the condition variable
         self.mutex.lock()
