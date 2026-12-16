@@ -54,6 +54,13 @@ Version 2.0.0
   tags, lost cards and damaged records. The status bar tells how many problems
   there are, and Edit > Check Names lists them with their possible fixes, which
   can be undone, or dismisses them.
+- Bagheera Manager makes backups (File > Make Backup) of everything that reading
+  the files again would not recover: names, aliases, links, splits, cards and
+  templates, and also the bookmarks, layouts, history, ignored pairs, reference
+  faces and settings. The .tar.gz file has JSON and Markdown files that can be
+  read and changed. File > Restore Backup puts it back, after making another
+  backup of what there is, and a log tells what was restored, what was not and
+  why, and what no file indexed by Baloo has.
 - Identifying a person in Wikidata no longer turns them into an album when an
   album is chosen, and choosing another item removes the links and the
   description of the previous one.

@@ -1002,6 +1002,93 @@ class TagInformationStore:
                 for key, value in records.items():
                     txn.put(key, value, db=db)
 
+    # --- Backup ---------------------------------------------------------
+
+    def read_all(self):
+        """Return everything the user added, read at one moment.
+
+        Returns:
+            dict: ``"entities"`` (list[Entity]), ``"credits"`` (see
+            entity_records), ``"aliases"`` (see all_aliases), ``"tag_cards"``
+            (tag to the key of its document), ``"cards"`` (key to document),
+            ``"templates"`` (name to text) and ``"unreadable"`` (the
+            databases and keys of the damaged records, see check_records).
+        """
+        with self._read() as txn:
+            def texts(db):
+                return {bytes(key).decode("utf-8", "replace"):
+                        bytes(value).decode("utf-8", "replace")
+                        for key, value in txn.cursor(db)}
+
+            result = {"entities": [], "credits": {}, "aliases": {},
+                      "tag_cards": texts(self.tags_db),
+                      "cards": texts(self.information_db),
+                      "templates": texts(self.templates_db),
+                      "unreadable": []}
+            for key, value in txn.cursor(self.entities_db):
+                key = bytes(key).decode("utf-8", "replace")
+                entity = decode_entity(key, value)
+                if entity is None:
+                    result["unreadable"].append(("entities", key))
+                else:
+                    result["entities"].append(entity)
+            for key, value in txn.cursor(self.credits_db):
+                key = bytes(key).decode("utf-8", "replace")
+                record = decode_credit(value)
+                if record is None:
+                    result["unreadable"].append(("credits", key))
+                else:
+                    result["credits"][key] = record
+            for key, value in txn.cursor(self.aliases_db):
+                key = bytes(key).decode("utf-8", "replace")
+                record = decode_aliases(value)
+                if record == ([], None):
+                    result["unreadable"].append(("aliases", key))
+                else:
+                    result["aliases"][key] = record
+        return result
+
+    def put_card(self, info, markdown):
+        """Store a document under a given key, replacing the one it has."""
+        with self._write(db=self.information_db) as txn:
+            txn.put(self._encode(info), self._encode(markdown))
+
+    def put_tag(self, tag, aliases=(), real_name=None, info=None):
+        """Replace everything a tag has; without anything, it is forgotten.
+
+        Unlike associate, the linked entities do not change and the previous
+        document is kept even if nothing uses it (see delete_cards).
+
+        Args:
+            tag (str): The full tag.
+            aliases (Iterable[str]): Its aliases.
+            real_name (str | None): The name marked as the real one.
+            info (str | None): The key of its document.
+
+        Returns:
+            tuple[list[str], str | None]: The aliases and the real name
+            stored, tidied (see aliases.clean_aliases).
+
+        Raises:
+            AliasError: When an alias contains a separator.
+        """
+        key = self._encode(tag)
+        aliases = clean_aliases(tag, aliases)
+        real = resolve_real_name(tag, aliases, real_name)
+        with self._write() as txn:
+            self._put_aliases_locked(txn, tag, aliases, real)
+            if info is None:
+                txn.delete(key, db=self.tags_db)
+            else:
+                txn.put(key, self._encode(info), db=self.tags_db)
+        return aliases, real
+
+    def delete_cards(self, infos):
+        """Delete some documents, which nothing should refer to."""
+        with self._write(db=self.information_db) as txn:
+            for info in infos:
+                txn.delete(self._encode(info))
+
     def migrate_legacy(self, directory, template_path, known_tags):
         """Import unambiguous legacy Markdown files without deleting originals."""
         try:

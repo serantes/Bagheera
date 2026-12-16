@@ -375,6 +375,44 @@ explains the aliases of the tags.
 * **File > Import Names…** adds the names of one of those files to yours. A name
   that came from the same export is replaced.
 
+### Backups
+
+**File > Make Backup…** writes to a `.tar.gz` file everything that would be lost
+because reading the files again does not recover it:
+
+* the names, with their aliases, links, splits and data from Wikidata;
+* the aliases, real names and cards of the tags, and the templates of the cards;
+* the dismissed problems of **Check Names**;
+* from Bagheera Image Viewer: bookmarks, layouts, history, ignored pairs of
+  duplicates and the reference faces it uses to recognize people;
+* the settings of the applications.
+
+What Baloo knows (the files, their tags and their metadata), the thumbnails, the
+hashes and the other caches are not included.
+
+Inside there are text files: lists in JSON and each card in its own Markdown file.
+They can be read and changed: extract the file, edit what you want and compress the
+folder again with `tar czf backup.tar.gz bagheera-backup`. Its `README.txt` explains
+what each file has. The settings and the paths of your images are in it too: keep that
+in mind before giving it to somebody.
+
+**File > Restore Backup…** asks what to restore:
+
+* What the backup has replaces what there is now. What was added later is kept,
+  unless you check **Remove what the backup does not have**.
+* Another backup of what there is now is made first, in
+  `~/.local/share/iserantes/bagheera/backups`: restoring cannot be undone with
+  **Undo**, but that backup can be restored. These files are never deleted on their own.
+* **Close the other Bagheera applications first.** When they close, they replace the
+  settings and the history.
+
+At the end a log tells what was done with each record, and why when something could
+not be restored. It is also kept next to that backup. Besides what was **not restored**,
+it lists what was **restored, but not in the files indexed by Baloo**: names, tags or
+splits that no file has now. They are stored, and are used again if the files come
+back. An ignored pair is only restored if its two images are in the same place and have
+the same size; the next search for duplicates reads those images once.
+
 ---
 
 ## 10. Searching for the Names in Bagheera Search

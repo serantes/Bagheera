@@ -396,6 +396,45 @@ explica los alias de las etiquetas.
 * **Archivo > Importar nombres…** añade a los tuyos los nombres de uno de esos
   archivos. Un nombre que viene de la misma exportación se sustituye.
 
+### Copias de seguridad
+
+**Archivo > Hacer copia de seguridad…** guarda en un archivo `.tar.gz` todo lo que se
+perdería porque no se recupera leyendo los archivos de nuevo:
+
+* los nombres, con sus alias, vínculos, créditos partidos y datos de Wikidata;
+* los alias, nombres reales y fichas de las etiquetas, y las plantillas de las fichas;
+* los problemas descartados en **Comprobar nombres**;
+* de Bagheera Image Viewer: marcadores, disposiciones, historial, parejas ignoradas
+  de duplicados y las caras de referencia con las que reconoce a las personas;
+* la configuración de las aplicaciones.
+
+No se incluye lo que ya sabe Baloo (los archivos, sus etiquetas y sus metadatos), ni
+las miniaturas, los hashes y las demás cachés.
+
+Dentro hay archivos de texto: listas en JSON y cada ficha en su propio archivo
+Markdown. Se pueden leer y modificar: extraiga el archivo, edite lo que quiera y vuelva
+a comprimir la carpeta con `tar czf backup.tar.gz bagheera-backup`. Su `README.txt`
+explica qué hay en cada archivo. También contiene la configuración y las rutas de sus
+imágenes: téngalo en cuenta antes de dárselo a alguien.
+
+**Archivo > Restaurar copia de seguridad…** pregunta qué se restaura:
+
+* Lo que hay en la copia reemplaza a lo que hay ahora. Lo añadido después se conserva,
+  salvo que marque **Eliminar lo que no está en la copia**.
+* Antes se hace otra copia de lo que hay ahora, en
+  `~/.local/share/iserantes/bagheera/backups`: la restauración no se puede anular con
+  **Deshacer**, pero esa copia sí se puede restaurar. Estos archivos nunca se borran solos.
+* **Cierre primero las demás aplicaciones de Bagheera.** Al cerrarse reemplazan la
+  configuración y el historial.
+
+Al terminar, un registro dice qué se ha hecho con cada elemento y, si algo no se ha
+podido restaurar, por qué. También se guarda junto a esa copia. Además de lo **no
+restaurado**, muestra lo **restaurado que no está en los archivos indexados por Baloo**:
+nombres, etiquetas o créditos partidos que ahora no tiene ningún archivo. Quedan
+guardados, y se vuelven a usar si los archivos vuelven. Una pareja ignorada solo se restaura
+si sus dos imágenes están en el mismo sitio y tienen el mismo tamaño; la siguiente
+búsqueda de duplicados lee esas imágenes una vez.
+
 ---
 
 ## 10. Buscar los nombres en Bagheera Search
