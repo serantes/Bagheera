@@ -12,7 +12,9 @@ Classes:
 """
 import logging
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, Signal, Slot
+
+from bagheerainfo.gui.background import BackgroundCall
 
 logger = logging.getLogger(__name__)
 
@@ -144,8 +146,8 @@ class FileSearchWorker(QThread):
                 self.failed.emit(self.request, str(error))
 
 
-class CallWorker(QThread):
-    """Run a function in the background.
+class CallWorker(BackgroundCall):
+    """Run a function in the background; leaving does not wait for it.
 
     Signals:
         succeeded(object): Its result.
@@ -155,45 +157,19 @@ class CallWorker(QThread):
     succeeded = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, function, parent=None):
+    def __init__(self, function):
         """Prepare the call.
 
         Args:
             function (Callable[[], object]): What is run.
-            parent (QObject | None): The parent object.
         """
-        super().__init__(parent)
-        self.function = function
+        super().__init__(function)
+        self.done.connect(self._on_done)
 
-    def run(self):
-        """Run the function and give its result."""
-        try:
-            result = self.function()
-        except Exception as error:  # noqa: BLE001 - reported to the user
-            logger.warning("Background call failed", exc_info=True)
+    @Slot(object, object, object)
+    def _on_done(self, _token, result, error):
+        if error is None:
+            self.succeeded.emit(result)
+        else:
+            logger.warning("Background call failed: %r", error)
             self.failed.emit(str(error))
-            return
-        self.succeeded.emit(result)
-
-
-# Workers started with start_worker, kept until they finish: a dialog may
-# close while its request is still running.
-_RUNNING = set()
-
-
-def start_worker(worker):
-    """Start a parentless worker and keep it until it finishes."""
-    _RUNNING.add(worker)
-    worker.finished.connect(lambda: _finished(worker))
-    worker.start()
-
-
-def _finished(worker):
-    _RUNNING.discard(worker)
-    worker.deleteLater()
-
-
-def wait_for_workers():
-    """Wait for the workers started with start_worker (before exiting)."""
-    for worker in list(_RUNNING):
-        worker.wait()

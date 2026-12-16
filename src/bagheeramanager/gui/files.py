@@ -312,6 +312,7 @@ class FilesPanel(QWidget):
         arguments = [*arguments, "--query", self._query]
         if self._folder:
             arguments += ["--directory", self._folder]
-        if not QProcess.startDetached(program, arguments):
+        started, _pid = QProcess.startDetached(program, arguments)
+        if not started:
             self.status_label.setText(i18nc(
                 "@info:status", "Bagheera Search could not be started."))

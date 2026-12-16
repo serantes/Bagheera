@@ -248,6 +248,17 @@ Version 2.0.0
 - Changing the tags or the rating of images with another program, or writing
   other files in their folder, no longer loads the whole folder again nor
   regenerates thumbnails.
+- The viewer starts a little faster and with less memory.
+- Accepting an article of Wikipedia before it is shown no longer closes the
+  dialog without it, or with nothing when it could not be read, and the error
+  of a failed search is shown.
+- Closing a program while it reads Wikipedia, or just after a search is
+  canceled, no longer makes it crash, and Bagheera Manager does not wait for
+  Wikidata to close.
+- The buttons of the card editor are translated.
+- Bagheera Search GUI tells when the results cannot be exported or a program
+  cannot be started, and opens the folder of a file if Dolphin is not
+  installed. Bagheera Manager tells when Bagheera Search cannot be started.
 - Folders given as a ``file://`` address with encoded characters, such as
   spaces, are opened.
 

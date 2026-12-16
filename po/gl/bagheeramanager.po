@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeramanager\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-15 17:06+0100\n"
+"POT-Creation-Date: 2026-12-16 10:32+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -575,7 +575,7 @@ msgctxt "@action:inmenu"
 msgid "Copy Path"
 msgstr "Copiar ruta"
 
-#: src/bagheeramanager/gui/files.py:317
+#: src/bagheeramanager/gui/files.py:318
 msgctxt "@info:status"
 msgid "Bagheera Search could not be started."
 msgstr "Non se puido iniciar Bagheera Search."

@@ -5,7 +5,7 @@ import os
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QIcon
-from .app import BagheeraSearchWindow, PROG_ID
+from .app import BagheeraSearchWindow, PROG_ID, leave_application
 
 
 def _parse_arguments(argv):
@@ -45,7 +45,7 @@ def main():
         window.query_input.setEditText(args.query)
         QTimer.singleShot(0, window.perform_search)
 
-    sys.exit(app.exec())
+    leave_application(app.exec())
 
 
 if __name__ == "__main__":

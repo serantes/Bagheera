@@ -52,7 +52,7 @@ from .pickers import (
     person_tag_roots)
 from .sections import EntitySection, TagSection
 from .wikidata_dialog import WikidataDialog
-from .workers import CallWorker, HarvestWorker, start_worker, wait_for_workers
+from .workers import CallWorker, HarvestWorker
 
 logger = logging.getLogger(__name__)
 
@@ -1019,7 +1019,7 @@ class ManagerWindow(QMainWindow):
         worker.succeeded.connect(lambda item: self._apply_wikidata(entity, item))
         worker.failed.connect(lambda message: self._set_status(i18nc(
             "@info:status", "Wikidata could not be read: %1", message)))
-        start_worker(worker)
+        worker.start()
 
     def _apply_wikidata(self, entity, item):
         current = self._entity(entity.id) or entity
@@ -1498,7 +1498,6 @@ class ManagerWindow(QMainWindow):
         if self._integrity_dialog is not None:
             self._integrity_dialog.close()
         self.files_panel.stop()
-        wait_for_workers()
         for section in self.sections:
             section.save_state()
         self.settings.setValue("geometry", self.saveGeometry())

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeraview\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-16 10:26+0100\n"
+"POT-Creation-Date: 2026-12-16 10:30+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -1608,8 +1608,8 @@ msgid "Starting duplicate detection..."
 msgstr "Iniciando detección de duplicados..."
 
 #: src/bagheeraview/core/app.py:10114
-#: src/bagheeraview/core/duplicatecache.py:3893
-#: src/bagheeraview/core/duplicatecache.py:4072
+#: src/bagheeraview/core/duplicatecache.py:3894
+#: src/bagheeraview/core/duplicatecache.py:4073
 msgctxt "@label"
 msgid "Duplicate detection finished."
 msgstr "Detección de duplicados finalizada."
@@ -2173,64 +2173,64 @@ msgctxt "@item:inmenu Follow the system language"
 msgid "System"
 msgstr "Sistema"
 
-#: src/bagheeraview/core/duplicatecache.py:2011
-#: src/bagheeraview/core/duplicatecache.py:2648
+#: src/bagheeraview/core/duplicatecache.py:2012
+#: src/bagheeraview/core/duplicatecache.py:2649
 msgctxt "@info"
 msgid "Ignored pairs changed while being checked; retry."
 msgstr "Os pares ignorados cambiaron durante a comprobación; inténtao de novo."
 
-#: src/bagheeraview/core/duplicatecache.py:2434
+#: src/bagheeraview/core/duplicatecache.py:2435
 msgctxt "@info"
 msgid "Duplicate pairs changed while being checked; retry."
 msgstr ""
 "Os pares duplicados cambiaron durante a comprobación; inténtao de novo."
 
-#: src/bagheeraview/core/duplicatecache.py:3243
-#: src/bagheeraview/core/duplicatecache.py:3260
+#: src/bagheeraview/core/duplicatecache.py:3244
+#: src/bagheeraview/core/duplicatecache.py:3261
 #: src/bagheeraview/core/faiss_worker.py:526
 msgctxt "@info:status"
 msgid "Generating AI vectors %1/%2"
 msgstr "Xerando vectores IA %1/%2"
 
-#: src/bagheeraview/core/duplicatecache.py:3248
+#: src/bagheeraview/core/duplicatecache.py:3249
 #: src/bagheeraview/core/faiss_worker.py:1146
 msgctxt "@info:status"
 msgid "Downloading the AI model..."
 msgstr "Descargando o modelo de IA..."
 
-#: src/bagheeraview/core/duplicatecache.py:3256
-#: src/bagheeraview/core/duplicatecache.py:3286
+#: src/bagheeraview/core/duplicatecache.py:3257
+#: src/bagheeraview/core/duplicatecache.py:3287
 #: src/bagheeraview/core/faiss_worker.py:1150
 msgctxt "@info:status"
 msgid "Searching similar images..."
 msgstr "Buscando imaxes similares..."
 
-#: src/bagheeraview/core/duplicatecache.py:3373
+#: src/bagheeraview/core/duplicatecache.py:3374
 #: src/bagheeraview/core/faiss_worker.py:1181
 msgctxt "@info:status"
 msgid "Listing the library images..."
 msgstr "Listando as imaxes da biblioteca..."
 
-#: src/bagheeraview/core/duplicatecache.py:3624
-#: src/bagheeraview/core/duplicatecache.py:3733
+#: src/bagheeraview/core/duplicatecache.py:3625
+#: src/bagheeraview/core/duplicatecache.py:3734
 msgctxt "@info:status"
 msgid "Checking %1"
 msgstr "Comprobando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3682
-#: src/bagheeraview/core/duplicatecache.py:3722
+#: src/bagheeraview/core/duplicatecache.py:3683
+#: src/bagheeraview/core/duplicatecache.py:3723
 msgctxt "@info:status"
 msgid "Hashing %1"
 msgstr "Procesando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3768
+#: src/bagheeraview/core/duplicatecache.py:3769
 msgctxt "@info:status"
 msgid "Loading pending duplicates: %1"
 msgstr "Cargando duplicados pendentes: %1"
 
-#: src/bagheeraview/core/duplicatecache.py:3932
-#: src/bagheeraview/core/duplicatecache.py:3959
-#: src/bagheeraview/core/duplicatecache.py:4064
+#: src/bagheeraview/core/duplicatecache.py:3933
+#: src/bagheeraview/core/duplicatecache.py:3960
+#: src/bagheeraview/core/duplicatecache.py:4065
 msgctxt "@info:status"
 msgid "Analyzing %1"
 msgstr "Analizando %1"

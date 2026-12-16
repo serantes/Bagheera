@@ -7,11 +7,11 @@ import csv
 import json
 import logging
 import os
-import subprocess
+import sys
 from datetime import datetime
 
 from PySide6.QtCore import (
-    QDir, QEvent, QMimeDatabase, QObject, QProcess, QRunnable, QSize,
+    QDeadlineTimer, QDir, QEvent, QMimeDatabase, QObject, QProcess, QRunnable, QSize,
     QThread, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
 )
 from PySide6.QtGui import (
@@ -59,6 +59,21 @@ PROG_DATE = "2026-12-10"
 CONFIG_FILE = f"{PROG_ID}rc"
 CONFIG_DIR = config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILE)
+
+
+# Searches that did not stop in time when the window was closed: destroying a
+# running QThread aborts the process (see leave_application).
+_unfinished_workers = set()
+
+
+def leave_application(status):
+    """End the process, without waiting for a search stuck in slow storage."""
+    if any(worker.isRunning() for worker in _unfinished_workers):
+        logger.warning("A search was still running: leaving without it")
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(status)
+    sys.exit(status)
 
 
 def load_app_config():
@@ -778,9 +793,15 @@ class BagheeraSearchWindow(QMainWindow):
     def closeEvent(self, event):
         """Save current field values to configuration before closing."""
         self._save_current_state()
-        if self.worker and self.worker.isRunning():
-            self.worker.cancel()
-            self.worker.wait(5000)
+        # Those of the searches canceled before may be running too.
+        workers = [worker for worker in (self.worker, *self._cancelled_workers)
+                   if worker is not None and worker.isRunning()]
+        for worker in workers:
+            worker.cancel()
+        deadline = QDeadlineTimer(5000)
+        for worker in workers:
+            if not worker.wait(deadline):
+                _unfinished_workers.add(worker)
         self._reset_thumbnails()
         self._thumb_pool.waitForDone(2000)
         super().closeEvent(event)
@@ -877,7 +898,14 @@ class BagheeraSearchWindow(QMainWindow):
             self, i18nc("@title:window", "Open with..."), "/usr/bin", "Applications (*)"
         )
         if app_path:
-            QProcess.startDetached(app_path, [path])
+            started, _pid = QProcess.startDetached(app_path, [path])
+            if not started:
+                self._show_failure(i18nc(
+                    "@info", "'%1' could not be started.", app_path))
+
+    def _show_failure(self, text):
+        """Tell the user that something asked for was not done."""
+        QMessageBox.warning(self, PROG_NAME, text)
 
     def _show_context_menu(self, pos):
         """Displays a context menu for the selected result."""
@@ -940,12 +968,14 @@ class BagheeraSearchWindow(QMainWindow):
         """
         if os.path.isfile(path):
             # Use Dolphin directly to select the specified file
-            subprocess.Popen(['dolphin', '--select', path])
-        else:
-            # Fallback for directories or general paths
-            folder = path if os.path.isdir(path) else os.path.dirname(path)
-            if os.path.isdir(folder):
-                QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+            started, _pid = QProcess.startDetached(
+                'dolphin', ['--select', path])
+            if started:
+                return
+        # Fallback for directories, general paths or other file managers
+        folder = path if os.path.isdir(path) else os.path.dirname(path)
+        if os.path.isdir(folder):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     def perform_search(self):
         """
@@ -1483,7 +1513,9 @@ class BagheeraSearchWindow(QMainWindow):
                     ]
                     writer.writerow(row_data)
         except Exception as e:
-            print(f"CRITICAL: Failed to export to {file_path}: {e}")
+            logger.warning("Could not export to %s", file_path, exc_info=True)
+            self._show_failure(i18nc(
+                "@info", "The results could not be exported: %1", e))
 
     def _on_search_finished(self):
         """Cleanup or notification logic after search completion."""
