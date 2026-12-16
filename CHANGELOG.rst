@@ -262,6 +262,9 @@ Version 2.0.0
 - The settings, history, bookmarks, layouts, cards saved to a file and
   exported aliases are no longer lost if the disk fills up or the program ends
   while they are written.
+- Bagheera Manager shows the result of each action about three times faster,
+  and an action that fails halfway changes nothing. Joining two names keeps the
+  real name and the description of the one joined.
 - Folders given as a ``file://`` address with encoded characters, such as
   spaces, are opened.
 
