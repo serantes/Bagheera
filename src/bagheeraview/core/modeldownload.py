@@ -11,6 +11,8 @@ import time
 import urllib.request
 from functools import lru_cache
 
+from bagheerainfo import USER_AGENT
+
 from .utils import call_abandonable
 
 
@@ -86,7 +88,8 @@ def model_is_valid_cancellable(path, expected_sha256, should_stop):
 
 def _read_model_response(url, stopped, progress, acknowledged):
     """Read the network response without touching the model file or its lock."""
-    with urllib.request.urlopen(url, timeout=30) as response:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
         length = response.headers.get("Content-Length")
         expected = int(length) if length is not None else None
         expected_hash = _response_md5(response.headers)

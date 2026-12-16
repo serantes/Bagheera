@@ -25,15 +25,13 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
-from .. import __version__
+from .. import USER_AGENT
 from .entities import ALBUM_KIND
 from .names import clean_names
 
 logger = logging.getLogger(__name__)
 
 API_URL = "https://www.wikidata.org/w/api.php"
-# A generic client name: no contact details of the user are sent.
-USER_AGENT = f"BagheeraManager/{__version__}"
 TIMEOUT = 15.0
 MAX_BYTES = 4 * 1024 * 1024
 
