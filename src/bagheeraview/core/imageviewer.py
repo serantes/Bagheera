@@ -270,7 +270,7 @@ class FilmstripLoader(QThread):
         self.target_index = index
 
     def run(self):
-        self.setPriority(QThread.IdlePriority)
+        self.setPriority(QThread.LowPriority)
         if self._abort or not self.items:
             return
         pending = _FilmstripPriority(self.items)

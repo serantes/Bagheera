@@ -242,6 +242,11 @@ Version 2.0.0
   transparency. They take less than half the space, and those of the regions
   a seventh, and are read and written several times faster. The stored ones are
   still used.
+- A folder already seen before is loaded in about half the time. The scan no
+  longer stops while other programs use every core, and an unexpected error in
+  it does not leave the window loading forever.
+- Folders given as a ``file://`` address with encoded characters, such as
+  spaces, are opened.
 
 Version 1.5.0
 =============

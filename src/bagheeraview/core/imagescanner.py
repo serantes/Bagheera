@@ -284,6 +284,12 @@ def _open_scan_image(path, should_stop):
 _OPENED_AHEAD_WAIT_SECONDS = 0.5
 _OPENER_POLL_SECONDS = 0.05
 _OPEN_AHEAD_MIN_DEPTH = 64
+# The same when the scanner reads the cached metadata by itself, and the
+# largest chunk it reads then (see ImageScanner._read_cached). The files of
+# the window are open: the depth must stay well below the usual limit of
+# 1024 descriptors.
+_OPEN_AHEAD_BULK_DEPTH = 192
+_BULK_CHUNK_MAX = 64
 
 
 class _OpenAhead:
@@ -418,6 +424,51 @@ class _OpenAhead:
         if isinstance(result, OSError):
             raise result
         return result
+
+    def peek(self, paths, should_stop):
+        """Return what is known of some files, leaving them in the window.
+
+        It waits for those still being opened, as take() does: briefly, and
+        not at all after a blocked file. The files can still be taken by a
+        worker, or closed with drop().
+
+        Args:
+            paths (list[str]): The files.
+            should_stop (Callable[[], bool]): Whether to stop waiting.
+
+        Returns:
+            dict[str, os.stat_result | OSError]: The state, or the error
+            found opening it, of each file that is ready.
+        """
+        deadline = time.monotonic() + _OPENED_AHEAD_WAIT_SECONDS
+        with self._ready:
+            while True:
+                ready = {path: self._opened[path] for path in paths
+                         if path in self._opened}
+                if (self._closed or self._stalled or not self._running
+                        or all(path in ready or path not in self._expected
+                               for path in paths)
+                        or should_stop()):
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._stalled = True
+                    break
+                self._ready.wait(min(remaining, _OPENER_POLL_SECONDS))
+        return {path: result if isinstance(result, OSError) else result[1]
+                for path, result in ready.items()}
+
+    def drop(self, paths):
+        """Close files of the window that need no worker."""
+        closing = []
+        with self._ready:
+            for path in paths:
+                self._expected.pop(path, None)
+                result = self._opened.pop(path, None)
+                if isinstance(result, tuple):
+                    closing.append((path, result[0]))
+        for path, fd in closing:
+            _close_quietly(fd, path)
 
     def close(self):
         """Close the files no worker took; later ones are closed when opened."""
@@ -588,6 +639,16 @@ class ScannerWorker(QRunnable):
             self.done = True
             if self.semaphore:
                 self.semaphore.release()
+
+
+class _ScannedFile:
+    """The result of a file that needed no worker (see ScannerWorker)."""
+
+    __slots__ = ("path", "result")
+
+    def __init__(self, path, result):
+        self.path = path
+        self.result = result
 
 
 # How long the scanners wait for a worker before checking for a stop
@@ -1229,7 +1290,7 @@ class CacheLoader(QThread):
         self._mutex.unlock()
 
     def run(self):
-        self.setPriority(QThread.IdlePriority)
+        self.setPriority(QThread.LowPriority)
         while self._running:
             self._mutex.lock()
             if not self._queue:
@@ -1527,18 +1588,51 @@ class ThumbnailCache(QObject):
         try:
             with self._lmdb_env.begin(db=self._metadata_db, write=False) as txn:
                 val = txn.get(lmdb_key)
-                if val and len(val) >= 13:
-                    stored_mtime = struct.unpack('d', val[:8])[0]
-                    if abs(stored_mtime - mtime) < 0.001:  # Epsilon check
-                        rating = int(val[8])
-                        path_len = struct.unpack('I', val[9:13])[0]
-                        path = _path_text(val[13:13+path_len])
-                        tags_str = val[13+path_len:].decode('utf-8')
-                        tags = [t for t in tags_str.split('\0') if t]
-                        return tags, rating, path
+            found = self._unpack_metadata(val, mtime)
+            if found is not None:
+                path_len = struct.unpack('I', val[9:13])[0]
+                return *found, _path_text(val[13:13+path_len])
         except Exception:
             pass
         return None, 0, None
+
+    @staticmethod
+    def _unpack_metadata(val, stamp):
+        """Return the ``(tags, rating)`` of an entry, or None if outdated."""
+        if not val or len(val) < 13:
+            return None
+        if abs(struct.unpack('d', val[:8])[0] - stamp) >= 0.001:
+            return None
+        path_len = struct.unpack('I', val[9:13])[0]
+        tags = val[13 + path_len:].decode('utf-8').split('\0')
+        return [tag for tag in tags if tag], int(val[8])
+
+    def get_metadata_many(self, files):
+        """Return the cached metadata of several files in one transaction.
+
+        Args:
+            files (list[tuple[int, int, float]]): The device, the inode and
+                the ``st_ctime`` of each file.
+
+        Returns:
+            list[tuple[list[str], int] | None]: The tags and the rating of
+            each file, None for those that must be read.
+        """
+        found = [None] * len(files)
+        if not self._lmdb_env or not self._metadata_db or not files:
+            return found
+        try:
+            with self._lmdb_env.begin(db=self._metadata_db) as txn:
+                for number, (dev_id, inode, ctime) in enumerate(files):
+                    key = f"{dev_id}-{struct.pack('Q', inode).hex()}"
+                    try:
+                        found[number] = self._unpack_metadata(
+                            txn.get(key.encode('utf-8')), ctime)
+                    except (ValueError, struct.error):
+                        pass  # A damaged entry: the file is read.
+        except lmdb.Error as error:
+            logger.debug("Could not read the metadata cache: %s", error)
+        return found
 
     def set_metadata(self, dev_id, inode, mtime, tags, rating, path):
         """Queues a metadata update for the cache."""
@@ -3109,7 +3203,7 @@ class CacheCleaner(QThread):
         return not self._is_running
 
     def run(self):
-        self.setPriority(QThread.IdlePriority)
+        self.setPriority(QThread.LowPriority)
         if not self._is_running:
             return
         try:
@@ -3413,13 +3507,19 @@ class ImageScanner(QThread):
         self.mutex.unlock()
 
     def run(self):
-        # LowPriority ensures UI thread gets CPU time to process events (mouse, draw)
-        self.setPriority(QThread.IdlePriority)
-        if self._directory_navigation:
-            self._scan_navigation_directory()
-        else:
-            self.progress_msg.emit(i18nc("@info:status", "Scanning directories..."))
-            self.scan_files()
+        # Not IdlePriority, which stops the scan while other programs use
+        # every core (see CacheWriter.run).
+        self.setPriority(QThread.LowPriority)
+        try:
+            if self._directory_navigation:
+                self._scan_navigation_directory()
+            else:
+                self.progress_msg.emit(
+                    i18nc("@info:status", "Scanning directories..."))
+                self.scan_files()
+        except Exception:
+            # The files found until now are still shown.
+            logger.exception("Could not list every file to show")
 
         while self._is_running:
             self.mutex.lock()
@@ -3433,7 +3533,15 @@ class ImageScanner(QThread):
             i, to_load = self.pending_tasks.pop(0)
             self.mutex.unlock()
 
-            self._process_images(i, to_load)
+            try:
+                self._process_images(i, to_load)
+            except Exception:
+                # The window waits for the end of the scan to be usable.
+                logger.exception("The scan of the images failed")
+                workers = self._cancel_workers()
+                _abandon_workers(self.pool, workers)
+                self._forget_chunk((None, workers))
+                self.finished_scan.emit(self.count)
 
     def _scan_navigation_directory(self):
         """List child directories and scan images in the current directory only."""
@@ -3444,10 +3552,10 @@ class ImageScanner(QThread):
                 raw_path = QUrl(raw_path).toLocalFile()
             elif raw_path.startswith("file:/"):
                 raw_path = raw_path[6:]
-            directory = Path(os.path.abspath(os.path.expanduser(raw_path)))
-            if directory.is_file():
-                directory = directory.parent
-            if not directory.is_dir():
+            directory = os.path.abspath(os.path.expanduser(raw_path))
+            if os.path.isfile(directory):
+                directory = os.path.dirname(directory)
+            if not os.path.isdir(directory):
                 continue
             directories = []
             include_hidden = APP_CONFIG.get(
@@ -3455,24 +3563,36 @@ class ImageScanner(QThread):
                 APP_CONFIG.get("scan_hidden_dirs",
                                SCANNER_SETTINGS_DEFAULTS.get(
                                    "scan_hidden_dirs", False)))
+            # The entries know their type, and only the links must be
+            # resolved one by one: a folder of 10,000 images is listed in
+            # 30 ms instead of 500.
+            real_directory = os.path.realpath(directory)
             try:
-                for child in directory.iterdir():
-                    if not self._is_running:
-                        return
-                    if child.is_dir() and (
-                            include_hidden or not child.name.startswith(".")):
-                        directories.append(str(child))
-                    elif child.is_file() and child.suffix.lower() in IMAGE_EXTENSIONS \
-                            and (self._scan_hidden_files or
-                                 not child.name.startswith(".")):
-                        path = str(child.resolve())
+                with os.scandir(directory) as entries:
+                    for child in entries:
+                        if not self._is_running:
+                            return
+                        hidden = child.name.startswith(".")
+                        if child.is_dir():
+                            if include_hidden or not hidden:
+                                directories.append(child.path)
+                            continue
+                        if (hidden and not self._scan_hidden_files
+                                or os.path.splitext(child.name)[1].lower()
+                                not in IMAGE_EXTENSIONS
+                                or not child.is_file()):
+                            continue
+                        if child.is_symlink():
+                            path = os.path.realpath(child.path)
+                        else:
+                            path = os.path.join(real_directory, child.name)
                         if path not in self._seen_files:
                             self.all_files.append(path)
                             self._seen_files.add(path)
             except OSError as exc:
                 logger.warning("Could not list subdirectories of %s: %s",
                                directory, exc)
-            self.directories_found.emit(str(directory), directories)
+            self.directories_found.emit(directory, directories)
             self._update_viewers(force=True)
             return
 
@@ -3514,7 +3634,9 @@ class ImageScanner(QThread):
                 return
             try:
                 if path.startswith("file://"):
-                    path = path[7:]
+                    url, path = path, path[7:]
+                    if not os.path.exists(path):
+                        path = QUrl(url).toLocalFile()  # "%20"...
                 elif path.startswith("file:/"):
                     path = path[6:]
 
@@ -3745,13 +3867,56 @@ class ImageScanner(QThread):
             i += 1
         return tasks, i
 
-    def _submit_chunk(self, paths, opener=None):
-        """Start the workers of a chunk.
+    def _read_cached(self, paths, opener):
+        """Read by itself the files whose metadata is in the cache.
+
+        A worker per file costs several times more than the work, when no
+        thumbnail is wanted and the metadata is cached: both the thread
+        switches and one read transaction per file.
+
+        Args:
+            paths (list[str]): The files of a chunk.
+            opener (_OpenAhead): Opens the files of the scan.
 
         Returns:
-            tuple | None: ``(semaphore, workers)``, or None when the scan
-            was stopped.
+            dict[str, tuple | None]: The result of each file that needs no
+            worker, None for those that cannot be read.
         """
+        ready = opener.peek(paths, lambda: not self._is_running)
+        results = {}
+        files = []
+        for path, stat_res in ready.items():
+            if isinstance(stat_res, OSError):
+                logger.debug("Skipping %s due to access issue: %s",
+                             path, stat_res)
+                results[path] = None
+            else:
+                files.append((path, stat_res))
+        found = self.cache.get_metadata_many(
+            [(st.st_dev, st.st_ino, st.st_ctime) for _path, st in files])
+        for (path, st), metadata in zip(files, found):
+            if metadata is not None:
+                results[path] = (path, None, st.st_mtime, *metadata,
+                                 st.st_ino, st.st_dev)
+        opener.drop(results)
+        return results
+
+    def _submit_chunk(self, paths, opener=None, cached=None):
+        """Start the workers of a chunk.
+
+        Args:
+            paths (list[str]): The files of the chunk.
+            opener (_OpenAhead | None): Opens the files of the scan.
+            cached (dict[str, tuple | None] | None): The results of the
+                files that need no worker (see _read_cached).
+
+        Returns:
+            tuple | None: ``(semaphore, workers, entries)``, or None when
+            the scan was stopped. The entries are, in the order of the
+            files, what will have the result of each one.
+        """
+        cached = cached or {}
+        entries = []
         sem = QSemaphore(0)
         runnables = []
         self._current_workers_mutex.lock()
@@ -3759,17 +3924,21 @@ class ImageScanner(QThread):
             if not self._is_running:
                 return None
             for f_path in paths:
+                if f_path in cached:
+                    entries.append(_ScannedFile(f_path, cached[f_path]))
+                    continue
                 r = ScannerWorker(
                     self.cache, f_path, semaphore=sem, target_sizes=self.target_sizes,
                     force_thumbnail_refresh=self.force_thumbnail_refresh,
                     opened_ahead=opener)
                 r.setAutoDelete(False)
                 runnables.append(r)
+                entries.append(r)
                 self._current_workers.append(r)
                 self.pool.start(r)
         finally:
             self._current_workers_mutex.unlock()
-        return sem, runnables
+        return sem, runnables, entries
 
     def _wait_chunk(self, chunk):
         """Wait for the workers of a chunk, still listening to stop requests.
@@ -3781,7 +3950,7 @@ class ImageScanner(QThread):
             bool: True when every worker finished; False when the scan was
             stopped (the workers are abandoned, see _abandon_workers).
         """
-        sem, runnables = chunk
+        sem, runnables = chunk[:2]
         pending = len(runnables)
         grace = _STOP_GRACE_POLLS
         while pending:
@@ -3833,14 +4002,19 @@ class ImageScanner(QThread):
                 "generation_threads",
                 SCANNER_SETTINGS_DEFAULTS.get("generation_threads", 4))
             self.pool.setMaxThreadCount(max_threads)
-        chunk_size = max_threads * 2
+        min_chunk_size = chunk_size = max_threads * 2
+        # Without thumbnails to check, only the files with no metadata in
+        # the cache need a worker. The chunks grow while there are none.
+        bulk = self.target_sizes is not None and not self.target_sizes
         opener = opener_holder[0] = _OpenAhead(
-            self.all_files, i, depth=max(_OPEN_AHEAD_MIN_DEPTH, chunk_size * 8))
+            self.all_files, i,
+            depth=max(_OPEN_AHEAD_BULK_DEPTH if bulk
+                      else _OPEN_AHEAD_MIN_DEPTH, chunk_size * 8))
 
         images_loaded = 0
         batch = []
         last_percent = -1
-        current = None  # (semaphore, workers) of the chunk waited for
+        current = None  # The chunk waited for (see _submit_chunk)
         current_paths = set()
         current_end = ahead_end = i  # Index after the files in sequence
         while True:
@@ -3857,11 +4031,21 @@ class ImageScanner(QThread):
             ahead, ahead_paths = None, set()
             limit_reached = to_load > 0 and images_loaded >= to_load
             if i < len(self.all_files) and not limit_reached:
-                tasks, i = self._take_chunk(i, chunk_size, current_paths)
+                wanted = chunk_size
+                if to_load > 0:  # Do not load many more than asked for.
+                    wanted = min(wanted, max(min_chunk_size,
+                                             to_load - images_loaded))
+                tasks, i = self._take_chunk(i, wanted, current_paths)
                 ahead_end = i
                 opener.advance(i)
                 if tasks:
-                    ahead = self._submit_chunk(tasks, opener)
+                    cached = self._read_cached(tasks, opener) if bulk else None
+                    if cached and len(cached) == len(tasks):
+                        chunk_size = max(chunk_size, min(
+                            chunk_size * 2, _BULK_CHUNK_MAX))
+                    else:
+                        chunk_size = min_chunk_size
+                    ahead = self._submit_chunk(tasks, opener, cached)
                     if ahead is None:
                         continue  # Stopped: handled at the top.
                     ahead_paths = set(tasks)
@@ -3883,7 +4067,7 @@ class ImageScanner(QThread):
                 return
 
             # Process results
-            for r in current[1]:
+            for r in current[2]:
                 if r.result:
                     self._processed_paths.add(r.path)
                     batch.append(r.result)
@@ -3906,7 +4090,7 @@ class ImageScanner(QThread):
             if len(batch) >= target_batch_size:
                 self.images_found.emit(batch)
                 batch = []
-                self.msleep(10)  # Yield to UI
+                self.msleep(1)  # Yield to UI
 
             # Check if loading limit reached (the chunk queued ahead is
             # handled first, so its files are not processed twice).
@@ -3950,6 +4134,15 @@ class ImageScanner(QThread):
         """Stop the scan and wait for the thread, for a bounded time."""
         stop_thread(self)
 
+    def _cancel_workers(self):
+        """Cancel the workers queued or running, and return them."""
+        self._current_workers_mutex.lock()
+        workers = list(self._current_workers)
+        self._current_workers_mutex.unlock()
+        for worker in workers:
+            worker.shutdown()
+        return workers
+
     def request_stop(self):
         """Ask the scan to stop, without waiting for the thread.
 
@@ -3958,12 +4151,7 @@ class ImageScanner(QThread):
         """
         logger.info("ImageScanner stop requested")
         self._is_running = False
-
-        # Cancel currently running workers in the active batch
-        self._current_workers_mutex.lock()
-        for worker in self._current_workers:
-            worker.shutdown()
-        self._current_workers_mutex.unlock()
+        self._cancel_workers()
 
         # Wake up the condition variable
         self.mutex.lock()

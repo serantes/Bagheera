@@ -569,3 +569,110 @@ def test_scan_leaves_no_image_open(tmp_path, monkeypatch):
             _wait_until(lambda: not _open_files_in(folder))
     finally:
         cache.lmdb_close()
+
+
+def _scan(scanner):
+    """Run a scan and return its results, in order."""
+    app = QApplication.instance()
+    found, finished = [], []
+    scanner.images_found.connect(found.extend)
+    scanner.finished_scan.connect(finished.append)
+    scanner.start()
+    try:
+        _wait_until(lambda: app.processEvents() or finished, 30)
+    finally:
+        scanner.stop()
+    return found
+
+
+def test_scan_reads_the_cached_metadata_without_workers(tmp_path, monkeypatch):
+    """Only the files with no metadata in the cache need a worker."""
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(imagescanner, "APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(imagescanner, "CACHE_PATH", str(tmp_path / "cache"))
+    started = []
+    run_worker = imagescanner.ScannerWorker.run
+    monkeypatch.setattr(
+        imagescanner.ScannerWorker, "run",
+        lambda worker: started.append(worker.path) or run_worker(worker))
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    paths = []
+    for number in range(300):
+        path = folder / f"{number:03}.png"
+        path.write_bytes(b"x")
+        paths.append(str(path))
+    cache = imagescanner.ThumbnailCache()
+
+    def scan():
+        scanner = imagescanner.ImageScanner(
+            cache, [str(folder)], viewers=[], target_sizes=[],
+            directory_navigation=True)
+        scanner.set_auto_load(True)
+        return sorted(_scan(scanner))
+
+    def cached(path):
+        stat = os.stat(path)
+        return cache.get_metadata(stat.st_dev, stat.st_ino, stat.st_ctime)[0]
+
+    try:
+        first = scan()
+        assert [item[0] for item in first] == paths
+        assert sorted(started) == paths
+        _wait_until(lambda: all(cached(path) is not None for path in paths))
+
+        started.clear()
+        stat = os.stat(paths[7])
+        cache.set_metadata(stat.st_dev, stat.st_ino, stat.st_ctime,
+                           ["cat"], 8, paths[7])
+        _wait_until(lambda: cached(paths[7]) == ["cat"])
+        os.chmod(paths[50], 0o640)  # Its cached metadata is outdated.
+
+        second = scan()
+        assert started == [paths[50]]
+        assert second[7] == (paths[7], None, stat.st_mtime, ["cat"], 8,
+                             stat.st_ino, stat.st_dev)
+        assert second[:7] + second[8:] == first[:7] + first[8:]
+        assert not _open_files_in(folder)
+    finally:
+        cache.lmdb_close()
+
+
+def test_a_failed_scan_still_finishes(scan_workers, monkeypatch):
+    """The window waits for the end of the scan, whatever happens in it."""
+    scan_workers.release_first.set()
+    scanner, paths = _scanner(4)
+    monkeypatch.setattr(scanner, "scan_files", Mock(side_effect=ValueError))
+    monkeypatch.setattr(scanner, "_process_chunks",
+                        Mock(side_effect=ValueError))
+    assert _scan(scanner) == []  # It does not time out.
+
+
+def test_open_ahead_peeks_and_drops_files(tmp_path):
+    files = _image_files(tmp_path, 3) + [str(tmp_path / "missing.jpg")]
+    opener = imagescanner._OpenAhead(files, 0, depth=4)
+    opener.advance(0)
+
+    ready = opener.peek(files, lambda: False)
+
+    assert set(ready) == set(files)
+    assert [ready[path].st_size for path in files[:3]] == [0, 1, 2]
+    assert isinstance(ready[files[3]], OSError)
+    opener.drop(files[:2])
+    assert _open_files_in(tmp_path) == [files[2]]
+    assert opener.take(files[0], lambda: False) is None
+    fd, _stat = opener.take(files[2], lambda: False)
+    os.close(fd)
+    opener.close()
+
+
+def test_url_with_encoded_characters_is_scanned(tmp_path, monkeypatch):
+    folder = tmp_path / "my photos"
+    folder.mkdir()
+    (folder / "a.jpg").touch()
+    cache = SimpleNamespace(get_directory_cache=lambda _path: (0, []),
+                            set_directory_cache=lambda *_args: None)
+    scanner = imagescanner.ImageScanner(
+        cache, [(folder.as_uri())], scan_max_level=0)
+    scanner.scan_files()
+    assert scanner.all_files == [str(folder / "a.jpg")]

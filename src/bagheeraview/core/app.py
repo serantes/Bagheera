@@ -142,6 +142,10 @@ logger = logging.getLogger(__name__)
 # Files trashed by a single `gio trash` process (keeps argv short).
 _TRASH_CHUNK_SIZE = 200
 
+# Rows in the model from which the images found by a scan are added in fewer
+# and larger insertions (see MainWindow._process_model_update_queue).
+MODEL_UPDATE_MANY_ROWS = 500
+
 
 def month_names():
     """Return the translated month names, starting with January."""
@@ -3101,13 +3105,13 @@ class MainWindow(QMainWindow):
             self._model_update_timer.stop()
             return
 
-        # Process a chunk of items (e.g. 100 items per tick) to maintain responsiveness
-        chunk = []
-        try:
-            for _ in range(100):
-                chunk.append(self._model_update_queue.popleft())
-        except IndexError:
-            pass
+        # Process a chunk of items per tick to maintain responsiveness. Every
+        # insertion lays out the whole view again: once there is more than a
+        # few screens of images, make fewer and larger insertions.
+        many = self.thumbnail_model.rowCount() >= MODEL_UPDATE_MANY_ROWS
+        self._model_update_timer.setInterval(250 if many else 30)
+        chunk = [self._model_update_queue.popleft() for _ in range(
+            min(1000 if many else 100, len(self._model_update_queue)))]
 
         if chunk:
             self._incremental_add_to_model(chunk)
@@ -6326,7 +6330,19 @@ class MainWindow(QMainWindow):
                 # or every rebuild would recreate all the items.
                 thumb_rows = self.thumbnail_model.rowCount() - \
                     getattr(self, "_navigation_row_count", 0)
-                if full_reset or thumb_rows != len(self.found_items_data):
+                missing = len(self.found_items_data) - thumb_rows
+                if not full_reset and thumb_rows > 0 and missing > 0:
+                    # The images still to be added by the timer above.
+                    new_data = [data for data in self.found_items_data
+                                if data[0] not in self._path_to_model_index]
+                    if len(new_data) == missing:
+                        self._insert_model_rows(
+                            self.thumbnail_model.rowCount(), [
+                                self._create_thumbnail_item(
+                                    p, q, m, os.path.dirname(p), t, r, ino, d)
+                                for p, q, m, t, r, ino, d in new_data])
+                        missing = 0
+                if full_reset or missing:
                     # This would clear the model and reset it, but we want to preserve existing items if possible.
                     # self._set_thumbnail_model()
                     self.thumbnail_model.clear()
