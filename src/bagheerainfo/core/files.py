@@ -5,17 +5,18 @@ import tempfile
 
 
 @contextlib.contextmanager
-def replace_file(path):
-    """Write a text file that takes the place of another once it is complete.
+def replace_file(path, binary=False):
+    """Write a file that takes the place of another once it is complete.
 
     Opening a file to write it empties it first: a full disk, an error in
     the data or the end of the session in the middle of it lost what it had.
 
     Args:
         path (str | os.PathLike): The file. A link keeps pointing to it.
+        binary (bool): Write bytes instead of text.
 
     Yields:
-        TextIO: Where the new content is written, in UTF-8.
+        IO: Where the new content is written; text goes in UTF-8.
 
     Raises:
         OSError: The file could not be written; it is as it was.
@@ -30,7 +31,8 @@ def replace_file(path):
     handle, temporary = tempfile.mkstemp(
         dir=os.path.dirname(path), prefix=f".{os.path.basename(path)[:64]}.")
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
+        with (os.fdopen(handle, "wb") if binary
+              else os.fdopen(handle, "w", encoding="utf-8")) as file:
             yield file
         with contextlib.suppress(OSError):  # Some mounts have no modes.
             os.chmod(temporary, mode)

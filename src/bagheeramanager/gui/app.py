@@ -16,6 +16,8 @@ import html
 import json
 import logging
 import os
+import threading
+import time
 from collections import defaultdict
 
 from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Slot
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from bagheerainfo.core.aliases import tag_name
+from bagheerainfo.core.backup import BackupError, read_backup
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
     PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
@@ -39,6 +42,9 @@ from bagheerasearch.tools.entity_tools import (
     album_query, entity_query, entity_tools)
 
 from .. import __version__
+from .backup_dialogs import (
+    NAMES_PART, BusyDialog, ReportDialog, RestoreDialog, create_backup, error_text,
+    run_restore)
 from .commands import SnapshotCommand
 from .files import FilesPanel
 from .i18n import current_language, i18nc, i18ncp
@@ -158,6 +164,7 @@ class ManagerWindow(QMainWindow):
         self._card_key = None
         self._selection_state = None
         self._restoring = False
+        self._busy = False
         self.problems = []
         self._dismissed = self._load_dismissed()
         self._integrity_dialog = None
@@ -261,6 +268,13 @@ class ManagerWindow(QMainWindow):
         import_action = file_menu.addAction(QIcon.fromTheme("document-import"), i18nc(
             "@action:inmenu", "Import Names…"))
         import_action.triggered.connect(self.import_entities)
+        file_menu.addSeparator()
+        backup_action = file_menu.addAction(QIcon.fromTheme("document-save-all"), i18nc(
+            "@action:inmenu", "Make Backup…"))
+        backup_action.triggered.connect(self.make_backup)
+        restore_action = file_menu.addAction(QIcon.fromTheme("document-revert"), i18nc(
+            "@action:inmenu", "Restore Backup…"))
+        restore_action.triggered.connect(self.restore_backup)
         file_menu.addSeparator()
         quit_action = file_menu.addAction(QIcon.fromTheme("application-exit"), i18nc(
             "@action:inmenu", "Quit"))
@@ -1377,8 +1391,11 @@ class ManagerWindow(QMainWindow):
             dismissed (bool): Dismiss them.
         """
         keys = {problem.key for problem in problems}
-        self._dismissed = (self._dismissed | keys if dismissed
-                           else self._dismissed - keys)
+        self._set_dismissed(self._dismissed | keys if dismissed
+                            else self._dismissed - keys)
+
+    def _set_dismissed(self, keys):
+        self._dismissed = set(keys)
         self.settings.setValue("dismissed_problems",
                                json.dumps(sorted(self._dismissed)))
         self._show_problem_count()
@@ -1502,10 +1519,142 @@ class ManagerWindow(QMainWindow):
             self._set_status(i18ncp("@info:status", "%1 name imported.",
                                     "%1 names imported.", count))
 
+    # --- Backup ---
+
+    def _run_blocking(self, title, text, function, on_done, stop=None):
+        """Run a job in the background while the window waits for it.
+
+        Args:
+            title (str): What is done.
+            text (str): Shown meanwhile.
+            function (Callable[[], object]): The job; it shows nothing.
+            on_done (Callable[[object], None]): Called with its result.
+            stop (Callable[[], None] | None): See BusyDialog.
+        """
+        progress = BusyDialog(title, text, stop, self)
+        self._busy = True
+
+        def finish():
+            self._busy = False
+            progress.hide()
+            progress.deleteLater()
+
+        def succeed(result):
+            finish()
+            on_done(result)
+
+        def fail(message):
+            finish()
+            QMessageBox.warning(self, title, message)
+
+        worker = CallWorker(function)
+        worker.succeeded.connect(succeed)
+        worker.failed.connect(fail)
+        # The progress dialog holds it until it answers.
+        progress.worker = worker
+        progress.show()
+        worker.start()
+
+    @Slot()
+    def make_backup(self):
+        """Write everything that the files do not have to a .tar.gz file."""
+        if self._card is not None and not self._card.maybe_save():
+            return
+        title = i18nc("@title:window", "Make Backup")
+        name = time.strftime("bagheera-backup-%Y-%m-%d.tar.gz")
+        path, _filter = QFileDialog.getSaveFileName(
+            self, title, os.path.expanduser(f"~/{name}"),
+            i18nc("@item:inlistbox file type", "Backups (*.tar.gz)"))
+        if not path:
+            return
+        if not path.endswith((".tar.gz", ".tgz")):
+            path += ".tar.gz"
+            if os.path.exists(path) and QMessageBox.question(
+                    self, title, i18nc("@info", "%1 already exists. Replace it?", path)
+                    ) != QMessageBox.Yes:
+                return
+        store, dismissed = self.store, sorted(self._dismissed)
+        self._run_blocking(
+            title, i18nc("@info:progress", "Making the backup…"),
+            lambda: create_backup(store, path, dismissed), self._on_backup_made)
+
+    def _on_backup_made(self, summary):
+        self._set_status(i18nc("@info:status", "Backup written to %1", summary.path))
+        if summary.problems:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Make Backup"),
+                i18nc("@info", "The backup was made, but this could not be saved:")
+                + "\n\n" + "\n".join(summary.problems))
+
+    @Slot()
+    def restore_backup(self):
+        """Put back what a backup has, and tell what was done."""
+        if self._card is not None and not self._card.maybe_save():
+            return
+        title = i18nc("@title:window", "Restore Backup")
+        path, _filter = QFileDialog.getOpenFileName(
+            self, title, os.path.expanduser("~"),
+            i18nc("@item:inlistbox file type", "Backups (*.tar.gz *.tgz *.tar)"))
+        if not path:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            backup = read_backup(path)
+            message = ""
+        except BackupError as error:
+            message = error_text(error)
+        except OSError as error:
+            message = str(error)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if message:
+            QMessageBox.warning(self, title, message)
+            return
+        dialog = RestoreDialog(backup, self)
+        accepted = dialog.exec() == QDialog.Accepted
+        parts, remove_others = dialog.parts(), dialog.remove_others()
+        dialog.deleteLater()
+        if not accepted or not parts:
+            return
+        store, harvest = self.store, self.harvest
+        known_tags = self._known_tags()
+        dismissed = sorted(self._dismissed)
+        stopped = threading.Event()
+        self._run_blocking(
+            title, i18nc("@info:progress", "Restoring the backup…"),
+            lambda: run_restore(store, backup, parts, remove_others, harvest,
+                                known_tags, dismissed, stopped.is_set),
+            lambda result: self._on_restored(backup, parts, remove_others, *result),
+            stopped.set if "pairs" in parts else None)
+
+    def _on_restored(self, backup, parts, remove_others, report, previous, log):
+        if NAMES_PART in parts:
+            self._set_dismissed(backup.dismissed if remove_others
+                                else self._dismissed.union(backup.dismissed))
+        if "settings" in parts:
+            # This process keeps a copy, which it may write later.
+            from bagheeraview.core import constants
+            settings = constants.load_app_config()
+            constants.APP_CONFIG.clear()
+            constants.APP_CONFIG.update(settings)
+            self.person_roots = person_tag_roots()
+        self.undo_stack.clear()
+        # The card shown may have another text now.
+        self._set_card(None)
+        self.reload(show=False)
+        self._show_selection()
+        self._set_status(i18nc("@info:status", "Backup restored"))
+        dialog = ReportDialog(report, backup, previous, log, self)
+        dialog.exec()
+        dialog.deleteLater()
+
     # --- Closing ---
 
     def closeEvent(self, event):
         """Ask for unsaved card changes; stop the background work."""
+        if self._busy:  # A backup is being written or restored.
+            event.ignore()
+            return
         if self._card is not None and not self._card.maybe_save():
             event.ignore()
             return
