@@ -15,4 +15,7 @@ __license__ = "GPLv3"
 __status__ = "Development"
 # "Prototype, Development, Alpha, Beta, Production, Stable, Deprecated"
 
-__all__ = ["__version__"]
+#: How every program of the suite identifies its requests to web services.
+USER_AGENT = f"Bagheera/{__version__} (https://github.com/serantes/Bagheera)"
+
+__all__ = ["USER_AGENT", "__version__"]

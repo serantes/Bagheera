@@ -19,6 +19,8 @@ from geopy.extra.rate_limiter import RateLimiter
 from geopy.geocoders import Nominatim
 from PySide6.QtCore import QThread, Signal
 
+from bagheerainfo import USER_AGENT
+
 
 __all__ = ["parse_coordinates", "search_nominatim_async"]
 
@@ -27,7 +29,7 @@ SearchCallback = Callable[[str, Optional[Coordinates], str], None]
 
 
 _nominatim_geocode = RateLimiter(
-    Nominatim(user_agent="Bagheera/1.0", timeout=10).geocode,
+    Nominatim(user_agent=USER_AGENT, timeout=10).geocode,
     min_delay_seconds=1,
     max_retries=0,
     swallow_exceptions=False)

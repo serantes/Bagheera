@@ -114,8 +114,8 @@ def test_stopping_model_downloader_abandons_blocked_network(
             if self.blocked:
                 closed.set()
 
-    def open_url(url, **_kwargs):
-        old = url.endswith("/old")
+    def open_url(request, **_kwargs):
+        old = request.full_url.endswith("/old")
         if old and blocked_at == "open":
             entered.set()
             if not release.wait(5):
@@ -310,8 +310,8 @@ def test_cancelled_model_validation_releases_lock_without_late_publication(
     class Response(io.BytesIO):
         headers = {}
 
-    def open_url(url, **_kwargs):
-        return Response(old_body if url.endswith("/old") else new_body)
+    def open_url(request, **_kwargs):
+        return Response(old_body if request.full_url.endswith("/old") else new_body)
 
     monkeypatch.setattr(modeldownload, "model_is_valid", validate)
     monkeypatch.setattr(modeldownload.urllib.request, "urlopen", open_url)
