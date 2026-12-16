@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QObject, Signal, Qt
-from PySide6.QtGui import QIcon, QImage
+from PySide6.QtGui import QColor, QIcon, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -25,6 +25,12 @@ from bagheeraview.core.i18n import i18nc
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+def _same_colour(colour, expected):
+    """Whether two colours are equal but for the rounding of a JPEG."""
+    return all(abs(one - other) <= 3 for one, other in zip(
+        colour.getRgb(), QColor(expected).getRgb()))
 
 
 def test_filmstrip_reuses_file_identity_for_cache_lookup(qapp, tmp_path):
@@ -397,7 +403,8 @@ def test_context_regeneration_replaces_cached_tiers_and_updates_view(
         assert item.data(IMAGE_DATA_ROLE) is None
         assert window.found_items_data[0][1] is None
         result = cache.get_thumbnail(path, window._current_thumb_tier)
-        assert result.image.pixelColor(0, 0) == image.pixelColor(0, 0)
+        assert _same_colour(result.image.pixelColor(0, 0),
+                            image.pixelColor(0, 0))
         assert cache.get_broken_info(path, window._current_thumb_tier,
                                      stat.st_mtime, stat.st_ino, stat.st_dev) is None
 
@@ -416,7 +423,8 @@ def test_context_regeneration_replaces_cached_tiers_and_updates_view(
         result = cache._check_disk_cache(
             path, [window._current_thumb_tier], stat.st_mtime, stat.st_dev,
             struct.pack("Q", stat.st_ino))
-        assert result.image.pixelColor(0, 0) == image.pixelColor(0, 0)
+        assert _same_colour(result.image.pixelColor(0, 0),
+                            image.pixelColor(0, 0))
         for size in (128, 256, 512):
             if size != window._current_thumb_tier:
                 assert not cache._check_disk_cache(
@@ -740,8 +748,8 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
         assert set(calls) == set(paths) - {cached_path}
         assert all(model.is_loaded(i) for i in range(len(paths)))
         assert all(
-            model.icon(i).pixmap(16, 16).toImage()
-            .pixelColor(8, 8) == Qt.red for i in range(len(paths)))
+            _same_colour(model.icon(i).pixmap(16, 16).toImage()
+                         .pixelColor(8, 8), Qt.red) for i in range(len(paths)))
 
         model.discard_thumbnail(paths[0])
         viewer._on_filmstrip_thumb_loaded(0, paths[1], image)

@@ -86,7 +86,16 @@ LEGACY_THUMBNAIL_CACHE_HEADER = b"PTH\0"
 ORIENTATION_SENSITIVE_EXTENSIONS = RAW_IMAGE_EXTENSIONS | {".png", ".webp"}
 
 
-_THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache PNG encoding
+_THUMBNAIL_PNG_QUALITY = 80  # see ThumbnailCache._image_to_bytes
+_THUMBNAIL_JPEG_QUALITY = 95
+# Formats of the opaque images with 8 bits for each channel, the ones stored
+# as JPEG: the Pillow mode and the raw mode of their bytes (little-endian).
+_JPEG_FORMATS = {
+    QImage.Format.Format_RGB32: ("RGB", "BGRX"),
+    QImage.Format.Format_RGB888: ("RGB", "RGB"),
+    QImage.Format.Format_BGR888: ("RGB", "BGR"),
+    QImage.Format.Format_Grayscale8: ("L", "L"),
+}
 # Minimum seconds between two system memory pressure checks of the cache.
 _MEMORY_CHECK_INTERVAL = 0.5
 # Share of the disk cache in use at which images are discarded, the share
@@ -801,7 +810,7 @@ def generate_thumbnail(path, size):
         # QImageReader holds a global Qt lock while it probes the device, and
         # every virtual call on a device created from Python needs the GIL.
         # Another thread that decodes while holding the GIL (as
-        # QImage.loadFromData does, see decode_thumbnail_png) then deadlocks
+        # QImage.loadFromData does, see decode_thumbnail) then deadlocks
         # with this one and freezes the whole application.
         reader = QImageReader(path)
 
@@ -903,9 +912,11 @@ _PNG_MODE_FORMATS = {
 }
 # Every PNG ends with an empty IEND chunk, whose CRC is fixed.
 _PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+_JPEG_START = b"\xff\xd8"
+_JPEG_END = b"\xff\xd9"
 
 
-def decode_thumbnail_png(data):
+def decode_thumbnail(data):
     """Decode a cached thumbnail without holding the GIL.
 
     QImage.loadFromData keeps the GIL while it decodes, about 1 ms per
@@ -916,28 +927,33 @@ def decode_thumbnail_png(data):
     thumbnails, are left to Qt: Pillow would not give the same image. So is
     everything on big-endian systems, and data that does not end with the
     IEND chunk: face_recognition turns on Pillow's LOAD_TRUNCATED_IMAGES,
-    and Pillow would then fill a truncated thumbnail that Qt rejects.
+    and Pillow would then fill a truncated thumbnail that Qt rejects. The
+    same is done with JPEG data without its end marker.
 
     Args:
-        data (bytes): PNG data.
+        data (bytes): JPEG data, or PNG (transparent images and the
+            thumbnails of version 1.5 and earlier).
 
     Returns:
         QImage: The thumbnail; a null image when the data cannot be decoded.
     """
     pixels = None
-    if sys.byteorder == "little" and data.endswith(_PNG_END):
+    is_jpeg = data.startswith(_JPEG_START)
+    if sys.byteorder == "little" and \
+            data.endswith(_JPEG_END if is_jpeg else _PNG_END):
         try:
-            with Image.open(BytesIO(data)) as png:
-                formats = _PNG_MODE_FORMATS.get(png.mode)
-                # IHDR, always the first chunk, holds the bit depth at
-                # byte 24.
-                if formats is not None and data[24:25] == b"\x08" and \
-                        "transparency" not in png.info:
+            with Image.open(BytesIO(data)) as image:
+                formats = _PNG_MODE_FORMATS.get(image.mode)
+                # IHDR, always the first chunk of a PNG, holds the bit depth
+                # at byte 24.
+                if formats is not None and (
+                        is_jpeg or data[24:25] == b"\x08" and
+                        "transparency" not in image.info):
                     mode, raw_mode, depth, qt_format = formats
-                    png.load()
-                    pixels = (png if png.mode == mode else png.convert(mode)
+                    image.load()
+                    pixels = (image if image.mode == mode else image.convert(mode)
                               ).tobytes("raw", raw_mode)
-                    width, height = png.size
+                    width, height = image.size
         except Exception as exc:
             logger.debug("Pillow could not decode a cached thumbnail: %s", exc)
             pixels = None
@@ -948,7 +964,7 @@ def decode_thumbnail_png(data):
         # thumbnails in the cache: the heap did not reuse the smaller holes.
         return QImage(pixels, width, height, depth * width, qt_format).copy()
     image = QImage()
-    image.loadFromData(data, "PNG")
+    image.loadFromData(data, "JPG" if is_jpeg else "PNG")
     return image
 
 
@@ -1007,7 +1023,7 @@ class CacheWriter(QThread):
         """Queue an item for writing.
 
         A thumbnail item is ``(device_id, inode_key, img, mtime, size, path,
-        png)``, where png holds the encoded image or None. The other items
+        data)``, where data holds the encoded image or None. The other items
         carry a negative marker in place of the size (metadata, folders,
         regions; see ThumbnailCache._batch_write_to_lmdb).
 
@@ -1633,7 +1649,7 @@ class ThumbnailCache(QObject):
             crop_key (str): The region thumbnail key.
 
         Returns:
-            tuple[float, str, bytes] | None: ``(mtime, path, png_bytes)``,
+            tuple[float, str, bytes] | None: ``(mtime, path, image_bytes)``,
             where the mtime is the ``st_mtime`` of the image it was cropped
             from.
         """
@@ -1647,20 +1663,20 @@ class ThumbnailCache(QObject):
             logger.debug(f"Error reading region thumbnail {crop_key}: {e}")
             return None
 
-    def set_region_crop(self, crop_key, mtime, path, png_bytes):
+    def set_region_crop(self, crop_key, mtime, path, image_bytes):
         """Queue a region thumbnail for writing.
 
         Args:
             crop_key (str): The region thumbnail key.
             mtime (float): ``st_mtime`` of the source image.
             path (str): Source image path (used to clean orphan entries).
-            png_bytes (bytes): The encoded thumbnail.
+            image_bytes (bytes): The encoded thumbnail.
         """
-        if not self._cache_writer or not png_bytes:
+        if not self._cache_writer or not image_bytes:
             return
         self._cache_writer.enqueue(
             (0, crop_key.encode('utf-8'), None, mtime,
-             CACHE_WRITE_REGION_CROP_MARKER, path, bytes(png_bytes)),
+             CACHE_WRITE_REGION_CROP_MARKER, path, bytes(image_bytes)),
             block=False)
 
     def invalidate_directory_cache(self, path):
@@ -2055,8 +2071,8 @@ class ThumbnailCache(QObject):
 
     def _check_disk_cache(self, path, search_order, mtime, dev_id, inode_key):
         """Helper to check LMDB synchronously."""
-        # Only the LMDB read is serialized with invalidate_path; the PNG
-        # decode, the slow part, runs outside the lock.
+        # Only the LMDB read is serialized with invalidate_path; the
+        # decoding, the slow part, runs outside the lock.
         self._disk_cache_lock.lock()
         try:
             found = self._read_disk_cache_locked(
@@ -2068,7 +2084,7 @@ class ThumbnailCache(QObject):
             return EMPTY_THUMBNAIL
 
         size, img_data = found
-        img = decode_thumbnail_png(img_data)
+        img = decode_thumbnail(img_data)
         if img.isNull():
             return EMPTY_THUMBNAIL
         with self._write_lock():
@@ -2094,7 +2110,7 @@ class ThumbnailCache(QObject):
 
     def _read_disk_cache_locked(self, path, search_order, mtime, dev_id,
                                 inode_key):
-        """Returns (size, png_bytes) of the first valid tier, or None."""
+        """Returns (size, image bytes) of the first valid tier, or None."""
         if not self._lmdb_env or not inode_key or dev_id == 0:
             return None
 
@@ -2231,10 +2247,9 @@ class ThumbnailCache(QObject):
             inode (int | None): Inode number; read from the file when None.
             device_id (int | None): Device id; read from the file when None.
             block (bool): Wait for room in the write queue. Only the
-                scanner workers pass True, and they also encode the PNG
+                scanner workers pass True, and they also encode the image
                 here, in parallel: the single writer thread then only
-                writes. Encoding takes about 3 ms per thumbnail and
-                QImage.save releases the GIL.
+                writes.
 
         Returns:
             bool: Whether the thumbnail was stored.
@@ -2265,9 +2280,9 @@ class ThumbnailCache(QObject):
 
         # Enqueue asynchronous write to LMDB
         if self._cache_writer:
-            png = self._image_to_bytes(img) if block else None
+            data = self._image_to_bytes(img) if block else None
             self._cache_writer.enqueue(
-                (dev_id, inode_key, img, mtime, size, path, png), block=block)
+                (dev_id, inode_key, img, mtime, size, path, data), block=block)
         self.thumbnail_loaded.emit(path, size)
         return True
 
@@ -2851,7 +2866,25 @@ class ThumbnailCache(QObject):
 
     @staticmethod
     def _image_to_bytes(img):
-        """Convert QImage to PNG bytes."""
+        """Encode a thumbnail: JPEG if it is opaque, PNG otherwise.
+
+        A JPEG of this quality cannot be told from the thumbnail, takes less
+        than half the space of the PNG and is written and read several times
+        faster.
+        """
+        modes = _JPEG_FORMATS.get(img.format())
+        if modes is not None and sys.byteorder == "little":
+            try:
+                mode, raw_mode = modes
+                output = BytesIO()
+                Image.frombuffer(
+                    mode, (img.width(), img.height()), img.constBits(), "raw",
+                    raw_mode, img.bytesPerLine(), 1).save(
+                        output, "JPEG", quality=_THUMBNAIL_JPEG_QUALITY,
+                        subsampling=0)
+                return output.getvalue()
+            except Exception as e:
+                logger.warning(f"Could not encode a thumbnail as JPEG: {e}")
         buf = None
         try:
             ba = QByteArray()
