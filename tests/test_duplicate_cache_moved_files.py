@@ -103,6 +103,19 @@ def test_forget_files_removes_the_entries_of_deleted_files(cache, images):
     assert _stored_path(cache, _identity(c)) == c
 
 
+def test_forget_files_can_keep_the_ignored_pairs(cache, images):
+    a, b, c = images
+    assert cache.mark_as_pending(a, b, True, similarity=97)
+    assert cache.mark_as_exception(b, c, True, similarity=91)
+    os.remove(b)
+
+    assert cache.forget_files({b: None}, keep_ignored=True) == 1
+
+    assert cache.get_all_pending_duplicates(scan_paths=[a, b]) == []
+    with cache._lmdb_env.begin() as txn:
+        assert txn.stat(cache._exceptions_db)["entries"] == 1
+
+
 def test_forget_files_uses_the_given_identities(cache, images):
     b = images[1]
     st = os.stat(b)
@@ -129,7 +142,7 @@ def test_deleting_images_forgets_them_in_the_duplicate_cache(images):
     st = os.stat(b)
     duplicate_cache = MagicMock()
     window = SimpleNamespace(
-        duplicate_cache=duplicate_cache,
+        duplicate_cache=duplicate_cache, cache=MagicMock(),
         found_items_data=[(path, None, 0.0, [], 0, os.stat(path).st_ino,
                            os.stat(path).st_dev) for path in images],
         _path_to_model_index={}, thumbnail_model=MagicMock(),
@@ -137,11 +150,14 @@ def test_deleting_images_forgets_them_in_the_duplicate_cache(images):
         _group_info_cache={}, _visible_paths_cache=None)
     os.remove(b)
     with patch.object(app, "remove_face_sources"), \
+            patch.object(app, "_clean_deleted_files") as clean, \
             patch.object(app.QApplication, "topLevelWidgets", return_value=[]):
         app.MainWindow._forget_paths(window, [b])
 
-    duplicate_cache.forget_files.assert_called_once_with(
-        {b: (st.st_dev, st.st_ino)})
+    identities = {b: (st.st_dev, st.st_ino)}
+    duplicate_cache.forget_files.assert_called_once_with(identities)
+    window.cache.forget_files.assert_called_once_with(identities)
+    clean.assert_called_once_with(window, deleted={b})
     assert [item[0] for item in window.found_items_data] == [a, c]
 
 

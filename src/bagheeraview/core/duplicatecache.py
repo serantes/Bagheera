@@ -1571,8 +1571,8 @@ class DuplicateCache(QObject):
                         break
         return found
 
-    def forget_files(self, files):
-        """Remove the entries of files the application deleted.
+    def forget_files(self, files, keep_ignored=False):
+        """Remove the entries of deleted files.
 
         It is called after the deletion, so the identity of a file cannot be
         read from it: the caller gives it when known (the thumbnail list keeps
@@ -1585,6 +1585,9 @@ class DuplicateCache(QObject):
             files (Mapping[str, tuple | None]): Deleted path to its
                 ``(st_dev, st_ino)`` identity (the inode as an integer or as
                 its packed bytes), or ``None`` when unknown.
+            keep_ignored (bool): Keep the ignored pairs of the files. They
+                are decisions of the user, still valid if a file that another
+                program moved away comes back.
 
         Returns:
             int: Number of removed hash entries.
@@ -1632,7 +1635,7 @@ class DuplicateCache(QObject):
                     removed.append((dev, inode))
                 if self._pending_db is not None:
                     self._remove_pending_for_identities(txn, file_ids)
-                if self._exceptions_db is not None:
+                if self._exceptions_db is not None and not keep_ignored:
                     doomed = []
                     for key in txn.cursor(db=self._exceptions_db).iternext(
                             values=False):

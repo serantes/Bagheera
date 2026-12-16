@@ -53,7 +53,8 @@ from .constants import (
     HAVE_BAGHEERASEARCH_LIB, IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS,
     SCANNER_SETTINGS_DEFAULTS, SEARCH_CMD, THUMBNAIL_SIZES,
     METADATA_DB_NAME, DIRECTORY_DB_NAME, REGIONS_DB_NAME, REGION_CROPS_DB_NAME,
-    CACHE_WRITE_REGIONS_MARKER, CACHE_WRITE_REGION_CROP_MARKER
+    CACHE_WRITE_REGIONS_MARKER, CACHE_WRITE_REGION_CROP_MARKER,
+    CACHE_FORGET_FILES_MARKER
 )
 from .i18n import i18nc
 
@@ -2471,6 +2472,140 @@ class ThumbnailCache(QObject):
         finally:
             self._disk_cache_lock.unlock()
 
+    def forget_files(self, files):
+        """Remove everything cached about files that were deleted.
+
+        The memory copies are dropped at once. The thumbnails, metadata,
+        region lists and region thumbnails on disk are removed by the writer
+        thread, after the writes already queued, so this does not block.
+
+        Args:
+            files (Mapping[str, tuple | None]): Deleted path to its
+                ``(st_dev, st_ino)`` identity (the inode as an integer or as
+                its packed bytes), or ``None`` when unknown.
+        """
+        identities = {}
+        with self._write_lock():
+            self._invalidation_gen += 1
+            for path, identity in files.items():
+                for img, _ in self._thumbnail_cache.pop(path, {}).values():
+                    if img:
+                        self._cache_bytes_size -= img.sizeInBytes()
+                cached_identity = self._path_to_inode.pop(path, None)
+                if not identity or not identity[0] or identity[1] is None:
+                    identity = cached_identity
+                if identity and identity[0] and identity[1] is not None:
+                    device_id, inode = identity
+                    if isinstance(inode, int):
+                        inode = struct.pack('Q', inode)
+                    identity = (int(device_id), bytes(inode))
+                    for size in THUMBNAIL_SIZES:
+                        self._broken_cache.pop((*identity, size), None)
+                else:
+                    identity = None
+                identities[path] = identity
+        if identities and self._cache_writer:
+            # The second field is a unique key: the writer keeps only the
+            # last item of each key.
+            self._cache_writer.enqueue(
+                (0, object(), None, 0, CACHE_FORGET_FILES_MARKER, None,
+                 identities), block=False)
+
+    def _find_stored_identities(self, txn, paths):
+        """Find the identities under which some paths are stored.
+
+        Args:
+            txn (lmdb.Transaction): A transaction with buffers.
+            paths (set[str]): The paths.
+
+        Returns:
+            set[tuple[str, int, bytes]]: ``(path, device, inode key)``.
+        """
+        found = set()
+        for db, entry_path in ((self._metadata_db, self._metadata_entry_path),
+                               (self._regions_db, self._record_path)):
+            for key, value in txn.cursor(db=db):
+                try:
+                    path = entry_path(value)
+                    if path in paths:
+                        dev, inode_hex = bytes(key).decode('ascii').split('-')
+                        found.add((path, int(dev), bytes.fromhex(inode_hex)))
+                except (ValueError, struct.error):
+                    continue  # Corrupted: left to the cache maintenance.
+        return found
+
+    def _remove_forgotten_files(self, files):
+        """Delete from disk the entries of deleted files (see forget_files).
+
+        Runs in the writer thread. An entry that names another path is kept
+        when that path is still the same file: the inode was reused, or the
+        file has another hard link.
+
+        Args:
+            files (dict[str, tuple[int, bytes] | None]): Path to identity.
+        """
+        if not self._lmdb_env:
+            return
+        doomed = []  # (database, key)
+        others = []  # (database, key, stored path, identity)
+        with self._lmdb_env.begin(buffers=True) as txn:
+            targets = {(path, *identity) for path, identity in files.items()
+                       if identity}
+            unknown = {path for path, identity in files.items()
+                       if not identity}
+            if unknown:
+                targets |= self._find_stored_identities(txn, unknown)
+
+            def collect(db, key, value, entry_path, target):
+                path, device_id, inode_key = target
+                try:
+                    stored = entry_path(value)
+                except (ValueError, struct.error):
+                    stored = None
+                if stored and stored != path:
+                    others.append((db, bytes(key), stored,
+                                   (device_id, inode_key)))
+                else:
+                    doomed.append((db, bytes(key)))
+
+            crops = txn.cursor(db=self._region_crops_db)
+            for target in targets:
+                _path, device_id, inode_key = target
+                file_key = f"{device_id}-{inode_key.hex()}".encode('ascii')
+                entries = [
+                    (self._metadata_db, file_key, self._metadata_entry_path),
+                    (self._regions_db, file_key, self._record_path)]
+                entries.extend(
+                    (self._get_device_db(device_id, size), inode_key,
+                     self._thumbnail_entry_path) for size in THUMBNAIL_SIZES)
+                for db, key, entry_path in entries:
+                    value = txn.get(key, db=db) if db is not None else None
+                    if value is not None:
+                        collect(db, key, value, entry_path, target)
+                prefix = file_key + b'-'
+                found = crops.set_range(prefix)
+                while found and bytes(crops.key()).startswith(prefix):
+                    collect(self._region_crops_db, crops.key(), crops.value(),
+                            self._record_path, target)
+                    found = crops.next()
+
+        # The files are checked with no transaction open.
+        in_use = {}
+        for db, key, stored, identity in others:
+            if (stored, identity) not in in_use:
+                try:
+                    st = os.stat(stored)
+                    in_use[stored, identity] = identity == (
+                        st.st_dev, struct.pack('Q', st.st_ino))
+                except (OSError, ValueError):
+                    in_use[stored, identity] = False
+            if not in_use[stored, identity]:
+                doomed.append((db, key))
+        if doomed:
+            with self._lmdb_env.begin(write=True) as txn:
+                for db, key in doomed:
+                    txn.delete(key, db=db)
+
     def remove_if_missing(self, paths_to_check, checked=None):
         """Remove cache entries for files that no longer exist on disk.
 
@@ -2903,7 +3038,26 @@ class ThumbnailCache(QObject):
                 + struct.pack('I', len(path_bytes)) + path_bytes + img_data)
 
     def _batch_write_to_lmdb(self, batch):
-        """Write a batch of queued items to LMDB in a single transaction."""
+        """Apply a batch of queued items to LMDB, in order.
+
+        The items are written in a single transaction, or in one before and
+        another after each removal of deleted files.
+        """
+        pending = []
+        for item in batch:
+            if item[4] != CACHE_FORGET_FILES_MARKER:
+                pending.append(item)
+                continue
+            self._write_items(pending)
+            pending = []
+            try:
+                self._remove_forgotten_files(item[6])
+            except lmdb.Error as e:
+                logger.error(f"Error removing deleted files from LMDB: {e}")
+        self._write_items(pending)
+
+    def _write_items(self, batch):
+        """Write some queued items to LMDB in a single transaction."""
         if not self._lmdb_env or not batch:
             return
 
