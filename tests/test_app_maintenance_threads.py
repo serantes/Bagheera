@@ -153,7 +153,7 @@ def test_hashes_maintenance_reports_the_result(window, tmp_path):
     window.hashes_maintenance()
     _wait_until(lambda: window.hashes_maintenance_worker is None)
 
-    assert window.status_lbl.text() == "Removed 1 stale hash entry."
+    assert window.status_lbl.text() == "Removed 1 stale entry."
     remaining = {entry[0] for entries in
                  window.duplicate_cache.get_all_hashes_with_paths().values()
                  for entry in entries}
@@ -200,3 +200,27 @@ def test_shutdown_closes_the_databases_when_threads_end(window, monkeypatch):
     window.perform_shutdown()
     assert not utils.forced_exit_requested()
     assert window.cache._lmdb_env is None
+
+
+@pytest.mark.parametrize("accept", [True, False])
+def test_stale_ignored_pairs_are_deleted_only_if_confirmed(
+        window, tmp_path, monkeypatch, accept):
+    kept, deleted, _offline = _library(tmp_path)
+    cache = window.duplicate_cache
+    for index, path in enumerate((kept, deleted)):
+        cache.add_hash_for_path(path, f"{index:016x}", os.path.getmtime(path))
+    assert cache.mark_as_exception(kept, deleted, True, similarity=91)
+    os.remove(deleted)
+    asked = []
+
+    def answer(box):
+        asked.append(box.text())
+        name = "Delete" if accept else "Keep"
+        next(b for b in box.buttons() if b.text() == name).click()
+
+    monkeypatch.setattr(app.QMessageBox, "exec", answer)
+    window.hashes_maintenance()
+    _wait_until(lambda: window.hashes_maintenance_worker is None)
+
+    assert asked == ["1 ignored pair has an image that no longer exists."]
+    assert len(cache.stored_pairs()[1]) == (0 if accept else 1)

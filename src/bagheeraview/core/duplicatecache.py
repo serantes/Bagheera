@@ -44,7 +44,8 @@ from .constants import (
     HAVE_FAISS_LIBS, FAISS_EMBEDDINGS_DB_PATH
 )
 from .i18n import i18nc
-from .embeddingcache import ensure_generation_table
+from .embeddingcache import (
+    ensure_generation_table, forget_embeddings, stored_embedding_paths)
 from .imagelibrary import iter_library_images_background
 from .utils import LazyModule, call_abandonable, check_paths, stop_thread
 
@@ -2750,6 +2751,99 @@ class DuplicateCache(QObject):
                         "not available (e.g. an unmounted drive)", unavailable)
         return removed
 
+    def stored_pairs(self):
+        """Read the pending and ignored pairs the maintenance has to check.
+
+        Returns:
+            tuple[dict, dict]: The pending and the ignored pairs, as key to
+            ``(value, sides)``. ``sides`` holds, for each of the two files,
+            the paths where it may be: the one stored with the pair and the
+            one of its hash, which is newer when the file was moved.
+        """
+        pending, ignored = {}, {}
+        if not self._lmdb_env:
+            return pending, ignored
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                for db, pairs, max_parts in (
+                        (self._pending_db, pending, 6),
+                        (self._exceptions_db, ignored, 8)):
+                    if db is None:
+                        continue
+                    for key, value in txn.cursor(db=db):
+                        if key.startswith(b"__"):
+                            continue
+                        sides = self._pair_sides(txn, key, value, max_parts)
+                        if sides is not None:
+                            pairs[bytes(key)] = (bytes(value), sides)
+        return pending, ignored
+
+    def _pair_sides(self, txn, key, value, max_parts):
+        """Return the paths of both files of a pair (see stored_pairs).
+
+        Returns:
+            tuple[set[str], set[str]] | None: The paths, or ``None`` when one
+            of the files is not known.
+        """
+        key_parts = bytes(key).split(b'-')
+        try:
+            parts = bytes(value).decode('utf-8').split('|')
+        except UnicodeDecodeError:
+            return None
+        if len(key_parts) != 4 or len(parts) > max_parts:
+            return None  # E.g. a path with the separator.
+        sides = []
+        # The key has its files sorted, not in the order of the paths: the
+        # hash of each file tells its path only when it is the stored one.
+        hashed = []
+        for file_id in (b'-'.join(key_parts[:2]), b'-'.join(key_parts[2:])):
+            entry = txn.get(file_id, db=self._hash_db)
+            try:
+                hashed.append(self._hash_entry_path(entry) if entry else None)
+            except ValueError:
+                hashed.append(None)
+        if len(parts) < 4:  # Earlier versions did not store the paths.
+            stored = hashed
+        else:
+            stored = parts[:2]
+        for path in stored:
+            if not path or not os.path.isabs(path):
+                return None
+            sides.append({path})
+        # A hash with another path: the file was moved. Which of the two it
+        # is may only be known by the hash of the other; else it counts for
+        # both, and the pair is kept while that path exists.
+        for path, other in zip(hashed, reversed(hashed)):
+            if path and path not in stored:
+                for side, stored_path in zip(sides, stored):
+                    if stored_path != other:
+                        side.add(path)
+        return tuple(sides)
+
+    def remove_pairs(self, pairs, ignored=False):
+        """Delete some pairs, unless they changed since they were read.
+
+        Args:
+            pairs (Mapping[bytes, tuple]): As returned by stored_pairs.
+            ignored (bool): They are ignored pairs instead of pending ones.
+
+        Returns:
+            int: Number of removed pairs.
+        """
+        db = self._exceptions_db if ignored else self._pending_db
+        if not pairs or not self._lmdb_env or db is None:
+            return 0
+        removed = 0
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                for key, (value, _sides) in pairs.items():
+                    if txn.get(key, db=db) != value:
+                        continue
+                    removed += bool(txn.delete(key, db=db))
+                    if not ignored:
+                        txn.delete(_LEGACY_PENDING_PREFIX + key, db=db)
+        return removed
+
     def _forget_cached_keys(self, keys):
         """Drop the in-memory copies of some ``"<dev>-<inode hex>"`` entries."""
         identities = set()
@@ -2920,9 +3014,11 @@ class DuplicateCache(QObject):
 
 
 class HashesMaintenance(QThread):
-    """Background thread removing the hashes of deleted files.
+    """Background thread removing the duplicate data of deleted files.
 
-    It then rebuilds the duplicate index (BK-Tree). The files are checked by
+    It removes their hashes, pending pairs and similarity vectors, and then
+    rebuilds the duplicate index (BK-Tree). Their ignored pairs are decisions
+    of the user, so they are only reported. The files are checked by
     an abandonable daemon thread without holding the database lock (see
     utils.call_abandonable), so neither the window nor stop() wait for a
     slow or disconnected mount.
@@ -2930,13 +3026,17 @@ class HashesMaintenance(QThread):
     Signals:
         progress (int, int): Files checked so far and total.
         rebuilding_index: The index is being rebuilt.
-        maintenance_finished (int): Number of removed hash entries. Not
-            emitted when stopped.
+        maintenance_finished (int): Number of removed entries. Not emitted
+            when stopped.
+        stale_ignored_found (object): The ignored pairs with a deleted file,
+            to be given to DuplicateCache.remove_pairs. Emitted after
+            maintenance_finished, only when there are some.
         maintenance_failed (str): Error message.
     """
     progress = Signal(int, int)
     rebuilding_index = Signal()
     maintenance_finished = Signal(int)
+    stale_ignored_found = Signal(object)
     maintenance_failed = Signal(str)
 
     def __init__(self, cache, parent=None):
@@ -2960,18 +3060,28 @@ class HashesMaintenance(QThread):
         stop_thread(self)
 
     def run(self):
-        """Remove the hashes of deleted files and rebuild the index."""
+        """Remove the data of deleted files and rebuild the index."""
         stopped = self._stop_event.is_set
         try:
             entries, corrupted = self._cache.stale_hash_candidates()
+            pending, ignored = self._cache.stored_pairs()
+            vectors = self._stored_vectors()
+            paths = set(entries.values()) | vectors
+            for pairs in (pending, ignored):
+                for _value, sides in pairs.values():
+                    paths.update(*sides)
             done, checked = call_abandonable(
                 lambda stop, progress: check_paths(
-                    entries.values(), stop, progress, follow_symlinks=False),
+                    paths, stop, progress, follow_symlinks=False),
                 stopped, self.progress.emit, name="HashesCheck")
             if not done or checked is None or stopped():
                 return
             removed = self._cache.remove_stale_hashes(entries, corrupted,
                                                       checked)
+            removed += self._cache.remove_pairs(
+                self._stale_pairs(pending, checked))
+            removed += self._remove_vectors(
+                {path for path in vectors if checked.is_gone(path)})
             if stopped():
                 return
             self.rebuilding_index.emit()
@@ -2982,6 +3092,34 @@ class HashesMaintenance(QThread):
             return
         if not stopped():
             self.maintenance_finished.emit(removed)
+            stale_ignored = self._stale_pairs(ignored, checked)
+            if stale_ignored:
+                self.stale_ignored_found.emit(stale_ignored)
+
+    @staticmethod
+    def _stale_pairs(pairs, checked):
+        """Return the pairs with a file that is nowhere it could be."""
+        return {key: pair for key, pair in pairs.items()
+                if any(all(checked.is_gone(path) for path in side)
+                       for side in pair[1])}
+
+    @staticmethod
+    def _stored_vectors():
+        """Return the paths with vectors; none when they cannot be read."""
+        try:
+            return stored_embedding_paths()
+        except sqlite3.Error:
+            logger.exception("Could not read the similarity vectors")
+            return set()
+
+    def _remove_vectors(self, paths):
+        """Delete the vectors of some files and return how many files."""
+        try:
+            if forget_embeddings(paths, self._stop_event.is_set):
+                return len(paths)
+        except sqlite3.Error:
+            logger.exception("Could not remove the similarity vectors")
+        return 0
 
 
 class IgnoredPairsLoader(QThread):

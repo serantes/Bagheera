@@ -8,6 +8,8 @@ from .constants import FAISS_EMBEDDINGS_DB_PATH
 
 # How long forget_embeddings waits for another writer.
 _LOCK_WAIT_SECONDS = 5.0
+# Every table, all of them keyed by path.
+_TABLES = ("embeddings", "embedding_file_states", "embedding_generations")
 
 
 def ensure_generation_table(conn):
@@ -32,6 +34,33 @@ def _is_encodable(path):
     except UnicodeEncodeError:
         return False
     return True
+
+
+def _existing_tables(conn):
+    """Return the tables of the cache that exist (they are created on demand)."""
+    names = {name for name, in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return [table for table in _TABLES if table in names]
+
+
+def stored_embedding_paths():
+    """Return the paths of the files with any data in the cache.
+
+    Returns:
+        set[str]: The paths.
+
+    Raises:
+        sqlite3.Error: The database cannot be read.
+    """
+    paths = set()
+    if not os.path.exists(FAISS_EMBEDDINGS_DB_PATH):
+        return paths
+    with closing(sqlite3.connect(FAISS_EMBEDDINGS_DB_PATH,
+                                 timeout=_LOCK_WAIT_SECONDS)) as conn:
+        for table in _existing_tables(conn):
+            paths.update(path for path, in conn.execute(
+                f"SELECT path FROM {table}"))
+    return paths
 
 
 def forget_embeddings(paths, should_stop=None):
@@ -60,14 +89,9 @@ def forget_embeddings(paths, should_stop=None):
             try:
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
-                    tables = {name for name, in conn.execute(
-                        "SELECT name FROM sqlite_master WHERE type = 'table'")}
-                    for table in ("embeddings", "embedding_file_states",
-                                  "embedding_generations"):
-                        if table in tables:
-                            conn.executemany(
-                                f"DELETE FROM {table} WHERE path = ?",
-                                parameters)
+                    for table in _existing_tables(conn):
+                        conn.executemany(
+                            f"DELETE FROM {table} WHERE path = ?", parameters)
                 return True
             except sqlite3.OperationalError as exc:
                 if exc.sqlite_errorcode & 0xff not in (

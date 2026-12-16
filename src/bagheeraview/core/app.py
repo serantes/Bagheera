@@ -3986,10 +3986,10 @@ class MainWindow(QMainWindow):
             i18nc("@info", "Hashes maintenance is running. Try again when it finishes."))
 
     def hashes_maintenance(self):
-        """Remove the hashes of deleted files and rebuild the duplicate index.
+        """Remove the duplicate data of deleted files and rebuild the index.
 
         Runs in the background (see HashesMaintenance): the files may be on
-        slow mounts. The hashes of files in folders that are not available
+        slow mounts. The data of files in folders that are not available
         (e.g. an unmounted drive) are kept.
         """
         if not self.duplicate_cache:
@@ -4007,6 +4007,7 @@ class MainWindow(QMainWindow):
         worker.progress.connect(self._on_hashes_maintenance_progress)
         worker.rebuilding_index.connect(self._on_hashes_maintenance_rebuilding)
         worker.maintenance_finished.connect(self._on_hashes_maintenance_finished)
+        worker.stale_ignored_found.connect(self._on_stale_ignored_found)
         worker.maintenance_failed.connect(self._on_hashes_maintenance_failed)
         worker.finished.connect(self._on_hashes_maintenance_worker_finished)
         self.hashes_maintenance_worker = worker
@@ -4025,7 +4026,39 @@ class MainWindow(QMainWindow):
         if getattr(self, "_is_shutting_down", False):
             return
         self.status_lbl.setText(i18ncp(
-            "@info:status", "Removed %1 stale hash entry.", "Removed %1 stale hash entries.", removed))
+            "@info:status", "Removed %1 stale entry.", "Removed %1 stale entries.", removed))
+
+    def _on_stale_ignored_found(self, pairs):
+        """Ask whether to delete the ignored pairs with a deleted image.
+
+        Args:
+            pairs (dict): The pairs (see HashesMaintenance).
+        """
+        if getattr(self, "_is_shutting_down", False) or not self.duplicate_cache:
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(i18nc("@title:window", "Duplicate Detection"))
+        box.setText(i18ncp(
+            "@info", "%1 ignored pair has an image that no longer exists.",
+            "%1 ignored pairs have an image that no longer exists.", len(pairs)))
+        box.setInformativeText(i18nc(
+            "@info",
+            "If the image was moved with another program, keep the pair: it is still ignored when the image is found "
+            "in its new folder. Deleting cannot be undone."))
+        delete_button = box.addButton(i18nc("@action:button", "Delete"),
+                                      QMessageBox.DestructiveRole)
+        keep_button = box.addButton(i18nc("@action:button", "Keep"),
+                                    QMessageBox.RejectRole)
+        box.setDefaultButton(keep_button)
+        box.setEscapeButton(keep_button)
+        box.exec()
+        if box.clickedButton() is not delete_button or \
+                getattr(self, "_is_shutting_down", False):
+            return
+        removed = self.duplicate_cache.remove_pairs(pairs, ignored=True)
+        self.status_lbl.setText(i18ncp(
+            "@info:status", "Deleted %1 ignored pair.", "Deleted %1 ignored pairs.", removed))
 
     def _on_hashes_maintenance_failed(self, message):
         """Report that the hashes maintenance failed."""

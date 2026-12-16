@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerainfo\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-16 10:57+0100\n"
+"POT-Creation-Date: 2026-12-16 13:02+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -627,57 +627,57 @@ msgctxt "@info kind of suggestion"
 msgid "previous search"
 msgstr "búsqueda anterior"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:455
+#: src/bagheerainfo/gui/wikipedia_summary.py:456
 msgctxt "@title:window"
 msgid "Wikipedia Article Selector"
 msgstr "Selector de artículos de Wikipedia"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:484
+#: src/bagheerainfo/gui/wikipedia_summary.py:485
 msgctxt "@info:placeholder"
 msgid "Enter search query..."
 msgstr "Introduce la búsqueda..."
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:491
+#: src/bagheerainfo/gui/wikipedia_summary.py:492
 msgctxt "@info:placeholder"
 msgid "Languages (e.g., en,es,gl,ja,ko,zh)"
 msgstr "Idiomas (p. ej., en,es,gl,ja,ko,zh)"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:496
+#: src/bagheerainfo/gui/wikipedia_summary.py:497
 msgctxt "@action:button"
 msgid "Search"
 msgstr "Buscar"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:509
+#: src/bagheerainfo/gui/wikipedia_summary.py:510
 msgctxt "@title:column"
 msgid "Language"
 msgstr "Idioma"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:510
+#: src/bagheerainfo/gui/wikipedia_summary.py:511
 msgctxt "@title:column"
 msgid "Title"
 msgstr "Título"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:531
+#: src/bagheerainfo/gui/wikipedia_summary.py:532
 msgctxt "@action:button"
 msgid "Accept"
 msgstr "Aceptar"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:536
+#: src/bagheerainfo/gui/wikipedia_summary.py:537
 msgctxt "@action:button"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:575
+#: src/bagheerainfo/gui/wikipedia_summary.py:576
 msgctxt "@label"
 msgid "Searching…"
 msgstr "Buscando…"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:603
+#: src/bagheerainfo/gui/wikipedia_summary.py:604
 msgctxt "@info:status"
 msgid "The search failed: %1"
 msgstr "La búsqueda ha fallado: %1"
 
-#: src/bagheerainfo/gui/wikipedia_summary.py:661
+#: src/bagheerainfo/gui/wikipedia_summary.py:662
 msgctxt "@info:status"
 msgid "Error loading article summary: %1"
 msgstr "Error al cargar el resumen del artículo: %1"
