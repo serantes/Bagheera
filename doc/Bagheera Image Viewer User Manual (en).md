@@ -857,7 +857,8 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
 * **Cache maintenance**: Removes cache entries for files that no longer exist,
   along with outdated metadata and directory entries. It runs in the
   background, with its progress in the status bar. The entries of files in
-  folders that are not available, such as a disconnected drive, are kept. The
+  folders that are not available, such as a disconnected drive, are kept; those
+  of a folder deleted from a drive that is still connected are removed. The
   entries of the images deleted from Bagheera, or with another program while
   they are shown, are removed on their own.
 
@@ -883,7 +884,8 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
   only deleted if you confirm it. It
   runs in the background, with its progress in the status bar. The entries of
   files in folders that are not available, such as a disconnected drive, are
-  kept.
+  kept; those of a folder deleted from a drive that is still connected are
+  removed.
 * **Clear hashes (X items, Y MB on disk)**: Deletes the entire duplicate hash
   database. This action is irreversible.
 

@@ -44,22 +44,29 @@ def _existing_tables(conn):
 
 
 def stored_embedding_paths():
-    """Return the paths of the files with any data in the cache.
+    """Return the files with any data in the cache.
 
     Returns:
-        set[str]: The paths.
+        dict[str, set[int]]: Path to the device the file was in, or to an
+        empty set when unknown.
 
     Raises:
         sqlite3.Error: The database cannot be read.
     """
-    paths = set()
+    paths = {}
     if not os.path.exists(FAISS_EMBEDDINGS_DB_PATH):
         return paths
     with closing(sqlite3.connect(FAISS_EMBEDDINGS_DB_PATH,
                                  timeout=_LOCK_WAIT_SECONDS)) as conn:
         for table in _existing_tables(conn):
-            paths.update(path for path, in conn.execute(
-                f"SELECT path FROM {table}"))
+            column = "stamp" if table == "embedding_file_states" else "''"
+            for path, stamp in conn.execute(
+                    f"SELECT path, {column} FROM {table}"):
+                devices = paths.setdefault(path, set())
+                # The stamp starts with st_dev (see faiss_worker).
+                device = stamp.split(",", 1)[0]
+                if device.isdecimal():
+                    devices.add(int(device))
     return paths
 
 

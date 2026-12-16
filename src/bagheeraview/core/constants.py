@@ -92,6 +92,8 @@ LAYOUTS_DIR = os.path.join(APP_DATA_DIR, "layouts")  # Layouts saving directory
 BOOKMARKS_FILE = "favorites.json"
 BOOKMARKS_PATH = os.path.join(APP_DATA_DIR, BOOKMARKS_FILE)
 DUPLICATE_CACHE_PATH = os.path.join(APP_DATA_DIR, "duplicates")
+# Mount points seen so far (see mounts.py).
+MOUNT_POINTS_PATH = os.path.join(APP_DATA_DIR, "mount_points.json")
 FAISS_EMBEDDINGS_DB_PATH = os.path.join(APP_DATA_DIR, "faiss_embeddings.db")
 PERSON_RECOGNITION_PATH = os.path.join(APP_DATA_DIR, "person_recognition")
 DUPLICATE_HASH_DB_NAME = b"hashes"

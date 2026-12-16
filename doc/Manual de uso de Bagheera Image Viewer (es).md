@@ -515,7 +515,7 @@ Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las de
 ### 6.1. Gestión de caché
 
 * **Limpiar caché (N ítems, N MB, N MB en disco)**: Elimina todas las miniaturas guardadas en memoria RAM y en el disco duro. Esta acción no se puede deshacer.
-* **Mantenimiento de caché**: Elimina miniaturas huérfanas de archivos que han sido borrados o movidos fuera de la aplicación, junto con los datos antiguos de metadatos y carpetas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan las entradas de archivos en carpetas no disponibles, como una unidad desconectada. Las entradas de las imágenes borradas desde Bagheera, o con otro programa mientras se muestran, se eliminan solas.
+* **Mantenimiento de caché**: Elimina miniaturas huérfanas de archivos que han sido borrados o movidos fuera de la aplicación, junto con los datos antiguos de metadatos y carpetas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan las entradas de archivos en carpetas no disponibles, como una unidad desconectada; las de una carpeta borrada de una unidad que sigue conectada se eliminan. Las entradas de las imágenes borradas desde Bagheera, o con otro programa mientras se muestran, se eliminan solas.
 
 ### 6.2. Detección de duplicados
 
@@ -527,7 +527,7 @@ Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las de
 * **Detectar en todos los archivos ignorando la caché**: Recalcula las huellas de todas las imágenes de la biblioteca.
 * **Revisar parejas ignoradas**: Abre una ventana para gestionar las parejas marcadas previamente como ignoradas. En ella, el botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar parejas ignoradas**: Olvida todas las parejas ignoradas, tras confirmar. Se volverán a detectar en el próximo análisis.
-* **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Las parejas ignoradas de esas imágenes solo se eliminan si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada.
+* **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Las parejas ignoradas de esas imágenes solo se eliminan si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada; los de una carpeta borrada de una unidad que sigue conectada se eliminan.
 * **Limpiar hashes (N ítems, N MB en disco)**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
 
 #### 6.2.1. Gestor de duplicados

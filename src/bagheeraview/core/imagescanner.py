@@ -3384,6 +3384,40 @@ class CacheMaintenanceEntries:
         paths.update(self.regions.paths())
         return paths
 
+    def devices(self):
+        """Return the devices in which the files and folders were.
+
+        Returns:
+            dict[str, set[int]]: Path to its devices. A folder has those of
+            the files in it.
+        """
+        devices = collections.defaultdict(set)
+        # Keys: "<dev>-<inode hex>"
+        for key, path in self.metadata[0].items():
+            devices[path].add(key.split(b'-', 1)[0])
+        for entry in (*self.regions.regions, *self.regions.crops):
+            devices[entry[2]].add(entry[1].split('-', 1)[0])
+        for dev, entries in self.thumbnails.values():
+            for entry in entries:
+                devices[entry[1]].add(dev)
+        result = {}
+        for path, values in devices.items():
+            numbers = set()
+            for value in values:
+                try:
+                    numbers.add(int(value))
+                except ValueError:
+                    continue  # A damaged key.
+            numbers.discard(0)
+            result[path] = numbers
+        folders = collections.defaultdict(set)
+        for path, numbers in result.items():
+            folders[os.path.dirname(path)] |= numbers
+        for folder in self.directories[0].values():
+            if folder in folders:
+                result[folder] = folders[folder]
+        return result
+
 
 class CacheCleaner(QThread):
     """Background thread removing the cache entries of deleted files.
@@ -3432,7 +3466,8 @@ class CacheCleaner(QThread):
                 return
             done, checked = call_abandonable(
                 lambda stopped, progress: check_paths(
-                    entries.paths(), stopped, progress),
+                    entries.paths(), stopped, progress,
+                    devices=entries.devices()),
                 self._stopped, self.progress.emit, name="CacheCheck")
             if not done or checked is None or self._stopped():
                 return

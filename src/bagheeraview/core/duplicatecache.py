@@ -3066,13 +3066,11 @@ class HashesMaintenance(QThread):
             entries, corrupted = self._cache.stale_hash_candidates()
             pending, ignored = self._cache.stored_pairs()
             vectors = self._stored_vectors()
-            paths = set(entries.values()) | vectors
-            for pairs in (pending, ignored):
-                for _value, sides in pairs.values():
-                    paths.update(*sides)
+            devices = self._devices(entries, pending, ignored, vectors)
             done, checked = call_abandonable(
                 lambda stop, progress: check_paths(
-                    paths, stop, progress, follow_symlinks=False),
+                    devices, stop, progress, follow_symlinks=False,
+                    devices=devices),
                 stopped, self.progress.emit, name="HashesCheck")
             if not done or checked is None or stopped():
                 return
@@ -3097,6 +3095,46 @@ class HashesMaintenance(QThread):
                 self.stale_ignored_found.emit(stale_ignored)
 
     @staticmethod
+    def _devices(entries, pending, ignored, vectors):
+        """Return every path to check with the devices its file was in.
+
+        Args:
+            entries (dict[bytes, str]): The hashes.
+            pending (dict): The pending pairs (see DuplicateCache.stored_pairs).
+            ignored (dict): The ignored pairs.
+            vectors (dict[str, set[int]]): The files with vectors.
+
+        Returns:
+            dict[str, set[int]]: Path to devices; empty when unknown.
+        """
+        result = {path: set(devices) for path, devices in vectors.items()}
+
+        def add(path, device):
+            devices = result.setdefault(path, set())
+            if device is not None and device.isdigit():
+                devices.add(int(device))
+
+        for key, path in entries.items():
+            add(path, key.split(b'-', 1)[0])
+        for pairs in (pending, ignored):
+            for key, (value, sides) in pairs.items():
+                for path in set().union(*sides):
+                    add(path, None)
+                # The key does not tell which file is each one, so it only
+                # helps when both were in the same device.
+                key_parts = key.split(b'-')
+                if key_parts[0] == key_parts[2]:
+                    for path in set().union(*sides):
+                        add(path, key_parts[0])
+                elif pairs is ignored:
+                    # "path1|path2|similarity|time|stamp1|stamp2|..."
+                    parts = value.decode('utf-8').split('|')
+                    if len(parts) >= 6:
+                        for path, stamp in zip(parts[:2], parts[4:6]):
+                            add(path, stamp.split(',', 1)[0])
+        return result
+
+    @staticmethod
     def _stale_pairs(pairs, checked):
         """Return the pairs with a file that is nowhere it could be."""
         return {key: pair for key, pair in pairs.items()
@@ -3105,12 +3143,12 @@ class HashesMaintenance(QThread):
 
     @staticmethod
     def _stored_vectors():
-        """Return the paths with vectors; none when they cannot be read."""
+        """Return the files with vectors; none when they cannot be read."""
         try:
             return stored_embedding_paths()
         except sqlite3.Error:
             logger.exception("Could not read the similarity vectors")
-            return set()
+            return {}
 
     def _remove_vectors(self, paths):
         """Delete the vectors of some files and return how many files."""
