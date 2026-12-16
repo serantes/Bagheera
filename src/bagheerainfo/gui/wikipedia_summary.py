@@ -60,7 +60,7 @@ __all__ = [
 
 # --- Configuration ----------------------------------------------------------
 
-USER_AGENT = "BagheeraView/1.0 (kde@aynoa.net)"
+USER_AGENT = "BagheeraView/1.0 (https://github.com/serantes/Bagheera)"
 DEFAULT_LANG = "en"
 TIMEOUT = 10.0                      # seconds
 MAX_IMAGE_BYTES = 5 * 1024 * 1024   # refuse to download bigger images
