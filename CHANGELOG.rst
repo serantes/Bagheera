@@ -277,6 +277,11 @@ Version 2.0.0
   are then kept, as the file may come back.
 - Hashes maintenance also removes the pending pairs and similarity vectors of
   images that no longer exist and, if confirmed, their ignored pairs.
+- The cache and hashes maintenance also remove the data of the images of a
+  folder deleted or emptied with another program, which was kept as if its
+  drive were not connected. It is still kept when the drive is not mounted or
+  that cannot be known. The mount points seen are recorded for this in
+  mount_points.json, in the data folder.
 
 Version 1.5.0
 =============

@@ -103,6 +103,7 @@ from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            _apply_exif_orientation, folder_image_path,
                            generate_thumbnail, uses_bagheera_engine)
 from .deletedfiles import DeletedFilesCleaner
+from .mounts import remember_mount_points
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
 from .batchregions import BatchRegionsDialog
@@ -2470,6 +2471,11 @@ class MainWindow(QMainWindow):
         self.cache = cache
         self.duplicate_cache = duplicate_cache
         self._initial_image = initial_image
+        try:
+            # For the drives unmounted before any cleanup.
+            remember_mount_points()
+        except (OSError, ValueError, IndexError) as exc:
+            logger.warning("Cannot record the mount points: %s", exc)
         self.setWindowTitle(f"{PROG_NAME} v{PROG_VERSION}")
         self.set_app_icon()
 

@@ -29,13 +29,16 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
 
-# Keep the tests away from the similarity vectors of the user. The other
+# Keep the tests away from the similarity vectors and the list of mount
+# points of the user. The other
 # modules copy this path when they are imported, so it is changed first.
 from bagheeraview.core import constants  # noqa: E402
 
-_VECTORS_DIR = tempfile.TemporaryDirectory(prefix="bagheera-tests-")
+_USER_DATA_DIR = tempfile.TemporaryDirectory(prefix="bagheera-tests-")
 constants.FAISS_EMBEDDINGS_DB_PATH = os.path.join(
-    _VECTORS_DIR.name, "faiss_embeddings.db")
+    _USER_DATA_DIR.name, "faiss_embeddings.db")
+constants.MOUNT_POINTS_PATH = os.path.join(
+    _USER_DATA_DIR.name, "mount_points.json")
 
 # One QApplication for the whole session. Many fixtures use
 # "QApplication.instance() or QApplication([])"; when the first of them ran

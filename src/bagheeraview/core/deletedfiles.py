@@ -65,7 +65,9 @@ class DeletedFilesCleaner(QThread):
             if self._external:
                 done, checked = call_abandonable(
                     lambda stop, progress: check_paths(
-                        self._external, stop, progress, follow_symlinks=False),
+                        self._external, stop, progress, follow_symlinks=False,
+                        devices={path: {identity[0]} for path, identity
+                                 in self._external.items() if identity}),
                     stopped, name="DeletedFilesCheck")
                 if not done or checked is None or stopped():
                     return

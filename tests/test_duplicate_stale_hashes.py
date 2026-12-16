@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip("imagehash")
 
 from bagheeraview.core.duplicatecache import DuplicateCache  # noqa: E402
+from bagheeraview.core.mounts import remember_mount_points  # noqa: E402
 
 
 def _paths(cache):
@@ -147,7 +148,7 @@ def test_maintenance_removes_pairs_and_vectors(library):
 
     # The hash, the pending pair, the vector and the lone counter.
     assert removed == 4
-    assert stored_embedding_paths() == {b, c, d}
+    assert set(stored_embedding_paths()) == {b, c, d}
     pending, ignored = cache.stored_pairs()
     assert _pair_paths(pending) == {(c, d)}
     # The ignored pairs are only reported.
@@ -178,9 +179,28 @@ def test_maintenance_keeps_the_pairs_of_unavailable_folders(library):
     assert cache.mark_as_pending(a, b, True, similarity=97)
     assert cache.mark_as_exception(a, b, True, similarity=91)
     before = cache.stored_pairs()
+    remember_mount_points([os.path.dirname(a)])
     shutil.rmtree(os.path.dirname(a))
     assert _maintenance(cache) == (0, {})
     assert cache.stored_pairs() == before
+
+
+def test_maintenance_removes_the_data_of_a_deleted_folder(library):
+    from bagheeraview.core.embeddingcache import stored_embedding_paths
+
+    cache, (a, b, _c, _d) = library
+    assert cache.mark_as_pending(a, b, True, similarity=97)
+    assert cache.mark_as_exception(a, b, True, similarity=91)
+    shutil.rmtree(os.path.dirname(a))
+
+    _removed, stale = _maintenance(cache)
+
+    assert not _paths(cache)
+    assert cache.stored_pairs()[0] == {}
+    # The device of the vectors comes from the hashes of the same files;
+    # nothing tells where the one that only has a counter was.
+    assert set(stored_embedding_paths()) == {a.replace("a.jpg", "old.jpg")}
+    assert _pair_paths(stale) == {(a, b)}
 
 
 def test_a_pair_changed_meanwhile_is_kept(library):

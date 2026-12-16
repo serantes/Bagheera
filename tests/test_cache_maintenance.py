@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 from bagheeraview.core import imagescanner
 from bagheeraview.core.constants import (
     CACHE_WRITE_REGION_CROP_MARKER, CACHE_WRITE_REGIONS_MARKER)
+from bagheeraview.core.mounts import remember_mount_points
 from bagheeraview.core.regionutils import (
     file_cache_key, regions_from_dicts, regions_to_json)
 
@@ -46,6 +47,7 @@ def library(tmp_path, cache):
     for path in files.values():
         path.write_bytes(b"image")
     files = {name: str(path) for name, path in files.items()}
+    remember_mount_points([str(root / "unmounted"), str(root / "vanished")])
 
     image = QImage(4, 4, QImage.Format_RGB32)
     image.fill(0)
@@ -138,7 +140,7 @@ def test_cleaner_stops_at_once_while_a_check_is_blocked(cache, library, monkeypa
     release = threading.Event()
     started = threading.Event()
 
-    def blocked_check(_paths, should_stop, _progress):
+    def blocked_check(_paths, should_stop, _progress, **_options):
         # A status call on a disconnected mount that does not return.
         started.set()
         release.wait(10)

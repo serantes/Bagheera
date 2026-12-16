@@ -11,6 +11,7 @@ pytest.importorskip("imagehash")
 
 from bagheeraview.core import (  # noqa: E402
     app, duplicatecache, filesystemwatcher, imagescanner, metadatamanager)
+from bagheeraview.core.mounts import remember_mount_points
 
 
 @pytest.fixture
@@ -77,6 +78,7 @@ def _library(tmp_path):
     offline = tmp_path / "unmounted" / "a.jpg"
     for path in (kept, deleted, offline):
         path.write_bytes(b"image")
+    remember_mount_points([str(tmp_path / "unmounted")])
     return str(kept), str(deleted), str(offline)
 
 

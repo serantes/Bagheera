@@ -22,6 +22,8 @@ from PySide6.QtDBus import (
 )
 from PySide6.QtCore import QObject, QProcess, Qt, QThread, Slot
 
+from .mounts import MountTable
+
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +98,7 @@ class PathCheck:
     """The state of a set of paths, checked in advance (see check_paths).
 
     A path is "gone" only when it does not exist and its folder is
-    available. A path that cannot be reached (its folder is missing or
+    available, or was deleted too. A path that cannot be reached (its folder is missing or
     empty, or the check failed with another error, e.g. a disconnected
     network mount) is "unavailable": nothing is known about it. A path that
     was not checked is neither.
@@ -132,11 +134,14 @@ class PathCheck:
         return path in self.gone
 
 
-def check_paths(paths, should_stop=None, progress=None, follow_symlinks=True):
+def check_paths(paths, should_stop=None, progress=None, follow_symlinks=True,
+                devices=None):
     """Check which paths exist, telling deleted paths from unreachable ones.
 
     A path that does not exist is only "gone" when its folder is available
-    (see folder_is_available); each folder is checked once. Errors other than
+    (see folder_is_available), or when it is known that the folder was deleted
+    or emptied, not left without its drive (see MountTable); each folder is
+    checked once. Errors other than
     "not found" (permissions, a disconnected network mount...) make the path
     "unavailable".
 
@@ -151,6 +156,9 @@ def check_paths(paths, should_stop=None, progress=None, follow_symlinks=True):
             of paths checked and the total, every few paths and at the end.
         follow_symlinks (bool): Check the target of symbolic links. When
             False a symbolic link exists even if its target does not.
+        devices (Mapping[str, Collection[int]] | None): The ``st_dev`` that
+            the files had. Without it, the files of a folder that is missing
+            or empty are always "unavailable".
 
     Returns:
         PathCheck | None: The result, or ``None`` when stopped.
@@ -160,6 +168,8 @@ def check_paths(paths, should_stop=None, progress=None, follow_symlinks=True):
     total = len(paths)
     result = PathCheck()
     folders = {}
+    deleted_folders = {}
+    mounts = None
     for done, path in enumerate(paths, start=1):
         if should_stop is not None and should_stop():
             return None
@@ -172,6 +182,15 @@ def check_paths(paths, should_stop=None, progress=None, follow_symlinks=True):
             available = folders.get(folder)
             if available is None:
                 available = folders[folder] = folder_is_available(folder)
+            path_devices = devices.get(path) if devices else None
+            if not available and path_devices:
+                key = (folder, frozenset(path_devices))
+                available = deleted_folders.get(key)
+                if available is None:
+                    if mounts is None:
+                        mounts = MountTable()
+                    available = deleted_folders[key] = \
+                        mounts.folder_was_deleted(*key)
             (result.gone if available else result.unavailable).add(path)
         except (OSError, ValueError):
             result.unavailable.add(path)
