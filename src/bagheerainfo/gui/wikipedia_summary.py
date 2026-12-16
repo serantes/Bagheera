@@ -40,6 +40,8 @@ from dataclasses import asdict, dataclass
 from functools import lru_cache
 from typing import Any, Iterable, List, Optional, Tuple
 
+from bagheerainfo import __version__
+
 __all__ = [
     "WikipediaError",
     "WikipediaNotFound",
@@ -60,7 +62,7 @@ __all__ = [
 
 # --- Configuration ----------------------------------------------------------
 
-USER_AGENT = "BagheeraView/1.0 (https://github.com/serantes/Bagheera)"
+USER_AGENT = f"Bagheera/{__version__} (https://github.com/serantes/Bagheera)"
 DEFAULT_LANG = "en"
 TIMEOUT = 10.0                      # seconds
 MAX_IMAGE_BYTES = 5 * 1024 * 1024   # refuse to download bigger images
