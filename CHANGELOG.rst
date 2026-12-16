@@ -238,6 +238,8 @@ Version 2.0.0
 - Some thumbnails were not stored when they were written while others were
   read, and a file whose name is not valid UTF-8 prevented storing the ones
   processed with it and could stop the listing of its folder.
+- The viewer could stop responding when it looked for thumbnails of a drive, or
+  of a size, not seen before while others were being stored.
 - The thumbnails are stored as high quality JPEG, not PNG, except those with
   transparency. They take less than half the space, and those of the regions
   a seventh, and are read and written several times faster. The stored ones are
