@@ -60,8 +60,8 @@ def test_bookmark_comment_and_query_cells_have_tooltips(qapp, tmp_path,
     )
     bookmarks_widget = widgets.BookmarksWidget(main_window)
 
-    assert bookmarks_widget.table.item(0, 0).toolTip() == "A long bookmark comment"
-    assert bookmarks_widget.table.item(0, 1).toolTip() == (
+    assert bookmarks_widget.tree.topLevelItem(0).toolTip(0) == "A long bookmark comment"
+    assert bookmarks_widget.tree.topLevelItem(0).toolTip(1) == (
         "tag:landscape AND name:mountain")
 
 

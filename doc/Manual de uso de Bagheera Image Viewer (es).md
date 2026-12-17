@@ -267,15 +267,16 @@ Permite guardar y administrar búsquedas frecuentes.
 
 ![Bagheera Image Viewer - Pestaña Marcadores](BagheeraView%20-%20bookmarks%20(es).png)
 
-* **Buscador**: Filtra la lista de marcadores guardados.
-* **Tabla de marcadores**: Muestra el comentario, la consulta, el atajo de teclado, la agrupación y el orden de cada marcador. Un doble clic lo carga.
+* **Buscador**: Filtra los marcadores por su comentario y por el nombre de sus carpetas. De una carpeta encontrada se muestra todo el contenido.
+* **Árbol de marcadores**: Muestra el comentario, la consulta, el atajo de teclado, la agrupación y el orden de cada marcador. Un doble clic lo carga. Los marcadores se pueden agrupar en carpetas, también dentro de otras: arrastra un marcador o una carpeta sobre otra para meterlo en ella, o entre dos elementos para cambiarlo de sitio. Si arrastras una carpeta junto a otra con el mismo nombre, se unen. Las carpetas plegadas se recuerdan entre sesiones.
 * **Cargar**: Ejecuta la búsqueda del marcador seleccionado, con su agrupación y su orden.
-* **Añadir**: Guarda la búsqueda actual como un nuevo marcador, junto con la agrupación y el orden en uso (solicita un comentario descriptivo).
+* **Añadir**: Guarda la búsqueda actual como un nuevo marcador, junto con la agrupación y el orden en uso (solicita un comentario descriptivo). Va a la carpeta seleccionada o a la del marcador seleccionado; para añadirlo fuera de las carpetas, haz clic antes en una zona vacía de la lista.
+* **Nueva carpeta**: Crea una carpeta en el mismo sitio donde iría un marcador nuevo.
 * **Sobrescribir**: Sustituye la consulta, la agrupación y el orden del marcador seleccionado por los actuales.
-* **Editar**: Modifica el comentario, la consulta, el grupo y el orden. Con **(Mantener actual)**, el marcador no cambia esa opción al cargarlo; los marcadores antiguos sin estos datos funcionan igual.
+* **Editar**: Modifica el comentario, la consulta, el grupo y el orden. Con **(Mantener actual)**, el marcador no cambia esa opción al cargarlo; los marcadores antiguos sin estos datos funcionan igual. Con una carpeta seleccionada, cambia su nombre.
 * **Atajo**: Asigna una combinación de teclas para cargar el marcador desde cualquier ventana de la aplicación.
-* **Eliminar**: Borra el marcador seleccionado.
-* **Subir / Bajar**: Reordena la posición de los marcadores en la lista.
+* **Eliminar**: Borra el marcador seleccionado, o la carpeta seleccionada con todo lo que contiene; si no está vacía, pregunta antes.
+* **Subir / Bajar**: Reordena los marcadores y las carpetas dentro de su carpeta.
 
 #### Historial
 
