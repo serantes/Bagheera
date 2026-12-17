@@ -138,8 +138,8 @@ Version 2.0.0
   other folders, by dragging them. The folders are included in the backups.
 - Bagheera Image Viewer: "Next folder" (Ctrl+Shift+Right) and "Previous folder"
   (Ctrl+Shift+Left), in the context menu of the parent folder thumbnail, open
-  the folders next to the current one. The shortcuts only work while that
-  thumbnail is in the view.
+  the folders next to the current one, and "Go up folder" (Ctrl+Shift+Up), the
+  parent folder. The shortcuts only work while that thumbnail is in the view.
 - The tags can be read with a light theme in the tag trees of Bagheera Image
   Viewer and Bagheera Tags: their names were always white.
 - Bagheera Image Viewer shows the folders with the image chosen as their icon

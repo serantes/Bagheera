@@ -1225,8 +1225,12 @@ class AppShortcutController(QObject):
             "last_image": lambda: self._handle_home_end(Qt.Key_End),
             "prev_page": lambda: self._handle_page_nav(Qt.Key_PageUp),
             "next_page": lambda: self._handle_page_nav(Qt.Key_PageDown),
-            "previous_folder": lambda: self._open_sibling_folder(-1),
-            "next_folder": lambda: self._open_sibling_folder(1),
+            "go_up_folder": lambda: self._if_parent_folder_shown(
+                self.main_win.open_parent_folder),
+            "previous_folder": lambda: self._if_parent_folder_shown(
+                lambda: self.main_win.open_sibling_folder(-1)),
+            "next_folder": lambda: self._if_parent_folder_shown(
+                lambda: self.main_win.open_sibling_folder(1)),
             "zoom_in": lambda: self._handle_zoom(Qt.Key_Plus),
             "toggle_faces": self._toggle_faces,
             "zoom_out": lambda: self._handle_zoom(Qt.Key_Minus),
@@ -1413,11 +1417,11 @@ class AppShortcutController(QObject):
         elif self.main_win.thumbnail_view.selectedIndexes():
             self.main_win.rename_selected_images()
 
-    def _open_sibling_folder(self, step):
-        """Open the next or previous folder while the parent folder is shown."""
+    def _if_parent_folder_shown(self, action):
+        """Run a folder action only while the parent folder is shown."""
         if (self._active_viewer() is None
                 and self.main_win.is_parent_folder_shown()):
-            self.main_win.open_sibling_folder(step)
+            action()
 
     def _handle_home_end(self, key):
         active_viewer = next((w for w in QApplication.topLevelWidgets()
@@ -9202,22 +9206,27 @@ class MainWindow(QMainWindow):
         path = self.proxy_model.data(proxy_index, PATH_ROLE)
         if not path:
             return
+        is_parent = self.proxy_model.data(
+            proxy_index, ITEM_TYPE_ROLE) == "parent_directory"
         menu = QMenu(self)
         open_menu = menu.addMenu(
             QIcon.fromTheme("document-open"), i18nc("@title:menu", "Open"))
         self.populate_open_with_submenu(
             open_menu, path, mime_type="inode/directory")
-        menu.addAction(
-            QIcon.fromTheme("folder-search"),
-            i18nc("@action:inmenu", "Open and search location")
-        ).triggered.connect(lambda: self.open_and_search_location(path))
+        if not is_parent:
+            menu.addAction(
+                QIcon.fromTheme("folder-search"),
+                i18nc("@action:inmenu", "Open and search location")
+            ).triggered.connect(lambda: self.open_and_search_location(path))
         menu.addAction(
             QIcon.fromTheme("system-run"),
             i18nc("@action:inmenu", "Open with Dolphin")
         ).triggered.connect(lambda: subprocess.Popen(["dolphin", path]))
-        if self.proxy_model.data(
-                proxy_index, ITEM_TYPE_ROLE) == "parent_directory":
+        if is_parent:
             menu.addSeparator()
+            self._add_shortcut_menu_action(
+                menu, "go-up", i18nc("@action:inmenu", "Go up folder"),
+                "go_up_folder", lambda: self.open_and_search_location(path))
             self._add_shortcut_menu_action(
                 menu, "go-next", i18nc("@action:inmenu", "Next folder"),
                 "next_folder", lambda: self.open_sibling_folder(1))
@@ -9232,6 +9241,11 @@ class MainWindow(QMainWindow):
         return (self.thumbnail_view.isVisible()
                 and self.proxy_model.index(0, 0).data(ITEM_TYPE_ROLE)
                 == "parent_directory")
+
+    def open_parent_folder(self):
+        """Open the folder of the parent folder thumbnail, the first row."""
+        self.open_and_search_location(
+            self.proxy_model.index(0, 0).data(PATH_ROLE))
 
     def open_sibling_folder(self, step):
         """Open the folder next to the one shown, in their parent folder.
