@@ -191,7 +191,11 @@ meaning it can handle thousands of images without performance degradation.
   their normal image-scanning behavior; switching between Flat and grouped
   views refreshes the current directory accordingly. The context menu of a
   folder can open it with another application, search in it or open it with
-  Dolphin. A folder with an image chosen as its icon in Dolphin (the `Icon`
+  Dolphin. The menu of the parent-directory item also has **Next folder**
+  (`Ctrl+Shift+Right`) and **Previous folder** (`Ctrl+Shift+Left`), which open
+  the folders next to the current one, in the sort order of the view; when
+  there are no more, the current folder is opened again. These shortcuts do
+  nothing when the parent-directory item is not in the view. A folder with an image chosen as its icon in Dolphin (the `Icon`
   entry of its `.directory` file) is shown with that image, if the file
   exists.
 * **RAW Thumbnails**: For supported RAW formats with an embedded JPEG preview,
@@ -1250,6 +1254,7 @@ whether to replace it.
 | Refresh content / hard refresh | `F5`, `Ctrl+F5` |
 | First / last image | `Home`, `End` |
 | Previous / next page | `Page Up`, `Page Down` |
+| Previous / next folder (with the parent-directory item in the view) | `Ctrl+Shift+Left`, `Ctrl+Shift+Right` |
 | Larger / smaller thumbnails | `+`, `-` |
 | Rate from 1 to 10 / delete rating | `1`...`9`, `0` / `Ctrl+0` |
 | Show faces | `F7` |

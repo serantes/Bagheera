@@ -3691,6 +3691,14 @@ def _report_search_error(scanner, message):
         signal.emit(message)
 
 
+def show_hidden_folders():
+    """Return whether the folder navigation shows the hidden folders."""
+    return APP_CONFIG.get(
+        "show_hidden_dirs",
+        APP_CONFIG.get("scan_hidden_dirs",
+                       SCANNER_SETTINGS_DEFAULTS.get("scan_hidden_dirs", False)))
+
+
 class ImageScanner(QThread):
     """
     Background thread for scanning directories and loading images.
@@ -3843,11 +3851,7 @@ class ImageScanner(QThread):
             if not os.path.isdir(directory):
                 continue
             directories = []
-            include_hidden = APP_CONFIG.get(
-                "show_hidden_dirs",
-                APP_CONFIG.get("scan_hidden_dirs",
-                               SCANNER_SETTINGS_DEFAULTS.get(
-                                   "scan_hidden_dirs", False)))
+            include_hidden = show_hidden_folders()
             # The entries know their type, and only the links must be
             # resolved one by one: a folder of 10,000 images is listed in
             # 30 ms instead of 500.

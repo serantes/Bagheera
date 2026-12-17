@@ -101,7 +101,8 @@ else:
 from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation, folder_image_path,
-                           generate_thumbnail, uses_bagheera_engine)
+                           generate_thumbnail, show_hidden_folders,
+                           uses_bagheera_engine)
 from .deletedfiles import DeletedFilesCleaner
 from .mounts import remember_mount_points
 from .imageviewer import ImageViewer
@@ -484,6 +485,49 @@ def _sort_descending(window):
     combo = getattr(window, "sort_combo", None)
     mode = combo.currentData() if combo is not None else None
     return isinstance(mode, str) and mode.endswith("_desc")
+
+
+def _sibling_folder(folder, step, by_date=False, descending=False):
+    """Return the folder next to another one in their parent folder.
+
+    The folders follow the order in which the view of the parent shows them.
+
+    Args:
+        folder (str): The path of the current folder.
+        step (int): 1 for the next folder, -1 for the previous one.
+        by_date (bool): Whether the view sorts by date instead of by name.
+        descending (bool): Whether the view sorts in descending order.
+
+    Returns:
+        str: The path found, or the current folder if there is none.
+    """
+    folder = os.path.abspath(folder)
+    parent, current = os.path.split(folder)
+    include_hidden = show_hidden_folders()
+    names = {current}
+    try:
+        with os.scandir(parent) as entries:
+            names.update(
+                entry.name for entry in entries
+                if (include_hidden or not entry.name.startswith("."))
+                and entry.is_dir())
+    except OSError as exc:
+        logger.warning("Could not list the folders of %s: %s", parent, exc)
+        return folder
+
+    def sort_key(name):
+        if not by_date:
+            return name.lower(), name
+        try:
+            return os.stat(os.path.join(parent, name)).st_mtime, name
+        except OSError:
+            return 0, name
+
+    names = sorted(names, key=sort_key, reverse=descending)
+    position = names.index(current) + step
+    if 0 <= position < len(names):
+        return os.path.join(parent, names[position])
+    return folder
 
 
 def _notify_region_browser(window, method, *args):
@@ -1181,6 +1225,8 @@ class AppShortcutController(QObject):
             "last_image": lambda: self._handle_home_end(Qt.Key_End),
             "prev_page": lambda: self._handle_page_nav(Qt.Key_PageUp),
             "next_page": lambda: self._handle_page_nav(Qt.Key_PageDown),
+            "previous_folder": lambda: self._open_sibling_folder(-1),
+            "next_folder": lambda: self._open_sibling_folder(1),
             "zoom_in": lambda: self._handle_zoom(Qt.Key_Plus),
             "toggle_faces": self._toggle_faces,
             "zoom_out": lambda: self._handle_zoom(Qt.Key_Minus),
@@ -1366,6 +1412,12 @@ class AppShortcutController(QObject):
             self.main_win.region_browser.rename_selected()
         elif self.main_win.thumbnail_view.selectedIndexes():
             self.main_win.rename_selected_images()
+
+    def _open_sibling_folder(self, step):
+        """Open the next or previous folder while the parent folder is shown."""
+        if (self._active_viewer() is None
+                and self.main_win.is_parent_folder_shown()):
+            self.main_win.open_sibling_folder(step)
 
     def _handle_home_end(self, key):
         active_viewer = next((w for w in QApplication.topLevelWidgets()
@@ -3701,7 +3753,8 @@ class MainWindow(QMainWindow):
                 i18nc("@info", "Could not restore window positions through KWin: %1", error))
 
     # --- UI and Menu Logic ---
-    def _add_sidebar_menu_action(self, menu, icon, text, action_name, widget):
+    def _add_shortcut_menu_action(self, menu, icon, text, action_name, slot):
+        """Add a menu entry that shows the shortcut of its action."""
         shortcut = self.shortcut_controller.action_to_shortcut.get(action_name)
         if shortcut:
             key, modifiers = shortcut
@@ -3710,8 +3763,13 @@ class MainWindow(QMainWindow):
             text = f"{text}\t{sequence.toString(QKeySequence.NativeText)}"
         action = menu.addAction(QIcon.fromTheme(icon), text)
         action.triggered.connect(
-            lambda _checked=False, target=widget: self.open_sidebar_tab(target))
+            lambda _checked=False: slot())
         return action
+
+    def _add_sidebar_menu_action(self, menu, icon, text, action_name, widget):
+        return self._add_shortcut_menu_action(
+            menu, icon, text, action_name,
+            lambda: self.open_sidebar_tab(widget))
 
     def show_main_menu(self):
         """Displays the main application menu."""
@@ -9157,7 +9215,39 @@ class MainWindow(QMainWindow):
             QIcon.fromTheme("system-run"),
             i18nc("@action:inmenu", "Open with Dolphin")
         ).triggered.connect(lambda: subprocess.Popen(["dolphin", path]))
+        if self.proxy_model.data(
+                proxy_index, ITEM_TYPE_ROLE) == "parent_directory":
+            menu.addSeparator()
+            self._add_shortcut_menu_action(
+                menu, "go-next", i18nc("@action:inmenu", "Next folder"),
+                "next_folder", lambda: self.open_sibling_folder(1))
+            self._add_shortcut_menu_action(
+                menu, "go-previous", i18nc("@action:inmenu", "Previous folder"),
+                "previous_folder", lambda: self.open_sibling_folder(-1))
         menu.exec(self.thumbnail_view.mapToGlobal(pos))
+
+    def is_parent_folder_shown(self):
+        """Return whether the view has the thumbnail of the parent folder."""
+        # It is always the first row, and grouped views filter it out.
+        return (self.thumbnail_view.isVisible()
+                and self.proxy_model.index(0, 0).data(ITEM_TYPE_ROLE)
+                == "parent_directory")
+
+    def open_sibling_folder(self, step):
+        """Open the folder next to the one shown, in their parent folder.
+
+        The current folder is opened again if there are no more.
+
+        Args:
+            step (int): 1 for the next folder, -1 for the previous one.
+        """
+        root = self._directory_navigation_root
+        if not root:
+            return
+        mode = self.sort_combo.currentData() or ""
+        self.open_and_search_location(_sibling_folder(
+            root, step, by_date=mode.startswith("date"),
+            descending=_sort_descending(self)))
 
     def open_and_search_location(self, path):
         """Navigate using the same search flow as the existing context action."""
