@@ -303,6 +303,9 @@ Version 2.0.0
 - The menu of a tag, in Bagheera Image Viewer and Bagheera Tags, opens Bagheera
   Manager at the person linked to the tag or, if there is none, at the tag
   (bagheeramanager --tag).
+- The button of the Files tab of Bagheera Manager that opens the search in
+  Bagheera Search has a menu to open it also in Bagheera View, which shows the
+  images found.
 
 Version 1.5.0
 =============

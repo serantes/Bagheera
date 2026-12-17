@@ -143,7 +143,9 @@ book he wrote is in **Authors**, and **Persons** shows all of them.
 * The search starts when you open this tab. The line at the top is the query,
   which you can copy to use it in Bagheera Search.
 * **Open in Bagheera Search** opens the same search in Bagheera Search GUI,
-  where you can add more conditions.
+  where you can add more conditions. The arrow of the button also has **Open in
+  Bagheera View**, which opens it in Bagheera Image Viewer: only the images are
+  shown.
 * Double-click a file to open it.
 * The context menu has **Open**, **Open Containing Folder**, **Baloo
   Information…** (what the index knows about the file, with a button to index

@@ -149,7 +149,9 @@ muestra todos.
 * La búsqueda empieza al abrir esta pestaña. La línea de arriba es la consulta,
   que puedes copiar para usarla en Bagheera Search.
 * **Abrir en Bagheera Search** abre la misma búsqueda en la ventana de Bagheera
-  Search, donde puedes añadir más condiciones.
+  Search, donde puedes añadir más condiciones. La flecha del botón tiene además
+  **Abrir en Bagheera View**, que la abre en Bagheera Image Viewer: solo se
+  muestran las imágenes.
 * Haz doble clic en un archivo para abrirlo.
 * El menú contextual tiene **Abrir**, **Abrir la carpeta contenedora**,
   **Información de Baloo…** (lo que el índice sabe del archivo, con un botón para

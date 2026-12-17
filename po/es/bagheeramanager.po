@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeramanager\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-16 16:55+0100\n"
+"POT-Creation-Date: 2026-12-17 19:01+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -881,8 +881,10 @@ msgctxt "@info"
 msgid "%1 pair of images marked with an old version, without its files."
 msgid_plural ""
 "%1 pairs of images marked with an old version, without their files."
-msgstr[0] "%1 pareja de imágenes marcada con una versión antigua, sin sus archivos."
-msgstr[1] "%1 parejas de imágenes marcadas con una versión antigua, sin sus archivos."
+msgstr[0] ""
+"%1 pareja de imágenes marcada con una versión antigua, sin sus archivos."
+msgstr[1] ""
+"%1 parejas de imágenes marcadas con una versión antigua, sin sus archivos."
 
 #: src/bagheeramanager/gui/backup_dialogs.py:281
 msgctxt "@info a line of a log: Tag “Places/Kyoto”: added"
@@ -1026,84 +1028,94 @@ msgctxt "@title:window"
 msgid "Save Log"
 msgstr "Guardar registro"
 
-#: src/bagheeramanager/gui/files.py:82
-msgctxt "@action:button"
+#: src/bagheeramanager/gui/files.py:112
+msgctxt "@action:inmenu"
 msgid "Open in Bagheera Search"
 msgstr "Abrir en Bagheera Search"
 
-#: src/bagheeramanager/gui/files.py:89 src/bagheeramanager/gui/model.py:734
+#: src/bagheeramanager/gui/files.py:115
+msgctxt "@action:inmenu"
+msgid "Open in Bagheera View"
+msgstr "Abrir en Bagheera View"
+
+#: src/bagheeramanager/gui/files.py:124 src/bagheeramanager/gui/model.py:734
 #: src/bagheeramanager/gui/model.py:739
 msgctxt "@title:column"
 msgid "Name"
 msgstr "Nombre"
 
-#: src/bagheeramanager/gui/files.py:90
+#: src/bagheeramanager/gui/files.py:125
 msgctxt "@title:column"
 msgid "Folder"
 msgstr "Carpeta"
 
-#: src/bagheeramanager/gui/files.py:139
+#: src/bagheeramanager/gui/files.py:175
 msgctxt "@info:status"
 msgid "Not searched yet"
 msgstr "Aún sin buscar"
 
-#: src/bagheeramanager/gui/files.py:154
+#: src/bagheeramanager/gui/files.py:190
 msgctxt "@info"
 msgid "Select a name to see its files."
 msgstr "Selecciona un nombre para ver sus archivos."
 
-#: src/bagheeramanager/gui/files.py:156
+#: src/bagheeramanager/gui/files.py:192
 msgctxt "@info %1 is a query, %2 a folder"
 msgid "%1 in %2"
 msgstr "%1 en %2"
 
-#: src/bagheeramanager/gui/files.py:174
+#: src/bagheeramanager/gui/files.py:210
 #: src/bagheeramanager/gui/wikidata_dialog.py:77
 msgctxt "@info:status"
 msgid "Searching…"
 msgstr "Buscando…"
 
-#: src/bagheeramanager/gui/files.py:220
+#: src/bagheeramanager/gui/files.py:256
 msgctxt "@info:status"
 msgid "Only the first %1 files are listed."
 msgstr "Solo se muestran los primeros %1 archivos."
 
-#: src/bagheeramanager/gui/files.py:223
+#: src/bagheeramanager/gui/files.py:259
 msgctxt "@info:status"
 msgid "%1 file"
 msgid_plural "%1 files"
 msgstr[0] "%1 archivo"
 msgstr[1] "%1 archivos"
 
-#: src/bagheeramanager/gui/files.py:230
+#: src/bagheeramanager/gui/files.py:266
 msgctxt "@info:status"
 msgid "Search error: %1"
 msgstr "Error de búsqueda: %1"
 
-#: src/bagheeramanager/gui/files.py:261
+#: src/bagheeramanager/gui/files.py:297
 msgctxt "@action:inmenu"
 msgid "Open"
 msgstr "Abrir"
 
-#: src/bagheeramanager/gui/files.py:263
+#: src/bagheeramanager/gui/files.py:299
 msgctxt "@action:inmenu"
 msgid "Open Containing Folder"
 msgstr "Abrir la carpeta contenedora"
 
-#: src/bagheeramanager/gui/files.py:268
+#: src/bagheeramanager/gui/files.py:304
 msgctxt "@action:inmenu"
 msgid "Baloo Information…"
 msgstr "Información de Baloo…"
 
-#: src/bagheeramanager/gui/files.py:273
+#: src/bagheeramanager/gui/files.py:309
 msgctxt "@action:inmenu"
 msgid "Copy Path"
 msgstr "Copiar ruta"
 
-#: src/bagheeramanager/gui/files.py:307
+#: src/bagheeramanager/gui/files.py:343
 msgctxt "@info:status"
 msgid "Bagheera Search could not be started."
 msgstr "No se pudo iniciar Bagheera Search."
+
+#: src/bagheeramanager/gui/files.py:355
+msgctxt "@info:status"
+msgid "Bagheera View could not be started."
+msgstr "No se pudo iniciar Bagheera View."
 
 #: src/bagheeramanager/gui/integrity_dialog.py:38
 msgctxt "@item problem"
