@@ -870,7 +870,10 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
 ### 6.1. Cache Management
 
 * **Clear cache (X items, Y MB, Z MB on disk)**: Clears the entire in-memory and
-  on-disk thumbnail cache. This action is irreversible.
+  on-disk thumbnail cache. This action is irreversible. The file of the cache is
+  deleted at once and a new one is created. It cannot be done while the cache is
+  being used (images are being loaded, the cache maintenance is running or the
+  application is open twice): a message asks you to wait and try again.
 * **Cache maintenance**: Removes cache entries for files that no longer exist,
   along with outdated metadata and directory entries. It runs in the
   background, with its progress in the status bar. The entries of files in
