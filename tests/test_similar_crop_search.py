@@ -1516,7 +1516,7 @@ def test_rescan_passes_same_selection_to_new_worker(qapp, monkeypatch):
             proxy_model=SimpleNamespace(
                 get_visible_paths=lambda: ["/source.png", "/other.png"])),
         on_progress=Mock(), on_results_found=Mock(),
-        on_search_error=Mock(), on_finished=Mock())
+        on_search_error=Mock(), _clear_preview=Mock(), on_finished=Mock())
 
     similardialog.SimilarImagesDialog.start_search(dialog)
 

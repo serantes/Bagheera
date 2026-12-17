@@ -134,3 +134,56 @@ def test_preview_long_filename_is_elided_and_tooltip_cleared(tmp_path, monkeypat
     main_window.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     app.processEvents()
+
+
+def test_preview_is_cleared_when_there_are_no_results(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    image_path = tmp_path / "image.png"
+    image = QImage(10, 10, QImage.Format_RGB32)
+    image.fill(0)
+    assert image.save(str(image_path))
+    main_window = FakeMainWindow()
+    monkeypatch.setattr(
+        similar_dialog_module, "FAISSSimilarSearchWorker", Mock())
+    monkeypatch.setitem(
+        similar_dialog_module.APP_CONFIG, "duplicate_confirm_delete", False)
+    main_window.delete_file_by_path = Mock()
+    dialog = similar_dialog_module.SimilarImagesDialog(
+        str(image_path), main_window)
+    dialog.worker.isRunning.return_value = False
+    dialog.show()
+    app.processEvents()
+    canvas = dialog.preview_pane.canvas
+    labels = dialog.right_pane_widget
+
+    def show_result():
+        dialog.on_results_found([(str(image_path), 90)])
+        assert not canvas.pixmap().isNull()
+        assert labels.filename_lbl.toolTip() == image_path.name
+
+    def assert_cleared():
+        assert canvas.pixmap().isNull()
+        assert dialog.preview_pane.controller.get_current_path() is None
+        assert labels.filename_lbl.toolTip() == ""
+
+    show_result()
+    dialog.start_search()
+    dialog.on_results_found([])
+    dialog.on_finished()
+    assert_cleared()
+    assert labels.info_lbl.text() == ""
+
+    show_result()
+    dialog._handle_deletion(str(image_path))
+    assert_cleared()
+
+    show_result()
+    dialog._update_preview(str(tmp_path / "missing.png"))
+    assert_cleared()
+
+    dialog.worker = None
+    dialog.close()
+    dialog.deleteLater()
+    main_window.deleteLater()
+    app.sendPostedEvents(None, QEvent.DeferredDelete)
+    app.processEvents()
