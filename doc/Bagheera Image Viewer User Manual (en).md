@@ -191,7 +191,8 @@ meaning it can handle thousands of images without performance degradation.
   their normal image-scanning behavior; switching between Flat and grouped
   views refreshes the current directory accordingly. The context menu of a
   folder can open it with another application, search in it or open it with
-  Dolphin. The menu of the parent-directory item also has **Next folder**
+  Dolphin. The menu of the parent-directory item has, instead of the search,
+  **Go up folder** (`Ctrl+Shift+Up`), which opens it, and also **Next folder**
   (`Ctrl+Shift+Right`) and **Previous folder** (`Ctrl+Shift+Left`), which open
   the folders next to the current one, in the sort order of the view; when
   there are no more, the current folder is opened again. These shortcuts do
@@ -1254,6 +1255,7 @@ whether to replace it.
 | Refresh content / hard refresh | `F5`, `Ctrl+F5` |
 | First / last image | `Home`, `End` |
 | Previous / next page | `Page Up`, `Page Down` |
+| Go up folder (with the parent-directory item in the view) | `Ctrl+Shift+Up` |
 | Previous / next folder (with the parent-directory item in the view) | `Ctrl+Shift+Left`, `Ctrl+Shift+Right` |
 | Larger / smaller thumbnails | `+`, `-` |
 | Rate from 1 to 10 / delete rating | `1`...`9`, `0` / `Ctrl+0` |

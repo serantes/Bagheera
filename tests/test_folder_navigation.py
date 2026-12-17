@@ -375,7 +375,7 @@ def test_open_sibling_folder_uses_the_search_flow(siblings):
 
 
 @pytest.mark.parametrize(("item_type", "visible", "viewer", "expected"), [
-    ("parent_directory", True, None, [1]),
+    ("parent_directory", True, None, ["/photos", -1, 1]),
     ("parent_directory", False, None, []),
     ("parent_directory", True, object(), []),
     ("thumbnail", True, None, []),
@@ -390,17 +390,28 @@ def test_folder_shortcuts_need_the_parent_thumbnail(
     window = SimpleNamespace(
         proxy_model=model,
         thumbnail_view=SimpleNamespace(isVisible=lambda: visible),
+        open_and_search_location=opened.append,
         open_sibling_folder=opened.append)
     window.is_parent_folder_shown = \
         lambda: MainWindow.is_parent_folder_shown(window)
-    controller = SimpleNamespace(main_win=window, _active_viewer=lambda: viewer)
-    app_module.AppShortcutController._open_sibling_folder(controller, 1)
+    window.open_parent_folder = lambda: MainWindow.open_parent_folder(window)
+    controller = Mock(main_win=window, _active_viewer=lambda: viewer)
+    controller._if_parent_folder_shown = lambda action: \
+        app_module.AppShortcutController._if_parent_folder_shown(
+            controller, action)
+    window.__dict__.update(dict.fromkeys((
+        "load_more_images", "load_all_images", "save_layout",
+        "load_layout_dialog", "open_current_folder", "hard_refresh_content",
+        "refresh_content")))
+    actions = app_module.AppShortcutController._get_actions(controller)
+    for name in ("go_up_folder", "previous_folder", "next_folder"):
+        actions[name]()
     assert opened == expected
 
 
 @pytest.mark.parametrize(("item_type", "present"), [
     ("parent_directory", True), ("directory", False)])
-def test_only_the_parent_menu_has_the_sibling_folders(
+def test_only_the_parent_menu_has_the_folder_navigation(
         app, monkeypatch, item_type, present):
     model = QStandardItemModel()
     _append_item(model, item_type, "/photos", "..")
@@ -418,8 +429,10 @@ def test_only_the_parent_menu_has_the_sibling_folders(
     window = SimpleNamespace(
         proxy_model=model,
         populate_open_with_submenu=lambda *args, **kwargs: None,
+        open_and_search_location=opened.append,
         open_sibling_folder=opened.append,
         shortcut_controller=SimpleNamespace(action_to_shortcut={
+            "go_up_folder": (int(Qt.Key_Up), modifiers),
             "next_folder": (int(Qt.Key_Right), modifiers),
             "previous_folder": (int(Qt.Key_Left), modifiers)}),
         thumbnail_view=SimpleNamespace(mapToGlobal=lambda pos: pos))
@@ -427,6 +440,9 @@ def test_only_the_parent_menu_has_the_sibling_folders(
         lambda *args: MainWindow._add_shortcut_menu_action(window, *args)
     MainWindow.show_directory_context_menu(window, model.index(0, 0), None)
 
-    assert ("Next folder\tCtrl+Shift+Right" in texts) is present
-    assert ("Previous folder\tCtrl+Shift+Left" in texts) is present
-    assert opened == ([1, -1] if present else [])
+    navigation = ["", "Go up folder\tCtrl+Shift+Up",
+                  "Next folder\tCtrl+Shift+Right",
+                  "Previous folder\tCtrl+Shift+Left"]
+    assert (texts[-4:] == navigation) is present
+    assert ("Open and search location" in texts) is not present
+    assert opened == (["/photos", 1, -1] if present else [])
