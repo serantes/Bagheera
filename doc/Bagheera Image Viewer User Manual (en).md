@@ -192,7 +192,8 @@ meaning it can handle thousands of images without performance degradation.
   views refreshes the current directory accordingly. The context menu of a
   folder can open it with another application, search in it or open it with
   Dolphin. The menu of the parent-directory item has, instead of the search,
-  **Go up folder** (`Ctrl+Shift+Up`), which opens it, and also **Next folder**
+  **Go up folder** (`Ctrl+Shift+Up`), which opens it and
+  selects the folder you come from, and also **Next folder**
   (`Ctrl+Shift+Right`) and **Previous folder** (`Ctrl+Shift+Left`), which open
   the folders next to the current one, in the sort order of the view; when
   there are no more, the current folder is opened again. These shortcuts do

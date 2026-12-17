@@ -6004,6 +6004,28 @@ class MainWindow(QMainWindow):
             self.thumbnail_model.appendRow(item)
             self._navigation_row_count += 1
 
+    def _select_navigation_folder(self, paths):
+        """Select the first subfolder row whose path is in paths.
+
+        Nothing is done if there is a selection: the images of paths, or what
+        the user selected during the scan.
+
+        Args:
+            paths (list): The paths to look for.
+        """
+        if self.thumbnail_view.selectionModel().hasSelection():
+            return
+        # The folders come before the images, and grouped views hide them.
+        for row in range(self.proxy_model.rowCount()):
+            index = self.proxy_model.index(row, 0)
+            item_type = index.data(ITEM_TYPE_ROLE)
+            if item_type == "directory":
+                if index.data(PATH_ROLE) in paths:
+                    self.set_selection(index)
+                    return
+            elif item_type != "parent_directory":
+                return
+
     def _on_search_failed(self, message):
         """Show why a search could not be run (a syntax error, NOT in the
         part of the query sent to Baloo...). The scan still finishes, with
@@ -6063,6 +6085,10 @@ class MainWindow(QMainWindow):
         if self.rebuild_timer.isActive():
             self.rebuild_timer.stop()
         self.rebuild_view()
+
+        # The rebuild creates the folder rows again: select them after it.
+        if select_paths:
+            self._select_navigation_folder(select_paths)
 
         self.generate_missing_thumbnails(
             self._current_thumb_tier,
@@ -9226,7 +9252,7 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             self._add_shortcut_menu_action(
                 menu, "go-up", i18nc("@action:inmenu", "Go up folder"),
-                "go_up_folder", lambda: self.open_and_search_location(path))
+                "go_up_folder", self.open_parent_folder)
             self._add_shortcut_menu_action(
                 menu, "go-next", i18nc("@action:inmenu", "Next folder"),
                 "next_folder", lambda: self.open_sibling_folder(1))
@@ -9243,9 +9269,14 @@ class MainWindow(QMainWindow):
                 == "parent_directory")
 
     def open_parent_folder(self):
-        """Open the folder of the parent folder thumbnail, the first row."""
+        """Open the folder of the parent folder thumbnail, the first row.
+
+        The folder left is selected there.
+        """
+        root = self._directory_navigation_root
         self.open_and_search_location(
-            self.proxy_model.index(0, 0).data(PATH_ROLE))
+            self.proxy_model.index(0, 0).data(PATH_ROLE),
+            select_paths=[root] if root else None)
 
     def open_sibling_folder(self, step):
         """Open the folder next to the one shown, in their parent folder.
@@ -9263,12 +9294,17 @@ class MainWindow(QMainWindow):
             root, step, by_date=mode.startswith("date"),
             descending=_sort_descending(self)))
 
-    def open_and_search_location(self, path):
-        """Navigate using the same search flow as the existing context action."""
+    def open_and_search_location(self, path, select_paths=None):
+        """Navigate using the same search flow as the existing context action.
+
+        Args:
+            path (str): The folder to open, or a file in it.
+            select_paths (list): Paths to select once the scan finishes.
+        """
         if not path:
             return
         target = path if os.path.isdir(path) else os.path.dirname(path)
-        self.process_term(f"file:/{target}")
+        self.process_term(f"file:/{target}", select_paths=select_paths)
 
     def open_reverse_image_search(self, image_path, engines=None):
         """Send an image to the search engines and open their results in a browser."""
