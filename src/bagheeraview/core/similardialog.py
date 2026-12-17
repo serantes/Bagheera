@@ -192,6 +192,7 @@ class SimilarImagesDialog(QDialog):
         self._search_failed = False
         self.table.setRowCount(0)
         self.results = []
+        self._clear_preview()
         self.btn_search.setEnabled(False)
         self.progress_bar.show()
         self.progress_bar.setRange(0, 0)
@@ -291,6 +292,20 @@ class SimilarImagesDialog(QDialog):
             path = self.results[row][0]
             self._update_preview(path)
 
+    def _clear_preview(self):
+        """Removes the image and its labels from the preview pane."""
+        self.preview_pane.controller.update_list([], 0)
+        self.preview_pane.controller.load_image()
+        # Refreshing the view ignores null pixmaps, so the canvas would keep
+        # painting the last image.
+        self.preview_pane.canvas.clear()
+        self.preview_pane.canvas.adjustSize()
+        self.right_pane_widget.info_lbl.setText("")
+        self.right_pane_widget.filename_lbl.setText("")
+        self.right_pane_widget.filename_lbl.setToolTip("")
+        self.right_pane_widget.dir_lbl.setText("")
+        self._update_tags_label()
+
     def _update_preview(self, path):
         """
         Loads the given image into the preview pane and updates its labels.
@@ -302,15 +317,12 @@ class SimilarImagesDialog(QDialog):
         """
         if path:
             if not os.path.exists(path):
-                self.preview_pane.controller.update_list([], 0)
-                self.preview_pane.controller.load_image()
+                self._clear_preview()
                 self.right_pane_widget.info_lbl.setText(i18nc("@info", "File not found"))
                 self.right_pane_widget.filename_lbl.setText(
                     i18nc("@label not available", "N/A"))
-                self.right_pane_widget.filename_lbl.setToolTip("")
                 self.right_pane_widget.dir_lbl.setText(
                     i18nc("@label not available", "N/A"))
-                self._update_tags_label()
                 return
 
             self.preview_pane.controller.update_list([path], 0)
@@ -621,14 +633,7 @@ class SimilarImagesDialog(QDialog):
             self.table.selectRow(new_row)
             self.table.setCurrentCell(new_row, 0)
         else:
-            # Clear preview labels
-            self.preview_pane.controller.update_list([], 0)
-            self.preview_pane.controller.load_image()
-            self.right_pane_widget.info_lbl.setText("")
-            self.right_pane_widget.filename_lbl.setText("")
-            self.right_pane_widget.filename_lbl.setToolTip("")
-            self.right_pane_widget.dir_lbl.setText("")
-            self._update_tags_label()
+            self._clear_preview()
 
     def _show_properties(self, path):
         """
