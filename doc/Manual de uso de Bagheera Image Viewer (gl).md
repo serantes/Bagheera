@@ -264,15 +264,16 @@ Permite gardar e administrar buscas frecuentes.
 
 ![Bagheera Image Viewer - Lapela Marcadores](BagheeraView%20-%20bookmarks%20(gl).png)
 
-* **Buscador**: Filtra a lista de marcadores gardados.
-* **Táboa de marcadores**: Amosa o comentario, a consulta, o atallo de teclado, a agrupación e a orde de cada marcador. Un dobre clic cárgao.
+* **Buscador**: Filtra os marcadores polo seu comentario e polo nome dos seus cartafoles. Dun cartafol atopado amósase todo o contido.
+* **Árbore de marcadores**: Amosa o comentario, a consulta, o atallo de teclado, a agrupación e a orde de cada marcador. Un dobre clic cárgao. Os marcadores pódense agrupar en cartafoles, tamén dentro doutros: arrastra un marcador ou un cartafol sobre outro para metelo nel, ou entre dous elementos para cambialo de sitio. Se arrastras un cartafol a carón doutro co mesmo nome, únense. Os cartafoles pregados lémbranse entre sesións.
 * **Cargar**: Executa a busca do marcador seleccionado, coa súa agrupación e a súa orde.
-* **Engadir**: Garda a busca actual como un marcador novo, xunto coa agrupación e a orde en uso (pide un comentario descritivo).
+* **Engadir**: Garda a busca actual como un marcador novo, xunto coa agrupación e a orde en uso (pide un comentario descritivo). Vai ao cartafol seleccionado ou ao do marcador seleccionado; para engadilo fóra dos cartafoles, fai clic antes nunha zona baleira da lista.
+* **Novo cartafol**: Crea un cartafol no mesmo sitio onde iría un marcador novo.
 * **Sobrescribir**: Substitúe a consulta, a agrupación e a orde do marcador seleccionado polas actuais.
-* **Editar**: Modifica o comentario, a consulta, o grupo e a orde. Con **(Manter actual)**, o marcador non cambia esa opción ao cargalo; os marcadores antigos sen estes datos funcionan igual.
+* **Editar**: Modifica o comentario, a consulta, o grupo e a orde. Con **(Manter actual)**, o marcador non cambia esa opción ao cargalo; os marcadores antigos sen estes datos funcionan igual. Cun cartafol seleccionado, cambia o seu nome.
 * **Atallo**: Asigna unha combinación de teclas para cargar o marcador desde calquera xanela da aplicación.
-* **Eliminar**: Borra o marcador seleccionado.
-* **Subir / Baixar**: Reordena a posición dos marcadores na lista.
+* **Eliminar**: Borra o marcador seleccionado, ou o cartafol seleccionado con todo o que contén; se non está baleiro, pregunta antes.
+* **Subir / Baixar**: Reordena os marcadores e os cartafoles dentro do seu cartafol.
 
 #### Historial
 

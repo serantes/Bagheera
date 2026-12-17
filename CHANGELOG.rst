@@ -134,6 +134,8 @@ Version 2.0.0
 - The applications keep reading the Baloo index when it grows while they are
   open. Before, they could stop showing the properties, dates and tags of the
   files until they were started again.
+- The bookmarks of Bagheera Image Viewer can be grouped in folders, also inside
+  other folders, by dragging them. The folders are included in the backups.
 - The tags can be read with a light theme in the tag trees of Bagheera Image
   Viewer and Bagheera Tags: their names were always white.
 - Bagheera Image Viewer shows the folders with the image chosen as their icon

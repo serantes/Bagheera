@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QSizePolicy, QInputDialog, QTableWidget, QTableWidgetItem,
     QMenu, QHeaderView, QAbstractItemView, QTreeView, QLabel, QTextEdit,
     QComboBox, QCompleter, QToolBar, QDialog, QDialogButtonBox,
-    QProgressBar, QFormLayout, QCheckBox
+    QProgressBar, QFormLayout, QCheckBox, QTreeWidget, QTreeWidgetItem
 )
 from PySide6.QtGui import (
     QIcon, QStandardItemModel, QStandardItem, QColor, QPainter, QPen,
@@ -49,6 +49,7 @@ from bagheerainfo.gui.card import TagInformationEditor
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 
+from .bookmarks import FOLDER_KEY, folder_path, is_folder_record
 from .metadatamanager import XattrManager, split_tags
 from .xmpmanager import XmpManager
 try:
@@ -2527,9 +2528,49 @@ def run_bookmark(main_win, bookmark):
         apply_options()
 
 
+class BookmarksTree(QTreeWidget):
+    """Tree of bookmarks and folders, which can be dragged to other folders.
+
+    Signals:
+        dropped: An item was dragged to another place of the tree.
+    """
+    dropped = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDragDropMode(QAbstractItemView.InternalMove)
+        self.setAutoExpandDelay(700)
+
+    def mousePressEvent(self, event):
+        """Select nothing with a click outside the items.
+
+        What is added next goes then to the top level.
+        """
+        super().mousePressEvent(event)
+        if self.itemAt(event.position().toPoint()) is None:
+            self.setCurrentItem(None)
+            self.clearSelection()
+
+    def dropEvent(self, event):
+        """Move the dragged item and tell it."""
+        items = self.selectedItems()
+        super().dropEvent(event)
+        if event.isAccepted() and items:
+            # Qt leaves selected the item that takes the old place.
+            self.setCurrentItem(items[0])
+            self.dropped.emit()
+
+
 class BookmarksWidget(QWidget):
-    """A widget for managing bookmarked search queries."""
+    """A widget for managing bookmarked search queries, grouped in folders."""
     bookmarks_changed = Signal()
+
+    # Type of the items that are folders.
+    _FOLDER_TYPE = QTreeWidgetItem.UserType + 1
+    # Whether a folder is collapsed. The item keeps it because the view
+    # forgets it when the item is moved, and a search expands the folders.
+    _COLLAPSED_ROLE = Qt.UserRole + 1
+    _COLLAPSED_CONFIG_KEY = "bookmarks_collapsed_folders"
 
     def __init__(self, main_win):
         super().__init__()
@@ -2542,23 +2583,29 @@ class BookmarksWidget(QWidget):
         self.search_bar.textChanged.connect(self.filter_bookmarks)
         layout.addWidget(self.search_bar)
 
-        self.table = QTableWidget()
-        self.table.setColumnCount(5)
-        self.table.setHorizontalHeaderLabels([
+        self.tree = BookmarksTree()
+        self.tree.setColumnCount(5)
+        self.tree.setHeaderLabels([
             i18nc("@title:column", "Comment"), i18nc("@title:column", "Query"),
             i18nc("@title:column", "Shortcut"), i18nc("@title:column", "Group"),
             i18nc("@title:column", "Sort")])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setColumnWidth(0, 250)
-        self.table.horizontalHeader().sectionResized.connect(
-            self._enforce_comment_width)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.verticalHeader().setVisible(False)
-        self.table.doubleClicked.connect(self.load_selected)
-        layout.addWidget(self.table)
+        self.tree.header().setSectionResizeMode(QHeaderView.Interactive)
+        self.tree.header().setStretchLastSection(True)
+        self.tree.header().setSectionsMovable(False)
+        self.tree.setColumnWidth(0, 250)
+        self.tree.header().sectionResized.connect(self._enforce_comment_width)
+        self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tree.setUniformRowHeights(True)
+        self.tree.doubleClicked.connect(self.load_selected)
+        self.tree.itemExpanded.connect(
+            lambda item: self._on_folder_toggled(item, False))
+        self.tree.itemCollapsed.connect(
+            lambda item: self._on_folder_toggled(item, True))
+        self.tree.itemSelectionChanged.connect(self._update_actions)
+        self.tree.dropped.connect(self._on_dropped)
+        self._updating_expansion = False
+        layout.addWidget(self.tree)
 
         toolbar = QToolBar()
         layout.addWidget(toolbar)
@@ -2573,6 +2620,11 @@ class BookmarksWidget(QWidget):
         add_action.triggered.connect(self.add_bookmark)
         toolbar.addAction(add_action)
 
+        folder_action = QAction(QIcon.fromTheme("folder-new"), i18nc("@action:inmenu", "New Folder"), self)
+        folder_action.setToolTip(i18nc("@info:tooltip", "Create a folder of bookmarks inside the selected one"))
+        folder_action.triggered.connect(self.add_folder)
+        toolbar.addAction(folder_action)
+
         overwrite_action = QAction(QIcon.fromTheme("document-save"), i18nc("@action:inmenu", "Overwrite Bookmark"), self)
         overwrite_action.setToolTip(i18nc("@info:tooltip", "Overwrite bookmark with current search"))
         overwrite_action.triggered.connect(self.overwrite_bookmark)
@@ -2580,7 +2632,7 @@ class BookmarksWidget(QWidget):
 
         edit_action = QAction(
             QIcon.fromTheme("edit-rename"), i18nc("@action:inmenu", "Edit Bookmark"), self)
-        edit_action.setToolTip(i18nc("@info:tooltip", "Edit bookmark comment, query, group and sort"))
+        edit_action.setToolTip(i18nc("@info:tooltip", "Edit bookmark comment, query, group and sort, or rename folder"))
         edit_action.triggered.connect(self.edit_bookmark)
         toolbar.addAction(edit_action)
 
@@ -2592,37 +2644,110 @@ class BookmarksWidget(QWidget):
         toolbar.addAction(shortcut_action)
 
         delete_action = QAction(QIcon.fromTheme("edit-delete"), i18nc("@action:inmenu", "Delete Bookmark"), self)
-        delete_action.setToolTip(i18nc("@info:tooltip", "Delete bookmark"))
+        delete_action.setToolTip(i18nc("@info:tooltip", "Delete bookmark or folder"))
         delete_action.triggered.connect(self.delete_bookmark)
         toolbar.addAction(delete_action)
 
         toolbar.addSeparator()
 
         up_action = QAction(QIcon.fromTheme("go-up"), i18nc("@action:inmenu", "Move Bookmark Up"), self)
-        up_action.setToolTip(i18nc("@info:tooltip", "Move bookmark up"))
+        up_action.setToolTip(i18nc("@info:tooltip", "Move bookmark or folder up"))
         up_action.triggered.connect(self.move_up)
         toolbar.addAction(up_action)
 
         down_action = QAction(QIcon.fromTheme("go-down"), i18nc("@action:inmenu", "Move Bookmark Down"), self)
-        down_action.setToolTip(i18nc("@info:tooltip", "Move bookmark down"))
+        down_action.setToolTip(i18nc("@info:tooltip", "Move bookmark or folder down"))
         down_action.triggered.connect(self.move_down)
         toolbar.addAction(down_action)
 
+        self._bookmark_actions = (load_action, overwrite_action, shortcut_action)
+        self._item_actions = (edit_action, delete_action, up_action, down_action)
+        self._update_actions()
         self.refresh_list()
 
     def resizeEvent(self, event):
-        width = self.table.viewport().width()
-        self.table.setColumnWidth(0, max(250, int(width * 0.30)))
+        width = self.tree.viewport().width()
+        self.tree.setColumnWidth(0, max(250, int(width * 0.30)))
         for col, fraction in enumerate((0.25, 0.15, 0.15), start=1):
-            self.table.setColumnWidth(col, int(width * fraction))
+            self.tree.setColumnWidth(col, int(width * fraction))
         super().resizeEvent(event)
 
     def _enforce_comment_width(self, column, old_width, new_width):
         if column == 0 and new_width < 250:
-            self.table.setColumnWidth(column, 250)
+            self.tree.setColumnWidth(column, 250)
+
+    def _selected_item(self):
+        items = self.tree.selectedItems()
+        return items[0] if items else None
+
+    def _selected_bookmark(self):
+        """Return the selected item if it is a bookmark, or None."""
+        item = self._selected_item()
+        return None if item is None or self._is_folder(item) else item
+
+    def _is_folder(self, item):
+        return item.type() == self._FOLDER_TYPE
+
+    def _parent_of(self, item):
+        return item.parent() or self.tree.invisibleRootItem()
+
+    def _target_folder(self):
+        """Return the folder where something new goes: the selected one, or
+        that of the selected bookmark."""
+        item = self._selected_item()
+        if item is None:
+            return self.tree.invisibleRootItem()
+        return item if self._is_folder(item) else self._parent_of(item)
+
+    def _update_actions(self):
+        for action in self._bookmark_actions:
+            action.setEnabled(self._selected_bookmark() is not None)
+        for action in self._item_actions:
+            action.setEnabled(self._selected_item() is not None)
+
+    def _walk(self, parent=None, path=()):
+        """Yield every item, in the order of the tree, with the path of the
+        folder that it is or that holds it."""
+        parent = parent or self.tree.invisibleRootItem()
+        for index in range(parent.childCount()):
+            item = parent.child(index)
+            if self._is_folder(item):
+                own_path = (*path, item.text(0))
+                yield item, own_path
+                yield from self._walk(item, own_path)
+            else:
+                yield item, path
+
+    def _find_folder(self, parent, name, ignored=None):
+        """Return the folder with a name directly inside another, or None."""
+        for index in range(parent.childCount()):
+            item = parent.child(index)
+            if (item is not ignored and self._is_folder(item)
+                    and item.text(0) == name):
+                return item
+        return None
+
+    def _new_folder_item(self, parent, name):
+        item = QTreeWidgetItem(parent, [name], self._FOLDER_TYPE)
+        item.setToolTip(0, name)
+        item.setIcon(0, QIcon.fromTheme("folder"))
+        return item
+
+    def _new_bookmark_item(self, parent, bookmark):
+        item = QTreeWidgetItem(parent)
+        # Only folders can hold other items.
+        item.setFlags(item.flags() & ~Qt.ItemIsDropEnabled)
+        self._set_text(item, 0, bookmark.get("comment", ""))
+        self._set_text(item, 1, bookmark.get("query", ""))
+        item.setText(2, bookmark.get("shortcut", ""))
+        self._set_option(item, 3, bookmark.get("group"),
+                         self.main_win.view_mode_combo)
+        self._set_option(item, 4, bookmark.get("sort"),
+                         self.main_win.sort_combo)
+        return item
 
     def refresh_list(self):
-        self.table.setRowCount(0)
+        self.tree.clear()
         if not os.path.exists(BOOKMARKS_PATH):
             return
 
@@ -2632,24 +2757,30 @@ class BookmarksWidget(QWidget):
         except (json.JSONDecodeError, OSError):
             bookmarks = []
 
-        self.table.setRowCount(len(bookmarks))
-        for i, bookmark in enumerate(bookmarks):
-            query = bookmark.get('query', '')
-            comment = bookmark.get('comment', '')
-            shortcut = bookmark.get('shortcut', '')
-            comment_item = QTableWidgetItem(comment)
-            comment_item.setToolTip(comment)
-            query_item = QTableWidgetItem(query)
-            query_item.setToolTip(query)
-            self.table.setItem(i, 0, comment_item)
-            self.table.setItem(i, 1, query_item)
-            self.table.setItem(i, 2, QTableWidgetItem(shortcut))
-            self._set_option_item(i, 3, bookmark.get("group"),
-                                  self.main_win.view_mode_combo)
-            self._set_option_item(i, 4, bookmark.get("sort"),
-                                  self.main_win.sort_combo)
+        collapsed = {tuple(path) for path in
+                     APP_CONFIG.get(self._COLLAPSED_CONFIG_KEY, [])}
+        for bookmark in bookmarks:
+            path = folder_path(bookmark)
+            if path is None:
+                logger.warning("Invalid bookmark folder: %r", bookmark)
+                path = ()
+            parent = self.tree.invisibleRootItem()
+            for depth, name in enumerate(path, start=1):
+                folder = self._find_folder(parent, name)
+                if folder is None:
+                    folder = self._new_folder_item(parent, name)
+                    folder.setData(0, self._COLLAPSED_ROLE,
+                                   path[:depth] in collapsed)
+                parent = folder
+            if not is_folder_record(bookmark):
+                self._new_bookmark_item(parent, bookmark)
+        self.filter_bookmarks(self.search_bar.text())
 
-    def _set_option_item(self, row, column, value, combo):
+    def _set_text(self, item, column, text):
+        item.setText(column, text)
+        item.setToolTip(column, text)
+
+    def _set_option(self, item, column, value, combo):
         index = combo.findData(value) if value is not None else -1
         tag = tag_group_mode_root(value)
         if value is not None and index < 0 and tag is None:
@@ -2660,34 +2791,83 @@ class BookmarksWidget(QWidget):
             text = tag_group_mode_text(tag)
         else:
             text = str(value or "")
-        item = QTableWidgetItem(text)
-        item.setData(Qt.UserRole, value)
-        item.setToolTip(text)
-        self.table.setItem(row, column, item)
+        self._set_text(item, column, text)
+        item.setData(column, Qt.UserRole, value)
 
-    def _bookmark_at(self, row):
+    def _bookmark_of(self, item):
         bookmark = {
-            "comment": self.table.item(row, 0).text(),
-            "query": self.table.item(row, 1).text(),
-            "shortcut": self.table.item(row, 2).text(),
+            "comment": item.text(0),
+            "query": item.text(1),
+            "shortcut": item.text(2),
         }
         for column, key in ((3, "group"), (4, "sort")):
-            value = self.table.item(row, column).data(Qt.UserRole)
+            value = item.data(column, Qt.UserRole)
             if value is not None and value != "":
                 bookmark[key] = value
         return bookmark
 
     def filter_bookmarks(self, text):
+        """Show the items with a text in their name, with their folders.
+
+        Everything in a folder that has the text is shown too.
+        """
         search_text = text.lower()
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, 0)
-            if item:
-                self.table.setRowHidden(row, search_text not in item.text().lower())
+
+        def update(item, shown):
+            shown = shown or search_text in item.text(0).lower()
+            visible = shown
+            for index in range(item.childCount()):
+                visible = update(item.child(index), shown) or visible
+            item.setHidden(not visible)
+            return visible
+
+        for index in range(self.tree.topLevelItemCount()):
+            update(self.tree.topLevelItem(index), False)
+        self._update_expansion()
+
+    def _update_expansion(self):
+        """Expand the folders as they were left, or all in a search."""
+        searching = bool(self.search_bar.text())
+        self._updating_expansion = True
+        try:
+            for item, _path in self._walk():
+                if self._is_folder(item):
+                    item.setExpanded(
+                        searching or not item.data(0, self._COLLAPSED_ROLE))
+        finally:
+            self._updating_expansion = False
+
+    def _on_folder_toggled(self, item, collapsed):
+        if self._updating_expansion or self.search_bar.text():
+            return
+        item.setData(0, self._COLLAPSED_ROLE, collapsed)
+        self._remember_collapsed()
+
+    def _remember_collapsed(self):
+        """Keep the collapsed folders in the settings, saved on exit."""
+        APP_CONFIG[self._COLLAPSED_CONFIG_KEY] = [
+            list(path) for item, path in self._walk()
+            if self._is_folder(item) and item.data(0, self._COLLAPSED_ROLE)]
+
+    def _on_dropped(self):
+        item = self._selected_item()
+        self.save_bookmarks()
+        if (item is not None and self._is_folder(item) and self._find_folder(
+                self._parent_of(item), item.text(0), ignored=item)):
+            # Reading them again joins the folders with the same name.
+            self.refresh_list()
+            self.save_bookmarks()
+        else:
+            self._update_expansion()
 
     def save_bookmarks(self):
         bookmarks = []
-        for i in range(self.table.rowCount()):
-            bookmarks.append(self._bookmark_at(i))
+        for item, path in self._walk():
+            record = {} if self._is_folder(item) else self._bookmark_of(item)
+            if path:
+                record[FOLDER_KEY] = list(path)
+            bookmarks.append(record)
+        self._remember_collapsed()
 
         try:
             with replace_file(BOOKMARKS_PATH) as f:
@@ -2700,9 +2880,9 @@ class BookmarksWidget(QWidget):
         run_bookmark(self.main_win, bookmark)
 
     def load_selected(self):
-        row = self.table.currentRow()
-        if row >= 0:
-            self.run_bookmark(self._bookmark_at(row))
+        item = self._selected_bookmark()
+        if item is not None:
+            self.run_bookmark(self._bookmark_of(item))
 
     def add_bookmark(self):
         query = self.main_win.search_input.currentText().strip()
@@ -2718,25 +2898,59 @@ class BookmarksWidget(QWidget):
         if not ok:
             return
 
-        row = self.table.rowCount()
-        self.table.insertRow(row)
-        comment_item = QTableWidgetItem(new_comment)
-        comment_item.setToolTip(new_comment)
-        query_item = QTableWidgetItem(query)
-        query_item.setToolTip(query)
-        self.table.setItem(row, 0, comment_item)
-        self.table.setItem(row, 1, query_item)
-        self.table.setItem(row, 2, QTableWidgetItem(""))
-        self._set_option_item(row, 3, self.main_win.view_mode_combo.currentData(),
-                              self.main_win.view_mode_combo)
-        self._set_option_item(row, 4, self.main_win.sort_combo.currentData(),
-                              self.main_win.sort_combo)
-        self.table.setCurrentCell(row, 0)
+        folder = self._target_folder()
+        item = self._new_bookmark_item(folder, {
+            "comment": new_comment, "query": query,
+            "group": self.main_win.view_mode_combo.currentData(),
+            "sort": self.main_win.sort_combo.currentData()})
+        self._select_new(item)
         self.save_bookmarks()
 
+    def _select_new(self, item):
+        """Select an item just added and open the folder that holds it."""
+        parent = item.parent()
+        if parent is not None:
+            parent.setData(0, self._COLLAPSED_ROLE, False)
+            parent.setExpanded(True)
+        self.tree.setCurrentItem(item)
+
+    def _ask_folder_name(self, title, parent, item=None):
+        """Ask for the name of a folder.
+
+        Args:
+            title (str): The title of the dialog.
+            parent (QTreeWidgetItem): Where the folder is, or will be.
+            item (QTreeWidgetItem | None): The folder to rename, if any.
+
+        Returns:
+            str: The name, or an empty text if there is nothing to do.
+        """
+        name, ok = QInputDialog.getText(
+            self, title, i18nc("@label:textbox", "Name of the folder:"),
+            QLineEdit.Normal, item.text(0) if item else "")
+        name = name.strip()
+        if not ok or not name:
+            return ""
+        if self._find_folder(parent, name, ignored=item):
+            QMessageBox.warning(
+                self, title,
+                i18nc("@info", "There is already a folder named '%1' there.",
+                      name))
+            return ""
+        return name
+
+    def add_folder(self):
+        """Create a folder inside the selected one."""
+        parent = self._target_folder()
+        name = self._ask_folder_name(
+            i18nc("@title:window", "New Folder"), parent)
+        if name:
+            self._select_new(self._new_folder_item(parent, name))
+            self.save_bookmarks()
+
     def overwrite_bookmark(self):
-        row = self.table.currentRow()
-        if row < 0:
+        item = self._selected_bookmark()
+        if item is None:
             return
         query = self.main_win.search_input.currentText().strip()
         if not query:
@@ -2746,39 +2960,33 @@ class BookmarksWidget(QWidget):
         new_comment, ok = QInputDialog.getText(
             self, i18nc("@title:window", "Edit Comment"),
             i18nc("@label:textbox", "Comment for '%1':", query),
-            QLineEdit.Normal, self.table.item(row, 0).text())
+            QLineEdit.Normal, item.text(0))
 
         if not ok:
             return
 
-        comment_item = self.table.item(row, 0)
-        comment_item.setText(new_comment)
-        comment_item.setToolTip(new_comment)
-        query_item = self.table.item(row, 1)
-        query_item.setText(query)
-        query_item.setToolTip(query)
-        self._set_option_item(row, 3, self.main_win.view_mode_combo.currentData(),
-                              self.main_win.view_mode_combo)
-        self._set_option_item(row, 4, self.main_win.sort_combo.currentData(),
-                              self.main_win.sort_combo)
+        self._set_text(item, 0, new_comment)
+        self._set_text(item, 1, query)
+        self._set_option(item, 3, self.main_win.view_mode_combo.currentData(),
+                         self.main_win.view_mode_combo)
+        self._set_option(item, 4, self.main_win.sort_combo.currentData(),
+                         self.main_win.sort_combo)
         self.save_bookmarks()
 
     def edit_bookmark(self):
-        row = self.table.currentRow()
-        if row < 0:
+        item = self._selected_item()
+        if item is None:
             return
-        comment_item = self.table.item(row, 0)
-        query_item = self.table.item(row, 1)
-        shortcut_item = self.table.item(row, 2)
-        if comment_item is None or query_item is None:
+        if self._is_folder(item):
+            self._rename_folder(item)
             return
 
         dialog = QDialog(self)
         dialog.setWindowTitle(i18nc("@title:window", "Edit Bookmark"))
         dialog.setMinimumWidth(500)
         form = QFormLayout(dialog)
-        comment_edit = QLineEdit(comment_item.text(), dialog)
-        query_edit = QLineEdit(query_item.text(), dialog)
+        comment_edit = QLineEdit(item.text(0), dialog)
+        query_edit = QLineEdit(item.text(1), dialog)
         # Here: imagescanner imports this module.
         from .imagescanner import uses_bagheera_engine
         QueryCompleter(query_edit, clauses=True, engine=uses_bagheera_engine)
@@ -2793,7 +3001,7 @@ class BookmarksWidget(QWidget):
             combo.addItem(i18nc("@item:inlistbox", "(Keep current)"), None)
             for index in range(source.count()):
                 combo.addItem(source.itemText(index), source.itemData(index))
-            value = self.table.item(row, column).data(Qt.UserRole)
+            value = item.data(column, Qt.UserRole)
             index = combo.findData(value)
             if index < 0:
                 tag = tag_group_mode_root(value)
@@ -2813,24 +3021,26 @@ class BookmarksWidget(QWidget):
         if dialog.exec() != QDialog.Accepted:
             return
 
-        new_comment = comment_edit.text()
-        new_query = query_edit.text()
-        comment_item.setText(new_comment)
-        comment_item.setToolTip(new_comment)
-        query_item.setText(new_query)
-        query_item.setToolTip(new_query)
+        self._set_text(item, 0, comment_edit.text())
+        self._set_text(item, 1, query_edit.text())
         for column, combo, source in option_edits:
-            self._set_option_item(row, column, combo.currentData(), source)
-        if shortcut_item:
-            shortcut_item.setToolTip(shortcut_item.text())
+            self._set_option(item, column, combo.currentData(), source)
         self.save_bookmarks()
 
+    def _rename_folder(self, item):
+        name = self._ask_folder_name(
+            i18nc("@title:window", "Rename Folder"), self._parent_of(item),
+            item)
+        if name:
+            self._set_text(item, 0, name)
+            self.save_bookmarks()
+
     def edit_shortcut(self):
-        row = self.table.currentRow()
-        if row < 0:
+        item = self._selected_bookmark()
+        if item is None:
             return
-        query = self.table.item(row, 1).text()
-        current_sc = self.table.item(row, 2).text()
+        query = item.text(1)
+        current_sc = item.text(2)
 
         dialog = QDialog(self)
         dialog.setWindowTitle(i18nc("@title:window", "Assign Shortcut"))
@@ -2872,35 +3082,45 @@ class BookmarksWidget(QWidget):
                     if res == QMessageBox.No:
                         return
 
-            self.table.item(row, 2).setText(new_sc_str)
+            item.setText(2, new_sc_str)
             self.save_bookmarks()
 
     def delete_bookmark(self):
-        row = self.table.currentRow()
-        if row >= 0:
-            self.table.removeRow(row)
-            self.save_bookmarks()
+        """Delete the selected bookmark, or a folder with what it holds."""
+        item = self._selected_item()
+        if item is None:
+            return
+        if item.childCount() and QMessageBox.question(
+                self, i18nc("@title:window", "Confirm"),
+                i18nc("@info", "Delete the folder '%1' and everything in it?",
+                      item.text(0)),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            return
+        self._parent_of(item).removeChild(item)
+        self.save_bookmarks()
 
     def move_up(self):
-        row = self.table.currentRow()
-        if row > 0:
-            self._swap_rows(row, row - 1)
-            self.table.setCurrentCell(row - 1, 0)
-            self.save_bookmarks()
+        self._move_selected(-1)
 
     def move_down(self):
-        row = self.table.currentRow()
-        if row >= 0 and row < self.table.rowCount() - 1:
-            self._swap_rows(row, row + 1)
-            self.table.setCurrentCell(row + 1, 0)
-            self.save_bookmarks()
+        self._move_selected(1)
 
-    def _swap_rows(self, row1, row2):
-        for col in range(self.table.columnCount()):
-            item1 = self.table.takeItem(row1, col)
-            item2 = self.table.takeItem(row2, col)
-            self.table.setItem(row1, col, item2)
-            self.table.setItem(row2, col, item1)
+    def _move_selected(self, offset):
+        """Move the selected item among those of its folder."""
+        item = self._selected_item()
+        if item is None:
+            return
+        parent = self._parent_of(item)
+        row = parent.indexOfChild(item)
+        if not 0 <= row + offset < parent.childCount():
+            return
+        parent.takeChild(row)
+        parent.insertChild(row + offset, item)
+        # The view forgets the state of the folders that are moved.
+        self._update_expansion()
+        self.tree.setCurrentItem(item)
+        self.save_bookmarks()
 
 
 def rating_star_icons():

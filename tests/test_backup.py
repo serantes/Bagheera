@@ -419,6 +419,28 @@ def test_viewer_records_added_later(make_store, user_files, tmp_path):
                 ("bookmark", "later"), ("layout", "Two")}
 
 
+def test_bookmark_folders(make_store, user_files, tmp_path):
+    _fill_viewer(user_files)
+    path = user_files / "favorites.json"
+    saved = [{"folder": ["A"]},
+             {"comment": "", "query": "q", "shortcut": "", "folder": ["A"]},
+             {"comment": "", "query": "q", "shortcut": ""}]
+    path.write_text(json.dumps(saved))
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    results = userdata.restore(backup, {"bookmarks"})
+    assert [result.status for result in results] == [UNCHANGED] * 3
+    assert results[0].name == "A"
+    # One moved to another folder is not repeated.
+    path.write_text(json.dumps([
+        {"folder": ["B"]}, {**saved[1], "folder": ["B"]}, saved[2]]))
+    results = userdata.restore(backup, {"bookmarks"})
+    assert [result.status for result in results] == [ADDED, REPLACED, UNCHANGED]
+    assert json.loads(path.read_text()) == [*saved, {"folder": ["B"]}]
+    backup.lists["bookmarks.json"] = [{"folder": []}, {**saved[1], "folder": "A"}]
+    assert [result.notes for result in userdata.restore(
+        backup, {"bookmarks"})] == [[("invalid_field", "folder")]] * 2
+
+
 def test_damaged_files_of_the_user(make_store, user_files, tmp_path):
     _fill_viewer(user_files)
     path = str(tmp_path / "b.tar.gz")

@@ -424,22 +424,32 @@ Save and manage your frequently used search queries.
 
 ![Bagheera Image Viewer - Bookmarks tab](BagheeraView%20-%20bookmarks%20(en).png)
 
-* **Search Bar**: Filters your list of bookmarked queries.
-* **Bookmarks Table**: Lists the comment, query, keyboard shortcut, grouping and
-  sort order of each bookmark. A double-click loads it.
+* **Search Bar**: Filters your bookmarks by their comment and the names of their
+  folders. Everything in a folder found is shown.
+* **Bookmarks Tree**: Lists the comment, query, keyboard shortcut, grouping and
+  sort order of each bookmark. A double-click loads it. Bookmarks can be grouped
+  in folders, also inside other folders: drag a bookmark or a folder to put it in
+  another one, or between two items to change its place. Dragging a folder next
+  to another with the same name joins them. Collapsed folders are remembered
+  between sessions.
 * **Load**: Runs the query of the selected bookmark, with its grouping and sort
   order.
 * **Add**: Adds the current search as a new bookmark, with the grouping and sort
-  order in use. You'll be prompted for a comment.
+  order in use. You'll be prompted for a comment. It goes to the selected folder,
+  or to that of the selected bookmark; click an empty area of the list first to
+  add it outside the folders.
+* **New Folder**: Creates a folder, in the same place where a new bookmark would go.
 * **Overwrite**: Replaces the selected bookmark's query, grouping and sort order
   with the current ones.
 * **Edit**: Edits the comment, query, group and sort order. With **(Keep
   current)**, the bookmark leaves that setting unchanged when it is loaded;
-  older bookmarks without these options behave the same way.
+  older bookmarks without these options behave the same way. With a folder
+  selected, it changes its name.
 * **Shortcut**: Assigns a key combination that loads the bookmark from any
   window of the application.
-* **Delete**: Removes the selected bookmark.
-* **Move Up / Down**: Reorders your bookmarks in the list.
+* **Delete**: Removes the selected bookmark, or the selected folder with
+  everything in it, after asking if it is not empty.
+* **Move Up / Down**: Reorders the bookmarks and folders inside their folder.
 
 #### History
 

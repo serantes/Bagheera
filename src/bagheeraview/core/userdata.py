@@ -34,6 +34,7 @@ from bagheerainfo.core.backup import (
 from bagheerainfo.core.files import replace_file
 
 from . import constants, personrecognition
+from .bookmarks import folder_path, is_folder_record
 from .utils import call_abandonable
 
 logger = logging.getLogger(__name__)
@@ -264,7 +265,13 @@ def parts_of(backup):
 def _restore_bookmarks(backup, remove_others, _should_stop):
     """Put back the bookmarks; those of the backup go first."""
     def identity(bookmark):
-        return bookmark.get("query"), bookmark.get("comment") or ""
+        # The one of a folder has no query.
+        return (bookmark.get("query"), bookmark.get("comment") or "",
+                folder_path(bookmark))
+
+    def name_of(bookmark):
+        query, comment, folder = identity(bookmark)
+        return str(comment or query or "/".join(folder or ()))
 
     current = [bookmark for bookmark in _read_list(constants.BOOKMARKS_PATH)
                if isinstance(bookmark, dict)]
@@ -274,27 +281,41 @@ def _restore_bookmarks(backup, remove_others, _should_stop):
     for bookmark in backup.lists[_BOOKMARKS]:
         if not isinstance(bookmark, dict):
             results.append(Result("bookmark", "", FAILED, [("not_record", "")]))
-        elif not is_text(bookmark.get("query")) or any(
-                not isinstance(bookmark.get(key, ""), str)
-                for key in ("comment", "shortcut")):
-            results.append(Result(
-                "bookmark", str(bookmark.get("comment") or ""), FAILED,
-                [("invalid_field", "query")]))
-        else:
-            key = identity(bookmark)
-            name = key[1] or key[0]
-            if key in kept:
-                results.append(Result("bookmark", name, FAILED,
-                                      [("repeated", key[0])]))
-                continue
-            kept[key] = bookmark
-            results.append(Result("bookmark", name, change_status(
-                before.get(key), bookmark)))
+            continue
+        invalid = None
+        if folder_path(bookmark) is None:
+            invalid = "folder"
+        elif not is_folder_record(bookmark) and (
+                not is_text(bookmark.get("query")) or any(
+                    not isinstance(bookmark.get(key, ""), str)
+                    for key in ("comment", "shortcut"))):
+            invalid = "query"
+        elif is_folder_record(bookmark) and not folder_path(bookmark):
+            invalid = "folder"
+        if invalid:
+            results.append(Result("bookmark", name_of(bookmark), FAILED,
+                                  [("invalid_field", invalid)]))
+            continue
+        key = identity(bookmark)
+        if key in kept:
+            results.append(Result("bookmark", name_of(bookmark), FAILED,
+                                  [("repeated", key[0] or name_of(bookmark))]))
+            continue
+        kept[key] = bookmark
     others = [bookmark for bookmark in current if identity(bookmark) not in kept]
+    for key, bookmark in kept.items():
+        old = before.get(key)
+        if old is None and not is_folder_record(bookmark):
+            # One moved to another folder since then goes back to its own.
+            old = next((other for other in others
+                        if identity(other)[:2] == key[:2]), None)
+            if old is not None:
+                others.remove(old)
+        results.append(Result("bookmark", name_of(bookmark),
+                              change_status(old, bookmark)))
     if remove_others:
-        results += [Result("bookmark", str(
-            bookmark.get("comment") or bookmark.get("query")), REMOVED)
-            for bookmark in others]
+        results += [Result("bookmark", name_of(bookmark), REMOVED)
+                    for bookmark in others]
         others = []
     _write_text(constants.BOOKMARKS_PATH,
                 json.dumps([*kept.values(), *others], indent=4))
