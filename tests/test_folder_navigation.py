@@ -375,7 +375,8 @@ def test_open_sibling_folder_uses_the_search_flow(siblings):
 
 
 @pytest.mark.parametrize(("item_type", "visible", "viewer", "expected"), [
-    ("parent_directory", True, None, ["/photos", -1, 1]),
+    ("parent_directory", True, None,
+     [("/photos", ["/photos/child"]), -1, 1]),
     ("parent_directory", False, None, []),
     ("parent_directory", True, object(), []),
     ("thumbnail", True, None, []),
@@ -390,7 +391,9 @@ def test_folder_shortcuts_need_the_parent_thumbnail(
     window = SimpleNamespace(
         proxy_model=model,
         thumbnail_view=SimpleNamespace(isVisible=lambda: visible),
-        open_and_search_location=opened.append,
+        _directory_navigation_root="/photos/child",
+        open_and_search_location=lambda path, select_paths: opened.append(
+            (path, select_paths)),
         open_sibling_folder=opened.append)
     window.is_parent_folder_shown = \
         lambda: MainWindow.is_parent_folder_shown(window)
@@ -429,7 +432,7 @@ def test_only_the_parent_menu_has_the_folder_navigation(
     window = SimpleNamespace(
         proxy_model=model,
         populate_open_with_submenu=lambda *args, **kwargs: None,
-        open_and_search_location=opened.append,
+        open_parent_folder=lambda: opened.append("parent"),
         open_sibling_folder=opened.append,
         shortcut_controller=SimpleNamespace(action_to_shortcut={
             "go_up_folder": (int(Qt.Key_Up), modifiers),
@@ -445,4 +448,4 @@ def test_only_the_parent_menu_has_the_folder_navigation(
                   "Previous folder\tCtrl+Shift+Left"]
     assert (texts[-4:] == navigation) is present
     assert ("Open and search location" in texts) is not present
-    assert opened == (["/photos", 1, -1] if present else [])
+    assert opened == (["parent", 1, -1] if present else [])
