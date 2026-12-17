@@ -143,7 +143,8 @@ que escribiu está en **Autores**, e **Persoas** amósaos todos.
 * A busca comeza ao abrir esta lapela. A liña de arriba é a consulta, que podes
   copiar para usala en Bagheera Search.
 * **Abrir en Bagheera Search** abre a mesma busca na xanela de Bagheera Search,
-  onde podes engadir máis condicións.
+  onde podes engadir máis condicións. A frecha do botón ten ademais **Abrir en
+  Bagheera View**, que a abre en Bagheera Image Viewer: só se mostran as imaxes.
 * Fai dobre clic nun ficheiro para abrilo.
 * O menú contextual ten **Abrir**, **Abrir o cartafol contedor**, **Información de
   Baloo…** (o que o índice sabe do ficheiro, cun botón para volver indexalo) e

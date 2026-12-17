@@ -11,11 +11,12 @@ Classes:
 """
 import logging
 import os
+import shlex
 
 from PySide6.QtCore import QProcess, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QLabel, QMenu, QPushButton, QTreeWidget,
+    QAbstractItemView, QHBoxLayout, QLabel, QMenu, QToolButton, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from bagheerainfo.core.programs import suite_command
@@ -39,6 +40,30 @@ FILE_LIMIT = 5000
 def bagheera_search_command():
     """Return the program and first arguments of Bagheera Search GUI."""
     return suite_command("bagheeragui")
+
+
+def bagheera_view_command():
+    """Return the program and first arguments of Bagheera View."""
+    return suite_command("bagheeraview")
+
+
+def bagheera_view_term(query, folder=None):
+    """Return the argument that makes Bagheera View search a query.
+
+    The viewer splits its searches as a shell does, so a backslash of a name
+    is escaped, and the folder is an option inside the search.
+
+    Args:
+        query (str): The Baloo query, with its names in double quotes.
+        folder (str | None): Folder the search is limited to.
+
+    Returns:
+        str: A "search:/" term.
+    """
+    term = "search:/" + query.replace("\\", "\\\\")
+    if folder:
+        term += f" --directory {shlex.quote(folder)}"
+    return term
 
 
 class FilesPanel(QWidget):
@@ -77,9 +102,19 @@ class FilesPanel(QWidget):
         self.query_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.query_label.setWordWrap(True)
         top.addWidget(self.query_label, 1)
-        self.open_search_button = QPushButton(
+        # A click opens Bagheera Search; the arrow shows both programs.
+        self.open_search_button = QToolButton()
+        self.open_search_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.open_search_button.setPopupMode(QToolButton.MenuButtonPopup)
+        open_menu = QMenu(self.open_search_button)
+        self.open_search_action = open_menu.addAction(
             QIcon.fromTheme("system-search"),
-            i18nc("@action:button", "Open in Bagheera Search"))
+            i18nc("@action:inmenu", "Open in Bagheera Search"))
+        self.open_view_action = open_menu.addAction(
+            QIcon.fromTheme("bagheeraview", QIcon.fromTheme("view-preview")),
+            i18nc("@action:inmenu", "Open in Bagheera View"))
+        self.open_search_button.setMenu(open_menu)
+        self.open_search_button.setDefaultAction(self.open_search_action)
         self.open_search_button.setEnabled(False)
         top.addWidget(self.open_search_button)
         layout.addLayout(top)
@@ -102,7 +137,8 @@ class FilesPanel(QWidget):
         self._timer.setSingleShot(True)
         self._timer.setInterval(SEARCH_DELAY_MS)
         self._timer.timeout.connect(self._search)
-        self.open_search_button.clicked.connect(self.open_in_bagheera_search)
+        self.open_search_action.triggered.connect(self.open_in_bagheera_search)
+        self.open_view_action.triggered.connect(self.open_in_bagheera_view)
         self.list.itemActivated.connect(self._on_item_activated)
         self.list.customContextMenuRequested.connect(self._on_context_menu)
 
@@ -305,3 +341,15 @@ class FilesPanel(QWidget):
         if not started:
             self.status_label.setText(i18nc(
                 "@info:status", "Bagheera Search could not be started."))
+
+    @Slot()
+    def open_in_bagheera_view(self):
+        """Open the query in Bagheera View, which shows only the images."""
+        if not self._query:
+            return
+        program, arguments = bagheera_view_command()
+        started, _pid = QProcess.startDetached(
+            program, [*arguments, bagheera_view_term(self._query, self._folder)])
+        if not started:
+            self.status_label.setText(i18nc(
+                "@info:status", "Bagheera View could not be started."))
