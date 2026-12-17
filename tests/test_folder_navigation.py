@@ -1,3 +1,4 @@
+import os
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -329,3 +330,103 @@ def test_activating_image_opens_viewer_not_directory_navigation(app):
 
     assert navigated == []
     assert opened == [index]
+
+
+@pytest.fixture
+def siblings(tmp_path):
+    for number, name in enumerate(("b", "A", "c", ".hidden")):
+        (tmp_path / name).mkdir()
+        os.utime(tmp_path / name, (1000 - number, 1000 - number))
+    (tmp_path / "bb.txt").touch()
+    return tmp_path
+
+
+@pytest.mark.parametrize(("current", "step", "options", "expected"), [
+    ("A", 1, {}, "b"),
+    ("b", 1, {}, "c"),
+    ("b", -1, {}, "A"),
+    ("c", 1, {}, "c"),
+    ("A", -1, {}, "A"),
+    ("b", 1, {"descending": True}, "A"),
+    ("c", 1, {"by_date": True}, "A"),
+    ("A", 1, {"by_date": True, "descending": True}, "c"),
+    (".hidden", 1, {}, "A"),
+])
+def test_sibling_folder_follows_the_order_of_the_view(
+        siblings, monkeypatch, current, step, options, expected):
+    monkeypatch.setitem(APP_CONFIG, "show_hidden_dirs", False)
+    assert app_module._sibling_folder(
+        str(siblings / current), step, **options) == str(siblings / expected)
+
+
+def test_sibling_folder_stays_when_the_parent_cannot_be_listed(tmp_path):
+    folder = str(tmp_path / "missing" / "child")
+    assert app_module._sibling_folder(folder, 1) == folder
+
+
+def test_open_sibling_folder_uses_the_search_flow(siblings):
+    opened = []
+    window = SimpleNamespace(
+        _directory_navigation_root=str(siblings / "b"),
+        sort_combo=SimpleNamespace(currentData=lambda: "name_desc"),
+        open_and_search_location=opened.append)
+    MainWindow.open_sibling_folder(window, 1)
+    assert opened == [str(siblings / "A")]
+
+
+@pytest.mark.parametrize(("item_type", "visible", "viewer", "expected"), [
+    ("parent_directory", True, None, [1]),
+    ("parent_directory", False, None, []),
+    ("parent_directory", True, object(), []),
+    ("thumbnail", True, None, []),
+    (None, True, None, []),
+])
+def test_folder_shortcuts_need_the_parent_thumbnail(
+        app, item_type, visible, viewer, expected):
+    model = QStandardItemModel()
+    if item_type:
+        _append_item(model, item_type, "/photos", "..")
+    opened = []
+    window = SimpleNamespace(
+        proxy_model=model,
+        thumbnail_view=SimpleNamespace(isVisible=lambda: visible),
+        open_sibling_folder=opened.append)
+    window.is_parent_folder_shown = \
+        lambda: MainWindow.is_parent_folder_shown(window)
+    controller = SimpleNamespace(main_win=window, _active_viewer=lambda: viewer)
+    app_module.AppShortcutController._open_sibling_folder(controller, 1)
+    assert opened == expected
+
+
+@pytest.mark.parametrize(("item_type", "present"), [
+    ("parent_directory", True), ("directory", False)])
+def test_only_the_parent_menu_has_the_sibling_folders(
+        app, monkeypatch, item_type, present):
+    model = QStandardItemModel()
+    _append_item(model, item_type, "/photos", "..")
+    texts, opened = [], []
+
+    class Menu(app_module.QMenu):
+        def exec(self, _pos):
+            for action in self.actions():
+                texts.append(action.text())
+                if "folder\t" in action.text():
+                    action.trigger()
+
+    monkeypatch.setattr(app_module, "QMenu", lambda _parent: Menu())
+    modifiers = Qt.ControlModifier | Qt.ShiftModifier
+    window = SimpleNamespace(
+        proxy_model=model,
+        populate_open_with_submenu=lambda *args, **kwargs: None,
+        open_sibling_folder=opened.append,
+        shortcut_controller=SimpleNamespace(action_to_shortcut={
+            "next_folder": (int(Qt.Key_Right), modifiers),
+            "previous_folder": (int(Qt.Key_Left), modifiers)}),
+        thumbnail_view=SimpleNamespace(mapToGlobal=lambda pos: pos))
+    window._add_shortcut_menu_action = \
+        lambda *args: MainWindow._add_shortcut_menu_action(window, *args)
+    MainWindow.show_directory_context_menu(window, model.index(0, 0), None)
+
+    assert ("Next folder\tCtrl+Shift+Right" in texts) is present
+    assert ("Previous folder\tCtrl+Shift+Left" in texts) is present
+    assert opened == ([1, -1] if present else [])
