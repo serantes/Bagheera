@@ -98,7 +98,7 @@ else:
     DuplicateDetector = None
     HashesMaintenance = None
     IgnoredPairsLoader = None
-from .imagescanner import (CacheCleaner, ImageScanner, ThumbnailCache,
+from .imagescanner import (CacheBusyError, CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation, folder_image_path,
                            generate_thumbnail, show_hidden_folders,
@@ -9578,13 +9578,36 @@ class MainWindow(QMainWindow):
         if viewer:
             viewer.toggle_fullscreen()
 
-    def clear_thumbnail_cache(self):
-        """Clears the entire in-memory and on-disk thumbnail cache."""
+    def _cache_busy_message(self):
+        """Return why the cache cannot be cleared now, or None if it can.
+
+        These operations use the cache all the time they last, also between
+        two accesses to it. ThumbnailCache.clear_cache detects any other.
+        """
         if self._cache_cleaner_running():
-            # The maintenance thread reads the cache that would be removed.
-            QMessageBox.information(
-                self, i18nc("@title:window", "Confirm Clear Cache"),
-                i18nc("@info", "Cache maintenance is running. Try again when it finishes."))
+            return i18nc("@info", "Cache maintenance is running. Try again when it finishes.")
+        # The scanner thread keeps running, idle, once the images are loaded,
+        # and one stopped halfway leaves _is_loading set.
+        loading = (self._is_loading and self.scanner is not None
+                   and self.scanner.isRunning())
+        generator = self.thumbnail_generator
+        if loading or (generator is not None and generator.isRunning()):
+            return i18nc("@info", "Images are being loaded. Try again when it finishes.")
+        return None
+
+    def _inform_cache_busy(self, message):
+        """Tell the user that the cache cannot be cleared now."""
+        QMessageBox.information(
+            self, i18nc("@title:window", "Confirm Clear Cache"), message)
+
+    def clear_thumbnail_cache(self):
+        """Clears the entire in-memory and on-disk thumbnail cache.
+
+        Nothing is cleared while the cache is being used.
+        """
+        busy = self._cache_busy_message()
+        if busy:
+            self._inform_cache_busy(busy)
             return
         confirm = QMessageBox(self)
         confirm.setIcon(QMessageBox.Warning)
@@ -9599,7 +9622,25 @@ class MainWindow(QMainWindow):
         if confirm.exec() != QMessageBox.Yes:
             return
 
-        self.cache.clear_cache()
+        # Something may have started while the question was open.
+        busy = self._cache_busy_message()
+        if busy:
+            self._inform_cache_busy(busy)
+            return
+        try:
+            self.cache.clear_cache()
+        except CacheBusyError as e:
+            logger.info("Cache not cleared: %s", e)
+            self._inform_cache_busy(i18nc(
+                "@info", "The cache is being used by another operation or another window of the application. "
+                "Wait for it to finish and try again."))
+            return
+        except OSError as e:
+            logger.warning("Cannot delete the thumbnail cache: %s", e)
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Error"),
+                i18nc("@info", "The cache could not be deleted: %1", str(e)))
+            return
         QPixmapCache.clear()
         _notify_region_browser(self, "clear_crops")
         self.status_lbl.setText(i18nc("@label", "Thumbnail cache cleared."))

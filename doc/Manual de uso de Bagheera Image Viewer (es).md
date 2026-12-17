@@ -516,7 +516,7 @@ Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las de
 
 ### 6.1. Gestión de caché
 
-* **Limpiar caché (N ítems, N MB, N MB en disco)**: Elimina todas las miniaturas guardadas en memoria RAM y en el disco duro. Esta acción no se puede deshacer.
+* **Limpiar caché (N ítems, N MB, N MB en disco)**: Elimina todas las miniaturas guardadas en memoria RAM y en el disco duro. Esta acción no se puede deshacer. El fichero de la caché se borra en el momento y se crea uno nuevo. No se puede hacer mientras la caché está en uso (se están cargando imágenes, el mantenimiento de caché está en curso o la aplicación está abierta dos veces): un mensaje pide esperar y volver a intentarlo.
 * **Mantenimiento de caché**: Elimina miniaturas huérfanas de archivos que han sido borrados o movidos fuera de la aplicación, junto con los datos antiguos de metadatos y carpetas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan las entradas de archivos en carpetas no disponibles, como una unidad desconectada; las de una carpeta borrada de una unidad que sigue conectada se eliminan. Las entradas de las imágenes borradas desde Bagheera, o con otro programa mientras se muestran, se eliminan solas.
 
 ### 6.2. Detección de duplicados

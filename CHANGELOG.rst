@@ -248,6 +248,10 @@ Version 2.0.0
 - When the thumbnail cache reaches its maximum size, thumbnails are discarded
   to make room. Nothing else was stored from then on, not even the tags and the
   ratings, and the same thumbnails were generated again in every session.
+- Clearing the thumbnail cache deletes its file and creates a new one, instead
+  of deleting what it held: it takes no time and the disk space is recovered at
+  once, not on the next start. While the cache is being used, also by another
+  window of the application, a message asks to wait.
 - Some thumbnails were not stored when they were written while others were
   read, and a file whose name is not valid UTF-8 prevented storing the ones
   processed with it and could stop the listing of its folder.

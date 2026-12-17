@@ -104,6 +104,64 @@ def test_cache_maintenance_runs_in_the_background(window, monkeypatch, informed)
         release.set()
 
 
+@pytest.fixture
+def confirmed(monkeypatch):
+    """Answer Yes to the questions, recording them."""
+    asked = []
+
+    def answer(box):
+        asked.append(box.text())
+        return app.QMessageBox.Yes
+
+    monkeypatch.setattr(app.QMessageBox, "exec", answer)
+    return asked
+
+
+class _Running:
+    def isRunning(self):
+        return True
+
+
+def test_the_cache_is_not_cleared_while_images_load(
+        window, monkeypatch, informed, confirmed):
+    cleared = []
+    monkeypatch.setattr(window.cache, "clear_cache",
+                        lambda: cleared.append(True))
+    loading = "Images are being loaded. Try again when it finishes."
+    with monkeypatch.context() as patched:
+        patched.setattr(window, "scanner", _Running())
+        patched.setattr(window, "_is_loading", True)
+        window.clear_thumbnail_cache()
+        assert (informed, confirmed, cleared) == ([loading], [], [])
+        # The scanner is idle once the images are loaded.
+        patched.setattr(window, "_is_loading", False)
+        window.clear_thumbnail_cache()
+        assert cleared == [True]
+
+        # The thumbnails start to be generated while the user answers.
+        def answer(_box):
+            patched.setattr(window, "thumbnail_generator", _Running())
+            return app.QMessageBox.Yes
+
+        patched.setattr(app.QMessageBox, "exec", answer)
+        window.clear_thumbnail_cache()
+        assert (informed, cleared) == ([loading] * 2, [True])
+
+
+def test_clearing_a_cache_in_use_is_reported(
+        window, monkeypatch, informed, confirmed):
+    monkeypatch.setattr(imagescanner, "_CACHE_BUSY_WAIT_MS", 50)
+    window.status_lbl.setText("")
+    with window.cache._transaction():
+        window.clear_thumbnail_cache()
+    assert len(informed) == 1 and "being used" in informed[0]
+    assert window.status_lbl.text() == ""
+
+    window.clear_thumbnail_cache()
+    assert len(informed) == 1
+    assert window.status_lbl.text() == "Thumbnail cache cleared."
+
+
 def test_cache_maintenance_reports_the_result(window, tmp_path):
     kept, deleted, offline = _library(tmp_path)
     for path in (kept, deleted, offline):

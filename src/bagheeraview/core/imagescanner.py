@@ -33,6 +33,7 @@ import threading
 import time
 import argparse
 import collections
+import fcntl
 import heapq
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -672,8 +673,13 @@ _abandoned_workers_lock = threading.Lock()
 _RECENT_HITS_MAX = 4096
 
 
+# How long clearing the cache waits for the batch being written, and then for
+# the open transactions, before giving up. They usually take milliseconds.
+_CACHE_BUSY_WAIT_MS = 500
+
+
 def _cache_removal_marker():
-    """Return the file asking to delete the cache files on the next start.
+    """Return the file with which a previous version asked to delete the cache.
 
     Built from CACHE_PATH when called, so it follows the cache location.
     """
@@ -1062,6 +1068,10 @@ def _move_to_random_key(cursor):
         cursor.first()
 
 
+class CacheBusyError(Exception):
+    """The thumbnail cache is in use and cannot be disconnected now."""
+
+
 class CacheWriter(QThread):
     """
     Dedicated background thread for writing thumbnails to LMDB asynchronously.
@@ -1141,23 +1151,32 @@ class CacheWriter(QThread):
         self._mutex.unlock()
 
     @contextmanager
-    def held_empty(self):
-        """Discard the queued writes and keep new batches out while active.
+    def suspended(self, timeout_ms):
+        """Keep the thread away from the databases while active.
 
-        Used to empty the databases: a batch written meanwhile would bring
-        old entries back.
+        The producers wait meanwhile. The writes still queued are discarded
+        at the end, unless an exception is raised: they belong to the cache
+        that was removed.
+
+        Args:
+            timeout_ms (int): How long to wait for the batch being written.
+
+        Raises:
+            CacheBusyError: The batch being written did not end in time.
         """
-        self._mutex.lock()
+        if not self._mutex.tryLock(timeout_ms):
+            raise CacheBusyError("The thumbnail cache is being written")
         try:
-            self._batch_mutex.lock()
-            self._queue.clear()
-            self._condition_space_available.wakeAll()
+            if not self._batch_mutex.tryLock(timeout_ms):
+                raise CacheBusyError("The thumbnail cache is being written")
+            try:
+                yield
+                self._queue.clear()
+                self._condition_space_available.wakeAll()
+            finally:
+                self._batch_mutex.unlock()
         finally:
             self._mutex.unlock()
-        try:
-            yield
-        finally:
-            self._batch_mutex.unlock()
 
     def invalidate_thumbnail(self, path, device_id, inode_key):
         """Discard pending writes and delete the persisted thumbnail tiers."""
@@ -1387,6 +1406,12 @@ class ThumbnailCache(QObject):
         # lock and still avoid caching an entry invalidated meanwhile.
         self._invalidation_gen = 0
         self._db_handles = {}  # Name -> LMDB handle (see _open_databases)
+        self._lmdb_env = None
+        # Open transactions, and whether the environment is being replaced
+        # (see _transaction and _disconnected).
+        self._env_condition = threading.Condition()
+        self._env_transactions = 0
+        self._env_replacing = False
         self._cancel_loading = False
         self._metadata_db = None
         self._directory_db = None
@@ -1415,19 +1440,7 @@ class ThumbnailCache(QObject):
         self._remove_cleared_cache_files()
 
         try:
-            # map_size: the limit of the cache plus some room to delete, which
-            # also takes space: older versions could leave it full to the
-            # last page (see _make_room).
-            # max_dbs: 512 named databases (one per device + main DB)
-            self._lmdb_env = lmdb.open(
-                CACHE_PATH,
-                map_size=DISK_CACHE_MAX_BYTES + DISK_CACHE_MAX_BYTES // 16,
-                max_dbs=512,
-                readonly=False,
-                create=True
-            )
-            logger.info(f"LMDB cache opened: {CACHE_PATH}")
-            self._open_databases()
+            self._open_environment()
 
             # Start the async writer thread
             self._cache_writer = CacheWriter(self)
@@ -1440,6 +1453,90 @@ class ThumbnailCache(QObject):
         except Exception as e:
             logger.error(f"Failed to open LMDB cache: {e}")
             self._lmdb_env = None
+
+    def _open_environment(self):
+        """Open the LMDB environment, created if needed, and its databases."""
+        # map_size: the limit of the cache plus some room to delete, which
+        # also takes space: older versions could leave it full to the
+        # last page (see _make_room).
+        # max_dbs: 512 named databases (one per device + main DB)
+        self._lmdb_env = lmdb.open(
+            CACHE_PATH,
+            map_size=DISK_CACHE_MAX_BYTES + DISK_CACHE_MAX_BYTES // 16,
+            max_dbs=512,
+            readonly=False,
+            create=True
+        )
+        logger.info(f"LMDB cache opened: {CACHE_PATH}")
+        self._open_databases()
+
+    @contextmanager
+    def _transaction(self, **options):
+        """Run a transaction, counted so the environment is not closed under it.
+
+        Closing the environment during a transaction of another thread is a
+        use after free inside the LMDB library. Every transaction has to be
+        opened here; while the environment is being replaced it waits for
+        the new one. A database handle obtained before that is refused with
+        an lmdb.Error, as if the entry could not be read.
+
+        Args:
+            **options: The arguments of lmdb.Environment.begin.
+
+        Raises:
+            lmdb.Error: The cache is closed, or the transaction failed.
+        """
+        with self._env_condition:
+            while self._env_replacing:
+                self._env_condition.wait()
+            env = self._lmdb_env
+            if env is None:
+                raise lmdb.Error("The thumbnail cache is closed")
+            self._env_transactions += 1
+        try:
+            with env.begin(**options) as txn:
+                yield txn
+        finally:
+            with self._env_condition:
+                self._env_transactions -= 1
+                self._env_condition.notify_all()
+
+    @contextmanager
+    def _disconnected(self, timeout_ms):
+        """Close the environment while active, and open it again afterwards.
+
+        It is only closed once no transaction is open; those that start
+        later wait for the new environment.
+
+        Args:
+            timeout_ms (int): How long to wait for the open transactions.
+
+        Raises:
+            CacheBusyError: A transaction did not end in time. Nothing was
+                closed.
+        """
+        with self._env_condition:
+            self._env_replacing = True
+            if not self._env_condition.wait_for(
+                    lambda: not self._env_transactions, timeout_ms / 1000):
+                self._env_replacing = False
+                self._env_condition.notify_all()
+                raise CacheBusyError("The thumbnail cache is being used")
+        try:
+            self._lmdb_env.close()
+            try:
+                yield
+            finally:
+                try:
+                    self._open_environment()
+                except (lmdb.Error, OSError) as e:
+                    # The application works without it, only slower.
+                    logger.error(f"Failed to reopen LMDB cache: {e}")
+                    self._lmdb_env = None
+        finally:
+            with self._env_condition:
+                self._env_replacing = False
+                self._env_condition.notify_all()
 
     def lmdb_close(self, timeout_ms=None):
         """Stop the cache threads and close the LMDB environment.
@@ -1580,7 +1677,7 @@ class ThumbnailCache(QObject):
         """
         known = set(self._db_handles)
         try:
-            with self._lmdb_env.begin(write=True) as txn:
+            with self._transaction(write=True) as txn:
                 yield txn
         except BaseException:
             for name in set(self._db_handles) - known:
@@ -1600,7 +1697,7 @@ class ThumbnailCache(QObject):
         lmdb_key = f"{dev_id}-{inode_key.hex()}".encode('utf-8')
 
         try:
-            with self._lmdb_env.begin(db=self._metadata_db, write=False) as txn:
+            with self._transaction(db=self._metadata_db, write=False) as txn:
                 val = txn.get(lmdb_key)
             found = self._unpack_metadata(val, mtime)
             if found is not None:
@@ -1636,7 +1733,7 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env or not self._metadata_db or not files:
             return found
         try:
-            with self._lmdb_env.begin(db=self._metadata_db) as txn:
+            with self._transaction(db=self._metadata_db) as txn:
                 for number, (dev_id, inode, ctime) in enumerate(files):
                     key = f"{dev_id}-{struct.pack('Q', inode).hex()}"
                     try:
@@ -1663,7 +1760,7 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env or not self._directory_db:
             return 0, []
         try:
-            with self._lmdb_env.begin(db=self._directory_db, write=False) as txn:
+            with self._transaction(db=self._directory_db, write=False) as txn:
                 val = txn.get(_path_bytes(path))
                 if val and len(val) >= 8:
                     mtime = struct.unpack('d', val[:8])[0]
@@ -1679,7 +1776,7 @@ class ThumbnailCache(QObject):
             return
         val = struct.pack('d', mtime) + _path_bytes('\0'.join(file_list))
         try:
-            with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
+            with self._transaction(db=self._directory_db, write=True) as txn:
                 txn.put(_path_bytes(path), val)
         except lmdb.Error as e:
             logger.debug("Could not cache the list of %s: %s", path, e)
@@ -1727,7 +1824,7 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env or not self._regions_db:
             return None
         try:
-            with self._lmdb_env.begin(db=self._regions_db, write=False) as txn:
+            with self._transaction(db=self._regions_db, write=False) as txn:
                 return self._unpack_path_record(txn.get(file_key.encode('utf-8')))
         except lmdb.Error as e:
             logger.debug(f"Error reading regions record {file_key}: {e}")
@@ -1764,8 +1861,8 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env or not self._region_crops_db:
             return None
         try:
-            with self._lmdb_env.begin(db=self._region_crops_db,
-                                      write=False) as txn:
+            with self._transaction(db=self._region_crops_db,
+                                   write=False) as txn:
                 return self._unpack_path_record(txn.get(crop_key.encode('utf-8')))
         except lmdb.Error as e:
             logger.debug(f"Error reading region thumbnail {crop_key}: {e}")
@@ -1792,7 +1889,7 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env or not self._directory_db:
             return
         try:
-            with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
+            with self._transaction(db=self._directory_db, write=True) as txn:
                 txn.delete(_path_bytes(path))
         except lmdb.Error:
             pass
@@ -1986,7 +2083,7 @@ class ThumbnailCache(QObject):
         entries, corrupted = {}, []
         if not self._lmdb_env or not self._metadata_db:
             return entries, corrupted
-        with self._lmdb_env.begin(db=self._metadata_db, write=False) as txn:
+        with self._transaction(db=self._metadata_db, write=False) as txn:
             for key, value in txn.cursor():
                 if stop_check and stop_check():
                     return None
@@ -2010,7 +2107,7 @@ class ThumbnailCache(QObject):
         doomed = [key for key, path in entries.items() if checked.is_gone(path)]
         removed = 0
         if (doomed or corrupted) and self._lmdb_env and self._metadata_db:
-            with self._lmdb_env.begin(db=self._metadata_db, write=True) as txn:
+            with self._transaction(db=self._metadata_db, write=True) as txn:
                 for key in corrupted:
                     removed += bool(txn.delete(key))
                 for key in doomed:
@@ -2055,7 +2152,7 @@ class ThumbnailCache(QObject):
         entries, corrupted = {}, []
         if not self._lmdb_env or not self._directory_db:
             return entries, corrupted
-        with self._lmdb_env.begin(db=self._directory_db, write=False) as txn:
+        with self._transaction(db=self._directory_db, write=False) as txn:
             for key, value in txn.cursor():
                 if stop_check and stop_check():
                     return None
@@ -2083,7 +2180,7 @@ class ThumbnailCache(QObject):
                   or (checked.exists(path) and not checked.is_dir(path))]
         removed = 0
         if (doomed or corrupted) and self._lmdb_env and self._directory_db:
-            with self._lmdb_env.begin(db=self._directory_db, write=True) as txn:
+            with self._transaction(db=self._directory_db, write=True) as txn:
                 for key in corrupted + doomed:
                     removed += bool(txn.delete(key))
         if removed:
@@ -2208,7 +2305,7 @@ class ThumbnailCache(QObject):
             return stored
         databases = {}
         try:
-            with self._lmdb_env.begin(buffers=True) as txn:
+            with self._transaction(buffers=True) as txn:
                 for path, mtime, inode, device in files:
                     if stop_check is not None and stop_check():
                         break
@@ -2283,31 +2380,27 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env or not inode_key or dev_id == 0:
             return None
 
-        txn = None
         try:
-            txn = self._lmdb_env.begin(write=False)
-            for size in search_order:
-                db = self._get_device_db(dev_id, size, write=False, txn=txn)
-                if not db:
-                    continue
+            with self._transaction(write=False) as txn:
+                for size in search_order:
+                    db = self._get_device_db(dev_id, size, write=False, txn=txn)
+                    if not db:
+                        continue
 
-                value_bytes = txn.get(inode_key, db=db)
-                if value_bytes and self._is_valid_entry(
-                        value_bytes, path, mtime):
-                    payload = value_bytes[8:]
-                    if len(payload) >= 8 and payload[:4] in (
-                            THUMBNAIL_CACHE_HEADER, LEGACY_THUMBNAIL_CACHE_HEADER):
-                        path_len = struct.unpack('I', payload[4:8])[0]
-                        img_data = payload[8 + path_len:]
-                    else:
-                        img_data = payload
-                    # bytes() copies out of the LMDB page before txn ends
-                    return size, bytes(img_data)
+                    value_bytes = txn.get(inode_key, db=db)
+                    if value_bytes and self._is_valid_entry(
+                            value_bytes, path, mtime):
+                        payload = value_bytes[8:]
+                        if len(payload) >= 8 and payload[:4] in (
+                                THUMBNAIL_CACHE_HEADER, LEGACY_THUMBNAIL_CACHE_HEADER):
+                            path_len = struct.unpack('I', payload[4:8])[0]
+                            img_data = payload[8 + path_len:]
+                        else:
+                            img_data = payload
+                        # bytes() copies out of the LMDB page before txn ends
+                        return size, bytes(img_data)
         except Exception as e:
             logger.debug(f"Cache lookup error for {path}: {e}")
-        finally:
-            if txn:
-                txn.abort()
 
         return None
 
@@ -2548,7 +2641,7 @@ class ThumbnailCache(QObject):
             return
         doomed = []  # (database, key)
         others = []  # (database, key, stored path, identity)
-        with self._lmdb_env.begin(buffers=True) as txn:
+        with self._transaction(buffers=True) as txn:
             targets = {(path, *identity) for path, identity in files.items()
                        if identity}
             unknown = {path for path, identity in files.items()
@@ -2602,7 +2695,7 @@ class ThumbnailCache(QObject):
             if not in_use[stored, identity]:
                 doomed.append((db, key))
         if doomed:
-            with self._lmdb_env.begin(write=True) as txn:
+            with self._transaction(write=True) as txn:
                 for db, key in doomed:
                     txn.delete(key, db=db)
 
@@ -2677,8 +2770,8 @@ class ThumbnailCache(QObject):
                 db = self._get_db(db_name)
                 entries = []
                 # Buffers: only the header of each thumbnail is copied.
-                with self._lmdb_env.begin(db=db, write=False,
-                                          buffers=True) as txn:
+                with self._transaction(db=db, write=False,
+                                       buffers=True) as txn:
                     for key, value in txn.cursor():
                         if stop_check and stop_check():
                             return None
@@ -2719,8 +2812,8 @@ class ThumbnailCache(QObject):
             if not doomed:
                 continue
             try:
-                with self._lmdb_env.begin(db=self._get_db(db_name),
-                                          write=True) as txn:
+                with self._transaction(db=self._get_db(db_name),
+                                       write=True) as txn:
                     for key, path in doomed:
                         value = txn.get(key)
                         if value is not None and \
@@ -2769,14 +2862,13 @@ class ThumbnailCache(QObject):
             _RegionEntries | None: The entries; ``None`` when stopped.
         """
         collected = _RegionEntries()
-        env = self._lmdb_env
-        if not env or not self._regions_db or not self._region_crops_db:
+        if not self._lmdb_env or not self._regions_db or not self._region_crops_db:
             return collected
         from .regionutils import regions_from_json
 
         try:
             # Buffers: the image of each region thumbnail is not copied.
-            with env.begin(write=False, buffers=True) as txn:
+            with self._transaction(write=False, buffers=True) as txn:
                 for key, value in txn.cursor(db=self._regions_db):
                     if stop_check and stop_check():
                         return None
@@ -2852,7 +2944,7 @@ class ThumbnailCache(QObject):
 
         removed = 0
         try:
-            with self._lmdb_env.begin(write=True) as txn:
+            with self._transaction(write=True) as txn:
                 for db, stale in ((self._regions_db, stale_regions),
                                   (self._region_crops_db, stale_crops)):
                     for key, path in stale:
@@ -2934,52 +3026,62 @@ class ThumbnailCache(QObject):
         return removed
 
     def clear_cache(self):
-        """Clear the in-memory and LMDB caches without closing LMDB.
+        """Clear the in-memory cache and delete the file of the disk cache.
 
-        Other threads may be reading the environment at any time (the region
-        index, the region thumbnail jobs, the scans): closing it under them is
-        a use after free inside the LMDB library. Every database is emptied
-        in one write transaction instead (readers keep their snapshot and the
-        database handles stay valid), and the files are deleted on the next
-        start, before the environment is opened, to give the disk space back.
+        The environment is closed, its file deleted and a new one created,
+        which takes the same time whatever the size of the cache and gives
+        the disk space back at once. When the cache is being used, nothing
+        is cleared.
+
+        Raises:
+            CacheBusyError: Another thread, or another running instance of
+                the application, is using the cache.
+            OSError: The file could not be deleted.
         """
+        if self._lmdb_env is not None:
+            writer = self._cache_writer
+            with writer.suspended(_CACHE_BUSY_WAIT_MS) if writer \
+                    else nullcontext():
+                with self._disconnected(_CACHE_BUSY_WAIT_MS):
+                    self._delete_cache_file()
+            logger.info("LMDB cache cleared.")
         with self._write_lock():
+            # A thumbnail read from the old file is not kept in memory.
+            self._invalidation_gen += 1
             self._thumbnail_cache.clear()
             self._path_to_inode.clear()
             self._cache_bytes_size = 0
-        self._broken_cache.clear()
-        env = self._lmdb_env
-        if env is None:
-            return
-        writer = self._cache_writer
-        with writer.held_empty() if writer else nullcontext():
-            try:
-                self._empty_databases(env)
-            except lmdb.Error as e:
-                logger.error(f"Error clearing the LMDB cache: {e}")
-                return
-        try:
-            Path(_cache_removal_marker()).touch()
-        except OSError as e:
-            logger.warning(f"Cannot schedule the removal of the cache files: {e}")
-        logger.info("LMDB cache cleared; its files are removed on the next start.")
+            self._broken_cache.clear()
 
     @staticmethod
-    def _empty_databases(env):
-        """Empty every named database of an environment in one transaction."""
-        with env.begin(write=True) as txn:
-            names = [bytes(key) for key in txn.cursor().iternext(values=False)]
-            for name in names:
-                try:
-                    db = env.open_db(name, txn=txn, create=False)
-                except lmdb.IncompatibleError:
-                    txn.delete(name)  # A plain key of the main database.
-                    continue
-                txn.drop(db, delete=False)
+    def _delete_cache_file():
+        """Delete the data file of the closed environment.
+
+        Every process with the environment open keeps a shared lock on the
+        first byte of its lock file, so an exclusive one is only granted when
+        there is no other. The lock file is not deleted: a process that is
+        opening the environment waits for that lock, and it must share the
+        lock file with those that come later.
+
+        Raises:
+            CacheBusyError: Another process has the environment open.
+            OSError: The file could not be deleted.
+        """
+        with open(os.path.join(CACHE_PATH, "lock.mdb"), "ab") as lock_file:
+            try:
+                fcntl.lockf(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0)
+            except (BlockingIOError, PermissionError) as e:
+                raise CacheBusyError(
+                    "Another process is using the thumbnail cache") from e
+            Path(CACHE_PATH, "data.mdb").unlink(missing_ok=True)
 
     @staticmethod
     def _remove_cleared_cache_files():
-        """Delete the files of a cache cleared in the previous session."""
+        """Delete the files of a cache cleared by a previous version.
+
+        Until 2.0 the cache was emptied when clearing it, and its files were
+        deleted on the next start.
+        """
         marker = _cache_removal_marker()
         if not os.path.exists(marker):
             return
@@ -3094,7 +3196,7 @@ class ThumbnailCache(QObject):
     def _database_pages(self):
         """Return the number of pages each database of the cache uses."""
         pages = {}
-        with self._lmdb_env.begin() as txn:
+        with self._transaction() as txn:
             for name, db in list(self._db_handles.items()):
                 stat = txn.stat(db)
                 pages[name] = (stat['branch_pages'] + stat['leaf_pages']
@@ -3138,7 +3240,7 @@ class ThumbnailCache(QObject):
             name = max(images, key=images.get, default=None)
             if name is None or not images[name]:
                 return
-            with self._lmdb_env.begin(write=True) as txn:
+            with self._transaction(write=True) as txn:
                 db = self._db_handles[name]
                 cursor = txn.cursor(db)
                 _move_to_random_key(cursor)
@@ -3161,7 +3263,7 @@ class ThumbnailCache(QObject):
         if not self._lmdb_env or not identities:
             return
         try:
-            with self._lmdb_env.begin(write=True) as txn:
+            with self._transaction(write=True) as txn:
                 for device_id, inode_key in identities:
                     for size in THUMBNAIL_SIZES:
                         db = self._get_device_db(device_id, size)

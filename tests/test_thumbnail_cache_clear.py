@@ -2,11 +2,14 @@
 
 The region index, the region thumbnail jobs and the scans read the
 environment from their own threads; closing it while they are inside a
-transaction is a use after free in the LMDB library. The databases are
-emptied instead, and the files are deleted on the next start.
+transaction is a use after free in the LMDB library. The file is only
+deleted when there are no transactions, and the cache is refused otherwise.
 """
 import os
+import subprocess
+import sys
 import threading
+import time
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -36,58 +39,198 @@ def _filled_cache(tmp_path):
     return cache
 
 
-def test_clear_cache_keeps_lmdb_open_for_other_threads(cache_path, tmp_path):
+def _data_file(cache_path):
+    return os.path.join(cache_path, "data.mdb")
+
+
+def test_clear_cache_replaces_the_file(cache_path, tmp_path):
     cache = _filled_cache(tmp_path)
-    env = cache._lmdb_env
+    try:
+        image = _image(16)
+        cache.set_thumbnail("/x/a.jpg", image, 10.0, 128, inode=1, device_id=1)
+        with open(_data_file(cache_path), "rb") as old_file:
+            cache.clear_cache()
+            assert os.fstat(old_file.fileno()).st_nlink == 0  # Deleted.
+
+        assert cache.get_cache_stats() == (0, 0)
+        assert cache.get_metadata(1, 1, 100.0) == (None, 0, None)
+        assert cache.get_directory_cache(str(tmp_path)) == (0, [])
+        # The new file is used right away, by the same threads.
+        cache.set_metadata(1, 99, 100.0, ["New"], 0, str(tmp_path / "new.jpg"))
+        cache.set_thumbnail("/x/b.jpg", image, 10.0, 128, inode=2, device_id=1)
+        cache.lmdb_close()
+        cache.lmdb_open()
+        assert cache.get_metadata(1, 99, 100.0)[0] == ["New"]
+        assert cache.stored_thumbnails(
+            [("/x/a.jpg", 10.0, 1, 1), ("/x/b.jpg", 10.0, 2, 1)],
+            128) == {"/x/b.jpg"}
+    finally:
+        cache.lmdb_close()
+
+
+def test_clear_cache_while_other_threads_use_it(
+        cache_path, tmp_path, monkeypatch):
+    """Short accesses are waited for; those that come later use the new file."""
+    # Each write waits for the disk, which may be busy.
+    monkeypatch.setattr(imagescanner, "_CACHE_BUSY_WAIT_MS", 30000)
+    cache = _filled_cache(tmp_path)
     stop = threading.Event()
     errors = []
 
-    def read_forever():
+    def use_forever(number):
         # Like the region index loader or a scan worker.
-        while not stop.is_set():
+        while not stop.wait(0.002):
             try:
                 cache.get_metadata(1, 7, 100.0)
+                cache.get_metadata_many([(1, 7, 100.0)])
                 cache.get_regions_record("1-0000000000000007")
+                cache.set_directory_cache(f"/x/{number}", 1.0, ["a.jpg"])
+                cache.get_thumbnail("/x/a.jpg", 128, 10.0, 1, 1)
+                cache.set_metadata(1, 1000 + number, 1.0, ["T"], 0, "/x/a.jpg")
             except Exception as exc:  # noqa: BLE001 - reported below
                 errors.append(exc)
                 return
 
-    readers = [threading.Thread(target=read_forever) for _ in range(3)]
-    for reader in readers:
-        reader.start()
+    threads = [threading.Thread(target=use_forever, args=(number,))
+               for number in range(4)]
+    for thread in threads:
+        thread.start()
     try:
-        cache.clear_cache()
+        for _ in range(20):
+            cache.clear_cache()
+            time.sleep(0.005)
     finally:
         stop.set()
-        for reader in readers:
-            reader.join(5)
+        for thread in threads:
+            thread.join(30)
+    try:
+        assert errors == []
+        assert cache._env_transactions == 0
+        assert cache.get_metadata(1, 1, 100.0) == (None, 0, None)
+        # Nothing was written with a handle of another database.
+        with cache._lmdb_env.begin() as txn:
+            names = set(txn.cursor().iternext(values=False))
+        assert names == set(cache._db_handles)
+    finally:
+        cache.lmdb_close()
 
-    assert errors == []
-    assert cache._lmdb_env is env  # Never closed.
-    assert cache.get_metadata(1, 1, 100.0) == (None, 0, None)
-    assert cache.get_directory_cache(str(tmp_path))[1] in (None, [])
-    assert os.path.exists(imagescanner._cache_removal_marker())
-    # New entries can be written right away.
-    cache.set_metadata(1, 99, 100.0, ["New"], 0, str(tmp_path / "new.jpg"))
-    cache.lmdb_close()
+
+def _assert_refused(cache, cache_path):
+    """Clearing fails, and the cache goes on with the same contents."""
+    inode = os.stat(_data_file(cache_path)).st_ino
+    cache.set_thumbnail("/x/a.jpg", _image(16), 10.0, 128, inode=1, device_id=1)
+    with pytest.raises(imagescanner.CacheBusyError):
+        cache.clear_cache()
+    assert os.stat(_data_file(cache_path)).st_ino == inode
+    assert cache.get_cache_stats()[0] == 1
 
 
-def test_cleared_cache_files_are_deleted_on_the_next_start(cache_path, tmp_path):
+@pytest.mark.parametrize("write", [False, True])
+def test_clear_cache_is_refused_during_a_transaction(
+        cache_path, tmp_path, monkeypatch, write):
+    monkeypatch.setattr(imagescanner, "_CACHE_BUSY_WAIT_MS", 50)
     cache = _filled_cache(tmp_path)
-    cache.clear_cache()
-    cache.lmdb_close()
-    stale = os.path.join(cache_path, "stale-file")
-    with open(stale, "w"):
+    started, release = threading.Event(), threading.Event()
+
+    def hold():
+        with cache._transaction(write=write):
+            started.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    try:
+        assert started.wait(5)
+        _assert_refused(cache, cache_path)
+        release.set()
+        thread.join(5)
+        assert cache.get_metadata(1, 1, 100.0)[0] == ["Tag0"]
+        cache.clear_cache()
+        assert cache.get_metadata(1, 1, 100.0) == (None, 0, None)
+    finally:
+        release.set()
+        thread.join(5)
+        cache.lmdb_close()
+
+
+def test_clear_cache_is_refused_while_a_batch_is_written(
+        cache_path, tmp_path, monkeypatch):
+    monkeypatch.setattr(imagescanner, "_CACHE_BUSY_WAIT_MS", 50)
+    cache = _filled_cache(tmp_path)
+    started, release = threading.Event(), threading.Event()
+    write = cache._batch_write_to_lmdb
+
+    def slow_write(batch):
+        started.set()
+        release.wait(10)
+        write(batch)
+
+    monkeypatch.setattr(cache, "_batch_write_to_lmdb", slow_write)
+    try:
+        cache.set_metadata(1, 99, 100.0, ["New"], 0, "/x/new.jpg")
+        assert started.wait(5)
+        _assert_refused(cache, cache_path)
+        release.set()
+        cache.lmdb_close()
+        cache.lmdb_open()
+        # The writes that were queued are not lost.
+        assert cache.get_metadata(1, 99, 100.0)[0] == ["New"]
+        assert cache.stored_thumbnails([("/x/a.jpg", 10.0, 1, 1)], 128)
+    finally:
+        release.set()
+        cache.lmdb_close()
+
+
+def test_clear_cache_is_refused_while_another_process_uses_it(
+        cache_path, tmp_path):
+    cache = _filled_cache(tmp_path)
+    other = subprocess.Popen(
+        [sys.executable, "-c",
+         "import lmdb, sys; env = lmdb.open(sys.argv[1], max_dbs=8);"
+         "print('open', flush=True); sys.stdin.read()", cache_path],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert other.stdout.readline() == "open\n"
+        _assert_refused(cache, cache_path)
+        assert cache.get_metadata(1, 1, 100.0)[0] == ["Tag0"]
+        other.communicate(timeout=10)
+        cache.clear_cache()
+        assert cache.get_metadata(1, 1, 100.0) == (None, 0, None)
+    finally:
+        other.kill()
+        other.wait()
+        cache.lmdb_close()
+
+
+def test_the_cache_goes_on_when_its_file_cannot_be_deleted(
+        cache_path, tmp_path, monkeypatch):
+    cache = _filled_cache(tmp_path)
+
+    def fail(*_args, **_kwargs):
+        raise PermissionError("no")
+
+    monkeypatch.setattr(imagescanner.Path, "unlink", fail)
+    try:
+        with pytest.raises(OSError):
+            cache.clear_cache()
+        assert cache.get_metadata(1, 1, 100.0)[0] == ["Tag0"]
+    finally:
+        cache.lmdb_close()
+
+
+def test_files_of_a_cache_cleared_by_a_previous_version_are_deleted(
+        cache_path, tmp_path):
+    _filled_cache(tmp_path).lmdb_close()
+    marker = imagescanner._cache_removal_marker()
+    with open(marker, "w"):
         pass
 
-    reopened = imagescanner.ThumbnailCache()
+    cache = imagescanner.ThumbnailCache()
     try:
-        assert not os.path.exists(stale)
-        assert not os.path.exists(imagescanner._cache_removal_marker())
-        assert reopened._lmdb_env is not None
-        assert reopened.get_metadata(1, 1, 100.0) == (None, 0, None)
+        assert not os.path.exists(marker)
+        assert cache.get_metadata(1, 1, 100.0) == (None, 0, None)
     finally:
-        reopened.lmdb_close()
+        cache.lmdb_close()
 
 
 def test_reading_a_thumbnail_keeps_it_in_memory(cache_path, monkeypatch):
