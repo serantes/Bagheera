@@ -106,3 +106,23 @@ def test_show_manual_reuses_the_window_and_warns_without_manual(app, doc_dir, mo
     first.close()
     QApplication.processEvents()
     parent.deleteLater()
+
+
+def test_about_shows_the_description_and_the_credits(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "about", lambda *args: shown.append(args[1:]))
+    manual_help.show_about(None, "Bagheera Tags", "2.0", "A <tag> manager.")
+    title, text = shown[0]
+    assert title == "About Bagheera Tags"
+    assert text.startswith("<b>Bagheera Tags</b> v2.0<br><br>A &lt;tag&gt; manager.<br><br>")
+    assert text.endswith("Vibe-coded by Ignacio Serantes (the AI did the typing), but mostly "
+                         "thanks to the work of the good people at KDE and Qt.")
+
+
+def test_menu_button_opens_its_menu_at_once(app):
+    from PySide6.QtWidgets import QMenu, QToolButton
+    menu = QMenu()
+    button = manual_help.menu_button(menu)
+    assert button.menu() is menu
+    assert button.popupMode() == QToolButton.InstantPopup
+    assert button.text() == "…"

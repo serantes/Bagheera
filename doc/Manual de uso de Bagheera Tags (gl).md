@@ -73,6 +73,10 @@ diálogo **Ficheiros non atopados**. Se se abre sen ficheiros, a xanela
 aparece baleira e podes engadilos con **Engadir ficheiros…** (ver
 [Lapela Ficheiros](#4-lapela-ficheiros)).
 
+O botón **…**, á dereita das lapelas, abre **Manual de Bagheera Tags** (**F1**),
+este manual no idioma da aplicación, e **Acerca de Bagheera Tags**, que amosa
+a súa versión.
+
 ---
 
 ## 3. Lapela Etiquetas
@@ -273,6 +277,7 @@ Bagheera Tags non ten opcións propias:
 
 | Tecla | Onde | Acción |
 | --- | --- | --- |
+| F1 | En calquera sitio | Abre este manual. |
 | Escape | En calquera sitio | Pecha a xanela sen escribir os cambios sen aplicar. |
 | Ctrl+clic | Árbore de etiquetas | Forza o cambio dunha etiqueta. |
 | Dobre clic | Árbore de etiquetas | Abre a información dunha etiqueta que ten información. |

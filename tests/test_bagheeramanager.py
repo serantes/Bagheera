@@ -4,9 +4,10 @@ The window works on a store and a names harvest of the test; the Baloo
 index is never read.
 """
 import json
+import time
 
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QHeaderView, QMenu
 
 from bagheerainfo.core import store as store_module
@@ -973,26 +974,72 @@ def test_help_menu_shows_the_handbook_and_about(manager, monkeypatch):
     assert "Bagheera Manager" in about[0]
 
 
-def test_loading_finishes_without_reading_the_index(manager):
+def _wait_loading(window, timeout=10):
+    """Process the events until the window has loaded its data."""
+    deadline = time.monotonic() + timeout
+    while window.is_loading() and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    return not window.is_loading()
+
+
+def _restart_loading(window):
+    window._loading = True
+    window._loading_since = None
+
+
+def test_loading_waits_for_the_names_and_their_check(manager):
     """The window of the fixture does not read the Baloo index."""
-    assert not manager.is_loading()
+    assert _wait_loading(manager)
+    assert not manager.sections[0].is_pending()
+    assert not manager._integrity_timer.isActive()
 
 
-def test_loading_finishes_after_the_first_reading(manager, monkeypatch):
+def test_loading_waits_for_the_tabs_shown(manager):
+    finished = []
+    manager.loading_finished.connect(lambda: finished.append(True))
+    _restart_loading(manager)
+    section = manager.sections[0]
+    section._dirty = True
+    manager._finish_loading()
+    assert manager.is_loading() and not finished
+    # The section is rebuilt when the event loop runs again.
+    QTimer.singleShot(0, section.refresh)
+    assert _wait_loading(manager)
+    assert finished == [True]
+
+
+def test_loading_waits_for_the_reading_of_the_index(manager):
     finished, statuses = [], []
-    manager._loading = True
+    _restart_loading(manager)
     manager.loading_finished.connect(lambda: finished.append(True))
     manager.status_changed.connect(statuses.append)
+    manager._harvest_worker = object()  # A reading is running.
     manager._set_status("Reading")
+    manager._finish_loading()
+    QApplication.processEvents()
+    assert manager.is_loading()
+    manager._harvest_worker = None
     manager._on_harvest_finished()
+    assert _wait_loading(manager)
     manager._on_harvest_finished()
+    QApplication.processEvents()
     assert finished == [True] and statuses == ["Reading"]
+
+
+def test_loading_gives_up_waiting_for_the_tabs(manager, monkeypatch):
+    monkeypatch.setattr(manager_app, "LOADING_WAIT_MS", 0)
+    _restart_loading(manager)
+    monkeypatch.setattr(manager, "_loading_pending", lambda: True)
+    manager._finish_loading()
     assert not manager.is_loading()
 
 
 def test_splash_follows_the_window_until_it_has_its_data(manager):
     from bagheeramanager.gui.splash import StartupSplash
-    manager._loading = True
+    _restart_loading(manager)
+    # A reading is running; set first, as set_step processes the events.
+    manager._harvest_worker = object()
     splash = StartupSplash("Bagheera Manager", "1.0", manager.windowIcon(), 3)
     splash.show()
     splash.set_step(1, "Step")
@@ -1004,6 +1051,11 @@ def test_splash_follows_the_window_until_it_has_its_data(manager):
     assert splash._message == "Reading the names of the files"
     manager._finish_loading()
     QApplication.processEvents()
+    assert splash.isVisible()
+    manager._harvest_worker = None
+    manager._on_harvest_finished()
+    assert _wait_loading(manager)
+    QApplication.processEvents()
     assert not splash.isVisible() and not splash._busy_timer.isActive()
     # Not following the window any more.
     manager._set_status("Later")
@@ -1013,11 +1065,20 @@ def test_splash_follows_the_window_until_it_has_its_data(manager):
 
 def test_splash_closes_with_the_window(manager):
     from bagheeramanager.gui.splash import StartupSplash
-    manager._loading = True
+    _restart_loading(manager)
+    manager._harvest_worker = object()
     splash = StartupSplash("Bagheera Manager", "1.0", manager.windowIcon(), 3)
     splash.show()
     splash.wait_for(manager)
+    manager._harvest_worker = None
     manager.close()
     QApplication.processEvents()
     assert not splash.isVisible()
     splash.deleteLater()
+
+
+def test_count_columns_measure_only_the_rows_shown(manager):
+    """Measuring every row took seconds; restoreState() must not undo it."""
+    section = manager.sections[0]
+    section.refresh()
+    assert section.view.header().resizeContentsPrecision() == 0

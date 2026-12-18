@@ -310,13 +310,25 @@ Version 2.0.0
   Bagheera Search has a menu to open it also in Bagheera View, which shows the
   images found.
 - Bagheera Manager shows a splash screen with the progress of the start, which
-  closes when the names are shown or, the first time, read from the index.
+  closes when the window is shown with all its data, the Baloo index read
+  again if it changed.
+- Bagheera Manager shows its names several times faster: the columns of counts
+  measured a thousand rows each at every start, sort and search (11 s to show
+  7,000 names, now under 2 s).
 - Help menus: Bagheera Manager has a Help menu with its manual (F1) and an
   About window; the main menu of Bagheera Image Viewer opens its manual; and
   the export button of Bagheera Search GUI becomes a "…" menu with the CSV
-  export, the manual (F1) and an About window. The manual is shown in the
-  language of the application, or in English when there is none. The
-  packages install the manuals and their pictures in share/bagheera/doc.
+  export, the manual (F1) and an About window. Bagheera Tags gets a "…"
+  button, at the right of its tabs, with its manual (F1) and an About window.
+  The manual is shown in the language of the application, or in English when
+  there is none. The packages install the manuals and their pictures in
+  share/bagheera/doc. The About windows of the four applications have new
+  texts.
+- Bagheera Search GUI shows its icon in its window and in the task manager:
+  its window looked for an icon that does not exist, and its launcher claimed
+  the windows of Bagheera Image Viewer (StartupWMClass=bagheeraview).
+- The "Bagheera Image Viewer (X11)" launcher and its icon are no longer
+  installed. The --x11 option of bagheeraview is kept, for the command line.
 
 Version 1.5.0
 =============

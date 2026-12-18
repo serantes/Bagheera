@@ -2,8 +2,8 @@
 Splash screen shown while Bagheera Manager starts.
 
 Starting takes several seconds: importing the modules, reading the names
-of the store and showing them, and the first time reading them from the
-Baloo index. ``StartupSplash`` tells which step is running with a message and
+of the store and showing them, and reading the Baloo index again when it
+has changed. ``StartupSplash`` tells which step is running with a message and
 a bar, and closes itself when the window says that it has its data.
 
 Classes:

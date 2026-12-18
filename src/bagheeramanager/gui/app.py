@@ -38,7 +38,7 @@ from bagheerainfo.core.names import PERSON_ROLES, name_key, split_credits
 from bagheerainfo.core.store import TagInformationConflict, get_store
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
 from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
-from bagheerainfo.gui.help import MANAGER, help_shortcut, show_manual
+from bagheerainfo.gui.help import MANAGER, help_shortcut, show_about, show_manual
 from bagheerasearch.tools.entity_tools import (
     album_query, entity_query, entity_tools)
 
@@ -65,8 +65,12 @@ logger = logging.getLogger(__name__)
 
 PROG_ID = "bagheeramanager"
 PROG_NAME = "Bagheera Manager"
-PROG_AUTHOR = "Ignacio Serantes"
 EXPORT_VERSION = 1
+# The splash screen waits for the tabs shown to load their data, looking
+# every LOADING_POLL_MS, for LOADING_WAIT_MS at most (the reading of the
+# Baloo index is waited for apart).
+LOADING_POLL_MS = 50
+LOADING_WAIT_MS = 60000
 
 
 def settings_path():
@@ -137,8 +141,9 @@ class ManagerWindow(QMainWindow):
 
     Signals:
         status_changed(str): The text of the status bar changed.
-        loading_finished(): The names are shown; when none had been read
-            yet, once the first reading of the Baloo index has finished.
+        loading_finished(): The window is shown with all its data: the
+            Baloo index read, if it was read at start, the names, tags and
+            files of the tabs shown, and the check of the names.
     """
 
     status_changed = Signal(str)
@@ -177,6 +182,7 @@ class ManagerWindow(QMainWindow):
         self._restoring = False
         self._busy = False
         self._loading = True
+        self._loading_since = None
         self.problems = []
         self._dismissed = self._load_dismissed()
         self._integrity_dialog = None
@@ -263,10 +269,8 @@ class ManagerWindow(QMainWindow):
         elif self.harvest is None:
             self._set_status(i18nc(
                 "@info:status", "The names of the files have not been read yet (F5)."))
-        if self.harvest is not None or not harvest_on_start:
-            # The names kept are shown: reading the index again, if it
-            # changed, is done while the window is used.
-            QTimer.singleShot(0, self._finish_loading)
+        # After the reading of the index, which starts first.
+        QTimer.singleShot(0, self._finish_loading)
 
     # --- Menus ---
 
@@ -337,12 +341,10 @@ class ManagerWindow(QMainWindow):
 
     def show_about(self):
         """Show the version and the purpose of Bagheera Manager."""
-        QMessageBox.about(self, i18nc("@title:window", "About %1", PROG_NAME), i18nc(
-            "@info",
-            "<b>%1</b> v%2<br><br>Manage the people, groups, albums and tags of the files "
-            "indexed by Baloo, and the names that Bagheera finds in their metadata."
-            "<br><br>Part of Bagheera Suite, by %3.",
-            PROG_NAME, __version__, PROG_AUTHOR))
+        show_about(self, PROG_NAME, __version__, i18nc(
+            "@info", "A manager for people, groups, albums, and tags of files indexed by "
+            "Baloo, as well as the names Bagheera finds in their metadata, part of the "
+            "Bagheera Suite."))
 
     # --- Data ---
 
@@ -419,12 +421,43 @@ class ManagerWindow(QMainWindow):
         self.harvest_progress.hide()
         self._finish_loading()
 
+    def showEvent(self, event):
+        """Look whether the data is loaded once the window is shown."""
+        super().showEvent(event)
+        if self._loading:
+            QTimer.singleShot(0, self._finish_loading)
+
+    def _loading_pending(self):
+        """Return whether some data of the window is still being loaded."""
+        if self._harvest_worker is not None or self._integrity_timer.isActive():
+            return True
+        if self.files_panel.is_pending():
+            return True
+        section = self.left_tabs.currentWidget()
+        return bool(getattr(section, "is_pending", None) and section.is_pending())
+
     @Slot()
     def _finish_loading(self):
-        """Tell that the window has its data, the first time only."""
-        if self._loading:
-            self._loading = False
-            self.loading_finished.emit()
+        """Tell that the window has its data, the first time only.
+
+        Called when the reading of the index ends and when the window is
+        shown; while the tabs shown still load their data it looks again a
+        moment later, for LOADING_WAIT_MS at most.
+        """
+        if not self._loading or not self.isVisible():
+            return
+        if self._harvest_worker is not None:
+            return  # Called again when the reading ends.
+        if self._loading_since is None:
+            self._loading_since = time.monotonic()
+        waited_ms = (time.monotonic() - self._loading_since) * 1000
+        if self._loading_pending() and waited_ms < LOADING_WAIT_MS:
+            QTimer.singleShot(LOADING_POLL_MS, self._finish_loading)
+            return
+        self._loading = False
+        # Painted now, so that nothing is left to show when told.
+        self.repaint()
+        self.loading_finished.emit()
 
     def is_loading(self):
         """Return whether the window is still getting its data."""

@@ -28,7 +28,8 @@ from PySide6.QtWidgets import (
 
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
-from bagheerainfo.gui.help import SEARCH, help_shortcut, show_manual
+from bagheerainfo.gui.help import (
+    SEARCH, help_shortcut, menu_button, show_about, show_manual)
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerainfo.gui.querycompletion import HAVING
 
@@ -842,16 +843,7 @@ class BagheeraSearchWindow(QMainWindow):
             QIcon.fromTheme("help-about"), i18nc("@action:inmenu", "About %1", PROG_NAME))
         about_action.triggered.connect(self.show_about)
 
-        button = QToolButton()
-        button.setText("…")
-        button.setIcon(QIcon.fromTheme("overflow-menu", QIcon.fromTheme("application-menu")))
-        button.setToolTip(i18nc("@info:tooltip", "Menu"))
-        button.setAccessibleName(i18nc("@label", "Menu"))
-        button.setFocusPolicy(Qt.NoFocus)
-        button.setPopupMode(QToolButton.InstantPopup)
-        button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        button.setMenu(menu)
-        return button
+        return menu_button(menu)
 
     def show_handbook(self):
         """Show the manual of Bagheera Search in the current language."""
@@ -860,11 +852,9 @@ class BagheeraSearchWindow(QMainWindow):
 
     def show_about(self):
         """Show the version and the purpose of Bagheera Search."""
-        QMessageBox.about(self, i18nc("@title:window", "About %1", PROG_NAME), i18nc(
-            "@info",
-            "<b>%1</b> v%2<br><br>Search the files indexed by Baloo, with the names, "
-            "aliases and subqueries of Bagheera.<br><br>Part of Bagheera Suite, by %3.",
-            PROG_NAME, PROG_VERSION, PROG_BY))
+        show_about(self, PROG_NAME, PROG_VERSION, i18nc(
+            "@info", "A search tool for files indexed by Baloo with Bagheera names, aliases, "
+            "and subqueries, part of the Bagheera Suite."))
 
     def _show_query_help(self):
         """Displays a message box with search query syntax examples."""

@@ -199,6 +199,11 @@ class FilesPanel(QWidget):
         if self._stale:
             self._timer.start(0)
 
+    def is_pending(self):
+        """Return whether the files of the query are being searched."""
+        return bool(self._workers) or (
+            self._stale and bool(self._query) and self.isVisible())
+
     # --- Search ---
 
     @Slot()

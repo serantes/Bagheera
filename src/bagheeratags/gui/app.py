@@ -12,16 +12,17 @@ from PySide6.QtCore import QSettings, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
-    QLabel, QMainWindow, QMessageBox, QPushButton, QTableView, QTabWidget,
+    QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QTableView, QTabWidget,
     QVBoxLayout, QWidget)
 
+from bagheerainfo.gui.help import TAGS, help_shortcut, menu_button, show_about, show_manual
 from bagheeraview.core.widgets import TagEditWidget
 from bagheeraview.paths import config_dir
 
 from .. import __version__
 from .filelist import (
     CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, read_tags)
-from .i18n import i18nc, i18ncp
+from .i18n import current_language, i18nc, i18ncp
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +187,7 @@ class TagManagerWindow(QMainWindow):
         self.tabs.addTab(self.tag_widget, QIcon.fromTheme("tag"),
                          i18nc("@title:tab", "Tags"))
         self.tabs.addTab(self.files_panel, QIcon.fromTheme("document-multiple"), "")
+        self.tabs.setCornerWidget(self._create_menu_button(), Qt.TopRightCorner)
 
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -232,6 +234,31 @@ class TagManagerWindow(QMainWindow):
         if not paths:
             self.refresh_tags()
         self._update_status()
+
+    def _create_menu_button(self):
+        """Return the "…" button with the manual and the About window."""
+        menu = QMenu(self)
+        self.handbook_action = menu.addAction(
+            QIcon.fromTheme("help-contents"), i18nc("@action:inmenu", "%1 Handbook", PROG_NAME))
+        self.handbook_action.setShortcut(help_shortcut())
+        self.handbook_action.triggered.connect(self.show_handbook)
+        # The shortcut works with the menu closed too.
+        self.addAction(self.handbook_action)
+        about_action = menu.addAction(
+            QIcon.fromTheme("help-about"), i18nc("@action:inmenu", "About %1", PROG_NAME))
+        about_action.triggered.connect(self.show_about)
+        self.menu_button = menu_button(menu)
+        return self.menu_button
+
+    def show_handbook(self):
+        """Show the manual of Bagheera Tags in the current language."""
+        show_manual(self, TAGS, current_language(),
+                    i18nc("@title:window", "%1 Handbook", PROG_NAME))
+
+    def show_about(self):
+        """Show the version and the purpose of Bagheera Tags."""
+        show_about(self, PROG_NAME, __version__, i18nc(
+            "@info", "A tag manager for files, part of the Bagheera Suite."))
 
     # --- Files ---
 
