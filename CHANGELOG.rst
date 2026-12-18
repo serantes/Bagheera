@@ -173,7 +173,8 @@ Version 2.0.0
   100% by earlier versions. The pending pairs that would no longer be
   detected are removed, and the ignored ones only if you confirm it; an
   ignored pair that the AI search still finds is kept, with its AI
-  similarity.
+  similarity. The copies that stay at 100% are remembered, and checked again
+  only when one of their files changes.
 - Duplicate detection: the AI search only looks for the images added or
   changed since the last one, also when images outside the library had been
   analyzed or a threshold has changed. It searched again a large part of the
