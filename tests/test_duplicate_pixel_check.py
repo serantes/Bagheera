@@ -231,3 +231,40 @@ def test_maintenance_rescores_pending_pairs(cache, images):
     # Below the threshold by hash, it is left to the AI search.
     sim, _ts, method, ai_sim = pending[("base.png", "edited.png")]
     assert (sim, method, ai_sim) == ("", "ai", "99")
+
+
+def test_maintenance_reads_verified_copies_only_when_they_change(
+        cache, images):
+    cache.mark_as_exception(images["base"], images["copy"], True,
+                            similarity=100)
+    cache.mark_as_pending(images["copy"], images["edited"], True,
+                          similarity=100)
+    read = []
+
+    def counting(path, with_hash=False):
+        read.append(os.path.basename(path))
+        return compute_image_signature(path, with_hash=with_hash)
+
+    with patch.object(duplicatecache, "compute_image_signature", counting):
+        assert _maintenance(cache, threshold=90)[1] == 1
+        assert sorted(read) == ["base.png", "copy.png", "edited.png"]
+        assert set(cache.pixel_verified_pairs()) == {
+            (images["base"], images["copy"])}
+
+        read.clear()
+        assert _maintenance(cache, threshold=90)[1] == 0
+        assert read == []
+
+        # A changed file is read again, and the pair is still verified.
+        _photo().save(images["base"])
+        os.utime(images["base"], ns=(1, 1))
+        assert _maintenance(cache, threshold=90)[1] == 0
+        assert sorted(read) == ["base.png", "copy.png"]
+        assert set(cache.pixel_verified_pairs()) == {
+            (images["base"], images["copy"])}
+
+        # A pair that is no longer stored is forgotten.
+        cache.remove_pairs(cache.stored_pairs()[1], ignored=True)
+        read.clear()
+        _maintenance(cache, threshold=90)
+        assert read == [] and cache.pixel_verified_pairs() == {}

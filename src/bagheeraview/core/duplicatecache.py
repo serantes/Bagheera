@@ -78,6 +78,10 @@ _MAX_COVERAGES = 16
 _SCAN_CONTENT_STATES_KEY = b"__scan_completed_content_states__"
 # Files that could not be hashed: path digest -> file-state digest.
 _HASH_FAILURES_KEY = b"__hash_failures__"
+# Pairs whose pixels HashesMaintenance found to be the same (100 %): JSON list
+# of [path1, path2, stamp1, stamp2], with the content stamps of both files
+# (see _content_stamp). They are not read again while the files do not change.
+_PIXEL_VERIFIED_KEY = b"__pixel_verified_pairs__"
 _KEEP_AI_NEIGHBORS = object()
 
 
@@ -2962,6 +2966,47 @@ class DuplicateCache(QObject):
                         txn.delete(_LEGACY_PENDING_PREFIX + key, db=db)
         return removed
 
+    def pixel_verified_pairs(self):
+        """Return the pairs whose pixels were found to be the same.
+
+        Returns:
+            dict[tuple[str, str], tuple[str, str]]: The paths of each pair
+            to the content stamps its files had (see HashesMaintenance).
+        """
+        if not self._lmdb_env or self._pending_db is None:
+            return {}
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                value = txn.get(_PIXEL_VERIFIED_KEY, db=self._pending_db)
+        if not value:
+            return {}
+        try:
+            return {(path1, path2): (stamp1, stamp2)
+                    for path1, path2, stamp1, stamp2 in json.loads(value)}
+        except (ValueError, TypeError):
+            logger.warning("Invalid list of pixel verified pairs")
+            return {}
+
+    def set_pixel_verified_pairs(self, pairs):
+        """Replace the pairs whose pixels were found to be the same.
+
+        Args:
+            pairs (Mapping[tuple[str, str], tuple[str, str]]): As returned by
+                pixel_verified_pairs.
+        """
+        if not self._lmdb_env or self._pending_db is None:
+            return
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                if pairs:
+                    txn.put(_PIXEL_VERIFIED_KEY, json.dumps(
+                        sorted([*paths, *stamps]
+                               for paths, stamps in pairs.items()),
+                        ensure_ascii=False).encode('utf-8'),
+                        db=self._pending_db)
+                else:
+                    txn.delete(_PIXEL_VERIFIED_KEY, db=self._pending_db)
+
     def update_pairs(self, updates, ignored=False):
         """Replace the values of some pairs, unless they changed since read.
 
@@ -3155,6 +3200,20 @@ class DuplicateCache(QObject):
             txn.put(key, "|".join(parts).encode('utf-8'), db=db_handle)
 
 
+def _content_stamp(path):
+    """Return the stamp of the contents of a file, or None if not found.
+
+    It holds its device, inode, modification time and size, but not ctime,
+    which changes with its tags or rating too.
+    """
+    try:
+        stat_info = os.stat(path)
+    except OSError:
+        return None
+    return (f"{stat_info.st_dev},{stat_info.st_ino},"
+            f"{stat_info.st_mtime_ns},{stat_info.st_size}")
+
+
 class HashesMaintenance(QThread):
     """Background thread removing the duplicate data of deleted files.
 
@@ -3167,7 +3226,8 @@ class HashesMaintenance(QThread):
 
     It also calculates again the similarity of the pairs stored as 100 %
     before the pixel comparison (see verified_hash_similarity), which may
-    have been two photos of a burst. A pending pair that would no longer be
+    have been two photos of a burst. The pairs whose pixels are the same are
+    remembered, and read again only when one of their files changes. A pending pair that would no longer be
     detected is removed; an ignored one is reported, unless the AI search
     could find it (see _rescore_ignored).
 
@@ -3281,18 +3341,30 @@ class HashesMaintenance(QThread):
                 job = self._rescore_job(key, value, sides, checked, is_ignored)
                 if job is not None:
                     jobs.append(job)
+        known = self._cache.pixel_verified_pairs()
         if not jobs:
+            if known:
+                self._cache.set_pixel_verified_pairs({})
             return 0, 0, {}
-        paths = sorted({path for job in jobs for path in job[4]})
-        done, signatures = call_abandonable(
-            lambda stop, progress: self._read_signatures(paths, stop, progress),
+        pairs = [job[4] for job in jobs]
+        done, result = call_abandonable(
+            lambda stop, progress: self._read_signatures(pairs, known, stop,
+                                                         progress),
             self._stop_event.is_set, self.rescoring_progress.emit,
             name="PairsRescore")
-        if not done or signatures is None or self._stop_event.is_set():
+        if not done or result is None or self._stop_event.is_set():
             return None
+        signatures, stamps = result
 
         scored = []
+        # The pairs to remember as verified: their pixels are the same.
+        verified_pairs = {}
         for is_ignored, key, value, sides, (path1, path2), parts in jobs:
+            pair_stamps = (stamps.get(path1), stamps.get(path2))
+            if None not in pair_stamps \
+                    and known.get((path1, path2)) == pair_stamps:
+                verified_pairs[path1, path2] = pair_stamps
+                continue  # Not changed since its pixels were the same.
             signature1, signature2 = signatures.get(path1), signatures.get(path2)
             if signature1 is None or signature2 is None:
                 continue  # An image that cannot be read keeps its pair.
@@ -3300,6 +3372,9 @@ class HashesMaintenance(QThread):
                 signature1.image_hash - signature2.image_hash)
             verified = verified_hash_similarity(hash_similarity, signature1,
                                                 signature2)
+            if verified is not None and verified >= 100 \
+                    and None not in pair_stamps:
+                verified_pairs[path1, path2] = pair_stamps
             detected = verified is not None and (
                 self._threshold is None or verified >= self._threshold)
             scored.append((is_ignored, key, value, sides, (path1, path2),
@@ -3347,6 +3422,8 @@ class HashesMaintenance(QThread):
             updates[False].pop(key, None)
         rescored = (self._cache.update_pairs(updates[False])
                     + self._cache.update_pairs(updates[True], ignored=True))
+        if verified_pairs != known:
+            self._cache.set_pixel_verified_pairs(verified_pairs)
         return (rescored, self._cache.remove_pairs(removed_pending),
                 unneeded)
 
@@ -3387,8 +3464,33 @@ class HashesMaintenance(QThread):
         return is_ignored, key, value, sides, tuple(paths), parts
 
     @staticmethod
-    def _read_signatures(paths, stopped, progress):
-        """Read the signatures of some images (runs in a daemon thread)."""
+    def _read_signatures(pairs, known, stopped, progress):
+        """Read the images of some pairs (runs in a daemon thread).
+
+        Args:
+            pairs (list[tuple[str, str]]): The paths of the pairs.
+            known (dict): The pairs whose pixels were found to be the same
+                (see DuplicateCache.pixel_verified_pairs); their images are
+                not read again while their content stamps do not change.
+            stopped (Callable[[], bool]): Whether to stop.
+            progress (Callable[[int, int], None]): Images read and total.
+
+        Returns:
+            tuple[dict, dict] | None: The signatures of the images read and
+            the content stamps of the files found, by path; None when
+            stopped.
+        """
+        stamps = {}
+        for path in {path for pair in pairs for path in pair}:
+            if stopped():
+                return None
+            stamp = _content_stamp(path)
+            if stamp is not None:
+                stamps[path] = stamp
+        paths = sorted({
+            path for pair in pairs
+            if known.get(pair) != (stamps.get(pair[0]), stamps.get(pair[1]))
+            for path in pair})
         signatures = {}
         for done, path in enumerate(paths, start=1):
             if stopped():
@@ -3397,7 +3499,7 @@ class HashesMaintenance(QThread):
             if signature is not None and signature.image_hash is not None:
                 signatures[path] = signature
             progress(done, len(paths))
-        return signatures
+        return signatures, stamps
 
     def _rescore_ignored(self, verified, detected, ai_similarity):
         """Return the new similarity of an ignored pair and if it is needed.
