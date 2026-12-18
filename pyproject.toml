@@ -75,6 +75,9 @@ zip-safe = false
 #
 # Each component gives its packages (subpackages included), scripts,
 # dependencies and data files; setup.py joins those of the chosen ones.
+# "manual" names its user manual in doc/ ("Bagheera <name> User Manual
+# (<lang>).md" and the like) and the prefix of its pictures: setup.py
+# installs them in share/bagheera/doc, where the Help menu finds them.
 # Tag information, aliases and entities (people, groups, albums), shared by
 # the other components. Its gui package needs PySide6 and is only used by
 # the components that require it.
@@ -93,6 +96,7 @@ requires = ["search"]
 packages = ["bagheeragui"]
 dependencies = ["PySide6"]
 scripts = { bagheeragui = "bagheeragui.gui.main:main" }
+manual = { name = "Search", pictures = "BagheeraGui" }
 
 [tool.bagheera.components.gui.data-files]
 "share/applications" = ["data/bagheeragui.desktop"]
@@ -113,6 +117,7 @@ dependencies = [
     "watchdog",
 ]
 scripts = { bagheeraview = "bagheeraview.cli:main" }
+manual = { name = "Image Viewer", pictures = "BagheeraView" }
 
 [tool.bagheera.components.view.data-files]
 "share/applications" = [
@@ -131,6 +136,7 @@ requires = ["view"]
 packages = ["bagheeratags"]
 dependencies = ["PySide6"]
 scripts = { bagheeratags = "bagheeratags.gui.main:main" }
+manual = { name = "Tags", pictures = "BagheeraTags" }
 
 [tool.bagheera.components.tags.data-files]
 "share/applications" = ["data/bagheeratags.desktop"]
@@ -145,6 +151,7 @@ requires = ["view", "gui"]
 packages = ["bagheeramanager"]
 dependencies = ["PySide6"]
 scripts = { bagheeramanager = "bagheeramanager.gui.main:main" }
+manual = { name = "Manager", pictures = "BagheeraManager" }
 
 [tool.bagheera.components.manager.data-files]
 "share/applications" = ["data/bagheeramanager.desktop"]

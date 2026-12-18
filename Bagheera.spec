@@ -192,6 +192,8 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
 %{_datadir}/icons/hicolor/*/apps/bagheeratags.*
 %{_datadir}/icons/hicolor/*/apps/bagheeramanager.*
+# User manuals and their pictures, shown by the Help menus
+%{_datadir}/bagheera
 
 %changelog
 * Thu Dec 10 2026 Ignacio Serantes <kde@aynoa.es> - 1.5.0

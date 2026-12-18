@@ -955,3 +955,69 @@ def test_join_from_a_problem(manager, monkeypatch):
     [entity] = store.entity_records()[0]
     assert entity.name == "Stephen King" and "Richard Bachman" in entity.aliases
     assert manager.problems == []
+
+
+def test_help_menu_shows_the_handbook_and_about(manager, monkeypatch):
+    shown, about = [], []
+    monkeypatch.setattr(manager_app, "show_manual",
+                        lambda *args: shown.append(args[1:3]))
+    monkeypatch.setattr(manager_app.QMessageBox, "about",
+                        lambda parent, title, text: about.append(text))
+    menus = {action.text(): action.menu() for action in manager.menuBar().actions()}
+    actions = [action for action in menus["&Help"].actions() if not action.isSeparator()]
+    assert len(actions) == 2
+    assert actions[0].shortcut().toString() == "F1"
+    for action in actions:
+        action.trigger()
+    assert shown == [(manager_app.MANAGER, manager_app.current_language())]
+    assert "Bagheera Manager" in about[0]
+
+
+def test_loading_finishes_without_reading_the_index(manager):
+    """The window of the fixture does not read the Baloo index."""
+    assert not manager.is_loading()
+
+
+def test_loading_finishes_after_the_first_reading(manager, monkeypatch):
+    finished, statuses = [], []
+    manager._loading = True
+    manager.loading_finished.connect(lambda: finished.append(True))
+    manager.status_changed.connect(statuses.append)
+    manager._set_status("Reading")
+    manager._on_harvest_finished()
+    manager._on_harvest_finished()
+    assert finished == [True] and statuses == ["Reading"]
+    assert not manager.is_loading()
+
+
+def test_splash_follows_the_window_until_it_has_its_data(manager):
+    from bagheeramanager.gui.splash import StartupSplash
+    manager._loading = True
+    splash = StartupSplash("Bagheera Manager", "1.0", manager.windowIcon(), 3)
+    splash.show()
+    splash.set_step(1, "Step")
+    assert splash._message == "Step"
+    splash.set_busy()
+    splash.wait_for(manager)
+    assert splash._busy_timer.isActive()
+    manager._set_status("Reading the names of the files")
+    assert splash._message == "Reading the names of the files"
+    manager._finish_loading()
+    QApplication.processEvents()
+    assert not splash.isVisible() and not splash._busy_timer.isActive()
+    # Not following the window any more.
+    manager._set_status("Later")
+    assert splash._message == "Reading the names of the files"
+    splash.deleteLater()
+
+
+def test_splash_closes_with_the_window(manager):
+    from bagheeramanager.gui.splash import StartupSplash
+    manager._loading = True
+    splash = StartupSplash("Bagheera Manager", "1.0", manager.windowIcon(), 3)
+    splash.show()
+    splash.wait_for(manager)
+    manager.close()
+    QApplication.processEvents()
+    assert not splash.isVisible()
+    splash.deleteLater()

@@ -1,3 +1,4 @@
+import glob
 import os
 import subprocess
 import sys
@@ -153,6 +154,9 @@ class CustomBdistWheel(_bdist_wheel):
 
 
 SRC_DIR = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'src')
+DOC_DIR = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'doc')
+# Where bagheerainfo.gui.help looks for the manuals (<data dir>/bagheera/doc).
+MANUAL_TARGET = 'share/bagheera/doc'
 COMPONENTS_ENV = 'BAGHEERA_COMPONENTS'
 
 
@@ -190,6 +194,27 @@ def selected_components():
     return [components[name] for name in chosen], chosen
 
 
+def manual_files(manual):
+    """Return the files of the user manual of a component.
+
+    Args:
+        manual (dict): ``name``, the application in the names of the
+            Markdown files, and ``pictures``, the prefix of its pictures.
+
+    Returns:
+        list: The paths, relative to the source tree, of the manual in each
+        language and of its pictures.
+    """
+    name = glob.escape(manual['name'])
+    patterns = [f'Bagheera {name} User Manual (*).md',
+                f'Manual de uso de Bagheera {name} (*).md',
+                f"{glob.escape(manual['pictures'])} - *.png"]
+    return sorted(
+        os.path.relpath(path, os.path.dirname(DOC_DIR))
+        for pattern in patterns
+        for path in glob.glob(os.path.join(glob.escape(DOC_DIR), pattern)))
+
+
 def component_options():
     """Return the setup() options of the selected components."""
     packages, requires, scripts, data_files = [], [], [], {}
@@ -206,6 +231,9 @@ def component_options():
                        for name, target in component.get('scripts', {}).items())
         for target, files in component.get('data-files', {}).items():
             data_files.setdefault(target, []).extend(files)
+        if 'manual' in component:
+            data_files.setdefault(MANUAL_TARGET, []).extend(
+                manual_files(component['manual']))
     options = {}
     if names:
         # A build folder of their own: the default one may hold the

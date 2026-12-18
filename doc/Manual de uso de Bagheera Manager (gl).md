@@ -43,11 +43,15 @@ bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read] [--tag ETIQUETA]
   Bagheera Tags.
 * `--version`: amosa a versión e remata.
 
-A primeira vez lense os nomes de todo o índice, o que pode tardar varios segundos
-nunha biblioteca grande. Mentres tanto podes usar a xanela. O resultado gárdase, e
-as seguintes veces só se volve ler o índice se cambiou. Para lelo en calquera
-momento, preme **F5** ou escolle **Ficheiro > Volver ler os nomes dos
-ficheiros**.
+Mentres arranca, unha xanela de inicio amosa o que se está a facer. A primeira
+vez lense os nomes de todo o índice, o que pode tardar varios segundos nunha
+biblioteca grande, e a xanela de inicio segue ata que se leron. O resultado
+gárdase, e as seguintes veces só se volve ler o índice se cambiou, mentres xa
+usas a xanela. Para lelo en calquera momento, preme **F5** ou escolle
+**Ficheiro > Volver ler os nomes dos ficheiros**.
+
+**Axuda > Manual de Bagheera Manager** (**F1**) abre este manual no idioma da
+aplicación, e **Axuda > Acerca de Bagheera Manager** amosa a súa versión.
 
 ---
 
@@ -458,6 +462,7 @@ Bagheera Manager non ten opcións propias:
 
 | Tecla | Acción |
 | --- | --- |
+| F1 | Abre este manual. |
 | F5 | Volve ler os nomes dos ficheiros. |
 | Ctrl+N | Crea unha persoa. |
 | Ctrl+S | Garda a ficha, os alias e o nome real. |

@@ -40,11 +40,15 @@ bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read] [--tag TAG]
   tag. The menu of a tag in Bagheera Image Viewer and Bagheera Tags uses it.
 * `--version`: shows the version and exits.
 
-The first time, the names are read from the whole index, which can take
-several seconds in a large library. You can use the window meanwhile. The
-result is kept, and the next starts read the index again only if it has
-changed. To read it at any moment, press **F5** or choose **File > Read the
-Names of the Files Again**.
+While it starts, a splash screen shows what is being done. The first time,
+the names are read from the whole index, which can take several seconds in a
+large library, and the splash screen stays until they are read. The result is
+kept, and the next starts read the index again only if it has changed, while
+you already use the window. To read it at any moment, press **F5** or choose
+**File > Read the Names of the Files Again**.
+
+**Help > Bagheera Manager Handbook** (**F1**) opens this manual in the language
+of the application, and **Help > About Bagheera Manager** shows its version.
 
 ---
 
@@ -454,6 +458,7 @@ Bagheera Manager has no settings of its own:
 
 | Key | Action |
 | --- | --- |
+| F1 | Opens this manual. |
 | F5 | Reads the names of the files again. |
 | Ctrl+N | Creates a person. |
 | Ctrl+S | Saves the card, the aliases and the real name. |

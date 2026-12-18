@@ -213,8 +213,11 @@ filename:Portugal SUBQUERY tags:Atardecer HAVING rating>=8 AND NOT SUBQUERY tags
 * Las **rutas largas** se acortan por el centro. Pasa el ratón por encima de una para
   leerla entera.
 * La línea de abajo dice qué resultados se muestran, o por qué falló la búsqueda.
-* El último botón de la barra de búsqueda (**Exportar a CSV**) guarda en un archivo la
-  ruta y el tipo de los resultados de la página.
+* El último botón de la barra de búsqueda (**…**) abre un menú con **Exportar a
+  CSV…**, que guarda en un archivo la ruta y el tipo de los resultados de la
+  página; **Manual de Bagheera Search** (**F1**), que abre este manual en el
+  idioma de la aplicación; y **Acerca de Bagheera Search**, que muestra su
+  versión.
 
 El menú contextual de un resultado tiene:
 

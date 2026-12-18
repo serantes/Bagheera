@@ -20,7 +20,7 @@ import threading
 import time
 from collections import defaultdict
 
-from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Slot
+from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QInputDialog, QLabel, QLineEdit,
@@ -38,6 +38,7 @@ from bagheerainfo.core.names import PERSON_ROLES, name_key, split_credits
 from bagheerainfo.core.store import TagInformationConflict, get_store
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
 from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
+from bagheerainfo.gui.help import MANAGER, help_shortcut, show_manual
 from bagheerasearch.tools.entity_tools import (
     album_query, entity_query, entity_tools)
 
@@ -64,6 +65,7 @@ logger = logging.getLogger(__name__)
 
 PROG_ID = "bagheeramanager"
 PROG_NAME = "Bagheera Manager"
+PROG_AUTHOR = "Ignacio Serantes"
 EXPORT_VERSION = 1
 
 
@@ -131,7 +133,16 @@ class SelectionPanel(QWidget):
 
 
 class ManagerWindow(QMainWindow):
-    """Bagheera Manager: the names of the metadata and the tags."""
+    """Bagheera Manager: the names of the metadata and the tags.
+
+    Signals:
+        status_changed(str): The text of the status bar changed.
+        loading_finished(): The names are shown; when none had been read
+            yet, once the first reading of the Baloo index has finished.
+    """
+
+    status_changed = Signal(str)
+    loading_finished = Signal()
 
     def __init__(self, store=None, settings=None, harvest_file=None,
                  harvest_on_start=True):
@@ -165,6 +176,7 @@ class ManagerWindow(QMainWindow):
         self._selection_state = None
         self._restoring = False
         self._busy = False
+        self._loading = True
         self.problems = []
         self._dismissed = self._load_dismissed()
         self._integrity_dialog = None
@@ -251,6 +263,10 @@ class ManagerWindow(QMainWindow):
         elif self.harvest is None:
             self._set_status(i18nc(
                 "@info:status", "The names of the files have not been read yet (F5)."))
+        if self.harvest is not None or not harvest_on_start:
+            # The names kept are shown: reading the index again, if it
+            # changed, is done while the window is used.
+            QTimer.singleShot(0, self._finish_loading)
 
     # --- Menus ---
 
@@ -303,6 +319,30 @@ class ManagerWindow(QMainWindow):
         check_action = edit_menu.addAction(QIcon.fromTheme("tools-check-spelling"), i18nc(
             "@action:inmenu", "Check Names…"))
         check_action.triggered.connect(self.show_problems)
+
+        help_menu = self.menuBar().addMenu(i18nc("@title:menu", "&Help"))
+        handbook_action = help_menu.addAction(QIcon.fromTheme("help-contents"), i18nc(
+            "@action:inmenu", "%1 &Handbook", PROG_NAME))
+        handbook_action.setShortcut(help_shortcut())
+        handbook_action.triggered.connect(self.show_handbook)
+        help_menu.addSeparator()
+        about_action = help_menu.addAction(QIcon.fromTheme("help-about"), i18nc(
+            "@action:inmenu", "&About %1", PROG_NAME))
+        about_action.triggered.connect(self.show_about)
+
+    def show_handbook(self):
+        """Show the manual of Bagheera Manager in the current language."""
+        show_manual(self, MANAGER, current_language(),
+                    i18nc("@title:window", "%1 Handbook", PROG_NAME))
+
+    def show_about(self):
+        """Show the version and the purpose of Bagheera Manager."""
+        QMessageBox.about(self, i18nc("@title:window", "About %1", PROG_NAME), i18nc(
+            "@info",
+            "<b>%1</b> v%2<br><br>Manage the people, groups, albums and tags of the files "
+            "indexed by Baloo, and the names that Bagheera finds in their metadata."
+            "<br><br>Part of Bagheera Suite, by %3.",
+            PROG_NAME, __version__, PROG_AUTHOR))
 
     # --- Data ---
 
@@ -377,9 +417,22 @@ class ManagerWindow(QMainWindow):
             worker.deleteLater()
         self.read_action.setEnabled(True)
         self.harvest_progress.hide()
+        self._finish_loading()
+
+    @Slot()
+    def _finish_loading(self):
+        """Tell that the window has its data, the first time only."""
+        if self._loading:
+            self._loading = False
+            self.loading_finished.emit()
+
+    def is_loading(self):
+        """Return whether the window is still getting its data."""
+        return self._loading
 
     def _set_status(self, text):
         self.status_label.setText(text)
+        self.status_changed.emit(text)
 
     def _known_tags(self):
         """Return the tags of the harvest and of the tag tree."""
