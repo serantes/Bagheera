@@ -65,7 +65,7 @@ from .constants import (
     DIALOG_ACTIONS, GLOBAL_ACTIONS,
     HISTORY_PATH, ICON_THEME, ICON_THEME_FALLBACK, SCANNER_GENERATE_SIZES,
     IMAGE_MIME_TYPES, IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS, LAYOUTS_DIR, BOOKMARKS_PATH,
-    PROG_AUTHOR, PROG_ID, PROG_NAME, PROG_VERSION, PROG_ORGANIZATION_NAME,
+    PROG_ID, PROG_NAME, PROG_VERSION, PROG_ORGANIZATION_NAME,
     PROG_ORGANIZATION_DOMAIN, RATING_XATTR_NAME, PIXMAP_CACHE_LIMIT_KB,
     SCANNER_SETTINGS_DEFAULTS, SUPPORTED_LANGUAGES, VIEWER_ACTIONS,
     shortcut_action_text, shortcut_category_text,
@@ -85,7 +85,7 @@ from .constants import (
     deepest_region_tags, get_region_roots
 )
 from bagheerainfo.core.files import replace_file
-from bagheerainfo.gui.help import IMAGE_VIEWER, show_manual
+from bagheerainfo.gui.help import IMAGE_VIEWER, show_about, show_manual
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from .i18n import current_language, i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
@@ -4278,15 +4278,9 @@ class MainWindow(QMainWindow):
 
     def show_about_dialog(self):
         """Shows the 'About' dialog box."""
-        QMessageBox.about(self, i18nc("@title:window", "About %1", PROG_NAME),
-                          i18nc(
-                              "@info",
-                              "<b>%1</b> v%2<br><br>A not-so-simple image viewer and manager for KDE with Baloo "
-                              "support.<br><br>Vibe coded by %3 (the AI did the typing), but mostly thanks to the work of "
-                              "the good people at KDE and Qt.",
-                              PROG_NAME,
-                              PROG_VERSION,
-                              PROG_AUTHOR))
+        show_about(self, PROG_NAME, PROG_VERSION, i18nc(
+            "@info", "A not-so-simple image viewer and manager for KDE with Baloo support, "
+            "part of the Bagheera Suite."))
 
     def show_shortcuts_help(self):
         if hasattr(self, 'shortcut_controller') and self.shortcut_controller:

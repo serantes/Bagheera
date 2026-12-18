@@ -45,13 +45,13 @@ bagheeramanager [--config-dir DIR] [--data-dir DIR] [--no-read] [--tag ETIQUETA]
   y Bagheera Tags.
 * `--version`: muestra la versión y termina.
 
-Mientras arranca, una ventana de inicio muestra lo que se está haciendo. La
-primera vez se leen los nombres de todo el índice, lo que puede tardar varios
-segundos en una biblioteca grande, y la ventana de inicio sigue hasta que se
-han leído. El resultado se guarda, y las siguientes veces solo se vuelve a leer
-el índice si ha cambiado, mientras ya usas la ventana. Para leerlo en cualquier
-momento, pulsa **F5** o elige **Archivo > Volver a leer los nombres de los
-archivos**.
+Mientras arranca, una ventana de inicio muestra lo que se está haciendo, y sigue
+hasta que la ventana se ve con todos sus datos. La primera vez se leen los
+nombres de todo el índice, lo que puede tardar varios segundos en una biblioteca
+grande. El resultado se guarda, y las siguientes veces solo se vuelve a leer el
+índice si ha cambiado. Para leerlo en cualquier momento, pulsa **F5** o elige
+**Archivo > Volver a leer los nombres de los archivos**; mientras tanto puedes
+usar la ventana.
 
 **Ayuda > Manual de Bagheera Manager** (**F1**) abre este manual en el idioma de
 la aplicación, y **Ayuda > Acerca de Bagheera Manager** muestra su versión.

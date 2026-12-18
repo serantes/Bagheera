@@ -204,6 +204,10 @@ class EntitySection(QWidget):
             # After the tab is painted, so switching tabs feels instant.
             QTimer.singleShot(0, self.refresh)
 
+    def is_pending(self):
+        """Return whether the names are still to be shown."""
+        return self._dirty and self.catalog is not None
+
     @Slot()
     def refresh(self):
         """Rebuild the model, keeping the selection and the sort order."""
@@ -253,6 +257,12 @@ class EntitySection(QWidget):
     def _set_resize_modes(self):
         """Share the width among the columns of names; fit the others."""
         header = self.view.header()
+        # The columns fitted to their contents measure the rows on screen
+        # only: measuring a thousand rows of each one at every sort, filter
+        # or rebuild took seconds (11 s to show 7,000 names). They are
+        # counts, whose widest values are the largest ones, shown first.
+        # Set here: restoreState() brings back the precision saved.
+        header.setResizeContentsPrecision(0)
         # In Albums, the album and its artist.
         names = 2 if self.section.is_albums else 1
         for column in range(self.proxy.columnCount()):
@@ -508,6 +518,10 @@ class TagSection(QWidget):
         if not self._loaded:
             self._loaded = True
             QTimer.singleShot(0, self._load)
+
+    def is_pending(self):
+        """Return whether the tags are about to be read."""
+        return self._loaded and not self._filled
 
     @Slot()
     def _load(self):

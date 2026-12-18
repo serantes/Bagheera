@@ -177,7 +177,6 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %dir %{_libdir}/bagheera
 %{vendordir}
 %{_datadir}/applications/bagheeraview.desktop
-%{_datadir}/applications/bagheeraview_x11.desktop
 %{_datadir}/applications/bagheeragui.desktop
 %{_datadir}/applications/bagheeratags.desktop
 %{_datadir}/applications/bagheeramanager.desktop
@@ -188,7 +187,6 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %dir %{_datadir}/kio/servicemenus
 %{_datadir}/kio/servicemenus/bagheeratags.desktop
 %{_datadir}/icons/hicolor/*/apps/bagheeraview.*
-%{_datadir}/icons/hicolor/*/apps/bagheeraview_x11.*
 %{_datadir}/icons/hicolor/*/apps/bagheeragui.*
 %{_datadir}/icons/hicolor/*/apps/bagheeratags.*
 %{_datadir}/icons/hicolor/*/apps/bagheeramanager.*

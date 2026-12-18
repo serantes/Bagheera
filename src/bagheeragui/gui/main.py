@@ -26,16 +26,14 @@ def main():
     app.setApplicationName("Bagheera Search GUI")
     app.setDesktopFileName(PROG_ID)
 
-    # Load application icon from local file (theme independent)
-    # Assumes icon at src/bagheeragui/gui/assets/bagheeragui.png
-    icon_path = os.path.join(
-        os.path.dirname(__file__), "..", "assets", "bagheeragui.png")
-    if os.path.exists(icon_path):
-        app.setWindowIcon(QIcon(icon_path))
-
     # Attempt to use system icon theme (default to KDE Breeze)
     if QIcon.themeName() == "":
         QIcon.setThemeName("breeze-dark")
+
+    # The installed icon of the theme, else the one of the package.
+    icon_path = os.path.join(
+        os.path.dirname(__file__), "..", "assets", f"{PROG_ID}.svg")
+    app.setWindowIcon(QIcon.fromTheme(PROG_ID, QIcon(icon_path)))
 
     window = BagheeraSearchWindow()
     window.show()

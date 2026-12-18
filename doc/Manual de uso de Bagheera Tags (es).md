@@ -73,6 +73,10 @@ diálogo **Archivos no encontrados**. Si se abre sin archivos, la ventana
 aparece vacía y puedes añadirlos con **Añadir archivos…** (ver
 [Pestaña Archivos](#4-pestaña-archivos)).
 
+El botón **…**, a la derecha de las pestañas, abre **Manual de Bagheera Tags**
+(**F1**), este manual en el idioma de la aplicación, y **Acerca de Bagheera
+Tags**, que muestra su versión.
+
 ---
 
 ## 3. Pestaña Etiquetas
@@ -279,6 +283,7 @@ Bagheera Tags no tiene opciones propias:
 
 | Tecla | Dónde | Acción |
 | --- | --- | --- |
+| F1 | En cualquier sitio | Abre este manual. |
 | Escape | En cualquier sitio | Cierra la ventana sin escribir los cambios sin aplicar. |
 | Ctrl+clic | Árbol de etiquetas | Fuerza el cambio de una etiqueta. |
 | Doble clic | Árbol de etiquetas | Abre la información de una etiqueta que tiene información. |

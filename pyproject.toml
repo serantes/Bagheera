@@ -120,14 +120,8 @@ scripts = { bagheeraview = "bagheeraview.cli:main" }
 manual = { name = "Image Viewer", pictures = "BagheeraView" }
 
 [tool.bagheera.components.view.data-files]
-"share/applications" = [
-    "data/bagheeraview.desktop",
-    "data/bagheeraview_x11.desktop",
-]
-"share/icons/hicolor/scalable/apps" = [
-    "data/icons/hicolor/scalable/apps/bagheeraview.svg",
-    "data/icons/hicolor/scalable/apps/bagheeraview_x11.svg",
-]
+"share/applications" = ["data/bagheeraview.desktop"]
+"share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeraview.svg"]
 
 # Bagheera Tags uses the tag editor of the viewer (aliases, tag information,
 # rename), so it requires the viewer component.

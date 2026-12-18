@@ -90,8 +90,9 @@ def main():
     window.show()
     if args.tag:
         window.show_tag(args.tag)
-    # The names are painted once the event loop runs, and read from the
-    # Baloo index if there were none: the splash closes when that is done.
+    # The names are shown, and the Baloo index read again if it changed,
+    # once the event loop runs: the splash closes when the window has all
+    # its data and is painted.
     splash.set_busy()
     splash.wait_for(window)
     sys.exit(app.exec())

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerainfo\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-18 07:13+0100\n"
+"POT-Creation-Date: 2026-12-18 07:56+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -293,20 +293,42 @@ msgid "The tag information has unsaved changes. Save before closing?"
 msgstr ""
 "A información da etiqueta ten cambios sen gardar. Gardalos antes de pechar?"
 
-#: src/bagheerainfo/gui/help.py:211
+#: src/bagheerainfo/gui/help.py:223
 msgctxt "@title:window"
 msgid "Help"
 msgstr "Axuda"
 
-#: src/bagheerainfo/gui/help.py:212
+#: src/bagheerainfo/gui/help.py:224
 msgctxt "@info"
 msgid "The manual of Bagheera %1 was not found."
 msgstr "Non se atopou o manual de Bagheera %1."
 
-#: src/bagheerainfo/gui/help.py:223
+#: src/bagheerainfo/gui/help.py:235
 msgctxt "@title:window"
 msgid "Bagheera %1 Help"
 msgstr "Axuda de Bagheera %1"
+
+#: src/bagheerainfo/gui/help.py:263
+msgctxt "@info"
+msgid ""
+"Vibe-coded by %1 (the AI did the typing), but mostly thanks to the work of "
+"the good people at KDE and Qt."
+msgstr "Feito con vibe coding por %1 (a IA encargouse de teclear), pero sobre todo grazas ao traballo da boa xente de KDE e Qt."
+
+#: src/bagheerainfo/gui/help.py:266
+msgctxt "@title:window"
+msgid "About %1"
+msgstr "Acerca de %1"
+
+#: src/bagheerainfo/gui/help.py:284
+msgctxt "@info:tooltip"
+msgid "Menu"
+msgstr "Menú"
+
+#: src/bagheerainfo/gui/help.py:285
+msgctxt "@label"
+msgid "Menu"
+msgstr "Menú"
 
 #: src/bagheerainfo/gui/md_editor.py:526
 msgctxt "@title:window"

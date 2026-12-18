@@ -69,6 +69,10 @@ listed in the **Files Not Found** dialog. Started without files, the window
 opens empty and you can add them with **Add Files…** (see
 [Files Tab](#4-files-tab)).
 
+The **…** button, at the right of the tabs, opens **Bagheera Tags Handbook**
+(**F1**), this manual in the language of the application, and **About Bagheera
+Tags**, which shows its version.
+
 ---
 
 ## 3. Tags Tab
@@ -262,6 +266,7 @@ Bagheera Tags has no settings of its own:
 
 | Key | Where | Action |
 | --- | --- | --- |
+| F1 | Anywhere | Opens this manual. |
 | Escape | Anywhere | Closes the window without writing the changes not applied. |
 | Ctrl+click | Tag tree | Forces the change of a tag. |
 | Double-click | Tag tree | Opens the information of a tag that has information. |

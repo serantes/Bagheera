@@ -1,11 +1,12 @@
 """
-User manuals of the Bagheera applications.
+User manuals and About windows of the Bagheera applications.
 
 Each application has a Markdown manual per language in ``doc/`` of the
 source tree (``Bagheera Manager User Manual (en).md``, ``Manual de uso de
 Bagheera Manager (es).md``...), installed with their pictures in
-``<data dir>/bagheera/doc`` (see "manual" in pyproject.toml). ``show_manual()`` opens the one of the current
-language, or the English one when there is none, in a ``ManualDialog``.
+``<data dir>/bagheera/doc`` (see "manual" in pyproject.toml).
+``show_manual()`` opens the one of the current language, or the English one
+when there is none, in a ``ManualDialog``.
 
 Classes:
     ManualDialog: Window that shows a Markdown manual.
@@ -14,7 +15,10 @@ Functions:
     manual_dirs: The folders searched for the manuals.
     find_manual: The manual of an application in a language.
     show_manual: Open the manual of an application.
+    show_about: The About window of an application.
+    menu_button: The "…" button of a menu.
 """
+import html
 import logging
 import os
 import re
@@ -26,7 +30,8 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import (
     QDesktopServices, QIcon, QKeySequence, QTextCursor, QTextDocument)
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QMessageBox, QTextBrowser, QVBoxLayout)
+    QDialog, QDialogButtonBox, QMessageBox, QTextBrowser, QToolButton,
+    QVBoxLayout)
 
 from .i18n import i18nc
 
@@ -37,6 +42,7 @@ DOC_DIR_ENV = "BAGHEERA_DOC_DIR"
 # The manuals of the source tree: src/bagheerainfo/gui -> doc.
 SOURCE_DOC_DIR = Path(__file__).resolve().parents[3] / "doc"
 FALLBACK_LANGUAGE = "en"
+AUTHOR = "Ignacio Serantes"
 
 # Applications whose manual can be shown, by the name in its file.
 MANAGER = "Manager"
@@ -242,3 +248,43 @@ def _forget_dialog(parent, dialog):
 def help_shortcut():
     """Return the standard shortcut of the help (F1)."""
     return QKeySequence(QKeySequence.HelpContents)
+
+
+def show_about(parent, name, version, description):
+    """Show the About window of an application.
+
+    Args:
+        parent (QWidget): The main window of the application.
+        name (str): The name of the application.
+        version (str): Its version.
+        description (str): What it is, already translated.
+    """
+    credits = i18nc(
+        "@info", "Vibe-coded by %1 (the AI did the typing), but mostly thanks to "
+        "the work of the good people at KDE and Qt.", AUTHOR)
+    QMessageBox.about(
+        parent, i18nc("@title:window", "About %1", name),
+        f"<b>{html.escape(name)}</b> v{html.escape(version)}<br><br>"
+        f"{html.escape(description)}<br><br>{html.escape(credits)}")
+
+
+def menu_button(menu):
+    """Return the "…" button that opens a menu at once.
+
+    Args:
+        menu (QMenu): The menu, which the caller keeps.
+
+    Returns:
+        QToolButton: The button, with the overflow icon of the theme or
+            "…" when the theme has none.
+    """
+    button = QToolButton()
+    button.setText("…")
+    button.setIcon(QIcon.fromTheme("overflow-menu", QIcon.fromTheme("application-menu")))
+    button.setToolTip(i18nc("@info:tooltip", "Menu"))
+    button.setAccessibleName(i18nc("@label", "Menu"))
+    button.setFocusPolicy(Qt.NoFocus)
+    button.setPopupMode(QToolButton.InstantPopup)
+    button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+    button.setMenu(menu)
+    return button

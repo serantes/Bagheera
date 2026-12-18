@@ -867,3 +867,4 @@ def test_menu_button_has_export_help_and_about(window, monkeypatch):
         action.trigger()
     assert shown == [gui.SEARCH]
     assert "Bagheera Search" in about[0]
+    assert "A search tool for files indexed by Baloo" in about[0]

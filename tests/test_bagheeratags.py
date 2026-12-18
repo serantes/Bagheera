@@ -333,3 +333,20 @@ def test_the_list_adds_and_removes_runs_of_files():
     assert model.paths() == ["/A", "/c", "/d", "/e", "/h"]
     assert model.checked_count() == len(model.checked_paths()) == 3
     assert selections == [4, 5, 3]
+
+
+def test_menu_button_shows_the_handbook_and_about(window, monkeypatch):
+    shown, about = [], []
+    monkeypatch.setattr(tags_app, "show_manual", lambda *args: shown.append(args[1]))
+    monkeypatch.setattr(tags_app, "show_about", lambda *args: about.append(args[1:]))
+    win = window()
+    assert win.tabs.cornerWidget(Qt.TopRightCorner) is win.menu_button
+    actions = win.menu_button.menu().actions()
+    assert len(actions) == 2
+    assert win.handbook_action in win.actions()
+    assert win.handbook_action.shortcut().toString() == "F1"
+    for action in actions:
+        action.trigger()
+    assert shown == [tags_app.TAGS]
+    assert about[0][0] == "Bagheera Tags"
+    assert about[0][2] == "A tag manager for files, part of the Bagheera Suite."
