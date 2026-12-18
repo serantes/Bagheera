@@ -868,3 +868,17 @@ def test_menu_button_has_export_help_and_about(window, monkeypatch):
     assert shown == [gui.SEARCH]
     assert "Bagheera Search" in about[0]
     assert "A search tool for files indexed by Baloo" in about[0]
+
+
+def test_only_the_results_grow_with_the_window(window):
+    from PySide6.QtWidgets import QGroupBox
+    window.show()
+    heights = []
+    for height in (500, 900):
+        window.resize(1000, height)
+        QApplication.processEvents()
+        heights.append(([group.height() for group in window.findChildren(QGroupBox)],
+                        window.results_table.height()))
+    (groups_small, table_small), (groups_big, table_big) = heights
+    assert groups_small == groups_big
+    assert table_big - table_small >= 350

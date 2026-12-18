@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QCompleter, QFileDialog,
     QFileSystemModel, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
-    QProgressBar, QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
+    QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QTableWidget, QTableWidgetItem,
     QStyledItemDelegate, QStyle, QStyleOptionViewItem, QToolButton,
     QVBoxLayout, QWidget, QCheckBox
 )
@@ -722,6 +722,9 @@ class BagheeraSearchWindow(QMainWindow):
         filters_container.addWidget(adv_group)
         filters_container.addWidget(limit_group)
         filters_container.setStretch(1, 1)
+        # Only the results grow with the window: the row of filters keeps
+        # its height, which the subquery area made grow up to its maximum.
+        self.subquery_scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
 
         main_layout.addLayout(filters_container)
 
@@ -753,7 +756,7 @@ class BagheeraSearchWindow(QMainWindow):
             self._show_context_menu
         )
         self.results_table.doubleClicked.connect(self._open_result)
-        main_layout.addWidget(self.results_table)
+        main_layout.addWidget(self.results_table, 1)
 
         # --- PROGRESS BAR ---
         self.progress_bar = QProgressBar()

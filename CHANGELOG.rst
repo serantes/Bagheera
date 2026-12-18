@@ -327,6 +327,8 @@ Version 2.0.0
 - Bagheera Search GUI shows its icon in its window and in the task manager:
   its window looked for an icon that does not exist, and its launcher claimed
   the windows of Bagheera Image Viewer (StartupWMClass=bagheeraview).
+- Bagheera Search GUI: only the list of results grows when the window is made
+  taller; the filters keep their height.
 - The "Bagheera Image Viewer (X11)" launcher and its icon are no longer
   installed. The --x11 option of bagheeraview is kept, for the command line.
 
