@@ -115,18 +115,28 @@ def library(tmp_path, monkeypatch):
     cache.lmdb_close()
 
 
-def _maintenance(cache):
-    """Run the maintenance and return the removed entries and stale pairs."""
+def _run_maintenance(cache, **thresholds):
+    """Run the maintenance; return the removed entries, the pairs whose
+    similarity changed, and the stale and unneeded ignored pairs."""
     from bagheeraview.core.duplicatecache import HashesMaintenance
 
-    removed, stale, errors = [], [], []
-    worker = HashesMaintenance(cache)
-    worker.maintenance_finished.connect(removed.append)
-    worker.stale_ignored_found.connect(stale.append)
+    finished, cleanup, errors = [], [], []
+    worker = HashesMaintenance(cache, **thresholds)
+    worker.maintenance_finished.connect(
+        lambda removed, rescored: finished.append((removed, rescored)))
+    worker.ignored_cleanup_found.connect(
+        lambda stale, unneeded: cleanup.append((stale, unneeded)))
     worker.maintenance_failed.connect(errors.append)
     worker.run()
     assert not errors
-    return removed[0], stale[0] if stale else {}
+    stale, unneeded = cleanup[0] if cleanup else ({}, {})
+    return finished[0] + (stale, unneeded)
+
+
+def _maintenance(cache):
+    """Run the maintenance and return the removed entries and stale pairs."""
+    removed, _rescored, stale, _unneeded = _run_maintenance(cache)
+    return removed, stale
 
 
 def _pair_paths(pairs):

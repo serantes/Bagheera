@@ -526,7 +526,7 @@ As primeiras opcións abren cada lapela do panel lateral (sección 3). As demais
 * **Detectar en todos os ficheiros ignorando a caché**: Recalcula as pegadas de todas as imaxes da biblioteca.
 * **Revisar parellas ignoradas**: Abre unha xanela para xestionar as parellas marcadas previamente como ignoradas. Nela, o botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar todas as parellas ignoradas**: Esquece todas as parellas ignoradas, despois de confirmar. Volveranse detectar na próxima análise.
-* **Mantemento de hashes**: Elimina os hashes, as parellas pendentes e os vectores de similitude de imaxes que xa non existen e reconstrúe a árbore de busca interna (*BK-Tree*). As parellas ignoradas desas imaxes só se eliminan se o confirmas. Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada; os dun cartafol borrado dunha unidade que segue conectada elimínanse.
+* **Mantemento de hashes**: Elimina os hashes, as parellas pendentes e os vectores de similitude de imaxes que xa non existen e reconstrúe a árbore de busca interna (*BK-Tree*). As parellas ignoradas desas imaxes só se eliminan se o confirmas. Tamén volve calcular a similitude das parellas gardadas ao 100 % por versións anteriores, que poden ser dúas fotos dunha ráfaga; as ignoradas que xa non se detectarían (tampouco coa comparación por IA, se está activada) tamén se eliminan só se o confirmas. Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada; os dun cartafol borrado dunha unidade que segue conectada elimínanse.
 * **Limpar hashes (N elementos, N MB en disco)**: Elimina por completo os datos de análise de duplicados gardados. Esta acción non se pode desfacer.
 
 #### 6.2.1. Xestor de duplicados
@@ -692,7 +692,7 @@ A sublapela **Etiquetas visibles** configura as expresións regulares (unha por 
 ![Bagheera Image Viewer - Opcións, lapela Duplicados](BagheeraView%20-%20settings%20duplicates%20(gl).png)
 
 * **Método**: **Histograma + Hashing** ou **ResNet (Baseado en IA)**. *(ResNet require librarías adicionais de IA)*.
-* **Umbral de similitude de duplicados**: Tolerancia da comparación de pegadas, do 50 ao 100 %. Canto máis alta sexa a porcentaxe, máis idénticas deberán ser as imaxes. Ao cambialo bórranse os resultados gardados, despois de confirmar.
+* **Umbral de similitude de duplicados**: Tolerancia da comparación de pegadas, do 50 ao 100 %. Canto máis alta sexa a porcentaxe, máis idénticas deberán ser as imaxes. As parellas que atopa a pegada compróbanse coas súas cores e os seus píxeles, que baixan a porcentaxe das imaxes que só se parecen a tamaño pequeno, como dúas fotos dunha ráfaga: o 100 % queda para as copias, aínda que estean redimensionadas ou recomprimidas. Ao cambialo bórranse os resultados gardados, despois de confirmar.
 * **Umbral de similitude de imaxes similares**: Valor inicial da busca de imaxes similares (sección 5.3), do 40 ao 100 %.
 * **Usar similitude por IA (FAISS/MediaPipe) para a detección de duplicados**: Engade a comparación visual baseada en modelos de IA.
 * **Umbral de similitude IA**: Tolerancia desa comparación, do 70 ao 100 %.

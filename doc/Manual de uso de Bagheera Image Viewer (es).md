@@ -529,7 +529,7 @@ Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las de
 * **Detectar en todos los archivos ignorando la caché**: Recalcula las huellas de todas las imágenes de la biblioteca.
 * **Revisar parejas ignoradas**: Abre una ventana para gestionar las parejas marcadas previamente como ignoradas. En ella, el botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar parejas ignoradas**: Olvida todas las parejas ignoradas, tras confirmar. Se volverán a detectar en el próximo análisis.
-* **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Las parejas ignoradas de esas imágenes solo se eliminan si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada; los de una carpeta borrada de una unidad que sigue conectada se eliminan.
+* **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Las parejas ignoradas de esas imágenes solo se eliminan si lo confirmas. También vuelve a calcular la similitud de las parejas guardadas al 100 % por versiones anteriores, que pueden ser dos fotos de una ráfaga; las ignoradas que ya no se detectarían (tampoco con la comparación por IA, si está activada) también se eliminan solo si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada; los de una carpeta borrada de una unidad que sigue conectada se eliminan.
 * **Limpiar hashes (N ítems, N MB en disco)**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
 
 #### 6.2.1. Gestor de duplicados
@@ -695,7 +695,7 @@ La subpestaña **Etiquetas visibles** configura las expresiones regulares (una p
 ![Bagheera Image Viewer - Opciones, pestaña Duplicados](BagheeraView%20-%20settings%20duplicates%20(es).png)
 
 * **Método**: **Histograma + Hashing** o **ResNet (Basado en IA)**. *(ResNet requiere librerías adicionales de IA)*.
-* **Umbral de similitud de imágenes duplicadas**: Tolerancia de la comparación de huellas, del 50 al 100 %. Cuanto más alto sea el porcentaje, más idénticas deberán ser las imágenes. Al cambiarlo se borran los resultados guardados, tras confirmar.
+* **Umbral de similitud de imágenes duplicadas**: Tolerancia de la comparación de huellas, del 50 al 100 %. Cuanto más alto sea el porcentaje, más idénticas deberán ser las imágenes. Las parejas que encuentra la huella se comprueban con sus colores y sus píxeles, que bajan el porcentaje de las imágenes que solo se parecen a tamaño pequeño, como dos fotos de una ráfaga: el 100 % queda para las copias, aunque estén redimensionadas o recomprimidas. Al cambiarlo se borran los resultados guardados, tras confirmar.
 * **Umbral de similitud de imágenes similares**: Valor inicial de la búsqueda de imágenes similares (sección 5.3), del 40 al 100 %.
 * **Usar similitud por IA (FAISS/MediaPipe) para la detección de duplicados**: Añade la comparación visual basada en modelos de IA.
 * **Umbral de similitud IA**: Tolerancia de esa comparación, del 70 al 100 %.

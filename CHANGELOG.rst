@@ -163,6 +163,17 @@ Version 2.0.0
   detection analyze again most of the unchanged images of the library. It
   happened when images outside the library had been analyzed before. The first
   detection with this version still analyzes them once more.
+- Duplicate detection: the pairs found by the hash are also compared by their
+  pixels, which lowers the similarity of images that only look alike at a
+  small size, such as two photos of a burst or of the same session. They were
+  shown as 100% equal; now 100% is left for copies, even resized or
+  recompressed, and most of those photos fall below the threshold. A copy
+  with a watermark or a small change is still found, below 100%.
+- Hashes maintenance calculates again the similarity of the pairs stored as
+  100% by earlier versions. The pending pairs that would no longer be
+  detected are removed, and the ignored ones only if you confirm it; an
+  ignored pair that the AI search still finds is kept, with its AI
+  similarity.
 - Duplicate detection: the AI search only looks for the images added or
   changed since the last one, also when images outside the library had been
   analyzed or a threshold has changed. It searched again a large part of the
