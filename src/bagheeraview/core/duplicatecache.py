@@ -5,7 +5,8 @@ This module provides the core logic for detecting duplicate images using
 perceptual hashing (dHash) and managing a persistent cache of these hashes
 and their relationships using LMDB. Candidate pairs that pass the perceptual
 hash threshold are additionally verified with an RGB color histogram
-comparison before being reported as duplicates.
+comparison and a pixel comparison, which lowers their similarity, before
+being reported as duplicates.
 
 Classes:
     DuplicateCache: Manages the LMDB database for hashes and exceptions.
@@ -45,7 +46,8 @@ from .constants import (
 )
 from .i18n import i18nc
 from .embeddingcache import (
-    ensure_generation_table, forget_embeddings, stored_embedding_paths)
+    ensure_generation_table, forget_embeddings, stored_embedding_paths,
+    stored_pair_similarities)
 from .imagelibrary import iter_library_images_background
 from .utils import LazyModule, call_abandonable, check_paths, stop_thread
 
@@ -349,7 +351,8 @@ def _decode_ai_neighbors(value):
 
 
 # Result structure for duplicate detection.
-# ``similarity`` always holds the perceptual hash percentage. When a pair is
+# ``similarity`` always holds the perceptual hash percentage, lowered by the
+# pixel comparison of the images (see verified_hash_similarity). When a pair is
 # found only by the FAISS/MediaPipe pipeline it is ``None`` and the cosine
 # similarity is stored in ``ai_similarity``. ``method`` is one of "hash",
 # "ai" or "both". The two last fields have defaults so that callers still
@@ -372,6 +375,22 @@ _DUPLICATE_RANK = {DUPLICATE_METHOD_BOTH: 3, DUPLICATE_METHOD_HASH: 2,
 COLOR_HIST_BINS = 8  # Bins per RGB channel (8x8x8 = 512-dimensional)
 COLOR_HIST_THUMBNAIL_SIZE = (128, 128)
 COLOR_HIST_MIN_CORRELATION = 0.90
+
+# Pixel verification of a candidate pair. The 64-bit dHash only sees a 9x8
+# grey thumbnail: photos of a burst or of the same session often have the
+# same one, and were reported as 100 % equal. Both images are also compared
+# as grey thumbnails of PIXEL_SIGNATURE_SIZE (see pixel_similarity); copies
+# that were resized or recompressed stay within both tolerances.
+PIXEL_SIGNATURE_SIZE = 64
+PIXEL_MEAN_TOLERANCE = 1.0
+PIXEL_PEAK_TOLERANCE = 8.0
+PIXEL_PEAK_WEIGHT = 0.25
+PIXEL_PEAK_MAX_PENALTY = 8.0
+
+# What verifies a candidate pair (see compute_image_signature): its color
+# histogram, its grey thumbnail and, when asked for, its dHash.
+ImageSignature = collections.namedtuple(
+    'ImageSignature', ['histogram', 'pixels', 'image_hash'])
 
 
 def merge_duplicate_results(a, b):
@@ -522,6 +541,28 @@ def _blur_histogram_axis(hist3, axis):
     return blurred
 
 
+def _color_histogram(rgb_img):
+    """Return the normalized color histogram of an RGB image, or None.
+
+    The image is reduced in place to COLOR_HIST_THUMBNAIL_SIZE.
+    """
+    rgb_img.thumbnail(COLOR_HIST_THUMBNAIL_SIZE, PIL.Image.Resampling.BILINEAR)
+    data = np.asarray(rgb_img, dtype=np.uint8)
+    hist, _ = np.histogramdd(
+        data.reshape(-1, 3),
+        bins=(COLOR_HIST_BINS,) * 3,
+        range=((0, 256),) * 3,
+        density=False
+    )
+    for axis in range(hist.ndim):
+        hist = _blur_histogram_axis(hist, axis)
+    hist = hist.ravel().astype(np.float64)
+    norm = hist.sum()
+    if norm <= 0:
+        return None
+    return hist / norm
+
+
 def compute_color_histogram(path):
     """
     Computes a normalized 3D RGB color histogram for an image file.
@@ -541,27 +582,104 @@ def compute_color_histogram(path):
     """
     try:
         with PIL.Image.open(path) as pil_img:
-            pil_img = pil_img.convert('RGB')
-            pil_img.thumbnail(
-                COLOR_HIST_THUMBNAIL_SIZE, PIL.Image.Resampling.BILINEAR)
-            data = np.asarray(pil_img, dtype=np.uint8)
+            return _color_histogram(pil_img.convert('RGB'))
     except Exception as exc:
         logger.warning(f"Color histogram failed for {path}: {exc}")
         return None
 
-    hist, _ = np.histogramdd(
-        data.reshape(-1, 3),
-        bins=(COLOR_HIST_BINS,) * 3,
-        range=((0, 256),) * 3,
-        density=False
-    )
-    for axis in range(hist.ndim):
-        hist = _blur_histogram_axis(hist, axis)
-    hist = hist.ravel().astype(np.float64)
-    norm = hist.sum()
-    if norm <= 0:
+
+def compute_image_signature(path, with_hash=False):
+    """
+    Computes what verifies a candidate pair, reading the image once.
+
+    Args:
+        path (str): Absolute path to the image file.
+        with_hash (bool): Also compute its perceptual hash (dHash).
+
+    Returns:
+        ImageSignature | None: The signature, or None if the image could not
+            be read. Its histogram is None when it could not be computed.
+    """
+    try:
+        with PIL.Image.open(path) as pil_img:
+            image_hash = imagehash.dhash(pil_img) if with_hash else None
+            rgb = pil_img.convert('RGB')
+        pixels = np.asarray(
+            rgb.convert('L').resize((PIXEL_SIGNATURE_SIZE,) * 2,
+                                    PIL.Image.Resampling.BOX),
+            dtype=np.uint8)
+        return ImageSignature(_color_histogram(rgb), pixels, image_hash)
+    except Exception as exc:
+        logger.warning("Image signature failed for %s: %s", path, exc)
         return None
-    return hist / norm
+
+
+def pixel_similarity(pixels1, pixels2):
+    """
+    Compares two grey thumbnails made by compute_image_signature.
+
+    Their mean brightness is removed first, so an image with other levels
+    still matches. Then the mean absolute difference beyond
+    PIXEL_MEAN_TOLERANCE lowers the score one point per grey level, and the
+    largest difference beyond PIXEL_PEAK_TOLERANCE lowers it by
+    PIXEL_PEAK_WEIGHT per level, up to PIXEL_PEAK_MAX_PENALTY: a small area
+    that changed (e.g. a hand) is too little to move the mean, while a copy
+    with a watermark is still a duplicate. The differences are averaged over
+    3x3 pixels before taking the largest one, so the thin lines where sharp
+    edges were resampled in another way do not count.
+
+    Args:
+        pixels1 (numpy.ndarray): First thumbnail.
+        pixels2 (numpy.ndarray): Second thumbnail.
+
+    Returns:
+        int: Similarity percentage; 100 only for copies, resized or
+            recompressed.
+    """
+    first = pixels1.astype(np.float32)
+    second = pixels2.astype(np.float32)
+    diff = np.abs((first - first.mean()) - (second - second.mean()))
+    height, width = diff.shape
+    padded = np.pad(diff, 1, mode='edge')
+    local = sum(padded[row:row + height, column:column + width]
+                for row in range(3) for column in range(3)) / 9.0
+    score = (100.0
+             - max(0.0, float(diff.mean()) - PIXEL_MEAN_TOLERANCE)
+             - min(PIXEL_PEAK_MAX_PENALTY,
+                   max(0.0, float(local.max()) - PIXEL_PEAK_TOLERANCE)
+                   * PIXEL_PEAK_WEIGHT))
+    return max(0, int(score))
+
+
+def verified_hash_similarity(hash_similarity, signature1, signature2,
+                             color_threshold=COLOR_HIST_MIN_CORRELATION):
+    """
+    Verifies the perceptual hash similarity of a pair with its images.
+
+    Args:
+        hash_similarity (int): Percentage given by the dHash distance.
+        signature1 (ImageSignature | None): Signature of the first image.
+        signature2 (ImageSignature | None): Signature of the second image.
+        color_threshold (float): Minimum color histogram similarity.
+
+    Returns:
+        int | None: The lower of the hash and pixel similarities, or None
+            when the colors are too different for a duplicate. The hash
+            similarity is returned unchanged when an image could not be read.
+    """
+    if signature1 is None or signature2 is None:
+        return hash_similarity
+    if signature1.histogram is not None and signature2.histogram is not None \
+            and compare_color_histograms(
+                signature1.histogram, signature2.histogram) < color_threshold:
+        return None
+    return min(hash_similarity,
+               pixel_similarity(signature1.pixels, signature2.pixels))
+
+
+def hash_distance_similarity(distance):
+    """Return the similarity percentage of a dHash distance."""
+    return int((1.0 - (distance / MAX_DHASH_DISTANCE)) * 100)
 
 
 def compare_color_histograms(hist1, hist2):
@@ -2844,6 +2962,30 @@ class DuplicateCache(QObject):
                         txn.delete(_LEGACY_PENDING_PREFIX + key, db=db)
         return removed
 
+    def update_pairs(self, updates, ignored=False):
+        """Replace the values of some pairs, unless they changed since read.
+
+        Args:
+            updates (Mapping[bytes, tuple[bytes, bytes]]): Key to the value
+                read and the new one.
+            ignored (bool): They are ignored pairs instead of pending ones.
+
+        Returns:
+            int: Number of updated pairs.
+        """
+        db = self._exceptions_db if ignored else self._pending_db
+        if not updates or not self._lmdb_env or db is None:
+            return 0
+        updated = 0
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                for key, (old_value, new_value) in updates.items():
+                    if txn.get(key, db=db) != old_value:
+                        continue
+                    txn.put(key, new_value, db=db)
+                    updated += 1
+        return updated
+
     def _forget_cached_keys(self, keys):
         """Drop the in-memory copies of some ``"<dev>-<inode hex>"`` entries."""
         identities = set()
@@ -3023,32 +3165,48 @@ class HashesMaintenance(QThread):
     utils.call_abandonable), so neither the window nor stop() wait for a
     slow or disconnected mount.
 
+    It also calculates again the similarity of the pairs stored as 100 %
+    before the pixel comparison (see verified_hash_similarity), which may
+    have been two photos of a burst. A pending pair that would no longer be
+    detected is removed; an ignored one is reported, unless the AI search
+    could find it (see _rescore_ignored).
+
     Signals:
         progress (int, int): Files checked so far and total.
+        rescoring_progress (int, int): Images of the pairs read so far and
+            total.
         rebuilding_index: The index is being rebuilt.
-        maintenance_finished (int): Number of removed entries. Not emitted
-            when stopped.
-        stale_ignored_found (object): The ignored pairs with a deleted file,
-            to be given to DuplicateCache.remove_pairs. Emitted after
+        maintenance_finished (int, int): Number of removed entries and of
+            pairs whose similarity changed. Not emitted when stopped.
+        ignored_cleanup_found (object, object): The ignored pairs with a
+            deleted file and those that would no longer be detected, to be
+            given to DuplicateCache.remove_pairs. Emitted after
             maintenance_finished, only when there are some.
         maintenance_failed (str): Error message.
     """
     progress = Signal(int, int)
+    rescoring_progress = Signal(int, int)
     rebuilding_index = Signal()
-    maintenance_finished = Signal(int)
-    stale_ignored_found = Signal(object)
+    maintenance_finished = Signal(int, int)
+    ignored_cleanup_found = Signal(object, object)
     maintenance_failed = Signal(str)
 
-    def __init__(self, cache, parent=None):
+    def __init__(self, cache, threshold=None, ai_threshold=None, parent=None):
         """Initialize the thread.
 
         Args:
             cache (DuplicateCache): The duplicate cache to clean.
+            threshold (int | None): Similarity percentage of the duplicate
+                detection. None keeps every pair whose similarity changes.
+            ai_threshold (int | None): Similarity percentage of its AI
+                search, or None when that search is disabled.
             parent (QObject | None): Parent object.
         """
         super().__init__(parent)
         self.setObjectName("HashesMaintenanceThread")
         self._cache = cache
+        self._threshold = threshold
+        self._ai_threshold = ai_threshold
         self._stop_event = threading.Event()
 
     def request_stop(self):
@@ -3076,12 +3234,21 @@ class HashesMaintenance(QThread):
                 return
             removed = self._cache.remove_stale_hashes(entries, corrupted,
                                                       checked)
-            removed += self._cache.remove_pairs(
-                self._stale_pairs(pending, checked))
+            stale_pending = self._stale_pairs(pending, checked)
+            removed += self._cache.remove_pairs(stale_pending)
             removed += self._remove_vectors(
                 {path for path in vectors if checked.is_gone(path)})
-            if stopped():
+            stale_ignored = self._stale_pairs(ignored, checked)
+            rescored = self._rescore_pairs(
+                {key: pair for key, pair in pending.items()
+                 if key not in stale_pending},
+                {key: pair for key, pair in ignored.items()
+                 if key not in stale_ignored},
+                checked)
+            if rescored is None or stopped():
                 return
+            rescored_count, removed_pending, unneeded_ignored = rescored
+            removed += removed_pending
             self.rebuilding_index.emit()
             self._cache.regenerate_bktree()
         except Exception as exc:  # noqa: BLE001 - reported to the user
@@ -3089,10 +3256,198 @@ class HashesMaintenance(QThread):
             self.maintenance_failed.emit(str(exc))
             return
         if not stopped():
-            self.maintenance_finished.emit(removed)
-            stale_ignored = self._stale_pairs(ignored, checked)
-            if stale_ignored:
-                self.stale_ignored_found.emit(stale_ignored)
+            self.maintenance_finished.emit(removed, rescored_count)
+            if stale_ignored or unneeded_ignored:
+                self.ignored_cleanup_found.emit(stale_ignored,
+                                                unneeded_ignored)
+
+    def _rescore_pairs(self, pending, ignored, checked):
+        """Calculate again the similarity of the pairs stored as 100 %.
+
+        Args:
+            pending (dict): The pending pairs (see DuplicateCache.stored_pairs)
+                whose files were not deleted.
+            ignored (dict): The ignored pairs whose files were not deleted.
+            checked (utils.PathCheck): The state of their files.
+
+        Returns:
+            tuple | None: The number of pairs whose similarity changed, the
+            number of pending pairs removed and the ignored pairs that would
+            no longer be detected, with their new values; None when stopped.
+        """
+        jobs = []
+        for is_ignored, pairs in ((False, pending), (True, ignored)):
+            for key, (value, sides) in pairs.items():
+                job = self._rescore_job(key, value, sides, checked, is_ignored)
+                if job is not None:
+                    jobs.append(job)
+        if not jobs:
+            return 0, 0, {}
+        paths = sorted({path for job in jobs for path in job[4]})
+        done, signatures = call_abandonable(
+            lambda stop, progress: self._read_signatures(paths, stop, progress),
+            self._stop_event.is_set, self.rescoring_progress.emit,
+            name="PairsRescore")
+        if not done or signatures is None or self._stop_event.is_set():
+            return None
+
+        scored = []
+        for is_ignored, key, value, sides, (path1, path2), parts in jobs:
+            signature1, signature2 = signatures.get(path1), signatures.get(path2)
+            if signature1 is None or signature2 is None:
+                continue  # An image that cannot be read keeps its pair.
+            hash_similarity = hash_distance_similarity(
+                signature1.image_hash - signature2.image_hash)
+            verified = verified_hash_similarity(hash_similarity, signature1,
+                                                signature2)
+            detected = verified is not None and (
+                self._threshold is None or verified >= self._threshold)
+            scored.append((is_ignored, key, value, sides, (path1, path2),
+                           parts, verified, detected))
+
+        ai_scores = {}
+        if self._ai_threshold is not None and self._threshold is not None:
+            wanted = [paths for is_ignored, _key, _value, _sides, paths,
+                      _parts, _verified, detected in scored
+                      if is_ignored and not detected]
+            if wanted:
+                try:
+                    ai_scores = stored_pair_similarities(wanted)
+                except sqlite3.Error:
+                    logger.exception("Could not read the similarity vectors")
+
+        updates = {False: {}, True: {}}
+        removed_pending = {}
+        unneeded = {}
+        for (is_ignored, key, value, sides, paths, parts, verified,
+             detected) in scored:
+            if is_ignored:
+                score, needed = self._rescore_ignored(
+                    verified, detected, ai_scores.get(paths))
+            else:
+                score, needed = self._rescore_pending(parts, verified,
+                                                      detected)
+            new_parts = list(parts)
+            if score is not None:
+                new_parts[2] = str(score)
+            if not is_ignored and score is None and needed:
+                # Only the AI search finds it now.
+                new_parts[2] = ""
+                new_parts[4] = DUPLICATE_METHOD_AI
+            new_value = "|".join(new_parts).encode('utf-8')
+            if new_value != value:
+                updates[is_ignored][key] = (value, new_value)
+            if not needed:
+                if is_ignored:
+                    unneeded[key] = (new_value, sides)
+                else:
+                    removed_pending[key] = (value, sides)
+        # The pending pairs that are removed are not updated first.
+        for key in removed_pending:
+            updates[False].pop(key, None)
+        rescored = (self._cache.update_pairs(updates[False])
+                    + self._cache.update_pairs(updates[True], ignored=True))
+        return (rescored, self._cache.remove_pairs(removed_pending),
+                unneeded)
+
+    @staticmethod
+    def _rescore_job(key, value, sides, checked, is_ignored):
+        """Return what calculating again the similarity of a pair needs.
+
+        Returns:
+            tuple | None: ``(is_ignored, key, value, sides, paths, parts)``,
+            or None when the pair keeps its similarity: it is not 100 %, it
+            was only found by the AI search, both files have the same
+            contents, or one of them was not found.
+        """
+        parts = value.decode('utf-8').split('|')
+        if len(parts) < 4:
+            return None
+        try:
+            if float(parts[2]) < 100:
+                return None
+        except ValueError:
+            return None
+        if is_ignored:
+            # The digests of the contents of both files (see
+            # DuplicateCache.mark_as_exception): equal ones are copies.
+            if len(parts) >= 8 and parts[6] == parts[7]:
+                return None
+        elif len(parts) > 4 and parts[4] == DUPLICATE_METHOD_AI:
+            return None
+        paths = []
+        for stored, side in zip(parts[:2], sides):
+            found = [stored] if checked.exists(stored) else sorted(
+                path for path in side if checked.exists(path))
+            if not found:
+                return None
+            paths.append(found[0])
+        if len(parts) < 6 and not is_ignored:
+            parts += [DUPLICATE_METHOD_HASH, ""][len(parts) - 4:]
+        return is_ignored, key, value, sides, tuple(paths), parts
+
+    @staticmethod
+    def _read_signatures(paths, stopped, progress):
+        """Read the signatures of some images (runs in a daemon thread)."""
+        signatures = {}
+        for done, path in enumerate(paths, start=1):
+            if stopped():
+                return None
+            signature = compute_image_signature(path, with_hash=True)
+            if signature is not None and signature.image_hash is not None:
+                signatures[path] = signature
+            progress(done, len(paths))
+        return signatures
+
+    def _rescore_ignored(self, verified, detected, ai_similarity):
+        """Return the new similarity of an ignored pair and if it is needed.
+
+        The stored similarity of an ignored pair is the one of the hash, or
+        the AI one when only the AI search found it (see primary_score).
+
+        Args:
+            verified (int | None): Its verified hash similarity.
+            detected (bool): The hash search would still find it.
+            ai_similarity (int | None): Its AI similarity, when the hash
+                search would not find it and the AI search is enabled; None
+                when unknown.
+
+        Returns:
+            tuple[int | None, bool]: The similarity to store (None keeps the
+            stored one) and whether the pair is still needed.
+        """
+        if detected or self._threshold is None:
+            return verified, True
+        if self._ai_threshold is None:
+            return verified, False
+        if ai_similarity is None:
+            # Without its vectors, the AI search may still find it.
+            return verified, True
+        if ai_similarity >= self._ai_threshold:
+            return ai_similarity, True
+        return verified, False
+
+    def _rescore_pending(self, parts, verified, detected):
+        """Return the new similarity of a pending pair and if it is needed.
+
+        Args:
+            parts (list[str]): Its stored fields, ``p1|p2|sim|ts|method|ai``.
+            verified (int | None): Its verified hash similarity.
+            detected (bool): The hash search would still find it.
+
+        Returns:
+            tuple[int | None, bool]: The hash similarity to store (None when
+            only the AI search finds it) and whether the pair is still
+            needed.
+        """
+        if detected:
+            return verified, True
+        if parts[4] == DUPLICATE_METHOD_BOTH and parts[5]:
+            return None, True
+        if self._threshold is None:
+            # Unknown threshold: the detection filters it when listing.
+            return verified if verified is not None else 0, True
+        return verified, False
 
     @staticmethod
     def _devices(entries, pending, ignored, vectors):
@@ -3213,8 +3568,9 @@ class DuplicateDetector(QThread):
 
     Candidate pairs that pass the perceptual hash threshold are additionally
     verified by comparing their RGB color histograms (Bhattacharyya
-    similarity) before being reported as duplicates. This extra check can be
-    disabled with the ``color_check`` constructor argument.
+    similarity) and their pixels, which lower their similarity, before being
+    reported as duplicates (see verified_hash_similarity). This extra check
+    can be disabled with the ``color_check`` constructor argument.
     """
     progress_update = Signal(int, int, str)  # current, total, message
     duplicates_found = Signal(list)  # List of DuplicateResult
@@ -3251,7 +3607,7 @@ class DuplicateDetector(QThread):
         self.ai_threshold = ai_threshold  # AI similarity percentage (0-100)
         self.ai_available = HAVE_FAISS_LIBS  # libraries present at runtime
         self._progress_total = 0  # Set by run(); default for direct callers
-        self._hist_cache = {}  # path -> normalized color histogram or None
+        self._signature_cache = {}  # path -> ImageSignature or None
         self._is_running = True
 
     def request_stop(self):
@@ -3305,58 +3661,60 @@ class DuplicateDetector(QThread):
             wait_for_slot=True)
         return found if completed else None
 
-    def _get_color_histogram(self, path):
+    def _get_signature(self, path):
         """
-        Returns the cached normalized color histogram for an image path.
+        Returns the cached verification signature of an image path.
 
         Args:
             path (str): Absolute path to the image file.
 
         Returns:
-            numpy.ndarray | None: Normalized color histogram, or None when the
-                image could not be processed (also cached to avoid retries).
+            ImageSignature | None: The signature, or None when the image could
+                not be read (also cached to avoid retries).
         """
-        if path not in self._hist_cache:
-            completed, histogram = call_abandonable(
-                lambda _stopped, _progress: compute_color_histogram(path),
+        if path not in self._signature_cache:
+            completed, signature = call_abandonable(
+                lambda _stopped, _progress: compute_image_signature(path),
                 lambda: not self._is_running,
-                name="DuplicateHistogram", wait_for_slot=True)
+                name="DuplicateSignature", wait_for_slot=True)
             if not completed:
                 return None
-            self._hist_cache[path] = histogram
-        return self._hist_cache[path]
+            self._signature_cache[path] = signature
+        return self._signature_cache[path]
 
-    def _passes_color_check(self, path1, path2):
+    def _verify_candidate(self, path1, path2, similarity):
         """
-        Verifies a candidate duplicate pair using RGB color histograms.
+        Verifies a candidate pair of the perceptual hash with its images.
+
+        Their color histograms must be close, and the similarity is lowered
+        by the comparison of their pixels (see verified_hash_similarity).
 
         Args:
             path1 (str): Absolute path of the first image.
             path2 (str): Absolute path of the second image.
+            similarity (int): Percentage given by the dHash distance.
 
         Returns:
-            bool: True when the pair is confirmed as a duplicate, or when the
-                color check is disabled or cannot be computed (fallback to the
-                perceptual hash result). False when the color difference is too
-                large to consider them duplicates.
+            int | None: The verified similarity, or None when the pair is not
+                a duplicate (or the detection was stopped). The hash
+                similarity is kept when the check is disabled or an image
+                cannot be read.
         """
         if not self.color_check:
-            return True
+            return similarity
 
-        hist1 = self._get_color_histogram(path1)
+        signature1 = self._get_signature(path1)
         if not self._is_running:
-            return False
-        hist2 = self._get_color_histogram(path2)
+            return None
+        signature2 = self._get_signature(path2)
         if not self._is_running:
-            return False
+            return None
 
-        if hist1 is None or hist2 is None:
-            # Do not reject the pair if the color histograms cannot be
-            # computed; fall back to the perceptual hash result.
-            return True
-
-        similarity = compare_color_histograms(hist1, hist2)
-        return similarity >= self.color_threshold
+        verified = verified_hash_similarity(
+            similarity, signature1, signature2, self.color_threshold)
+        if verified is None or verified < self.threshold:
+            return None
+        return verified
 
     def _pending_passes_thresholds(self, pending):
         """
@@ -4186,17 +4544,18 @@ class DuplicateDetector(QThread):
                             continue
 
                         # 5. Calculate actual similarity
-                        sim = int((1.0 - (distance / MAX_DHASH_DISTANCE)) * 100)
+                        sim = hash_distance_similarity(distance)
                         if sim < self.threshold:
                             continue
 
-                        # 6. Confirm the candidate with a color histogram check
-                        # to discard false positives that share the dHash but
-                        # have clearly different color content.
-                        passes_color_check = self._passes_color_check(p1, p2)
+                        # 6. Verify the candidate with its images: the color
+                        # histograms discard pairs with other colors, and the
+                        # pixels lower the similarity of images that only
+                        # share the dHash (e.g. two photos of a burst).
+                        sim = self._verify_candidate(p1, p2, sim)
                         if not self._is_running:
                             break
-                        if not passes_color_check:
+                        if sim is None:
                             physical_identity_pairs.add(inode_pair)
                             continue
 

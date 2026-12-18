@@ -2714,13 +2714,14 @@ def test_stopping_detector_during_blocked_histogram_preserves_cache_lifetime(
         Image.new("RGB", (16, 16), "red").save(path)
     entered, release, completed = (threading.Event() for _ in range(3))
 
-    def blocked_histogram(_path):
+    def blocked_signature(_path):
         entered.set()
         release.wait(5)
         completed.set()
-        return np.ones(8)
+        return duplicatecache.ImageSignature(
+            np.ones(8), np.zeros((64, 64), np.uint8), None)
 
-    monkeypatch.setattr(duplicatecache, "compute_color_histogram", blocked_histogram)
+    monkeypatch.setattr(duplicatecache, "compute_image_signature", blocked_signature)
     cache = _make_cache(tmp_path)
     pool = QThreadPool()
     pool.setMaxThreadCount(2)

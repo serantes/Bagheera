@@ -284,3 +284,32 @@ def test_stale_ignored_pairs_are_deleted_only_if_confirmed(
 
     assert asked == ["1 ignored pair has an image that no longer exists."]
     assert len(cache.stored_pairs()[1]) == (0 if accept else 1)
+
+
+def test_ignored_pairs_no_longer_detected_are_offered_for_deletion(
+        window, tmp_path, monkeypatch):
+    from PIL import Image, ImageOps
+
+    photos = tmp_path / "similar"
+    photos.mkdir()
+    image = Image.linear_gradient("L").convert("RGB").resize((128, 96))
+    first, second = str(photos / "first.png"), str(photos / "second.png")
+    image.save(first)
+    ImageOps.flip(image).save(second)
+    cache = window.duplicate_cache
+    # Stored as 100 % before the pixels were compared.
+    assert cache.mark_as_exception(first, second, True, similarity=100)
+    monkeypatch.setitem(app.APP_CONFIG, "duplicate_threshold", 90)
+    monkeypatch.setitem(app.APP_CONFIG, "duplicate_ai_enabled", False)
+    asked = []
+
+    def answer(box):
+        asked.append(box.text())
+        next(b for b in box.buttons() if b.text() == "Delete").click()
+
+    monkeypatch.setattr(app.QMessageBox, "exec", answer)
+    window.hashes_maintenance()
+    _wait_until(lambda: window.hashes_maintenance_worker is None)
+
+    assert asked == ["1 ignored pair would no longer be detected as duplicate."]
+    assert cache.stored_pairs()[1] == {}

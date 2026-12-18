@@ -902,7 +902,10 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
 * **Hashes maintenance**: Removes the hashes, pending pairs and similarity
   vectors of images that no longer exist and rebuilds the internal index
   (BK-Tree) used for duplicate detection. The ignored pairs of those images are
-  only deleted if you confirm it. It
+  only deleted if you confirm it. It also calculates again the similarity of
+  the pairs stored as 100% by earlier versions, which may be two photos of a
+  burst; the ignored ones that would no longer be detected (not even by the AI
+  comparison, when it is enabled) are only deleted if you confirm it too. It
   runs in the background, with its progress in the status bar. The entries of
   files in folders that are not available, such as a disconnected drive, are
   kept; those of a folder deleted from a drive that is still connected are
@@ -1202,7 +1205,11 @@ filter the **ALL TAGS** tree of the tag editor:
   disabled unless its required libraries are installed.
 * **Duplicates Similarity Threshold**: Tolerance of the hash comparison, from 50
   to 100%. Higher values require images to be more similar to be considered
-  duplicates. Changing it deletes the stored results, after confirmation.
+  duplicates. The pairs found by the hash are checked with their colors and
+  their pixels, which lower the percentage of images that only look alike at a
+  small size, such as two photos of a burst: 100% is left for copies, even
+  resized or recompressed. Changing it deletes the stored results, after
+  confirmation.
 * **Similarity Threshold**: Initial value of the search for similar images
   (section 5.3), from 40 to 100%.
 * **Use AI similarity (FAISS/MediaPipe) for duplicate detection**: Adds the

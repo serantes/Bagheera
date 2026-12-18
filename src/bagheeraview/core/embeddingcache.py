@@ -107,3 +107,54 @@ def forget_embeddings(paths, should_stop=None):
                     raise
                 time.sleep(0.05)
     return False
+
+
+def stored_pair_similarities(pairs):
+    """Return the AI similarity of some pairs from their stored vectors.
+
+    The vectors are not checked against their files: a pair whose files
+    changed is not relied on anyway (see DuplicateCache._refresh_exceptions).
+
+    Args:
+        pairs (Iterable[tuple[str, str]]): The paths of each pair.
+
+    Returns:
+        dict[tuple[str, str], int | None]: The cosine similarity percentage
+        of each pair, as the duplicate detection rounds it, or None when a
+        vector is missing.
+
+    Raises:
+        sqlite3.Error: The database cannot be read.
+    """
+    import numpy as np
+
+    pairs = list(pairs)
+    paths = sorted({path for pair in pairs for path in pair
+                    if _is_encodable(path)})
+    vectors = {}
+    if paths and os.path.exists(FAISS_EMBEDDINGS_DB_PATH):
+        with closing(sqlite3.connect(FAISS_EMBEDDINGS_DB_PATH,
+                                     timeout=_LOCK_WAIT_SECONDS)) as conn:
+            if "embeddings" in _existing_tables(conn):
+                for start in range(0, len(paths), 400):
+                    chunk = paths[start:start + 400]
+                    placeholders = ",".join("?" * len(chunk))
+                    for path, blob in conn.execute(
+                            "SELECT path, embedding FROM embeddings "
+                            f"WHERE path IN ({placeholders})", chunk):
+                        if not blob:
+                            continue
+                        vector = np.frombuffer(blob, dtype=np.float32)
+                        norm = float(np.linalg.norm(vector))
+                        if norm > 0:
+                            vectors[path] = vector / norm
+    result = {}
+    for first, second in pairs:
+        vector1, vector2 = vectors.get(first), vectors.get(second)
+        if vector1 is None or vector2 is None or \
+                vector1.shape != vector2.shape:
+            result[(first, second)] = None
+            continue
+        cosine = float(np.dot(vector1, vector2))
+        result[(first, second)] = int(max(0.0, min(1.0, cosine)) * 100)
+    return result
