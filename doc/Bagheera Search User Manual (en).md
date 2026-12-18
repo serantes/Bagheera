@@ -208,8 +208,10 @@ filename:Portugal SUBQUERY tags:Sunset HAVING rating>=8 AND NOT SUBQUERY tags:Fa
 * **Double-click** a result to open it.
 * **Long paths** are shortened in the middle. Hover over one to read it whole.
 * The line at the bottom says which results are shown, or why the search failed.
-* The last button of the search bar (**Export to CSV**) saves the path and the type
-  of the results of the page to a file.
+* The last button of the search bar (**…**) opens a menu with **Export to CSV…**,
+  which saves the path and the type of the results of the page to a file;
+  **Bagheera Search Handbook** (**F1**), which opens this manual in the language
+  of the application; and **About Bagheera Search**, which shows its version.
 
 The context menu of a result has:
 

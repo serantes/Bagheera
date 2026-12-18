@@ -28,10 +28,11 @@ from PySide6.QtWidgets import (
 
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
+from bagheerainfo.gui.help import SEARCH, help_shortcut, show_manual
 from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerainfo.gui.querycompletion import HAVING
 
-from .i18n import i18nc
+from .i18n import current_language, i18nc
 
 try:
     from bagheerasearch.core.app import Subquery, parse_query_clauses
@@ -499,11 +500,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_clear.setIcon(QIcon.fromTheme("edit-clear"))
         self.btn_clear.clicked.connect(self._clear_filters)
 
-        self.btn_export = QPushButton()
-        self.btn_export.setIcon(QIcon.fromTheme("document-save-as"))
-        self.btn_export.setToolTip(i18nc("@info:tooltip", "Export to CSV"))
-        self.btn_export.clicked.connect(self._export_to_csv)
-        self.btn_export.setEnabled(False)
+        self.btn_menu = self._create_main_menu_button()
 
         search_bar_layout.addWidget(self.btn_help_query)
         search_bar_layout.addWidget(self.query_input, 1)
@@ -511,7 +508,7 @@ class BagheeraSearchWindow(QMainWindow):
         search_bar_layout.addWidget(self.btn_search)
         search_bar_layout.addWidget(self.btn_cancel)
         search_bar_layout.addWidget(self.btn_clear)
-        search_bar_layout.addWidget(self.btn_export)
+        search_bar_layout.addWidget(self.btn_menu)
         main_layout.addLayout(search_bar_layout)
 
         # --- FILTERS PANEL ---
@@ -827,6 +824,48 @@ class BagheeraSearchWindow(QMainWindow):
             path = self.results_table.item(row, 1).text()
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
+    def _create_main_menu_button(self):
+        """Return the "…" button with the export, the help and the about."""
+        menu = QMenu(self)
+        self.export_action = menu.addAction(
+            QIcon.fromTheme("document-export"), i18nc("@action:inmenu", "Export to CSV…"))
+        self.export_action.triggered.connect(self._export_to_csv)
+        self.export_action.setEnabled(False)
+        menu.addSeparator()
+        self.handbook_action = menu.addAction(
+            QIcon.fromTheme("help-contents"), i18nc("@action:inmenu", "%1 Handbook", PROG_NAME))
+        self.handbook_action.setShortcut(help_shortcut())
+        self.handbook_action.triggered.connect(self.show_handbook)
+        # The shortcut works with the menu closed too.
+        self.addAction(self.handbook_action)
+        about_action = menu.addAction(
+            QIcon.fromTheme("help-about"), i18nc("@action:inmenu", "About %1", PROG_NAME))
+        about_action.triggered.connect(self.show_about)
+
+        button = QToolButton()
+        button.setText("…")
+        button.setIcon(QIcon.fromTheme("overflow-menu", QIcon.fromTheme("application-menu")))
+        button.setToolTip(i18nc("@info:tooltip", "Menu"))
+        button.setAccessibleName(i18nc("@label", "Menu"))
+        button.setFocusPolicy(Qt.NoFocus)
+        button.setPopupMode(QToolButton.InstantPopup)
+        button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        button.setMenu(menu)
+        return button
+
+    def show_handbook(self):
+        """Show the manual of Bagheera Search in the current language."""
+        show_manual(self, SEARCH, current_language(),
+                    i18nc("@title:window", "%1 Handbook", PROG_NAME))
+
+    def show_about(self):
+        """Show the version and the purpose of Bagheera Search."""
+        QMessageBox.about(self, i18nc("@title:window", "About %1", PROG_NAME), i18nc(
+            "@info",
+            "<b>%1</b> v%2<br><br>Search the files indexed by Baloo, with the names, "
+            "aliases and subqueries of Bagheera.<br><br>Part of Bagheera Suite, by %3.",
+            PROG_NAME, PROG_VERSION, PROG_BY))
+
     def _show_query_help(self):
         """Displays a message box with search query syntax examples."""
         QMessageBox.information(
@@ -1076,7 +1115,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.results_table.setRowCount(0)
         self.progress_bar.setRange(0, 0)  # Indeterminate mode
         self.progress_bar.setVisible(True)
-        self.btn_export.setEnabled(False)
+        self.export_action.setEnabled(False)
         self.btn_search.setVisible(False)
         self.btn_prev_page.setEnabled(False)
         self.btn_next_page.setEnabled(False)
@@ -1446,7 +1485,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.results_table.setSortingEnabled(True)
 
         self._update_status_label(len(results))
-        self.btn_export.setEnabled(len(results) > 0)
+        self.export_action.setEnabled(len(results) > 0)
         self._update_pagination_state()
         self._schedule_thumbnails()
 
@@ -1559,5 +1598,5 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_prev_page.setEnabled(False)
         self.btn_next_page.setEnabled(False)
         self.btn_search.setVisible(True)
-        self.btn_export.setEnabled(False)
+        self.export_action.setEnabled(False)
         self.status_label.setText(i18nc("@info:status", "Ready"))

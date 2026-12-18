@@ -1042,9 +1042,10 @@ Opens the Settings dialog (see Section 7).
 Changes the language of the application: **System**, English, Español or Galego.
 A restart is required for the change to take full effect.
 
-### 6.7. About
+### 6.7. Handbook and About
 
-Displays information about the Bagheera Image Viewer, including its version and
+**Handbook** opens this manual in the language of the application. **About**
+displays information about the Bagheera Image Viewer, including its version and
 author.
 
 ## 7. Settings

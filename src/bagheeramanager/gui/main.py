@@ -78,12 +78,22 @@ def main():
     except ImportError:
         pass
 
+    from .splash import StartupSplash
+    splash = StartupSplash("Bagheera Manager", __version__, app.windowIcon(), 3)
+    splash.show()
+    splash.set_step(0, i18nc("@info:progress", "Loading the modules…"))
     from .app import ManagerWindow
 
+    splash.set_step(1, i18nc("@info:progress", "Reading the people, groups and albums…"))
     window = ManagerWindow(harvest_on_start=not args.no_read)
+    splash.set_step(2, i18nc("@info:progress", "Showing the names…"))
     window.show()
     if args.tag:
         window.show_tag(args.tag)
+    # The names are painted once the event loop runs, and read from the
+    # Baloo index if there were none: the splash closes when that is done.
+    splash.set_busy()
+    splash.wait_for(window)
     sys.exit(app.exec())
 
 

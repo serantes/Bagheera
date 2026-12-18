@@ -602,9 +602,10 @@ Abre el diálogo de configuración (ver Sección 7).
 
 Cambia el idioma de la aplicación: **Sistema**, English, Español o Galego. Hay que reiniciar Bagheera para aplicar el cambio por completo.
 
-### 6.7. Acerca de
+### 6.7. Manual y Acerca de
 
-Muestra la versión de la aplicación y la información del autor.
+**Manual** abre este manual en el idioma de la aplicación. **Acerca de** muestra
+la versión de la aplicación y la información del autor.
 
 ## 7. Opciones
 

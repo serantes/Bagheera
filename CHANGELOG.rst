@@ -309,6 +309,14 @@ Version 2.0.0
 - The button of the Files tab of Bagheera Manager that opens the search in
   Bagheera Search has a menu to open it also in Bagheera View, which shows the
   images found.
+- Bagheera Manager shows a splash screen with the progress of the start, which
+  closes when the names are shown or, the first time, read from the index.
+- Help menus: Bagheera Manager has a Help menu with its manual (F1) and an
+  About window; the main menu of Bagheera Image Viewer opens its manual; and
+  the export button of Bagheera Search GUI becomes a "…" menu with the CSV
+  export, the manual (F1) and an About window. The manual is shown in the
+  language of the application, or in English when there is none. The
+  packages install the manuals and their pictures in share/bagheera/doc.
 
 Version 1.5.0
 =============

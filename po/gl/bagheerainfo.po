@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerainfo\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-16 13:02+0100\n"
+"POT-Creation-Date: 2026-12-18 07:13+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Galician\n"
@@ -292,6 +292,21 @@ msgctxt "@info"
 msgid "The tag information has unsaved changes. Save before closing?"
 msgstr ""
 "A información da etiqueta ten cambios sen gardar. Gardalos antes de pechar?"
+
+#: src/bagheerainfo/gui/help.py:211
+msgctxt "@title:window"
+msgid "Help"
+msgstr "Axuda"
+
+#: src/bagheerainfo/gui/help.py:212
+msgctxt "@info"
+msgid "The manual of Bagheera %1 was not found."
+msgstr "Non se atopou o manual de Bagheera %1."
+
+#: src/bagheerainfo/gui/help.py:223
+msgctxt "@title:window"
+msgid "Bagheera %1 Help"
+msgstr "Axuda de Bagheera %1"
 
 #: src/bagheerainfo/gui/md_editor.py:526
 msgctxt "@title:window"

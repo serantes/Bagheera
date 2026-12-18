@@ -85,8 +85,9 @@ from .constants import (
     deepest_region_tags, get_region_roots
 )
 from bagheerainfo.core.files import replace_file
+from bagheerainfo.gui.help import IMAGE_VIEWER, show_manual
 from bagheerainfo.gui.querycompleter import QueryCompleter
-from .i18n import i18nc, i18ncp
+from .i18n import current_language, i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
 if HAVE_IMAGEHASH:
@@ -3954,6 +3955,10 @@ class MainWindow(QMainWindow):
 
         menu.addSeparator()
 
+        handbook_action = menu.addAction(QIcon.fromTheme("help-contents"),
+                                         i18nc("@action:inmenu", "Handbook"))
+        handbook_action.triggered.connect(self.show_handbook)
+
         about_action = menu.addAction(QIcon.fromTheme("help-about"), i18nc("@action:inmenu", "About"))
         about_action.triggered.connect(self.show_about_dialog)
 
@@ -4265,6 +4270,11 @@ class MainWindow(QMainWindow):
         dialog = DuplicateManagerDialog(
             ignored, self.duplicate_cache, self, review_mode=True)
         dialog.show()
+
+    def show_handbook(self):
+        """Show the manual of the viewer in the current language."""
+        show_manual(self, IMAGE_VIEWER, current_language(),
+                    i18nc("@title:window", "%1 Handbook", PROG_NAME))
 
     def show_about_dialog(self):
         """Shows the 'About' dialog box."""

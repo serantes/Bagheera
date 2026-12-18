@@ -210,8 +210,10 @@ filename:Portugal SUBQUERY tags:Solpor HAVING rating>=8 AND NOT SUBQUERY tags:Fa
 * As **rutas longas** acúrtanse polo centro. Pasa o rato por enriba dunha para lela
   enteira.
 * A liña de abaixo di que resultados se amosan, ou por que fallou a busca.
-* O último botón da barra de busca (**Exportar a CSV**) garda nun ficheiro a ruta e o
-  tipo dos resultados da páxina.
+* O último botón da barra de busca (**…**) abre un menú con **Exportar a CSV…**,
+  que garda nun ficheiro a ruta e o tipo dos resultados da páxina; **Manual de
+  Bagheera Search** (**F1**), que abre este manual no idioma da aplicación; e
+  **Acerca de Bagheera Search**, que amosa a súa versión.
 
 O menú contextual dun resultado ten:
 

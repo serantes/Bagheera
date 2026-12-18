@@ -850,3 +850,20 @@ def test_the_folder_is_opened_without_dolphin(window, tmp_path, monkeypatch):
             "dolphin", ["--select", str(path)])
         assert [url.toLocalFile() for url in opened] == (
             [] if started else [str(tmp_path)])
+
+
+def test_menu_button_has_export_help_and_about(window, monkeypatch):
+    shown, about = [], []
+    monkeypatch.setattr(gui, "show_manual", lambda *args: shown.append(args[1]))
+    monkeypatch.setattr(gui.QMessageBox, "about",
+                        lambda parent, title, text: about.append(text))
+    actions = [action for action in window.btn_menu.menu().actions()
+               if not action.isSeparator()]
+    assert actions[0] is window.export_action
+    assert not window.export_action.isEnabled()
+    assert window.handbook_action in window.actions()
+    assert window.handbook_action.shortcut().toString() == "F1"
+    for action in actions[1:]:
+        action.trigger()
+    assert shown == [gui.SEARCH]
+    assert "Bagheera Search" in about[0]
