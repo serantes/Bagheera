@@ -122,6 +122,7 @@ from .widgets import (
     CircularProgressBar, MiddleElidedLabel,
     TagEditWidget, LayoutsWidget, LayoutSelectionDialog, HistoryWidget,
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
+    add_quick_tag_tree, plain_quick_tags,
     read_available_baloo_tags, run_bookmark, tag_group_mode, tag_group_mode_root,
     view_mode_index
 )
@@ -9205,13 +9206,20 @@ class MainWindow(QMainWindow):
             if tags_by_path else set()
         mru_tags = [tag for tag in self.mru_tags if tag not in common_tags]
 
-        for tag in mru_tags:
-            action = quick_tags_menu.addAction(tag)
+        def add_mru_action(target, label, tag):
+            action = target.addAction(label)
             action.setCheckable(True)
             action.setChecked(False)
             action.triggered.connect(
                 lambda checked, tag=tag:
                 self.apply_quick_tag_to_selection(tag, checked, paths))
+            return action
+
+        if plain_quick_tags():
+            for tag in mru_tags:
+                add_mru_action(quick_tags_menu, tag, tag)
+        else:
+            add_quick_tag_tree(quick_tags_menu, mru_tags, add_mru_action)
 
         if mru_tags:
             quick_tags_menu.addSeparator()

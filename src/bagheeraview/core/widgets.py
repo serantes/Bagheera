@@ -164,6 +164,52 @@ def _rename_tag_info_entries(old_tag, new_tag, store=None, keep_old_name=False,
                                    keep_old_name=keep_old_name)
 
 
+def plain_quick_tags():
+    """Whether the quick-tags menus list unassigned tags by full name."""
+    return bool(APP_CONFIG.get("plain_tags", True))
+
+
+def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
+    """Add ``tags`` to ``menu`` grouped in submenus by their path levels.
+
+    ``tag1/a/c`` and ``tag1/b`` give one ``tag1`` submenu holding an ``a``
+    submenu (with the ``c`` entry) and a ``b`` entry. A tag that is also
+    the parent of others (``tag1`` with ``tag1/a``) is the first entry of
+    its own submenu. Groups keep the order of their first tag in ``tags``.
+
+    Args:
+        menu (QMenu): Menu to fill.
+        tags (iterable[str]): Full tag names.
+        add_tag_action (callable): ``add_tag_action(menu, label, tag)`` adds
+            the entry ``label`` for the full ``tag`` and returns its action.
+        add_submenu (callable, optional): ``add_submenu(menu, title)`` adds
+            and returns a submenu; ``menu.addMenu(title)`` by default.
+    """
+    root = {}
+    for tag in tags:
+        parts = [part for part in tag.split("/") if part]
+        if not parts:
+            continue
+        children = root
+        for part in parts[:-1]:
+            children = children.setdefault(part, [None, {}])[1]
+        children.setdefault(parts[-1], [None, {}])[0] = tag
+
+    def fill(target, children):
+        for name, (tag, sub_children) in children.items():
+            if not sub_children:
+                add_tag_action(target, name, tag)
+                continue
+            submenu = add_submenu(target, name) if add_submenu \
+                else target.addMenu(name)
+            if tag is not None:
+                add_tag_action(submenu, name, tag)
+                submenu.addSeparator()
+            fill(submenu, sub_children)
+
+    fill(menu, root)
+
+
 def _update_config_for_tag_rename(old_tag, new_tag, main_win):
     """Keep tag-valued configuration and in-memory quick tags in sync."""
     # Region settings only hold root tags: a root renamed into a hierarchy
