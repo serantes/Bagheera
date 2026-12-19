@@ -65,3 +65,65 @@ def test_thumbnail_quick_tag_applies_to_all_selected_images(tmp_path):
     # Per-path updates, then a single sidebar/filter refresh
     assert refreshed == paths + ["refresh"]
     assert mru == ["new"]
+
+
+def _menu_tree(menu):
+    """Entries of ``menu`` as text, with submenus as (title, entries)."""
+    tree = []
+    for action in menu.actions():
+        if action.isSeparator():
+            continue
+        if action.menu():
+            tree.append((action.text(), _menu_tree(action.menu())))
+        else:
+            tree.append(action.text())
+    return tree
+
+
+def test_quick_tag_tree_groups_tags_by_level():
+    from bagheeraview.core.widgets import add_quick_tag_tree
+    _qt_app()
+    added = {}
+
+    def add_action(target, label, tag):
+        added[label, tag] = target
+        return target.addAction(label)
+
+    menu = QMenu()
+    add_quick_tag_tree(
+        menu, ["tag1/a/c", "other", "tag1/b", "tag1", "tag1/a/d"], add_action)
+
+    assert _menu_tree(menu) == [
+        ("tag1", ["tag1", ("a", ["c", "d"]), "b"]),
+        "other",
+    ]
+    assert ("c", "tag1/a/c") in added
+    assert ("tag1", "tag1") in added
+
+
+def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
+    _qt_app()
+    monkeypatch.setitem(app_module.APP_CONFIG, "plain_tags", False)
+    path = str(tmp_path / "one.jpg")
+    monkeypatch.setattr(
+        app_module, "load_common_metadata",
+        lambda path: SimpleNamespace(tags=["tag1/b"]))
+    applied = []
+    window = SimpleNamespace(
+        _path_to_model_index={},
+        mru_tags=deque(["tag1/a/c", "tag1/b", "tag1/a/d"]),
+        apply_quick_tag_to_selection=lambda tag, checked, paths:
+            applied.append((tag, checked)),
+    )
+    menu = QMenu()
+    MainWindow.add_thumbnail_quick_tags_menu(window, menu, [path])
+
+    quick_menu = menu.actions()[0].menu()
+    tree = _menu_tree(quick_menu)
+    # The assigned tag stays out of the groups, by its full name
+    assert tree[0] == ("tag1", [("a", ["c", "d"])])
+    assert tree[-1] == "tag1/b"
+
+    c_action = quick_menu.actions()[0].menu().actions()[0].menu().actions()[0]
+    c_action.trigger()
+    assert applied == [("tag1/a/c", True)]

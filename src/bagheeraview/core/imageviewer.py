@@ -42,7 +42,8 @@ from .constants import (
 )
 from .i18n import i18nc
 from .imagecontroller import ImageController
-from .widgets import FaceNameInputWidget, TagSelectorDialog
+from .widgets import (
+    FaceNameInputWidget, TagSelectorDialog, add_quick_tag_tree, plain_quick_tags)
 from .utils import (
     AbandonableWorker, PowerManager, run_when_few_lingering, stop_thread)
 from .propertiesdialog import PropertiesDialog
@@ -340,15 +341,20 @@ class FastTagManager:
         menu = FastTagMenu(self)
 
         mru_tags_to_show = [tag for tag in mru_tags if tag not in current_tags]
-        if mru_tags_to_show:
+        if mru_tags_to_show and plain_quick_tags():
             for tag in mru_tags_to_show:
                 action = menu.addAction(tag)
+                action.setData(tag)
                 if '/' in tag:
                     action.setProperty("is_hierarchical", True)
                     menu.style().unpolish(menu)
                     menu.style().polish(menu)
                 action.setCheckable(True)
                 action.setChecked(False)
+        elif mru_tags_to_show:
+            add_quick_tag_tree(
+                menu, mru_tags_to_show, self._add_tree_tag_action,
+                self._add_tree_submenu)
 
         if mru_tags_to_show and current_tags:
             menu.addSeparator()
@@ -361,6 +367,7 @@ class FastTagManager:
         if current_tags:
             for tag in sorted(list(current_tags)):
                 action = menu.addAction(tag)
+                action.setData(tag)
                 if '/' in tag:
                     action.setProperty("is_hierarchical", True)
                     menu.style().unpolish(menu)
@@ -377,11 +384,28 @@ class FastTagManager:
                 menu.setActiveAction(first_action)
         menu.exec(QCursor.pos())
 
+    @staticmethod
+    def _add_tree_tag_action(menu, label, tag):
+        """Adds an unchecked entry ``label`` for ``tag`` to a grouped menu."""
+        action = menu.addAction(label)
+        action.setData(tag)
+        action.setCheckable(True)
+        action.setChecked(False)
+        return action
+
+    def _add_tree_submenu(self, menu, title):
+        """Adds a submenu that also toggles tags without closing."""
+        submenu = FastTagMenu(self, menu)
+        submenu.setTitle(title)
+        menu.addMenu(submenu)
+        return submenu
+
     def on_tag_toggled(self, action):
         """Handles the toggling of a tag from the fast tag menu."""
         if not isinstance(action, QAction):
             return
-        tag_name = action.text()
+        # Grouped entries show only the last levels of their tag
+        tag_name = action.data() or action.text()
         is_checked = action.isChecked()
         controller = self.viewer.controller
         current_path = controller.get_current_path() if controller else None
@@ -420,8 +444,8 @@ class FastTagManager:
 class FastTagMenu(QMenu):
     """A QMenu that allows toggling actions with the mouse or spacebar without "
     "closing."""
-    def __init__(self, manager):
-        super().__init__(manager.viewer)
+    def __init__(self, manager, parent=None):
+        super().__init__(parent if parent is not None else manager.viewer)
         self.manager = manager
         self.setStyleSheet("""
             QMenu::item[is_hierarchical="true"] {

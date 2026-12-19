@@ -721,6 +721,15 @@ class SettingsDialog(QDialog):
         self.mru_tags_spin.setToolTip(i18nc("@info:tooltip", "Maximum number of recently used tags to remember."))
         quick_tags_layout.addLayout(mru_tags_layout)
 
+        self.plain_tags_checkbox = QCheckBox(
+            i18nc("@option:check", "Plain tags"))
+        self.plain_tags_checkbox.setToolTip(
+            i18nc(
+                "@info:tooltip",
+                "If checked, the quick tags menu lists each tag by its full name. If unchecked, the tags not assigned "
+                "to the image are grouped in submenus by their hierarchy."))
+        quick_tags_layout.addWidget(self.plain_tags_checkbox)
+
         self.quick_tags_list = QListWidget()
         self.quick_tags_list.setViewMode(QListView.IconMode)
         self.quick_tags_list.setResizeMode(QListView.Adjust)
@@ -1184,7 +1193,7 @@ class SettingsDialog(QDialog):
         # Add tabs in the new order
         tabs.addTab(thumbs_tab, i18nc("@title:tab", "Thumbnails"))
         tabs.addTab(viewer_tab, i18nc("@title:tab", "Image Viewer"))
-        tabs.addTab(tags_tab, i18nc("@title:tab", "Tags"))
+        tabs.addTab(tags_tab, i18nc("@title:tab", "Quick tags"))
         tabs.addTab(regions_tab, i18nc("@title:tab", "Regions"))
         tabs.addTab(scanner_tab, i18nc("@title:tab", "Scanner"))
         self.library_tab = self._build_library_tab()
@@ -1610,6 +1619,8 @@ class SettingsDialog(QDialog):
             self.landmark_engine_combo.setCurrentText(landmark_detection_engine)
 
         self.mru_tags_spin.setValue(mru_tags_count)
+        self.plain_tags_checkbox.setChecked(
+            bool(APP_CONFIG.get("plain_tags", True)))
         self.face_history_spin.setValue(face_history_count)
         self.pet_history_spin.setValue(pet_history_count)
         self.body_history_spin.setValue(body_history_count)
@@ -1975,6 +1986,7 @@ class SettingsDialog(QDialog):
         APP_CONFIG["object_box_color"] = self.current_object_color
         APP_CONFIG["landmark_box_color"] = self.current_landmark_color
         APP_CONFIG["tags_menu_max_items"] = self.mru_tags_spin.value()
+        APP_CONFIG["plain_tags"] = self.plain_tags_checkbox.isChecked()
         APP_CONFIG["faces_menu_max_items"] = self.face_history_spin.value()
         APP_CONFIG["pets_menu_max_items"] = self.pet_history_spin.value()
         APP_CONFIG["body_menu_max_items"] = self.body_history_spin.value()

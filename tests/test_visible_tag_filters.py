@@ -106,7 +106,7 @@ def test_settings_places_visible_tags_in_the_library_tab(qapp):
     assert isinstance(outer_tabs, QTabWidget)
     labels = [outer_tabs.tabText(i) for i in range(outer_tabs.count())]
     viewer_index = labels.index(i18nc("@label", "Image Viewer"))
-    tags_index = labels.index(i18nc("@label", "Tags"))
+    tags_index = labels.index(i18nc("@label", "Quick tags"))
     regions_index = labels.index(i18nc("@label", "Regions"))
     library_index = labels.index(i18nc("@title:tab", "Library"))
     duplicates_index = labels.index(i18nc("@title:tab", "Duplicates"))

@@ -1084,10 +1084,14 @@ application. Its tabs are:
 * **Filmstrip Position**: Bottom, Left, Top or Right, for the viewers opened
   afterwards.
 
-### 7.3. Tags
+### 7.3. Quick tags
 
 * **Max MRU tags**: How many recently used tags the **Quick tags** menu
   remembers.
+* **Plain tags**: Lists each tag of the **Quick tags** menu by its full name.
+  When unchecked, the tags not assigned to the image are grouped in submenus
+  by their levels: `tag1/a/c` and `tag1/b` show one `tag1` submenu holding an
+  `a` submenu with `c`, and the `b` entry. Checked by default.
 * **List of quick tags**: Adds (**Create**) and removes (**Delete**) tags of
   that menu.
 

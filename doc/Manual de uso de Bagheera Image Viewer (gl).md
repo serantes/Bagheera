@@ -627,9 +627,10 @@ O diálogo **Opcións** permite personalizar o funcionamento da aplicación. As 
 * **Redimensionar xanela automaticamente**: Adapta a xanela do visor ao contido ao facer zoom ou cambiar de imaxe.
 * **Posición da Tira de Imaxes**: Abaixo, Esquerda, Arriba ou Dereita, para os visores que se abran despois.
 
-### 7.3. Etiquetas
+### 7.3. Etiquetas rápidas
 
 * **Máximo número de etiquetas recentes**: Cantas etiquetas lembra o menú **Etiquetas rápidas**.
+* **Etiquetas planas**: Amosa cada etiqueta do menú **Etiquetas rápidas** co seu nome completo. Se se desmarca, as etiquetas que a imaxe non ten agrúpanse en submenús polos seus niveis: `tag1/a/c` e `tag1/b` amosan un só submenú `tag1` cun submenú `a`, que contén `c`, e a entrada `b`. Marcada por defecto.
 * **Lista de etiquetas rápidas**: Permite engadir (**Crear**) e quitar (**Eliminar**) etiquetas dese menú.
 
 As etiquetas visibles da árbore de **TÓDALAS ETIQUETAS** configúranse para cada ámbito na lapela [Biblioteca](#76-biblioteca).
