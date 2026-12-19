@@ -71,6 +71,10 @@ def test_grouped_tags_toggle_full_tag(monkeypatch, tmp_path):
     # The assigned tag keeps its full name
     assert texts[-1] == "tag1/b"
 
+    # A submenu entry is not activated: it would open before the menu
+    assert menu.activeAction() is not None
+    assert menu.activeAction().menu() is None
+
     tag1_menu = menu.actions()[0].menu()
     assert isinstance(tag1_menu, FastTagMenu)
     assert _texts(tag1_menu) == ["a"]
