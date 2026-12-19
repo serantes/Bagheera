@@ -379,7 +379,11 @@ class FastTagManager:
 
         actions = menu.actions()
         if actions:
-            first_action = next((a for a in actions if not a.isSeparator()), None)
+            # Activating a submenu entry opens the submenu before the menu
+            # is shown, and the window system then misplaces both of them
+            first_action = next(
+                (a for a in actions if not a.isSeparator() and a.menu() is None),
+                None)
             if first_action:
                 menu.setActiveAction(first_action)
         menu.exec(QCursor.pos())
