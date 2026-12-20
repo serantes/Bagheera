@@ -633,7 +633,7 @@ El diálogo **Opciones** permite personalizar el funcionamiento de la aplicació
 ### 7.3. Etiquetas rápidas
 
 * **Máximo número de etiquetas recientes**: Cuántas etiquetas recuerda el menú **Etiquetas rápidas**.
-* **Etiquetas planas**: Muestra cada etiqueta del menú **Etiquetas rápidas** con su nombre completo. Si se desmarca, el menú muestra primero las 5 últimas etiquetas usadas que la imagen no tiene, la más reciente primero, y después todas esas etiquetas agrupadas en submenús por sus niveles, en orden alfabético: `tag1/a/c` y `tag1/b` muestran un solo submenú `tag1` con un submenú `a`, que contiene `c`, y la entrada `b`. Siguen **Añadir etiqueta** y las etiquetas de la imagen, por nombre. Marcada por defecto.
+* **Etiquetas planas**: Muestra cada etiqueta del menú **Etiquetas rápidas** con su nombre completo. Si se desmarca, el menú muestra primero las 5 últimas etiquetas usadas que la imagen no tiene, la más reciente primero, que se asignan con las teclas `1` a `5`, y después todas esas etiquetas agrupadas en submenús por sus niveles, en orden alfabético: `tag1/a/c` y `tag1/b` muestran un solo submenú `tag1` con un submenú `a`, que contiene `c`, y la entrada `b`. Siguen **Añadir etiqueta** y las etiquetas de la imagen, por nombre. Marcada por defecto.
 * **Lista de etiquetas rápidas**: Permite añadir (**Crear**) y quitar (**Eliminar**) etiquetas de ese menú.
 
 Las etiquetas visibles del árbol de **TODAS LAS ETIQUETAS** se configuran para cada ámbito en la pestaña [Biblioteca](#76-biblioteca).

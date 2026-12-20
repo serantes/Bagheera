@@ -130,9 +130,10 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     kinds = ["-" if a.isSeparator() else a.text() for a in entries]
     # The 5 latest unassigned tags, all of them grouped, "Add tag" and
     # the assigned tags by name
-    assert kinds[:6] == ["m6/x", "tag1/a/c", "m5", "m4", "tag1/a/d", "-"]
+    assert kinds[:6] == [
+        "m6/x\t&1", "tag1/a/c\t&2", "m5\t&3", "m4\t&4", "tag1/a/d\t&5", "-"]
     assert _menu_tree(quick_menu) == [
-        "m6/x", "tag1/a/c", "m5", "m4", "tag1/a/d",
+        "m6/x\t&1", "tag1/a/c\t&2", "m5\t&3", "m4\t&4", "tag1/a/d\t&5",
         "m3", "m4", "m5", ("m6", ["x"]), ("tag1", [("a", ["c", "d"])]),
         "&Add tag\tA",
         "alpha", "tag1/b", "Zeta",
@@ -143,6 +144,13 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     c_action = tag1_action.menu().actions()[0].menu().actions()[0]
     c_action.trigger()
     assert applied == [("tag1/a/c", True)]
+
+    # The keys 1 to 5 set the latest tags
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    quick_menu.show()
+    QTest.keyClick(quick_menu, Qt.Key_3)
+    assert applied[-1] == ("m5", True)
 
 
 def test_mnemonic_hint_shows_the_key_of_the_mnemonic():

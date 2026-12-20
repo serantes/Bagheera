@@ -1090,10 +1090,11 @@ application. Its tabs are:
   remembers.
 * **Plain tags**: Lists each tag of the **Quick tags** menu by its full name.
   When unchecked, the menu shows first the 5 last used tags not assigned to
-  the image, the latest first, and then all of those tags grouped in submenus
-  by their levels, in alphabetical order: `tag1/a/c` and `tag1/b` show one
-  `tag1` submenu holding an `a` submenu with `c`, and the `b` entry. **Add
-  tag** and the tags of the image, by name, follow. Checked by default.
+  the image, the latest first, which the keys `1` to `5` set, and then all of
+  those tags grouped in submenus by their levels, in alphabetical order:
+  `tag1/a/c` and `tag1/b` show one `tag1` submenu holding an `a` submenu with
+  `c`, and the `b` entry. **Add tag** and the tags of the image, by name,
+  follow. Checked by default.
 * **List of quick tags**: Adds (**Create**) and removes (**Delete**) tags of
   that menu.
 

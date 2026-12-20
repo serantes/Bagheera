@@ -73,10 +73,11 @@ def test_grouped_tags_toggle_full_tag(monkeypatch, tmp_path):
     viewer, manager, menu = _show(monkeypatch, tmp_path, False)
     # Latest tags, the groups, "Add tag" and the assigned tag by full name
     assert _entries(menu) == [
-        "tag1/a/c", "tag1/a/d", "-", "tag1", "-", "&Add tag\tA", "-", "tag1/b"]
+        "tag1/a/c\t&1", "tag1/a/d\t&2", "-", "tag1", "-", "&Add tag\tA", "-",
+        "tag1/b"]
 
     # A submenu entry is not activated: it would open before the menu
-    assert menu.activeAction().text() == "tag1/a/c"
+    assert menu.activeAction().data() == "tag1/a/c"
 
     tag1_menu = menu.actions()[3].menu()
     assert isinstance(tag1_menu, FastTagMenu)
@@ -99,7 +100,7 @@ def test_grouped_menu_sections(monkeypatch, tmp_path):
     # The 5 latest unassigned tags in MRU order, all of them in alphabetical
     # order, and the assigned ones by name
     assert _entries(menu) == [
-        "f", "Group/b", "d", "c", "Group/a", "-",
+        "f\t&1", "Group/b\t&2", "d\t&3", "c\t&4", "Group/a\t&5", "-",
         "A", "b", "c", "d", "f", "Group", "-",
         "&Add tag\tA", "-",
         "beta", "e", "Zeta"]
@@ -127,4 +128,52 @@ def test_a_key_selects_add_tag(monkeypatch, tmp_path):
     menu.show()
     QTest.keyClick(menu, Qt.Key_A)
     assert opened == [1]
+    assert viewer.controller.toggled == []
+
+
+def test_number_keys_set_the_latest_tags(monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    viewer, manager, menu = _show(monkeypatch, tmp_path, False)
+    menu.show()
+    # Only two latest tags: 3 does nothing
+    QTest.keyClick(menu, Qt.Key_3)
+    assert viewer.controller.toggled == []
+    assert menu.isVisible()
+
+    QTest.keyClick(menu, Qt.Key_2)
+    assert viewer.controller.toggled == [("tag1/a/d", True)]
+    assert viewer.main_win.added == ["tag1/a/d"]
+    assert not menu.isVisible()
+
+
+def test_keypad_number_keys(monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    viewer, manager, menu = _show(monkeypatch, tmp_path, False)
+    menu.show()
+    QTest.keyClick(menu, Qt.Key_1, Qt.KeypadModifier)
+    assert viewer.controller.toggled == [("tag1/a/c", True)]
+
+
+def test_number_keys_without_latest_tags(monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    viewer, manager, menu = _show(
+        monkeypatch, tmp_path, False, mru=["x"], assigned=b"x")
+    menu.show()
+    QTest.keyClick(menu, Qt.Key_1)
+    assert viewer.controller.toggled == []
+
+
+def test_plain_menu_has_no_number_keys(monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    viewer, manager, menu = _show(monkeypatch, tmp_path, True)
+    menu.show()
+    QTest.keyClick(menu, Qt.Key_1)
     assert viewer.controller.toggled == []
