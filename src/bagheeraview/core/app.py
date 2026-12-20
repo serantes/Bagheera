@@ -123,7 +123,7 @@ from .widgets import (
     TagEditWidget, LayoutsWidget, LayoutSelectionDialog, HistoryWidget,
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
     QUICK_TAGS_RECENT_COUNT, add_quick_tag_tree, menu_label, plain_quick_tags,
-    quick_tag_sort_key, with_mnemonic_hint, with_number_key,
+    NumberKeyMenu, quick_tag_sort_key, set_number_key, with_mnemonic_hint,
     read_available_baloo_tags, run_bookmark, tag_group_mode, tag_group_mode_root,
     view_mode_index
 )
@@ -9183,8 +9183,10 @@ class MainWindow(QMainWindow):
 
     def add_thumbnail_quick_tags_menu(self, menu, paths):
         """Add the image viewer's quick-tag actions for selected thumbnails."""
-        quick_tags_menu = menu.addMenu(
-            QIcon.fromTheme("tag"), i18nc("@title:menu", "Quick Tags"))
+        quick_tags_menu = NumberKeyMenu(
+            i18nc("@title:menu", "Quick Tags"), menu)
+        quick_tags_menu.setIcon(QIcon.fromTheme("tag"))
+        menu.addMenu(quick_tags_menu)
         if not paths:
             quick_tags_menu.setEnabled(False)
             return
@@ -9223,11 +9225,11 @@ class MainWindow(QMainWindow):
         else:
             # The latest quick tags, then all of them grouped by level
             recent = mru_tags[:QUICK_TAGS_RECENT_COUNT]
-            # Selected by the keys 1 to 5, their mnemonics
+            # Selected by the keys 1 to 5
             for number, tag in enumerate(recent, 1):
-                add_mru_action(
-                    quick_tags_menu, with_number_key(menu_label(tag), number),
-                    tag)
+                set_number_key(
+                    add_mru_action(quick_tags_menu, menu_label(tag), tag),
+                    number)
             if recent:
                 quick_tags_menu.addSeparator()
             add_quick_tag_tree(quick_tags_menu, mru_tags, add_mru_action)
