@@ -456,7 +456,7 @@ El visor puede mostrar dos, tres o cuatro imágenes a la vez: la actual y las si
 
 ### 4.11. Etiquetas rápidas y valoración
 
-* **Etiquetas rápidas** (`T`): Abre un menú con las etiquetas usadas recientemente y las añadidas a los accesos rápidos. Las que ya tiene la imagen aparecen marcadas. Un clic o `Espacio` las pone o las quita y el menú sigue abierto para elegir varias. **Añadir etiqueta** permite escribir otra.
+* **Etiquetas rápidas** (`T`): Abre un menú con las etiquetas usadas recientemente y las añadidas a los accesos rápidos. Las que ya tiene la imagen aparecen marcadas. Un clic o `Espacio` las pone o las quita y el menú sigue abierto para elegir varias. **Añadir etiqueta** (`A`) permite escribir otra.
 * **Valoración**: Las teclas `1` a `9` y `0` asignan de 1 a 10 (medias estrellas) y `Ctrl+0` la elimina. También está en el menú contextual.
 
 ## 5. Menús contextuales
@@ -633,7 +633,7 @@ El diálogo **Opciones** permite personalizar el funcionamiento de la aplicació
 ### 7.3. Etiquetas rápidas
 
 * **Máximo número de etiquetas recientes**: Cuántas etiquetas recuerda el menú **Etiquetas rápidas**.
-* **Etiquetas planas**: Muestra cada etiqueta del menú **Etiquetas rápidas** con su nombre completo. Si se desmarca, las etiquetas que la imagen no tiene se agrupan en submenús por sus niveles: `tag1/a/c` y `tag1/b` muestran un solo submenú `tag1` con un submenú `a`, que contiene `c`, y la entrada `b`. Marcada por defecto.
+* **Etiquetas planas**: Muestra cada etiqueta del menú **Etiquetas rápidas** con su nombre completo. Si se desmarca, el menú muestra primero las 5 últimas etiquetas usadas que la imagen no tiene, la más reciente primero, y después todas esas etiquetas agrupadas en submenús por sus niveles, en orden alfabético: `tag1/a/c` y `tag1/b` muestran un solo submenú `tag1` con un submenú `a`, que contiene `c`, y la entrada `b`. Siguen **Añadir etiqueta** y las etiquetas de la imagen, por nombre. Marcada por defecto.
 * **Lista de etiquetas rápidas**: Permite añadir (**Crear**) y quitar (**Eliminar**) etiquetas de ese menú.
 
 Las etiquetas visibles del árbol de **TODAS LAS ETIQUETAS** se configuran para cada ámbito en la pestaña [Biblioteca](#76-biblioteca).

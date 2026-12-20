@@ -122,7 +122,8 @@ from .widgets import (
     CircularProgressBar, MiddleElidedLabel,
     TagEditWidget, LayoutsWidget, LayoutSelectionDialog, HistoryWidget,
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
-    add_quick_tag_tree, plain_quick_tags,
+    QUICK_TAGS_RECENT_COUNT, add_quick_tag_tree, menu_label, plain_quick_tags,
+    quick_tag_sort_key,
     read_available_baloo_tags, run_bookmark, tag_group_mode, tag_group_mode_root,
     view_mode_index
 )
@@ -9215,24 +9216,34 @@ class MainWindow(QMainWindow):
                 self.apply_quick_tag_to_selection(tag, checked, paths))
             return action
 
-        if plain_quick_tags():
+        plain = plain_quick_tags()
+        if plain:
             for tag in mru_tags:
                 add_mru_action(quick_tags_menu, tag, tag)
         else:
+            # The latest quick tags, then all of them grouped by level
+            recent = mru_tags[:QUICK_TAGS_RECENT_COUNT]
+            for tag in recent:
+                add_mru_action(quick_tags_menu, menu_label(tag), tag)
+            if recent:
+                quick_tags_menu.addSeparator()
             add_quick_tag_tree(quick_tags_menu, mru_tags, add_mru_action)
 
         if mru_tags:
             quick_tags_menu.addSeparator()
 
-        add_tag_action = quick_tags_menu.addAction(i18nc("@action:inmenu", "Add tag"))
+        # Its mnemonic (A) selects it
+        add_tag_action = quick_tags_menu.addAction(i18nc("@action:inmenu", "&Add tag"))
         add_tag_action.triggered.connect(
             lambda: self.add_quick_tag_to_selection(paths))
 
         current_tags_to_show = all_tags - set(mru_tags)
         if current_tags_to_show:
             quick_tags_menu.addSeparator()
-            for tag in sorted(current_tags_to_show):
-                action = quick_tags_menu.addAction(tag)
+            for tag in sorted(current_tags_to_show,
+                              key=None if plain else quick_tag_sort_key):
+                action = quick_tags_menu.addAction(
+                    tag if plain else menu_label(tag))
                 action.setCheckable(True)
                 action.setChecked(tag in common_tags)
                 action.triggered.connect(

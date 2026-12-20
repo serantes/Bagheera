@@ -36,14 +36,15 @@ class _MainWin:
         pass
 
 
-def _show(monkeypatch, tmp_path, plain):
+def _show(monkeypatch, tmp_path, plain,
+          mru=("tag1/a/c", "tag1/b", "tag1/a/d"), assigned=b"tag1/b"):
     _qt_app()
     monkeypatch.setitem(APP_CONFIG, "plain_tags", plain)
     path = str(tmp_path / "one.jpg")
     open(path, "w").close()
-    os.setxattr(path, XATTR_NAME, b"tag1/b")
+    os.setxattr(path, XATTR_NAME, assigned)
     viewer = QWidget()
-    viewer.main_win = _MainWin(["tag1/a/c", "tag1/b", "tag1/a/d"])
+    viewer.main_win = _MainWin(list(mru))
     viewer.controller = _Controller(path)
     viewer.update_status_bar = lambda: None
     shown = []
@@ -64,18 +65,20 @@ def test_plain_tags_lists_full_names(monkeypatch, tmp_path):
     assert _texts(menu)[-1] == "tag1/b"
 
 
+def _entries(menu):
+    return ["-" if a.isSeparator() else a.text() for a in menu.actions()]
+
+
 def test_grouped_tags_toggle_full_tag(monkeypatch, tmp_path):
     viewer, manager, menu = _show(monkeypatch, tmp_path, False)
-    texts = _texts(menu)
-    assert texts[0] == "tag1"
-    # The assigned tag keeps its full name
-    assert texts[-1] == "tag1/b"
+    # Latest tags, the groups, "Add tag" and the assigned tag by full name
+    assert _entries(menu) == [
+        "tag1/a/c", "tag1/a/d", "-", "tag1", "-", "&Add tag", "-", "tag1/b"]
 
     # A submenu entry is not activated: it would open before the menu
-    assert menu.activeAction() is not None
-    assert menu.activeAction().menu() is None
+    assert menu.activeAction().text() == "tag1/a/c"
 
-    tag1_menu = menu.actions()[0].menu()
+    tag1_menu = menu.actions()[3].menu()
     assert isinstance(tag1_menu, FastTagMenu)
     assert _texts(tag1_menu) == ["a"]
     a_menu = tag1_menu.actions()[0].menu()
@@ -87,3 +90,41 @@ def test_grouped_tags_toggle_full_tag(monkeypatch, tmp_path):
     manager.on_tag_toggled(c_action)
     assert viewer.controller.toggled == [("tag1/a/c", True)]
     assert viewer.main_win.added == ["tag1/a/c"]
+
+
+def test_grouped_menu_sections(monkeypatch, tmp_path):
+    mru = ["f", "Group/b", "e", "d", "c", "Group/a", "b", "A"]
+    viewer, manager, menu = _show(
+        monkeypatch, tmp_path, False, mru=mru, assigned=b"Zeta,beta,e")
+    # The 5 latest unassigned tags in MRU order, all of them in alphabetical
+    # order, and the assigned ones by name
+    assert _entries(menu) == [
+        "f", "Group/b", "d", "c", "Group/a", "-",
+        "A", "b", "c", "d", "f", "Group", "-",
+        "&Add tag", "-",
+        "beta", "e", "Zeta"]
+    group_menu = menu.actions()[11].menu()
+    assert _texts(group_menu) == ["a", "b"]
+    assert menu.actions()[1].data() == "Group/b"
+
+
+def test_grouped_menu_without_quick_tags(monkeypatch, tmp_path):
+    viewer, manager, menu = _show(
+        monkeypatch, tmp_path, False, mru=["x"], assigned=b"x")
+    assert _entries(menu) == ["&Add tag", "-", "x"]
+
+
+def test_a_key_selects_add_tag(monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    viewer, manager, menu = _show(
+        monkeypatch, tmp_path, False, mru=["Ana", "Alpha/x", "tag1/a/c"],
+        assigned=b"")
+    opened = []
+    monkeypatch.setattr(
+        manager, "show_quick_tag_add_tag_dialog", lambda: opened.append(1))
+    menu.show()
+    QTest.keyClick(menu, Qt.Key_A)
+    assert opened == [1]
+    assert viewer.controller.toggled == []

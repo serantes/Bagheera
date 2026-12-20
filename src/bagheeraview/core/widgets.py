@@ -164,9 +164,23 @@ def _rename_tag_info_entries(old_tag, new_tag, store=None, keep_old_name=False,
                                    keep_old_name=keep_old_name)
 
 
+# Most recently used tags listed first in the grouped quick-tags menus
+QUICK_TAGS_RECENT_COUNT = 5
+
+
 def plain_quick_tags():
     """Whether the quick-tags menus list unassigned tags by full name."""
     return bool(APP_CONFIG.get("plain_tags", True))
+
+
+def quick_tag_sort_key(name):
+    """Alphabetical order of tags, ignoring case."""
+    return (name.casefold(), name)
+
+
+def menu_label(text):
+    """``text`` as a menu entry: an ``&`` is shown, not a mnemonic."""
+    return text.replace("&", "&&")
 
 
 def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
@@ -175,7 +189,8 @@ def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
     ``tag1/a/c`` and ``tag1/b`` give one ``tag1`` submenu holding an ``a``
     submenu (with the ``c`` entry) and a ``b`` entry. A tag that is also
     the parent of others (``tag1`` with ``tag1/a``) is the first entry of
-    its own submenu. Groups keep the order of their first tag in ``tags``.
+    its own submenu. Each level is in alphabetical order, ignoring case.
+    Labels and titles are given escaped with :func:`menu_label`.
 
     Args:
         menu (QMenu): Menu to fill.
@@ -196,14 +211,16 @@ def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
         children.setdefault(parts[-1], [None, {}])[0] = tag
 
     def fill(target, children):
-        for name, (tag, sub_children) in children.items():
+        for name in sorted(children, key=quick_tag_sort_key):
+            tag, sub_children = children[name]
+            label = menu_label(name)
             if not sub_children:
-                add_tag_action(target, name, tag)
+                add_tag_action(target, label, tag)
                 continue
-            submenu = add_submenu(target, name) if add_submenu \
-                else target.addMenu(name)
+            submenu = add_submenu(target, label) if add_submenu \
+                else target.addMenu(label)
             if tag is not None:
-                add_tag_action(submenu, name, tag)
+                add_tag_action(submenu, label, tag)
                 submenu.addSeparator()
             fill(submenu, sub_children)
 

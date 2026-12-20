@@ -453,7 +453,7 @@ O visor pode amosar dúas, tres ou catro imaxes á vez: a actual e as seguintes 
 
 ### 4.11. Etiquetas rápidas e valoración
 
-* **Etiquetas rápidas** (`T`): Abre un menú coas etiquetas usadas recentemente e as engadidas aos accesos rápidos. As que xa ten a imaxe aparecen marcadas. Un clic ou `Espazo` ponas ou quítaas e o menú segue aberto para escoller varias. **Engadir etiqueta** permite escribir outra.
+* **Etiquetas rápidas** (`T`): Abre un menú coas etiquetas usadas recentemente e as engadidas aos accesos rápidos. As que xa ten a imaxe aparecen marcadas. Un clic ou `Espazo` ponas ou quítaas e o menú segue aberto para escoller varias. **Engadir etiqueta** (`A`) permite escribir outra.
 * **Valoración**: As teclas `1` a `9` e `0` asignan de 1 a 10 (medias estrelas) e `Ctrl+0` elimínaa. Tamén está no menú contextual.
 
 ## 5. Menús contextuais
@@ -630,7 +630,7 @@ O diálogo **Opcións** permite personalizar o funcionamento da aplicación. As 
 ### 7.3. Etiquetas rápidas
 
 * **Máximo número de etiquetas recentes**: Cantas etiquetas lembra o menú **Etiquetas rápidas**.
-* **Etiquetas planas**: Amosa cada etiqueta do menú **Etiquetas rápidas** co seu nome completo. Se se desmarca, as etiquetas que a imaxe non ten agrúpanse en submenús polos seus niveis: `tag1/a/c` e `tag1/b` amosan un só submenú `tag1` cun submenú `a`, que contén `c`, e a entrada `b`. Marcada por defecto.
+* **Etiquetas planas**: Amosa cada etiqueta do menú **Etiquetas rápidas** co seu nome completo. Se se desmarca, o menú amosa primeiro as 5 últimas etiquetas usadas que a imaxe non ten, a máis recente primeiro, e despois todas esas etiquetas agrupadas en submenús polos seus niveis, en orde alfabética: `tag1/a/c` e `tag1/b` amosan un só submenú `tag1` cun submenú `a`, que contén `c`, e a entrada `b`. Seguen **Engadir etiqueta** e as etiquetas da imaxe, por nome. Marcada por defecto.
 * **Lista de etiquetas rápidas**: Permite engadir (**Crear**) e quitar (**Eliminar**) etiquetas dese menú.
 
 As etiquetas visibles da árbore de **TÓDALAS ETIQUETAS** configúranse para cada ámbito na lapela [Biblioteca](#76-biblioteca).
