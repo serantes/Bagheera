@@ -123,7 +123,7 @@ from .widgets import (
     TagEditWidget, LayoutsWidget, LayoutSelectionDialog, HistoryWidget,
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
     QUICK_TAGS_RECENT_COUNT, add_quick_tag_tree, menu_label, plain_quick_tags,
-    quick_tag_sort_key, with_mnemonic_hint,
+    quick_tag_sort_key, with_mnemonic_hint, with_number_key,
     read_available_baloo_tags, run_bookmark, tag_group_mode, tag_group_mode_root,
     view_mode_index
 )
@@ -9223,8 +9223,11 @@ class MainWindow(QMainWindow):
         else:
             # The latest quick tags, then all of them grouped by level
             recent = mru_tags[:QUICK_TAGS_RECENT_COUNT]
-            for tag in recent:
-                add_mru_action(quick_tags_menu, menu_label(tag), tag)
+            # Selected by the keys 1 to 5, their mnemonics
+            for number, tag in enumerate(recent, 1):
+                add_mru_action(
+                    quick_tags_menu, with_number_key(menu_label(tag), number),
+                    tag)
             if recent:
                 quick_tags_menu.addSeparator()
             add_quick_tag_tree(quick_tags_menu, mru_tags, add_mru_action)

@@ -183,14 +183,29 @@ def menu_label(text):
     return text.replace("&", "&&")
 
 
+def mnemonic_key(text):
+    """The key of the mnemonic of ``text``, upper case, or None."""
+    match = re.search(r"&([^&\s])", text.replace("&&", ""))
+    return match.group(1).upper() if match else None
+
+
 def with_mnemonic_hint(text):
     """``text`` with the key of its mnemonic in the shortcut column.
 
     Styles such as Breeze underline mnemonics only while Alt is held, so
     a mnemonic that works without Alt (in a menu) is shown as a shortcut.
     """
-    match = re.search(r"&([^&\s])", text.replace("&&", ""))
-    return f"{text}\t{match.group(1).upper()}" if match else text
+    key = mnemonic_key(text)
+    return f"{text}\t{key}" if key else text
+
+
+def with_number_key(label, number):
+    """``label`` (escaped) selected by the key ``number`` in its menu.
+
+    The number is the mnemonic of the entry and is shown, without the
+    ``&``, in its shortcut column.
+    """
+    return f"{label}\t&{number}"
 
 
 def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):

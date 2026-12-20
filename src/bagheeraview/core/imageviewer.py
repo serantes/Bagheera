@@ -44,8 +44,8 @@ from .i18n import i18nc
 from .imagecontroller import ImageController
 from .widgets import (
     QUICK_TAGS_RECENT_COUNT, FaceNameInputWidget, TagSelectorDialog,
-    add_quick_tag_tree, menu_label, plain_quick_tags, quick_tag_sort_key,
-    with_mnemonic_hint)
+    add_quick_tag_tree, menu_label, mnemonic_key, plain_quick_tags,
+    quick_tag_sort_key, with_mnemonic_hint, with_number_key)
 from .utils import (
     AbandonableWorker, PowerManager, run_when_few_lingering, stop_thread)
 from .propertiesdialog import PropertiesDialog
@@ -380,8 +380,9 @@ class FastTagManager:
         """The latest quick tags, all of them grouped by level, "Add tag" and
         the image's tags, each section apart from the next."""
         recent = unassigned[:QUICK_TAGS_RECENT_COUNT]
-        for tag in recent:
-            self._add_flat_tag_action(menu, menu_label(tag), tag, False)
+        for number, tag in enumerate(recent, 1):
+            self._add_flat_tag_action(
+                menu, with_number_key(menu_label(tag), number), tag, False)
         if recent:
             menu.addSeparator()
 
@@ -498,6 +499,16 @@ class FastTagMenu(QMenu):
             super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event):
+        action = self._mnemonic_tag_action(event)
+        if action is not None:
+            # Like a mnemonic: toggle the tag and close the menu. Qt would
+            # only toggle the check, as tags are not set when triggered.
+            action.setChecked(not action.isChecked())
+            if self.manager:
+                self.manager.on_tag_toggled(action)
+            event.accept()
+            self.close()
+            return
         if event.key() == Qt.Key_Space or event.key() == Qt.Key_Return:
             action = self.activeAction()
             if action and action.isCheckable():
@@ -509,6 +520,21 @@ class FastTagMenu(QMenu):
                 if event.key() == Qt.Key_Space:
                     return
         super().keyPressEvent(event)
+
+    def _mnemonic_tag_action(self, event):
+        """The tag entry whose mnemonic is the key pressed, if only one."""
+        allowed = Qt.ShiftModifier | Qt.AltModifier | Qt.KeypadModifier
+        if event.modifiers() & ~allowed:
+            return None
+        text = event.text()
+        if len(text) != 1 or text.isspace() or not text.isprintable():
+            return None
+        key = text.upper()
+        matches = [
+            action for action in self.actions()
+            if action.isCheckable() and action.isVisible()
+            and action.isEnabled() and mnemonic_key(action.text()) == key]
+        return matches[0] if len(matches) == 1 else None
 
 
 FILMSTRIP_PATH_ROLE = Qt.UserRole
