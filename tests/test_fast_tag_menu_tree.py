@@ -73,7 +73,7 @@ def test_grouped_tags_toggle_full_tag(monkeypatch, tmp_path):
     viewer, manager, menu = _show(monkeypatch, tmp_path, False)
     # Latest tags, the groups, "Add tag" and the assigned tag by full name
     assert _entries(menu) == [
-        "tag1/a/c\t&1", "tag1/a/d\t&2", "-", "tag1", "-", "&Add tag\tA", "-",
+        "tag1/a/c\t1", "tag1/a/d\t2", "-", "tag1", "-", "&Add tag\tA", "-",
         "tag1/b"]
 
     # A submenu entry is not activated: it would open before the menu
@@ -100,7 +100,7 @@ def test_grouped_menu_sections(monkeypatch, tmp_path):
     # The 5 latest unassigned tags in MRU order, all of them in alphabetical
     # order, and the assigned ones by name
     assert _entries(menu) == [
-        "f\t&1", "Group/b\t&2", "d\t&3", "c\t&4", "Group/a\t&5", "-",
+        "f\t1", "Group/b\t2", "d\t3", "c\t4", "Group/a\t5", "-",
         "A", "b", "c", "d", "f", "Group", "-",
         "&Add tag\tA", "-",
         "beta", "e", "Zeta"]
@@ -177,3 +177,10 @@ def test_plain_menu_has_no_number_keys(monkeypatch, tmp_path):
     menu.show()
     QTest.keyClick(menu, Qt.Key_1)
     assert viewer.controller.toggled == []
+
+
+def test_shortcut_column_has_no_ampersand(monkeypatch, tmp_path):
+    # Breeze draws the shortcut column as is
+    viewer, manager, menu = _show(monkeypatch, tmp_path, False)
+    for action in menu.actions():
+        assert "&" not in action.text().partition("\t")[2]

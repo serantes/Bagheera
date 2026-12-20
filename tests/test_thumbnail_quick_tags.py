@@ -131,9 +131,9 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     # The 5 latest unassigned tags, all of them grouped, "Add tag" and
     # the assigned tags by name
     assert kinds[:6] == [
-        "m6/x\t&1", "tag1/a/c\t&2", "m5\t&3", "m4\t&4", "tag1/a/d\t&5", "-"]
+        "m6/x\t1", "tag1/a/c\t2", "m5\t3", "m4\t4", "tag1/a/d\t5", "-"]
     assert _menu_tree(quick_menu) == [
-        "m6/x\t&1", "tag1/a/c\t&2", "m5\t&3", "m4\t&4", "tag1/a/d\t&5",
+        "m6/x\t1", "tag1/a/c\t2", "m5\t3", "m4\t4", "tag1/a/d\t5",
         "m3", "m4", "m5", ("m6", ["x"]), ("tag1", [("a", ["c", "d"])]),
         "&Add tag\tA",
         "alpha", "tag1/b", "Zeta",
@@ -151,6 +151,7 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     quick_menu.show()
     QTest.keyClick(quick_menu, Qt.Key_3)
     assert applied[-1] == ("m5", True)
+    assert not quick_menu.isVisible()
 
 
 def test_mnemonic_hint_shows_the_key_of_the_mnemonic():

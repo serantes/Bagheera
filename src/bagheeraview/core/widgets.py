@@ -199,13 +199,55 @@ def with_mnemonic_hint(text):
     return f"{text}\t{key}" if key else text
 
 
-def with_number_key(label, number):
-    """``label`` (escaped) selected by the key ``number`` in its menu.
+# Property of a menu entry: the digit key that selects it
+NUMBER_KEY_PROPERTY = "bagheera_number_key"
 
-    The number is the mnemonic of the entry and is shown, without the
-    ``&``, in its shortcut column.
+
+def set_number_key(action, number):
+    """Make the key ``number`` select ``action`` in a :class:`NumberKeyMenu`.
+
+    The number is shown in the shortcut column of the entry. It is not a
+    mnemonic: Breeze draws that column as is, so an ``&`` would be shown.
     """
-    return f"{label}\t&{number}"
+    action.setText(f"{action.text()}\t{number}")
+    action.setProperty(NUMBER_KEY_PROPERTY, str(number))
+
+
+def number_key_action(menu, event):
+    """The entry of ``menu`` whose number key (main row or keypad) is pressed."""
+    if event.modifiers() & ~(Qt.KeypadModifier | Qt.AltModifier):
+        return None
+    text = event.text()
+    if len(text) != 1 or not text.isdigit():
+        return None
+    for action in menu.actions():
+        if (action.property(NUMBER_KEY_PROPERTY) == text
+                and action.isVisible() and action.isEnabled()):
+            return action
+    return None
+
+
+def hide_menu_chain(menu):
+    """Hide ``menu`` and the menus it is a submenu of, as Qt does when an
+    entry is chosen."""
+    while isinstance(menu, QMenu):
+        menu.hide()
+        menu = menu.parentWidget()
+
+
+class NumberKeyMenu(QMenu):
+    """A menu whose entries marked by :func:`set_number_key` are chosen
+    with their digit key."""
+
+    def keyPressEvent(self, event):
+        action = number_key_action(self, event)
+        if action is None:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+        hide_menu_chain(self)
+        # Toggles a checkable entry and emits triggered(checked)
+        action.trigger()
 
 
 def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
