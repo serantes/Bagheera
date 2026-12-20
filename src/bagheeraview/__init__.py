@@ -3,7 +3,7 @@ Bagheera Viewer: a image viewer with KDE/Baloo.
 """
 
 __appname__ = "BagheeraView"
-__version__ = "2.0.0-beta2"
+__version__ = "2.0.0-beta3"
 __author__ = "Ignacio Serantes"
 __email__ = "kde@aynoa.net"
 __license__ = "GPLv3"
