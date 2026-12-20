@@ -73,7 +73,7 @@ def test_grouped_tags_toggle_full_tag(monkeypatch, tmp_path):
     viewer, manager, menu = _show(monkeypatch, tmp_path, False)
     # Latest tags, the groups, "Add tag" and the assigned tag by full name
     assert _entries(menu) == [
-        "tag1/a/c", "tag1/a/d", "-", "tag1", "-", "&Add tag", "-", "tag1/b"]
+        "tag1/a/c", "tag1/a/d", "-", "tag1", "-", "&Add tag\tA", "-", "tag1/b"]
 
     # A submenu entry is not activated: it would open before the menu
     assert menu.activeAction().text() == "tag1/a/c"
@@ -101,7 +101,7 @@ def test_grouped_menu_sections(monkeypatch, tmp_path):
     assert _entries(menu) == [
         "f", "Group/b", "d", "c", "Group/a", "-",
         "A", "b", "c", "d", "f", "Group", "-",
-        "&Add tag", "-",
+        "&Add tag\tA", "-",
         "beta", "e", "Zeta"]
     group_menu = menu.actions()[11].menu()
     assert _texts(group_menu) == ["a", "b"]
@@ -111,7 +111,7 @@ def test_grouped_menu_sections(monkeypatch, tmp_path):
 def test_grouped_menu_without_quick_tags(monkeypatch, tmp_path):
     viewer, manager, menu = _show(
         monkeypatch, tmp_path, False, mru=["x"], assigned=b"x")
-    assert _entries(menu) == ["&Add tag", "-", "x"]
+    assert _entries(menu) == ["&Add tag\tA", "-", "x"]
 
 
 def test_a_key_selects_add_tag(monkeypatch, tmp_path):

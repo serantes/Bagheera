@@ -43,7 +43,7 @@ def test_thumbnail_quick_tags_menu_shows_mru_and_selected_tags(monkeypatch):
     assert not actions["recent"].isChecked()
     assert actions["shared"].isChecked()
     assert actions["only-one"].isCheckable()
-    assert i18nc("@label", "&Add tag") in actions
+    assert "&Add tag\tA" in actions
 
 
 def test_thumbnail_quick_tag_applies_to_all_selected_images(tmp_path):
@@ -134,7 +134,7 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     assert _menu_tree(quick_menu) == [
         "m6/x", "tag1/a/c", "m5", "m4", "tag1/a/d",
         "m3", "m4", "m5", ("m6", ["x"]), ("tag1", [("a", ["c", "d"])]),
-        "&Add tag",
+        "&Add tag\tA",
         "alpha", "tag1/b", "Zeta",
     ]
     assert kinds.count("-") == 3
@@ -143,3 +143,12 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     c_action = tag1_action.menu().actions()[0].menu().actions()[0]
     c_action.trigger()
     assert applied == [("tag1/a/c", True)]
+
+
+def test_mnemonic_hint_shows_the_key_of_the_mnemonic():
+    from bagheeraview.core.widgets import with_mnemonic_hint
+    assert with_mnemonic_hint("&Add tag") == "&Add tag\tA"
+    assert with_mnemonic_hint("Eng&adir etiqueta") == "Eng&adir etiqueta\tA"
+    assert with_mnemonic_hint("R&&D &tags") == "R&&D &tags\tT"
+    assert with_mnemonic_hint("R&&D") == "R&&D"
+    assert with_mnemonic_hint("Add tag") == "Add tag"

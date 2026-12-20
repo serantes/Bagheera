@@ -44,7 +44,8 @@ from .i18n import i18nc
 from .imagecontroller import ImageController
 from .widgets import (
     QUICK_TAGS_RECENT_COUNT, FaceNameInputWidget, TagSelectorDialog,
-    add_quick_tag_tree, menu_label, plain_quick_tags, quick_tag_sort_key)
+    add_quick_tag_tree, menu_label, plain_quick_tags, quick_tag_sort_key,
+    with_mnemonic_hint)
 from .utils import (
     AbandonableWorker, PowerManager, run_when_few_lingering, stop_thread)
 from .propertiesdialog import PropertiesDialog
@@ -399,7 +400,8 @@ class FastTagManager:
 
     def _add_add_tag_action(self, menu):
         """Adds "Add tag", which its mnemonic (A) selects."""
-        menu.addAction(i18nc("@action:inmenu", "&Add tag")).triggered.connect(
+        menu.addAction(with_mnemonic_hint(
+            i18nc("@action:inmenu", "&Add tag"))).triggered.connect(
             lambda: self.show_quick_tag_add_tag_dialog() if self else None)
 
     @staticmethod
