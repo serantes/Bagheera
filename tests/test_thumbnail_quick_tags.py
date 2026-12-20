@@ -43,7 +43,7 @@ def test_thumbnail_quick_tags_menu_shows_mru_and_selected_tags(monkeypatch):
     assert not actions["recent"].isChecked()
     assert actions["shared"].isChecked()
     assert actions["only-one"].isCheckable()
-    assert i18nc("@label", "Add tag") in actions
+    assert i18nc("@label", "&Add tag") in actions
 
 
 def test_thumbnail_quick_tag_applies_to_all_selected_images(tmp_path):
@@ -91,14 +91,20 @@ def test_quick_tag_tree_groups_tags_by_level():
 
     menu = QMenu()
     add_quick_tag_tree(
-        menu, ["tag1/a/c", "other", "tag1/b", "tag1", "tag1/a/d"], add_action)
+        menu, ["tag1/a/c", "other", "tag1/b", "tag1", "tag1/a/d", "Beta/x",
+               "R&D"],
+        add_action)
 
+    # Alphabetical at every level, ignoring case
     assert _menu_tree(menu) == [
-        ("tag1", ["tag1", ("a", ["c", "d"]), "b"]),
+        ("Beta", ["x"]),
         "other",
+        "R&&D",
+        ("tag1", ["tag1", ("a", ["c", "d"]), "b"]),
     ]
     assert ("c", "tag1/a/c") in added
     assert ("tag1", "tag1") in added
+    assert ("R&&D", "R&D") in added
 
 
 def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
@@ -107,11 +113,12 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     path = str(tmp_path / "one.jpg")
     monkeypatch.setattr(
         app_module, "load_common_metadata",
-        lambda path: SimpleNamespace(tags=["tag1/b"]))
+        lambda path: SimpleNamespace(tags=["tag1/b", "Zeta", "alpha"]))
     applied = []
+    mru = ["m6/x", "tag1/a/c", "tag1/b", "m5", "m4", "tag1/a/d", "m3"]
     window = SimpleNamespace(
         _path_to_model_index={},
-        mru_tags=deque(["tag1/a/c", "tag1/b", "tag1/a/d"]),
+        mru_tags=deque(mru),
         apply_quick_tag_to_selection=lambda tag, checked, paths:
             applied.append((tag, checked)),
     )
@@ -119,11 +126,20 @@ def test_thumbnail_quick_tags_grouped_when_not_plain(monkeypatch, tmp_path):
     MainWindow.add_thumbnail_quick_tags_menu(window, menu, [path])
 
     quick_menu = menu.actions()[0].menu()
-    tree = _menu_tree(quick_menu)
-    # The assigned tag stays out of the groups, by its full name
-    assert tree[0] == ("tag1", [("a", ["c", "d"])])
-    assert tree[-1] == "tag1/b"
+    entries = [a for a in quick_menu.actions()]
+    kinds = ["-" if a.isSeparator() else a.text() for a in entries]
+    # The 5 latest unassigned tags, all of them grouped, "Add tag" and
+    # the assigned tags by name
+    assert kinds[:6] == ["m6/x", "tag1/a/c", "m5", "m4", "tag1/a/d", "-"]
+    assert _menu_tree(quick_menu) == [
+        "m6/x", "tag1/a/c", "m5", "m4", "tag1/a/d",
+        "m3", "m4", "m5", ("m6", ["x"]), ("tag1", [("a", ["c", "d"])]),
+        "&Add tag",
+        "alpha", "tag1/b", "Zeta",
+    ]
+    assert kinds.count("-") == 3
 
-    c_action = quick_menu.actions()[0].menu().actions()[0].menu().actions()[0]
+    tag1_action = next(a for a in entries if a.text() == "tag1")
+    c_action = tag1_action.menu().actions()[0].menu().actions()[0]
     c_action.trigger()
     assert applied == [("tag1/a/c", True)]

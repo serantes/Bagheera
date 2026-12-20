@@ -771,7 +771,7 @@ the previous image.
 * **Quick Tags** (`T`): Opens a menu with the recently used tags and those added
   to the quick tags. The ones the image already has are checked. A click or
   `Space` sets or removes them, and the menu stays open so that you can choose
-  several. **Add tag** lets you type another one.
+  several. **Add tag** (`A`) lets you type another one.
 * **Rating**: The keys `1` to `9` and `0` set a rating from 1 to 10 (half stars)
   and `Ctrl+0` deletes it. It is also in the context menu.
 
@@ -1089,9 +1089,11 @@ application. Its tabs are:
 * **Max MRU tags**: How many recently used tags the **Quick tags** menu
   remembers.
 * **Plain tags**: Lists each tag of the **Quick tags** menu by its full name.
-  When unchecked, the tags not assigned to the image are grouped in submenus
-  by their levels: `tag1/a/c` and `tag1/b` show one `tag1` submenu holding an
-  `a` submenu with `c`, and the `b` entry. Checked by default.
+  When unchecked, the menu shows first the 5 last used tags not assigned to
+  the image, the latest first, and then all of those tags grouped in submenus
+  by their levels, in alphabetical order: `tag1/a/c` and `tag1/b` show one
+  `tag1` submenu holding an `a` submenu with `c`, and the `b` entry. **Add
+  tag** and the tags of the image, by name, follow. Checked by default.
 * **List of quick tags**: Adds (**Create**) and removes (**Delete**) tags of
   that menu.
 

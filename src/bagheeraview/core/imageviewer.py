@@ -43,7 +43,8 @@ from .constants import (
 from .i18n import i18nc
 from .imagecontroller import ImageController
 from .widgets import (
-    FaceNameInputWidget, TagSelectorDialog, add_quick_tag_tree, plain_quick_tags)
+    QUICK_TAGS_RECENT_COUNT, FaceNameInputWidget, TagSelectorDialog,
+    add_quick_tag_tree, menu_label, plain_quick_tags, quick_tag_sort_key)
 from .utils import (
     AbandonableWorker, PowerManager, run_when_few_lingering, stop_thread)
 from .propertiesdialog import PropertiesDialog
@@ -341,39 +342,10 @@ class FastTagManager:
         menu = FastTagMenu(self)
 
         mru_tags_to_show = [tag for tag in mru_tags if tag not in current_tags]
-        if mru_tags_to_show and plain_quick_tags():
-            for tag in mru_tags_to_show:
-                action = menu.addAction(tag)
-                action.setData(tag)
-                if '/' in tag:
-                    action.setProperty("is_hierarchical", True)
-                    menu.style().unpolish(menu)
-                    menu.style().polish(menu)
-                action.setCheckable(True)
-                action.setChecked(False)
-        elif mru_tags_to_show:
-            add_quick_tag_tree(
-                menu, mru_tags_to_show, self._add_tree_tag_action,
-                self._add_tree_submenu)
-
-        if mru_tags_to_show and current_tags:
-            menu.addSeparator()
-
-        menu.addAction(i18nc("@action:inmenu", "Add tag")).triggered.connect(
-            lambda: self.show_quick_tag_add_tag_dialog() if self else None)
-
-        menu.addSeparator()
-
-        if current_tags:
-            for tag in sorted(list(current_tags)):
-                action = menu.addAction(tag)
-                action.setData(tag)
-                if '/' in tag:
-                    action.setProperty("is_hierarchical", True)
-                    menu.style().unpolish(menu)
-                    menu.style().polish(menu)
-                action.setCheckable(True)
-                action.setChecked(True)
+        if plain_quick_tags():
+            self._fill_plain_menu(menu, mru_tags_to_show, current_tags)
+        else:
+            self._fill_grouped_menu(menu, mru_tags_to_show, current_tags)
 
         menu.ensurePolished()
 
@@ -387,6 +359,61 @@ class FastTagManager:
             if first_action:
                 menu.setActiveAction(first_action)
         menu.exec(QCursor.pos())
+
+    def _fill_plain_menu(self, menu, unassigned, current_tags):
+        """Quick tags, then "Add tag", then the image's tags, by full name."""
+        for tag in unassigned:
+            self._add_flat_tag_action(menu, tag, tag, False)
+
+        if unassigned and current_tags:
+            menu.addSeparator()
+
+        self._add_add_tag_action(menu)
+
+        menu.addSeparator()
+
+        for tag in sorted(current_tags):
+            self._add_flat_tag_action(menu, tag, tag, True)
+
+    def _fill_grouped_menu(self, menu, unassigned, current_tags):
+        """The latest quick tags, all of them grouped by level, "Add tag" and
+        the image's tags, each section apart from the next."""
+        recent = unassigned[:QUICK_TAGS_RECENT_COUNT]
+        for tag in recent:
+            self._add_flat_tag_action(menu, menu_label(tag), tag, False)
+        if recent:
+            menu.addSeparator()
+
+        add_quick_tag_tree(
+            menu, unassigned, self._add_tree_tag_action,
+            self._add_tree_submenu)
+        if unassigned:
+            menu.addSeparator()
+
+        self._add_add_tag_action(menu)
+
+        if current_tags:
+            menu.addSeparator()
+            for tag in sorted(current_tags, key=quick_tag_sort_key):
+                self._add_flat_tag_action(menu, menu_label(tag), tag, True)
+
+    def _add_add_tag_action(self, menu):
+        """Adds "Add tag", which its mnemonic (A) selects."""
+        menu.addAction(i18nc("@action:inmenu", "&Add tag")).triggered.connect(
+            lambda: self.show_quick_tag_add_tag_dialog() if self else None)
+
+    @staticmethod
+    def _add_flat_tag_action(menu, label, tag, checked):
+        """Adds the entry ``label`` for ``tag`` by its full name."""
+        action = menu.addAction(label)
+        action.setData(tag)
+        if '/' in tag:
+            action.setProperty("is_hierarchical", True)
+            menu.style().unpolish(menu)
+            menu.style().polish(menu)
+        action.setCheckable(True)
+        action.setChecked(checked)
+        return action
 
     @staticmethod
     def _add_tree_tag_action(menu, label, tag):
