@@ -123,7 +123,7 @@ from .widgets import (
     TagEditWidget, LayoutsWidget, LayoutSelectionDialog, HistoryWidget,
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
     QUICK_TAGS_RECENT_COUNT, add_quick_tag_tree, menu_label, plain_quick_tags,
-    quick_tag_sort_key,
+    quick_tag_sort_key, with_mnemonic_hint,
     read_available_baloo_tags, run_bookmark, tag_group_mode, tag_group_mode_root,
     view_mode_index
 )
@@ -9233,7 +9233,8 @@ class MainWindow(QMainWindow):
             quick_tags_menu.addSeparator()
 
         # Its mnemonic (A) selects it
-        add_tag_action = quick_tags_menu.addAction(i18nc("@action:inmenu", "&Add tag"))
+        add_tag_action = quick_tags_menu.addAction(
+            with_mnemonic_hint(i18nc("@action:inmenu", "&Add tag")))
         add_tag_action.triggered.connect(
             lambda: self.add_quick_tag_to_selection(paths))
 

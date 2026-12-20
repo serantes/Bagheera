@@ -183,6 +183,16 @@ def menu_label(text):
     return text.replace("&", "&&")
 
 
+def with_mnemonic_hint(text):
+    """``text`` with the key of its mnemonic in the shortcut column.
+
+    Styles such as Breeze underline mnemonics only while Alt is held, so
+    a mnemonic that works without Alt (in a menu) is shown as a shortcut.
+    """
+    match = re.search(r"&([^&\s])", text.replace("&&", ""))
+    return f"{text}\t{match.group(1).upper()}" if match else text
+
+
 def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
     """Add ``tags`` to ``menu`` grouped in submenus by their path levels.
 
