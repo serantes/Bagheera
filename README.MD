@@ -32,10 +32,10 @@ Bagheera is a suite of tools designed to improve the KDE Baloo experience:
   (Kinkaku-ji and Rokuon-ji), synonyms... One of them can be marked as the
   real name. Bagheera keeps them and never writes them to the images. They
   are shown under their tag, name faces and find the tag and its subtags in
-  searches (an alias of `Travel/Xapón` also finds `Travel/Xapón/Kyoto`). An
+  searches (an alias of `Travel/Japan` also finds `Travel/Japan/Kyoto`). An
   alias stands for a whole name, not for a level of a path: if
-  `Travel/Xapón` has the alias `Nihon`, searching `tags:Nihon` finds it, but
-  `tags:"Travel/Nihon/Kyoto"` does not find `Travel/Xapón/Kyoto`.
+  `Travel/Japan` has the alias `Nihon`, searching `tags:Nihon` finds it, but
+  `tags:"Travel/Nihon/Kyoto"` does not find `Travel/Japan/Kyoto`.
 - **Batch Regions:** The main menu's Regions section detects faces or pets in
   displayed images or in the library (the folders of its active scope, set in
   Settings > Library). Faces use the usual recognition and unknown-person

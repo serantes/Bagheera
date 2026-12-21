@@ -404,10 +404,10 @@ Las palabras numéricas solo son números dentro de una expresión: `One Directi
 
 ### Etiquetas jerárquicas
 
-Las etiquetas se guardan con una estructura de ruta (por ejemplo, `Person/Julia`).
+Las etiquetas se guardan con una estructura de ruta (por ejemplo, `People/Julia`).
 
 - **Búsqueda**: Usa `tags=Julia` para encontrar todo lo etiquetado con "Julia", sea cual sea la categoría padre.
-- **Coincidencia explícita**: `tags="Person/Julia"` busca las palabras de la ruta en ese orden. **Baloo** compara las palabras de las etiquetas, no las etiquetas enteras, así que también encuentra `Person/Julia Roberts`. Para una coincidencia exacta, filtra con `HAVING`: `HAVING 'tags="Person/Julia"'`.
+- **Coincidencia explícita**: `tags="People/Julia"` busca las palabras de la ruta en ese orden. **Baloo** compara las palabras de las etiquetas, no las etiquetas enteras, así que también encuentra `People/Julia Roberts`. Para una coincidencia exacta, filtra con `HAVING`: `HAVING 'tags="People/Julia"'`.
 
 ### Comportamientos conocidos y consejos
 
@@ -424,17 +424,17 @@ encuentra una etiqueta por cualquiera de sus nombres:
 
 - Un término `tags:` o `tags=` cuyo valor es un alias busca también las
   etiquetas con ese alias: `tags:Anita` pasa a ser
-  `(tags:Anita OR tags="Person/Ana García")`. Un alias de varias personas las
+  `(tags:Anita OR tags="People/Ana García")`. Un alias de varias personas las
   encuentra a todas. La comparación no distingue mayúsculas, acentos ni
   katakana de hiragana.
 - En `HAVING`, los alias de las etiquetas de un archivo cuentan como etiquetas
   del archivo: `HAVING "tags=Anita"` conserva los archivos etiquetados
-  `Person/Ana García`.
+  `People/Ana García`.
 - Los alias de una etiqueta valen también para sus subetiquetas: si
-  `Travel/Xapón` tiene el alias `Nihon`, `tags=Nihon` encuentra los archivos
-  etiquetados `Travel/Xapón/Kyoto`, tanto en la consulta como en `HAVING`.
+  `Travel/Japón` tiene el alias `Nihon`, `tags=Nihon` encuentra los archivos
+  etiquetados `Travel/Japón/Kyoto`, tanto en la consulta como en `HAVING`.
 - Un alias sustituye un nombre completo, no un nivel de una ruta:
-  `tags:"Travel/Nihon/Kyoto"` no encuentra `Travel/Xapón/Kyoto`.
+  `tags:"Travel/Nihon/Kyoto"` no encuentra `Travel/Japón/Kyoto`.
 - `-v` muestra la consulta con los alias, y `--no-aliases` busca las etiquetas
   tal como se escriben.
 - Los alias se leen de la carpeta de datos de Bagheera Image Viewer. Si este
@@ -649,7 +649,7 @@ Además, puedes usar:
 - **Fechas**: Las fechas se comparan como textos, lo que respeta su orden. `modified` y `changed` son días locales (`aaaa-MM-dd`), así que `=` encuentra un día y `:` un mes o un año (`modified:2025-06`). Las fechas de los metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) llevan también la hora (`2024-04-02T10:30:00`): `=` y `==` con un día nunca coinciden con ellas y `<=` deja fuera ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) o `>=` y `<`.
 - **Valores vacíos**: Puedes comprobar si hay o no un valor con comillas vacías. Por ejemplo, `tags!=""` encuentra cualquier archivo con al menos una etiqueta, y `tags=""` los archivos sin etiquetas.
 - **Valores que faltan**: Un archivo sin una propiedad (un archivo sin valorar no tiene `rating`) solo cumple las comparaciones `!=` y `!:` con un valor. Por ejemplo, `rating<4` no encuentra los archivos sin valorar: usa `rating=""` para encontrarlos, `NOT rating>0` para encontrar los archivos sin valorar o con valoración 0, o `rating<4 OR rating=""` para incluirlos.
-- **Niveles de las etiquetas**: Las comparaciones se hacen con la ruta completa de la etiqueta y con cada una de sus palabras. Un archivo etiquetado `Person/María Callas` coincide con `Maria`, `María`, `Callas`, `Person`, la ruta completa y la ruta completa con los espacios cambiados por guiones bajos (`Person/María_Callas`), pero no con una parte de la ruta de más de una palabra, como `María Callas`.
+- **Niveles de las etiquetas**: Las comparaciones se hacen con la ruta completa de la etiqueta y con cada una de sus palabras. Un archivo etiquetado `People/María Callas` coincide con `Maria`, `María`, `Callas`, `People`, la ruta completa y la ruta completa con los espacios cambiados por guiones bajos (`People/María_Callas`), pero no con una parte de la ruta de más de una palabra, como `María Callas`.
 - **Listas de valores**: Con las etiquetas de un archivo, o con varios artistas o autores, `=`, `:` y las demás comparaciones positivas se cumplen cuando coincide uno de los valores; `!=` y `!:` se cumplen cuando no coincide ninguno. `tags!=Urgente` es lo mismo que `NOT tags=Urgente`: descarta todos los archivos etiquetados `Urgente`, tengan las demás etiquetas que tengan.
 - **Valores y propiedades**: Un valor entre comillas es siempre un texto: `tags="Location"` busca esa etiqueta. Un nombre de propiedad sin comillas compara las dos propiedades (`width > height`). Los números y las fechas sin comillas son siempre valores.
 - **Límite de caracteres**: A diferencia de **Baloo**, en `HAVING` no se aplica el mínimo de 3 caracteres para los valores de texto.
@@ -795,27 +795,27 @@ Usa paréntesis en los dos sitios siempre que mezcles `AND` y `OR`.
 
 **Baloo** no guarda las etiquetas tal como las escribiste para buscar en
 ellas, sino las palabras que las forman: para un archivo etiquetado
-`Person/Julia Roberts` guarda las palabras `person`, `julia` y `roberts` (en
-minúsculas y sin acentos). Una búsqueda de `tags="Person/Julia"` encuentra los
-archivos con una etiqueta que tiene las palabras `person` y `julia`, en ese
+`People/Julia Roberts` guarda las palabras `people`, `julia` y `roberts` (en
+minúsculas y sin acentos). Una búsqueda de `tags="People/Julia"` encuentra los
+archivos con una etiqueta que tiene las palabras `people` y `julia`, en ese
 orden, así que encuentra también las etiquetas más largas que las contienen:
 
-| Etiqueta del archivo | ¿La encuentra `tags="Person/Julia"`? |
+| Etiqueta del archivo | ¿La encuentra `tags="People/Julia"`? |
 | --- | --- |
-| `Person/Julia` | Sí |
-| `Person/Julia Roberts` | Sí: tiene las palabras `person` y `julia` |
-| `Person/Julia Child` | Sí, por el mismo motivo |
-| `Person/Juliana` | No: `juliana` es otra palabra (entre comillas, las palabras deben ser enteras) |
+| `People/Julia` | Sí |
+| `People/Julia Roberts` | Sí: tiene las palabras `people` y `julia` |
+| `People/Julia Child` | Sí, por el mismo motivo |
+| `People/Juliana` | No: `juliana` es otra palabra (entre comillas, las palabras deben ser enteras) |
 
 `HAVING` compara las etiquetas tal como las escribiste, así que conserva solo
 la etiqueta exacta:
 
 ```bash
-# Encuentra Person/Julia, pero también Person/Julia Roberts y Person/Julia Child.
-bagheerasearch 'tags="Person/Julia"'
+# Encuentra People/Julia, pero también People/Julia Roberts y People/Julia Child.
+bagheerasearch 'tags="People/Julia"'
 
-# Solo los archivos etiquetados exactamente Person/Julia:
-bagheerasearch 'tags="Person/Julia"' HAVING 'tags="Person/Julia"'
+# Solo los archivos etiquetados exactamente People/Julia:
+bagheerasearch 'tags="People/Julia"' HAVING 'tags="People/Julia"'
 
 # Ciencia, pero no Ciencia ficción:
 bagheerasearch tags=Ciencia HAVING 'tags!="Ciencia ficción"'
@@ -979,19 +979,19 @@ comillas simples alrededor del término o de toda la consulta, para que la shell
 las quite y conserve las comillas dobles, o une las palabras con `_`:
 
 ```bash
-bagheerasearch usercomment:"perfect face"     # la shell quita las comillas: dos palabras
-bagheerasearch usercomment:'"perfect face"'   # una frase
-bagheerasearch 'usercomment:"perfect face"'   # una frase
-bagheerasearch usercomment:perfect_face       # una frase
-bagheerasearch tags='"Iori Io"' type:Image    # una frase en un término de la consulta
+bagheerasearch usercomment:"perfect face"        # la shell quita las comillas: dos palabras
+bagheerasearch usercomment:'"perfect face"'      # una frase
+bagheerasearch 'usercomment:"perfect face"'      # una frase
+bagheerasearch usercomment:perfect_face          # una frase
+bagheerasearch tags='"Utada Hikaru"' type:Image  # una frase en un término de la consulta
 ```
 
 La barra de búsqueda de Bagheera Image Viewer no es una shell: escribe la
-consulta sin las comillas exteriores que necesita la shell, `tags="Iori Io"` o
-`tags=Iori_Io` (las comillas simples, `tags='Iori Io'`, también funcionan).
-Conserva las comillas después de una propiedad, pero las quita de una palabra
-entera entre comillas, como hace la shell: para una frase sin propiedad escribe
-`perfect_face`.
+consulta sin las comillas exteriores que necesita la shell,
+`tags="Utada Hikaru"` o `tags=Utada_Hikaru` (las comillas simples,
+`tags='Utada Hikaru'`, también funcionan). Conserva las comillas después de una
+propiedad, pero las quita de una palabra entera entre comillas, como hace la
+shell: para una frase sin propiedad escribe `perfect_face`.
 
 En `HAVING`, `_` es un carácter como los demás, salvo en las etiquetas, que
 también se comparan con sus espacios cambiados por `_`. Un comentario de
@@ -1072,7 +1072,7 @@ las conservan, así que escribe allí la expresión sin comillas exteriores:
 | Un nombre entre varios valores de una propiedad | Cada palabra: `artist:Lionel artist:Richie` (la frase no encuentra el archivo) | Lo mismo que **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Distinto, no contiene | No es posible | `HAVING title!=x`, `HAVING 'title!:x'` |
 | `AND` antes que `OR` | De izquierda a derecha: escribe paréntesis | `HAVING` da precedencia a `AND` |
-| Una etiqueta exacta | Encuentra también etiquetas más largas | `HAVING 'tags="Person/Julia"'` |
+| Una etiqueta exacta | Encuentra también etiquetas más largas | `HAVING 'tags="People/Julia"'` |
 | Parte de una palabra de 1 o 2 caracteres | No es posible | `HAVING tags:jo` |
 | Archivos dentro de carpetas por el nombre de la carpeta | No es posible | `HAVING vacaciones`, `vacaciones SUBQUERY type:Image` |
 | Archivos sin un valor | No es posible | `HAVING 'rating=""'`, `HAVING 'tags=""'` |
