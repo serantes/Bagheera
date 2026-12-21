@@ -91,8 +91,8 @@ comiñas adicionais:
   `SUBQUERY type:Image AND NOT SUBQUERY tags:Work`.
 * **Unha etiqueta exacta**: buscar unha etiqueta tamén atopa as etiquetas
   máis longas que a conteñen. Baloo garda as palabras das etiquetas
-  (`person`, `julia`, `roberts`), non as etiquetas enteiras, así que
-  `tags="Person/Julia"` atopa tamén `Person/Julia Roberts`. Engade `HAVING tags="Person/Julia"` para quedar só con esa etiqueta.
+  (`people`, `julia`, `roberts`), non as etiquetas enteiras, así que
+  `tags="People/Julia"` atopa tamén `People/Julia Roberts`. Engade `HAVING tags="People/Julia"` para quedar só con esa etiqueta.
 * **Imaxes sen valoración ou sen etiquetas**: `type:Image HAVING rating=""`,
   `type:Image HAVING tags=""`.
 * **Por nome de cartafol**: Baloo non mira os nomes dos cartafoles.
@@ -108,10 +108,10 @@ comiñas adicionais:
   `usercomment:perfect_face`), pero toma as comiñas simples como palabras
   soltas en calquera sitio. Bagheera envía tamén como frases os textos
   entre comiñas simples, cos dous motores de busca. A barra de busca non é
-  unha shell: escribe `tags="Iori Io"` tal cal, sen as comiñas exteriores que
-  precisa un terminal (`bagheerasearch tags='"Iori Io"'`). Quita as comiñas
-  dunha palabra enteira entre comiñas, como fai a shell: para unha frase sen
-  propiedade escribe `perfect_face`.
+  unha shell: escribe `tags="Utada Hikaru"` tal cal, sen as comiñas exteriores
+  que precisa un terminal (`bagheerasearch tags='"Utada Hikaru"'`). Quita as
+  comiñas dunha palabra enteira entre comiñas, como fai a shell: para unha frase
+  sen propiedade escribe `perfect_face`.
 * **AND e OR**: Baloo vai de esquerda a dereita (`a OR b AND c` é
   `(a OR b) AND c`), mentres que `HAVING` dálle prioridade a `AND`. Escribe
   parénteses cando os mestures.
@@ -256,7 +256,7 @@ Na captura amósanse as imaxes coa etiqueta de solpor e exclúense as de praia c
 * **Táboa de etiquetas**: Listaxe coas etiquetas das imaxes amosadas e o seu número de imaxes.
   * **Columna Etiqueta**: Marca a caixa para incluír as imaxes con esta etiqueta.
   * **Columna NON**: Marca a caixa para **excluír** as imaxes que teñan esta etiqueta (activar unha caixa desmarca automaticamente a oposta).
-  * **Clic dereito sobre unha etiqueta de rexión** (unha etiqueta baixo as etiquetas raíz dun tipo de rexión, como `Person/Xan`): a opción **Amosar rexións de '...'** abre as miniaturas das rexións desa etiqueta.
+  * **Clic dereito sobre unha etiqueta de rexión** (unha etiqueta baixo as etiquetas raíz dun tipo de rexión, como `People/Xan`): a opción **Amosar rexións de '...'** abre as miniaturas das rexións desa etiqueta.
 
 #### Marcadores
 
@@ -641,7 +641,7 @@ As etiquetas visibles da árbore de **TÓDALAS ETIQUETAS** configúranse para ca
 
 Hai unha sublapela por tipo de rexión (**Cara**, **Mascota**, **Corpo**, **Obxecto** e **Lugar**), con estas opcións cando corresponden:
 
-* **Etiquetas de persoa, de mascota...**: Etiquetas raíz do tipo, separadas por comas. As etiquetas que colgan delas (por exemplo, `Person/Xan`) son os nomes das súas rexións. Só se admiten etiquetas de primeiro nivel, sen `/`, e cada unha pode pertencer a un único tipo.
+* **Etiquetas de persoa, de mascota...**: Etiquetas raíz do tipo, separadas por comas. As etiquetas que colgan delas (por exemplo, `People/Xan`) son os nomes das súas rexións. Só se admiten etiquetas de primeiro nivel, sen `/`, e cada unha pode pertencer a un único tipo.
 * **Motor de detección**: Libraría usada para procesar a imaxe. MediaPipe prefírese para rostros cando está dispoñible; as rexións detectadas automaticamente (rostros e mascotas) con menos de 126 píxeles de largo ou de alto descártanse para reducir os falsos positivos.
 * **Descargar Modelo**: Descarga os modelos de IA que necesita MediaPipe.
 * **Cor do cadro**: Cor do marco co que se resaltan as rexións.

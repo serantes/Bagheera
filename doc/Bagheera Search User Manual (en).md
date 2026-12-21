@@ -393,10 +393,10 @@ Number words are numbers only inside an expression: `One Direction MODIFIED TODA
 
 ### Hierarchical Tags
 
-Tags are stored with a path-like structure (e.g., `Person/Julia`).
+Tags are stored with a path-like structure (e.g., `People/Julia`).
 
 - **Searching**: Use `tags=Julia` to find anything tagged with "Julia" regardless of the parent category.
-- **Explicit Matching**: `tags="Person/Julia"` looks for the words of the path in that order. **Baloo** matches the words of the tags, not whole tags, so it also finds `Person/Julia Roberts`. For an exact match, filter with `HAVING`: `HAVING 'tags="Person/Julia"'`.
+- **Explicit Matching**: `tags="People/Julia"` looks for the words of the path in that order. **Baloo** matches the words of the tags, not whole tags, so it also finds `People/Julia Roberts`. For an exact match, filter with `HAVING`: `HAVING 'tags="People/Julia"'`.
 
 ### Known Behaviors & Tips
 
@@ -412,16 +412,16 @@ the name in another script), the official and common names of a place
 a tag by any of its names:
 
 - A `tags:` or `tags=` term whose value is an alias also looks for the tags
-  with that alias: `tags:Anita` becomes `(tags:Anita OR tags="Person/Ana García")`.
+  with that alias: `tags:Anita` becomes `(tags:Anita OR tags="People/Ana García")`.
   An alias of several people finds all of them. The comparison ignores case,
   accents and katakana versus hiragana.
 - In `HAVING`, the aliases of the tags of a file count as tags of the file:
-  `HAVING "tags=Anita"` keeps the files tagged `Person/Ana García`.
-- The aliases of a tag also apply to its subtags: if `Travel/Xapón` has the
-  alias `Nihon`, `tags=Nihon` finds the files tagged `Travel/Xapón/Kyoto`,
+  `HAVING "tags=Anita"` keeps the files tagged `People/Ana García`.
+- The aliases of a tag also apply to its subtags: if `Travel/Japan` has the
+  alias `Nihon`, `tags=Nihon` finds the files tagged `Travel/Japan/Kyoto`,
   both in the query and in `HAVING`.
 - An alias replaces a whole name, not a level of a path:
-  `tags:"Travel/Nihon/Kyoto"` does not find `Travel/Xapón/Kyoto`.
+  `tags:"Travel/Nihon/Kyoto"` does not find `Travel/Japan/Kyoto`.
 - `-v` shows the query with the aliases, and `--no-aliases` searches the tags
   as written.
 - The aliases are read from the data folder of Bagheera Image Viewer. When it
@@ -635,7 +635,7 @@ Additionally, you can use:
 - **Dates**: Dates are compared as texts, which keeps their order. `modified` and `changed` are local days (`yyyy-MM-dd`), so `=` finds a day and `:` a month or a year (`modified:2025-06`). The dates of the metadata (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) have a time too (`2024-04-02T10:30:00`): `=` and `==` with a day never match them and `<=` leaves that day out. Use `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) or `>=` and `<`.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
-- **Tag Levels**: Comparisons are performed against the full tag path and each of its words. A file tagged `Person/María Callas` matches `Maria`, `María`, `Callas`, `Person`, the full path, and the full path changing spaces for underscores (`Person/María_Callas`), but not a part of the path with more than one word, like `María Callas`.
+- **Tag Levels**: Comparisons are performed against the full tag path and each of its words. A file tagged `People/María Callas` matches `Maria`, `María`, `Callas`, `People`, the full path, and the full path changing spaces for underscores (`People/María_Callas`), but not a part of the path with more than one word, like `María Callas`.
 - **Lists of Values**: With the tags of a file, or with several artists or authors, `=`, `:` and the other positive comparisons hold when one of the values matches; `!=` and `!:` hold when none does. `tags!=Urgent` is the same as `NOT tags=Urgent`: it drops every file tagged `Urgent`, whatever its other tags.
 - **Values and Properties**: A quoted value is always a text: `tags="Location"` looks for that tag. An unquoted name of a property compares the two properties (`width > height`). Unquoted numbers and dates are always values.
 - **Character Limit**: Unlike **Baloo**, the 3-character minimum limit for string values is not enforced in `HAVING`.
@@ -774,26 +774,26 @@ Use parentheses in both places whenever you mix `AND` and `OR`.
 ### A tag search also finds the longer tags that contain it
 
 **Baloo** does not keep the tags as you wrote them for searching, but the words
-they are made of: for a file tagged `Person/Julia Roberts` it keeps the words
-`person`, `julia` and `roberts` (lowercase and without accents). A search for
-`tags="Person/Julia"` finds the files with a tag that has the words `person`
+they are made of: for a file tagged `People/Julia Roberts` it keeps the words
+`people`, `julia` and `roberts` (lowercase and without accents). A search for
+`tags="People/Julia"` finds the files with a tag that has the words `people`
 and `julia`, in that order, so it also finds the longer tags that contain them:
 
-| Tag of the file | Found by `tags="Person/Julia"`? |
+| Tag of the file | Found by `tags="People/Julia"`? |
 | --- | --- |
-| `Person/Julia` | Yes |
-| `Person/Julia Roberts` | Yes: it has the words `person` and `julia` |
-| `Person/Julia Child` | Yes, for the same reason |
-| `Person/Juliana` | No: `juliana` is another word (between quotes, words must be whole) |
+| `People/Julia` | Yes |
+| `People/Julia Roberts` | Yes: it has the words `people` and `julia` |
+| `People/Julia Child` | Yes, for the same reason |
+| `People/Juliana` | No: `juliana` is another word (between quotes, words must be whole) |
 
 `HAVING` compares the tags as you wrote them, so it keeps only the exact tag:
 
 ```bash
-# Finds Person/Julia, but also Person/Julia Roberts and Person/Julia Child.
-bagheerasearch 'tags="Person/Julia"'
+# Finds People/Julia, but also People/Julia Roberts and People/Julia Child.
+bagheerasearch 'tags="People/Julia"'
 
-# Only the files tagged exactly Person/Julia:
-bagheerasearch 'tags="Person/Julia"' HAVING 'tags="Person/Julia"'
+# Only the files tagged exactly People/Julia:
+bagheerasearch 'tags="People/Julia"' HAVING 'tags="People/Julia"'
 
 # Science, but not Science Fiction:
 bagheerasearch tags=Science HAVING 'tags!="Science Fiction"'
@@ -952,18 +952,18 @@ around the term or the whole query, so that the shell drops them and keeps the
 double quotes, or join the words with `_`:
 
 ```bash
-bagheerasearch usercomment:"perfect face"     # the shell drops the quotes: two words
-bagheerasearch usercomment:'"perfect face"'   # a phrase
-bagheerasearch 'usercomment:"perfect face"'   # a phrase
-bagheerasearch usercomment:perfect_face       # a phrase
-bagheerasearch tags='"Iori Io"' type:Image    # a phrase in one term of the query
+bagheerasearch usercomment:"perfect face"        # the shell drops the quotes: two words
+bagheerasearch usercomment:'"perfect face"'      # a phrase
+bagheerasearch 'usercomment:"perfect face"'      # a phrase
+bagheerasearch usercomment:perfect_face          # a phrase
+bagheerasearch tags='"Utada Hikaru"' type:Image  # a phrase in one term of the query
 ```
 
 The search bar of Bagheera Image Viewer is not a shell: type the query without
-the outer quotes the shell needs, `tags="Iori Io"` or `tags=Iori_Io` (single
-quotes, `tags='Iori Io'`, work too). It keeps the quotes after a property, but
-removes them from a whole quoted word, as the shell does: for a phrase without
-a property write `perfect_face`.
+the outer quotes the shell needs, `tags="Utada Hikaru"` or `tags=Utada_Hikaru`
+(single quotes, `tags='Utada Hikaru'`, work too). It keeps the quotes after a
+property, but removes them from a whole quoted word, as the shell does: for a
+phrase without a property write `perfect_face`.
 
 In `HAVING`, `_` is a character like the others, except in the tags, which are
 also compared with their spaces changed to `_`. A user comment is compared word
@@ -1040,7 +1040,7 @@ outer quotes: `NOT tags=Work`.
 | A name among several values of a property | Each word: `artist:Lionel artist:Richie` (the phrase misses the file) | The same as **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Not equal, does not contain | Not possible | `HAVING title!=x`, `HAVING 'title!:x'` |
 | `AND` before `OR` | Left to right: write parentheses | `HAVING` gives `AND` precedence |
-| An exact tag | Also finds longer tags | `HAVING 'tags="Person/Julia"'` |
+| An exact tag | Also finds longer tags | `HAVING 'tags="People/Julia"'` |
 | Part of a word of 1 or 2 characters | Not possible | `HAVING tags:jo` |
 | Files inside folders by folder name | Not possible | `HAVING holidays`, `holidays SUBQUERY type:Image` |
 | Files without a value | Not possible | `HAVING 'rating=""'`, `HAVING 'tags=""'` |

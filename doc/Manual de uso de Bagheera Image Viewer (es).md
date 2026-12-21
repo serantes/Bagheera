@@ -93,8 +93,8 @@ muestran, sin comillas adicionales:
   `SUBQUERY type:Image AND NOT SUBQUERY tags:Work`.
 * **Una etiqueta exacta**: buscar una etiqueta también encuentra las etiquetas
   más largas que la contienen. Baloo guarda las palabras de las etiquetas
-  (`person`, `julia`, `roberts`), no las etiquetas enteras, así que
-  `tags="Person/Julia"` encuentra también `Person/Julia Roberts`. Añade `HAVING tags="Person/Julia"` para quedarte solo con esa etiqueta.
+  (`people`, `julia`, `roberts`), no las etiquetas enteras, así que
+  `tags="People/Julia"` encuentra también `People/Julia Roberts`. Añade `HAVING tags="People/Julia"` para quedarte solo con esa etiqueta.
 * **Imágenes sin valoración o sin etiquetas**: `type:Image HAVING rating=""`,
   `type:Image HAVING tags=""`.
 * **Por nombre de carpeta**: Baloo no mira los nombres de las carpetas.
@@ -110,9 +110,9 @@ muestran, sin comillas adicionales:
   `usercomment:perfect_face`), pero toma las comillas simples como palabras
   sueltas en cualquier sitio. Bagheera envía también como frases los textos
   entre comillas simples, con los dos motores de búsqueda. La barra de
-  búsqueda no es una shell: escribe `tags="Iori Io"` tal cual, sin las
+  búsqueda no es una shell: escribe `tags="Utada Hikaru"` tal cual, sin las
   comillas exteriores que necesita una terminal
-  (`bagheerasearch tags='"Iori Io"'`). Quita las comillas de una palabra
+  (`bagheerasearch tags='"Utada Hikaru"'`). Quita las comillas de una palabra
   entera entre comillas, como hace la shell: para una frase sin propiedad
   escribe `perfect_face`.
 * **AND y OR**: Baloo va de izquierda a derecha (`a OR b AND c` es
@@ -221,7 +221,7 @@ En la captura hay cuatro imágenes seleccionadas. Las etiquetas en *cursiva* sol
   * Al renombrar una etiqueta se ofrece **Conservar el nombre anterior como alias**. Renombrar sobre una etiqueta que ya existe fusiona las dos; si ambas tienen información distinta, se elige cuál conservar o se unen.
   * **Editar la información de la etiqueta** muestra los alias, separados por punto y coma, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia pueden usar cualquiera de los nombres.
   * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran las etiquetas por sus alias.
-  * En las búsquedas, los alias de una etiqueta valen también para sus subetiquetas: si `Travel/Xapón` tiene el alias `Nihon`, `tags=Nihon` encuentra las imágenes con la etiqueta `Travel/Xapón/Kyoto`. Un alias sustituye un nombre completo, no un nivel de una ruta: `tags:"Travel/Nihon/Kyoto"` no las encuentra.
+  * En las búsquedas, los alias de una etiqueta valen también para sus subetiquetas: si `Travel/Japón` tiene el alias `Nihon`, `tags=Nihon` encuentra las imágenes con la etiqueta `Travel/Japón/Kyoto`. Un alias sustituye un nombre completo, no un nivel de una ruta: `tags:"Travel/Nihon/Kyoto"` no las encuentra.
 
 #### Información
 
@@ -259,7 +259,7 @@ En la captura se muestran las imágenes con la etiqueta de atardecer y se excluy
 * **Tabla de etiquetas**: Listado con las etiquetas de las imágenes mostradas y su número de imágenes.
   * **Columna Etiqueta**: Marca la casilla para incluir imágenes con esta etiqueta.
   * **Columna NO**: Marca la casilla para **excluir** imágenes que tengan esta etiqueta (activar una casilla desmarca automáticamente la opuesta).
-  * **Clic derecho sobre una etiqueta de región** (una etiqueta bajo las etiquetas raíz de un tipo de región, como `Person/Juan`): la opción **Mostrar regiones de '...'** abre las miniaturas de las regiones de esa etiqueta.
+  * **Clic derecho sobre una etiqueta de región** (una etiqueta bajo las etiquetas raíz de un tipo de región, como `People/Juan`): la opción **Mostrar regiones de '...'** abre las miniaturas de las regiones de esa etiqueta.
 
 #### Marcadores
 
@@ -644,7 +644,7 @@ Las etiquetas visibles del árbol de **TODAS LAS ETIQUETAS** se configuran para 
 
 Hay una subpestaña por tipo de región (**Cara**, **Mascota**, **Cuerpo**, **Objeto** y **Lugar**), con estas opciones cuando corresponden:
 
-* **Etiquetas de persona, de mascota...**: Etiquetas raíz del tipo, separadas por comas. Las etiquetas que cuelgan de ellas (por ejemplo, `Person/Juan`) son los nombres de sus regiones. Solo se admiten etiquetas de primer nivel, sin `/`, y cada una puede pertenecer a un único tipo.
+* **Etiquetas de persona, de mascota...**: Etiquetas raíz del tipo, separadas por comas. Las etiquetas que cuelgan de ellas (por ejemplo, `People/Juan`) son los nombres de sus regiones. Solo se admiten etiquetas de primer nivel, sin `/`, y cada una puede pertenecer a un único tipo.
 * **Motor de detección**: Librería utilizada para procesar la imagen. MediaPipe se prefiere para rostros cuando está disponible; las regiones detectadas automáticamente (rostros y mascotas) con menos de 126 píxeles de ancho o alto se descartan para reducir falsos positivos.
 * **Descargar Modelo**: Descarga los modelos de IA que necesita MediaPipe.
 * **Color del recuadro**: Color del marco con el que se resaltan las regiones.

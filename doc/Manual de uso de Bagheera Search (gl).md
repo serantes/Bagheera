@@ -398,10 +398,10 @@ As palabras numéricas só son números dentro dunha expresión: `One Direction 
 
 ### Etiquetas xerárquicas
 
-As etiquetas gárdanse cunha estrutura de ruta (por exemplo, `Person/Julia`).
+As etiquetas gárdanse cunha estrutura de ruta (por exemplo, `People/Julia`).
 
 - **Busca**: Usa `tags=Julia` para atopar todo o etiquetado con "Julia", sexa cal sexa a categoría pai.
-- **Coincidencia explícita**: `tags="Person/Julia"` busca as palabras da ruta nesa orde. **Baloo** compara as palabras das etiquetas, non as etiquetas enteiras, así que tamén atopa `Person/Julia Roberts`. Para unha coincidencia exacta, filtra con `HAVING`: `HAVING 'tags="Person/Julia"'`.
+- **Coincidencia explícita**: `tags="People/Julia"` busca as palabras da ruta nesa orde. **Baloo** compara as palabras das etiquetas, non as etiquetas enteiras, así que tamén atopa `People/Julia Roberts`. Para unha coincidencia exacta, filtra con `HAVING`: `HAVING 'tags="People/Julia"'`.
 
 ### Comportamentos coñecidos e consellos
 
@@ -418,12 +418,12 @@ unha etiqueta por calquera dos seus nomes:
 
 - Un termo `tags:` ou `tags=` cuxo valor é un alias busca tamén as etiquetas
   con ese alias: `tags:Anita` pasa a ser
-  `(tags:Anita OR tags="Person/Ana García")`. Un alias de varias persoas
+  `(tags:Anita OR tags="People/Ana García")`. Un alias de varias persoas
   atópaas a todas. A comparación non distingue maiúsculas, acentos nin
   katakana de hiragana.
 - En `HAVING`, os alias das etiquetas dun ficheiro contan como etiquetas do
   ficheiro: `HAVING "tags=Anita"` conserva os ficheiros etiquetados
-  `Person/Ana García`.
+  `People/Ana García`.
 - Os alias dunha etiqueta valen tamén para as súas subetiquetas: se
   `Travel/Xapón` ten o alias `Nihon`, `tags=Nihon` atopa os ficheiros
   etiquetados `Travel/Xapón/Kyoto`, tanto na consulta como en `HAVING`.
@@ -643,7 +643,7 @@ Ademais, podes usar:
 - **Datas**: As datas compáranse como textos, o que respecta a súa orde. `modified` e `changed` son días locais (`aaaa-MM-dd`), así que `=` atopa un día e `:` un mes ou un ano (`modified:2025-06`). As datas dos metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) levan tamén a hora (`2024-04-02T10:30:00`): `=` e `==` cun día nunca coinciden con elas e `<=` deixa fóra ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) ou `>=` e `<`.
 - **Valores baleiros**: Podes comprobar se hai ou non un valor con comiñas baleiras. Por exemplo, `tags!=""` atopa calquera ficheiro con polo menos unha etiqueta, e `tags=""` os ficheiros sen etiquetas.
 - **Valores que faltan**: Un ficheiro sen unha propiedade (un ficheiro sen valorar non ten `rating`) só cumpre as comparacións `!=` e `!:` cun valor. Por exemplo, `rating<4` non atopa os ficheiros sen valorar: usa `rating=""` para atopalos, `NOT rating>0` para atopar os ficheiros sen valorar ou con valoración 0, ou `rating<4 OR rating=""` para incluílos.
-- **Niveis das etiquetas**: As comparacións fanse coa ruta completa da etiqueta e con cada unha das súas palabras. Un ficheiro etiquetado `Person/María Callas` coincide con `Maria`, `María`, `Callas`, `Person`, a ruta completa e a ruta completa cos espazos cambiados por guións baixos (`Person/María_Callas`), pero non cunha parte da ruta de máis dunha palabra, como `María Callas`.
+- **Niveis das etiquetas**: As comparacións fanse coa ruta completa da etiqueta e con cada unha das súas palabras. Un ficheiro etiquetado `People/María Callas` coincide con `Maria`, `María`, `Callas`, `People`, a ruta completa e a ruta completa cos espazos cambiados por guións baixos (`People/María_Callas`), pero non cunha parte da ruta de máis dunha palabra, como `María Callas`.
 - **Listas de valores**: Coas etiquetas dun ficheiro, ou con varios artistas ou autores, `=`, `:` e as demais comparacións positivas cúmprense cando coincide un dos valores; `!=` e `!:` cúmprense cando non coincide ningún. `tags!=Urxente` é o mesmo que `NOT tags=Urxente`: descarta todos os ficheiros etiquetados `Urxente`, teñan as outras etiquetas que teñan.
 - **Valores e propiedades**: Un valor entre comiñas é sempre un texto: `tags="Location"` busca esa etiqueta. Un nome de propiedade sen comiñas compara as dúas propiedades (`width > height`). Os números e as datas sen comiñas son sempre valores.
 - **Límite de caracteres**: A diferenza de **Baloo**, en `HAVING` non se aplica o mínimo de 3 caracteres para os valores de texto.
@@ -787,27 +787,27 @@ Usa parénteses nos dous sitios sempre que mestures `AND` e `OR`.
 
 **Baloo** non garda as etiquetas tal como as escribiches para buscar nelas,
 senón as palabras que as forman: para un ficheiro etiquetado
-`Person/Julia Roberts` garda as palabras `person`, `julia` e `roberts` (en
-minúsculas e sen acentos). Unha busca de `tags="Person/Julia"` atopa os
-ficheiros cunha etiqueta que ten as palabras `person` e `julia`, nesa orde, así
+`People/Julia Roberts` garda as palabras `people`, `julia` e `roberts` (en
+minúsculas e sen acentos). Unha busca de `tags="People/Julia"` atopa os
+ficheiros cunha etiqueta que ten as palabras `people` e `julia`, nesa orde, así
 que atopa tamén as etiquetas máis longas que as conteñen:
 
-| Etiqueta do ficheiro | Atópaa `tags="Person/Julia"`? |
+| Etiqueta do ficheiro | Atópaa `tags="People/Julia"`? |
 | --- | --- |
-| `Person/Julia` | Si |
-| `Person/Julia Roberts` | Si: ten as palabras `person` e `julia` |
-| `Person/Julia Child` | Si, polo mesmo motivo |
-| `Person/Juliana` | Non: `juliana` é outra palabra (entre comiñas, as palabras deben ser enteiras) |
+| `People/Julia` | Si |
+| `People/Julia Roberts` | Si: ten as palabras `people` e `julia` |
+| `People/Julia Child` | Si, polo mesmo motivo |
+| `People/Juliana` | Non: `juliana` é outra palabra (entre comiñas, as palabras deben ser enteiras) |
 
 `HAVING` compara as etiquetas tal como as escribiches, así que conserva só a
 etiqueta exacta:
 
 ```bash
-# Atopa Person/Julia, pero tamén Person/Julia Roberts e Person/Julia Child.
-bagheerasearch 'tags="Person/Julia"'
+# Atopa People/Julia, pero tamén People/Julia Roberts e People/Julia Child.
+bagheerasearch 'tags="People/Julia"'
 
-# Só os ficheiros etiquetados exactamente Person/Julia:
-bagheerasearch 'tags="Person/Julia"' HAVING 'tags="Person/Julia"'
+# Só os ficheiros etiquetados exactamente People/Julia:
+bagheerasearch 'tags="People/Julia"' HAVING 'tags="People/Julia"'
 
 # Ciencia, pero non Ciencia ficción:
 bagheerasearch tags=Ciencia HAVING 'tags!="Ciencia ficción"'
@@ -969,19 +969,19 @@ simples arredor do termo ou de toda a consulta, para que a shell as quite e
 conserve as comiñas dobres, ou une as palabras con `_`:
 
 ```bash
-bagheerasearch usercomment:"perfect face"     # a shell quita as comiñas: dúas palabras
-bagheerasearch usercomment:'"perfect face"'   # unha frase
-bagheerasearch 'usercomment:"perfect face"'   # unha frase
-bagheerasearch usercomment:perfect_face       # unha frase
-bagheerasearch tags='"Iori Io"' type:Image    # unha frase nun termo da consulta
+bagheerasearch usercomment:"perfect face"        # a shell quita as comiñas: dúas palabras
+bagheerasearch usercomment:'"perfect face"'      # unha frase
+bagheerasearch 'usercomment:"perfect face"'      # unha frase
+bagheerasearch usercomment:perfect_face          # unha frase
+bagheerasearch tags='"Utada Hikaru"' type:Image  # unha frase nun termo da consulta
 ```
 
 A barra de busca de Bagheera Image Viewer non é unha shell: escribe a consulta
-sen as comiñas exteriores que precisa a shell, `tags="Iori Io"` ou
-`tags=Iori_Io` (as comiñas simples, `tags='Iori Io'`, tamén funcionan).
-Conserva as comiñas despois dunha propiedade, pero quítaas dunha palabra
-enteira entre comiñas, como fai a shell: para unha frase sen propiedade escribe
-`perfect_face`.
+sen as comiñas exteriores que precisa a shell, `tags="Utada Hikaru"` ou
+`tags=Utada_Hikaru` (as comiñas simples, `tags='Utada Hikaru'`, tamén
+funcionan). Conserva as comiñas despois dunha propiedade, pero quítaas dunha
+palabra enteira entre comiñas, como fai a shell: para unha frase sen propiedade
+escribe `perfect_face`.
 
 En `HAVING`, `_` é un carácter coma os demais, salvo nas etiquetas, que tamén se
 comparan cos seus espazos cambiados por `_`. Un comentario de usuario compárase
@@ -1061,7 +1061,7 @@ expresión sen comiñas exteriores: `NOT tags=Traballo`.
 | Un nome entre varios valores dunha propiedade | Cada palabra: `artist:Lionel artist:Richie` (a frase non atopa o ficheiro) | O mesmo ca **Baloo**: `artist:Lionel artist:Richie HAVING artist="Lionel Richie"` |
 | Distinto, non contén | Non é posible | `HAVING title!=x`, `HAVING 'title!:x'` |
 | `AND` antes ca `OR` | De esquerda a dereita: escribe parénteses | `HAVING` dálle precedencia a `AND` |
-| Unha etiqueta exacta | Atopa tamén etiquetas máis longas | `HAVING 'tags="Person/Julia"'` |
+| Unha etiqueta exacta | Atopa tamén etiquetas máis longas | `HAVING 'tags="People/Julia"'` |
 | Parte dunha palabra de 1 ou 2 caracteres | Non é posible | `HAVING tags:jo` |
 | Ficheiros dentro de cartafoles polo nome do cartafol | Non é posible | `HAVING vacacións`, `vacacións SUBQUERY type:Image` |
 | Ficheiros sen un valor | Non é posible | `HAVING 'rating=""'`, `HAVING 'tags=""'` |

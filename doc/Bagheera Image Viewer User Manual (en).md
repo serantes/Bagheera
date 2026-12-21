@@ -132,9 +132,9 @@ Bagheera clauses. Type them in the search bar as shown, without extra quotes:
   `type:Image HAVING tags!=Work`, `type:Image HAVING NOT tags=Work` or
   `SUBQUERY type:Image AND NOT SUBQUERY tags:Work`.
 * **An exact tag**: a tag search also finds the longer tags that contain it.
-  Baloo keeps the words of the tags (`person`, `julia`, `roberts`), not the
-  whole tags, so `tags="Person/Julia"` also finds `Person/Julia Roberts`. Add
-  `HAVING tags="Person/Julia"` to keep only that tag.
+  Baloo keeps the words of the tags (`people`, `julia`, `roberts`), not the
+  whole tags, so `tags="People/Julia"` also finds `People/Julia Roberts`. Add
+  `HAVING tags="People/Julia"` to keep only that tag.
 * **Images without a rating or without tags**: `type:Image HAVING rating=""`,
   `type:Image HAVING tags=""`.
 * **By folder name**: Baloo does not look at the names of the folders.
@@ -149,8 +149,8 @@ Bagheera clauses. Type them in the search bar as shown, without extra quotes:
   words joined by `_`, as a phrase (`usercomment:"perfect face"` or
   `usercomment:perfect_face`), but takes single quotes as words anywhere.
   Bagheera sends single quoted texts as phrases too, with both search engines.
-  The search bar is not a shell: type `tags="Iori Io"` as is, without the
-  outer quotes a terminal needs (`bagheerasearch tags='"Iori Io"'`). It
+  The search bar is not a shell: type `tags="Utada Hikaru"` as is, without the
+  outer quotes a terminal needs (`bagheerasearch tags='"Utada Hikaru"'`). It
   removes the quotes of a whole quoted word, as the shell does: for a phrase
   without a property write `perfect_face`.
 * **AND and OR**: Baloo goes from left to right (`a OR b AND c` is
@@ -355,8 +355,8 @@ some of them, and those shown in blue have changes that will be saved with
     *alias → name*. The **Regions** tab and Bagheera Search find tags by their
     aliases too.
   * In searches, the aliases of a tag also apply to its subtags: if
-    `Travel/Xapón` has the alias `Nihon`, `tags=Nihon` finds the images tagged
-    `Travel/Xapón/Kyoto`. An alias stands for a whole name, not for a level of
+    `Travel/Japan` has the alias `Nihon`, `tags=Nihon` finds the images tagged
+    `Travel/Japan/Kyoto`. An alias stands for a whole name, not for a level of
     a path: `tags:"Travel/Nihon/Kyoto"` does not find them.
 
 #### Information
@@ -389,13 +389,6 @@ The screenshot shows the images with the sunset tag and leaves out those of the
 beach with the **NOT** column. The number of hidden and visible items is shown
 below.
 
-  **Browse** dock panel. In the file extension filter panel, `.jpg`, `.nef`, and
-  `.nrw` formats are toggleable. In the tag list below, specific tags
-  (`Travel/Xapón/Kyoto/Fushimi Inari` and `Travel/Xapón/Kyoto/Kynkakuji`) are
-  selected, dynamically updating the thumbnail view to display 324 matching
-  items
-  out of 5,767 total images, as shown in the bottom status summary ("5474 items
-  hidden, 324 items shown").
 * **Filter by Filename Input**: Type text to filter images by their filename
   (case-insensitive).
 * **Show files by extension**: Lists file extensions discovered during the scan.
@@ -421,7 +414,7 @@ below.
   * **NOT Column**: Check the box to exclude images with this tag. (Checking one
     will uncheck the other in the same row).
   * **Right-click a region tag** (a tag below the root tags of a region type,
-    such as `Person/John`) and choose **Show Regions of '...'** to open the
+    such as `People/John`) and choose **Show Regions of '...'** to open the
     region thumbnails of that tag.
 
 #### Bookmarks
@@ -1109,7 +1102,7 @@ There is a sub-tab for each type of region (**Face**, **Pet**, **Body**,
 **Object** and **Landmark**), with these options where they apply:
 
 * **Person tags, Pet tags...**: Root tags of the type, separated by commas. The
-  tags below them (for example, `Person/John`) are the names of its regions.
+  tags below them (for example, `People/John`) are the names of its regions.
   Only top-level tags, without `/`, are allowed, and each one can belong to a
   single type.
 * **Detection Engine**: Library used to process the image. MediaPipe is
