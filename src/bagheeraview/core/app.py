@@ -5008,6 +5008,11 @@ class MainWindow(QMainWindow):
         self.thumbnail_view.setCurrentIndex(proxy_index)
         self.thumbnail_view.scrollTo(proxy_index, QAbstractItemView.EnsureVisible)
 
+    def _proxy_index_of_path(self, path):
+        """Return the current proxy index of a thumbnail, invalid if none."""
+        return self.proxy_model.mapFromSource(
+            _model_index(self._path_to_model_index.get(path)))
+
     def find_and_select_path(self, path_to_select):
         """Finds an item by its path in the model and selects it using a cache."""
         if not path_to_select:
@@ -9032,7 +9037,11 @@ class MainWindow(QMainWindow):
 
         action_view = menu.addAction(QIcon.fromTheme("image-x-generic"),
                                      i18nc("@action:inmenu", "View"))
-        action_view.triggered.connect(lambda: self.open_viewer(selected_indexes[0]))
+        # The view may be rebuilt while the menu is open, which deletes the
+        # item of the index: the entries find it again by its path.
+        path = self.proxy_model.data(selected_indexes[0], PATH_ROLE)
+        action_view.triggered.connect(
+            lambda: self.open_viewer(self._proxy_index_of_path(path)))
 
         menu.addSeparator()
 
@@ -9061,9 +9070,9 @@ class MainWindow(QMainWindow):
             QIcon.fromTheme("view-fullscreen"),
             i18nc("@action:inmenu", "Open in Fullscreen Viewer"))
         action_open_fullscreen.triggered.connect(
-            lambda: self.open_in_fullscreen_viewer(selected_indexes[0]))
+            lambda: self.open_in_fullscreen_viewer(
+                self._proxy_index_of_path(path)))
 
-        path = self.proxy_model.data(selected_indexes[0], PATH_ROLE)
         action_open_location = menu.addAction(QIcon.fromTheme("folder-search"),
                                               i18nc("@action:inmenu", "Open and search location"))
         action_open_location.triggered.connect(

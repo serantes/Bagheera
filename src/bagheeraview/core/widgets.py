@@ -416,6 +416,26 @@ def select_view_mode(main_win, mode):
     return True
 
 
+def _tag_of_item(item):
+    """Return the full tag of an item of a tag tree.
+
+    Args:
+        item (QStandardItem): The item; that of an alias gives the tag it
+            belongs to.
+
+    Returns:
+        str: The tag, or "" for a root ("USED TAGS", "ALL TAGS").
+    """
+    alias_of = item.data(ALIAS_OF_ROLE)
+    if alias_of:
+        return alias_of
+    parts = []
+    while item.parent():
+        parts.append(item.text())
+        item = item.parent()
+    return "/".join(reversed(parts))
+
+
 class TagTreeView(QTreeView):
     """Custom TreeView supporting Ctrl+Click to force-mark changes.
 
@@ -423,24 +443,28 @@ class TagTreeView(QTreeView):
     events on checkable items, allowing users to forcefully toggle their state.
     """
 
-    search_requested = Signal(object)
-    search_on_new_session_requested = Signal(object)
-    add_and_requested = Signal(object)
-    add_or_requested = Signal(object)
-    rename_all_requested = Signal(object)
-    rename_viewed_requested = Signal(object)
-    add_to_quick_tags_requested = Signal(object)
-    remove_from_quick_tags_requested = Signal(object)
-    tag_info_requested = Signal(object)
-    group_by_tag_requested = Signal(object)
-    manager_requested = Signal(object)
+    # Entries of the menus. They carry the tag of the item and, for an alias,
+    # its text ("" for the tag itself), never its index: the tree may be
+    # rebuilt while the menu is open (another selection, a search that
+    # ends...) and using an index of the old one crashes the application.
+    search_requested = Signal(str, str)
+    search_on_new_session_requested = Signal(str, str)
+    add_and_requested = Signal(str, str)
+    add_or_requested = Signal(str, str)
+    rename_all_requested = Signal(str, str)
+    rename_viewed_requested = Signal(str, str)
+    add_to_quick_tags_requested = Signal(str, str)
+    remove_from_quick_tags_requested = Signal(str, str)
+    tag_info_requested = Signal(str, str)
+    group_by_tag_requested = Signal(str, str)
+    manager_requested = Signal(str, str)
     # Tag aliases (see aliasui).
-    add_alias_requested = Signal(object)
-    convert_to_alias_requested = Signal(object)
-    real_name_requested = Signal(object)
-    rename_alias_requested = Signal(object)
-    delete_alias_requested = Signal(object)
-    alias_as_tag_name_requested = Signal(object)
+    add_alias_requested = Signal(str, str)
+    convert_to_alias_requested = Signal(str, str)
+    real_name_requested = Signal(str, str)
+    rename_alias_requested = Signal(str, str)
+    delete_alias_requested = Signal(str, str)
+    alias_as_tag_name_requested = Signal(str, str)
 
     # Outside the viewer (Bagheera Tags) there is no search, grouping nor
     # quick tags: their menu entries are hidden, and the partial rename
@@ -491,10 +515,11 @@ class TagTreeView(QTreeView):
                             else index)
             item = model.sourceModel().itemFromIndex(source_index)
             if item and item.data(ALIAS_OF_ROLE):
-                self._alias_context_menu(event, index, item)
+                self._alias_context_menu(event, item)
                 return
             # Don't show menu for the root items "USED TAGS", "ALL TAGS"
-            if item and item.parent():
+            tag = _tag_of_item(item) if item else ""
+            if tag:
                 menu = QMenu(self)
                 search_action = add_and_action = add_or_action = None
                 search_on_new_session_action = group_by_tag_action = None
@@ -563,36 +588,36 @@ class TagTreeView(QTreeView):
                 if action is None:
                     return
                 if action == add_alias_action:
-                    self.add_alias_requested.emit(index)
+                    self.add_alias_requested.emit(tag, "")
                     return
                 if action == real_name_action:
-                    self.real_name_requested.emit(index)
+                    self.real_name_requested.emit(tag, "")
                     return
                 if action == convert_action:
-                    self.convert_to_alias_requested.emit(index)
+                    self.convert_to_alias_requested.emit(tag, "")
                     return
                 if action == search_action:
-                    self.search_requested.emit(index)
+                    self.search_requested.emit(tag, "")
                 elif action == search_on_new_session_action:
-                    self.search_on_new_session_requested.emit(index)
+                    self.search_on_new_session_requested.emit(tag, "")
                 elif action == add_and_action:
-                    self.add_and_requested.emit(index)
+                    self.add_and_requested.emit(tag, "")
                 elif action == add_or_action:
-                    self.add_or_requested.emit(index)
+                    self.add_or_requested.emit(tag, "")
                 elif action == add_to_quick_tags_action:
-                    self.add_to_quick_tags_requested.emit(index)
+                    self.add_to_quick_tags_requested.emit(tag, "")
                 elif action == remove_from_quick_tags_action:
-                    self.remove_from_quick_tags_requested.emit(index)
+                    self.remove_from_quick_tags_requested.emit(tag, "")
                 elif action == rename_all_action:
-                    self.rename_all_requested.emit(index)
+                    self.rename_all_requested.emit(tag, "")
                 elif action == rename_viewed_action:
-                    self.rename_viewed_requested.emit(index)
+                    self.rename_viewed_requested.emit(tag, "")
                 elif action == tag_info_action:
-                    self.tag_info_requested.emit(index)
+                    self.tag_info_requested.emit(tag, "")
                 elif action == manager_action:
-                    self.manager_requested.emit(index)
+                    self.manager_requested.emit(tag, "")
                 elif action == group_by_tag_action:
-                    self.group_by_tag_requested.emit(index)
+                    self.group_by_tag_requested.emit(tag, "")
                 else:
                     super().contextMenuEvent(event)
 
@@ -608,8 +633,9 @@ class TagTreeView(QTreeView):
             QIcon.fromTheme("bagheeramanager", QIcon.fromTheme("im-user")),
             i18nc("@action:inmenu", "Show in Bagheera Manager"))
 
-    def _alias_context_menu(self, event, index, item):
+    def _alias_context_menu(self, event, item):
         """Show the menu of an alias: the searches act on its tag."""
+        tag, alias = _tag_of_item(item), item.text()
         menu = QMenu(self)
         search_action = add_and_action = add_or_action = None
         if not self.standalone:
@@ -654,7 +680,7 @@ class TagTreeView(QTreeView):
             signals[manager_action] = self.manager_requested
         action = menu.exec(event.globalPos())
         if action in signals:
-            signals[action].emit(index)
+            signals[action].emit(tag, alias)
 
 
 class TagRenameDialog(QDialog):
@@ -1598,14 +1624,7 @@ class TagEditWidget(QWidget):
 
         The path of an alias is the tag it belongs to.
         """
-        alias_of = item.data(ALIAS_OF_ROLE) if item is not None else None
-        if alias_of:
-            return alias_of
-        p, c = [], item
-        while c and c not in [self.root_all, self.root_favs]:
-            p.insert(0, c.text())
-            c = c.parent()
-        return "/".join(p) if p else None
+        return (_tag_of_item(item) or None) if item is not None else None
 
     def sync_tags(self, item):
         """Synchronizes the state of a tag between the 'Used' and 'All' trees.
@@ -1655,26 +1674,21 @@ class TagEditWidget(QWidget):
         finally:
             self._is_updating = False
 
-    def _get_tag_search_string(self, proxy_index, split: bool = False):
-        """Generates the search string for the tag at the given index.
+    @staticmethod
+    def _get_tag_search_string(tag, split: bool = False):
+        """Generates the search string for a tag.
 
         Args:
-            proxy_index: Index of the tag in the proxy model.
+            tag (str): The full tag.
             split: If True, each path component becomes a separate
                 ``tags="..."`` term. If False, the whole tag (keeping
                 its ``/`` separators) is used as a single term.
         """
-        source_index = self.proxy_model.mapToSource(proxy_index)
-        item = self.source_model.itemFromIndex(source_index)
-        if not item:
+        if not tag:
             return ""
-        full_path = self.reconstruct_path(item)
-        if not full_path:
-            return ""
-        # full_path = full_path.replace(' ', '_')
         if not split:
-            return f"tags=\"{full_path}\""
-        words = full_path.split('/')
+            return f"tags=\"{tag}\""
+        words = tag.split('/')
         search_terms = [f"tags=\"{word}\"" for word in words if word not in ('-')]
         return " ".join(search_terms)
 
@@ -1691,28 +1705,28 @@ class TagEditWidget(QWidget):
             return ""
         return text
 
-    @Slot(object)
-    def on_search_requested(self, proxy_index):
+    @Slot(str)
+    def on_search_requested(self, tag):
         """Handles the request to search for a tag from the context menu."""
-        search_string = self._get_tag_search_string(proxy_index)
+        search_string = self._get_tag_search_string(tag)
 
         if search_string:
             self.main_win.process_term(f"search:/{search_string}")
 
-    @Slot(object)
-    def on_search_on_new_session_requested(self, proxy_index):
+    @Slot(str)
+    def on_search_on_new_session_requested(self, tag):
         """Handles the request to search for a tag in a new session."""
-        search_string = self._get_tag_search_string(proxy_index)
+        search_string = self._get_tag_search_string(tag)
 
         if search_string:
             subprocess.Popen([PROG_FILE_NAME, f"search:/{search_string}"])
 
-    @Slot(object)
-    def on_add_and_requested(self, proxy_index):
+    @Slot(str)
+    def on_add_and_requested(self, tag):
         """Handles request to add a tag with AND to the current search."""
         if not self.main_win:
             return
-        new_term = self._get_tag_search_string(proxy_index)
+        new_term = self._get_tag_search_string(tag)
         if not new_term:
             return
 
@@ -1725,12 +1739,12 @@ class TagEditWidget(QWidget):
 
         self.main_win.process_term(f"search:/{final_query}")
 
-    @Slot(object)
-    def on_add_or_requested(self, proxy_index):
+    @Slot(str)
+    def on_add_or_requested(self, tag):
         """Handles request to add a tag with OR to the current search."""
         if not self.main_win:
             return
-        new_term = self._get_tag_search_string(proxy_index)
+        new_term = self._get_tag_search_string(tag)
         if not new_term:
             return
 
@@ -1742,17 +1756,6 @@ class TagEditWidget(QWidget):
             final_query = new_term
 
         self.main_win.process_term(f"search:/{final_query}")
-
-    def on_rename_requested(self, proxy_index, all_files: bool = True):
-        """Handles request to rename a tag from the context menu."""
-        source_index = self.proxy_model.mapToSource(proxy_index)
-        item = self.source_model.itemFromIndex(source_index)
-        if not item:
-            return
-        full_path = self.reconstruct_path(item)
-        if not full_path:
-            return
-        self._rename_tag(full_path, all_files=all_files)
 
     def _rename_tag(self, full_path, all_files=True, new_tag=None,
                     keep_old_name=False, title=None):
@@ -1823,15 +1826,6 @@ class TagEditWidget(QWidget):
 
     # --- Tag aliases ---
 
-    def _tag_and_alias(self, proxy_index):
-        """Return the tag of a tree index and, for an alias node, the alias."""
-        item = self.source_model.itemFromIndex(
-            self.proxy_model.mapToSource(proxy_index))
-        if not item:
-            return None, None
-        alias = item.text() if item.data(ALIAS_OF_ROLE) else None
-        return self.reconstruct_path(item), alias
-
     def _store_aliases(self, tag, aliases, **real_name):
         """Store the aliases of a tag and show them in the tree.
 
@@ -1850,23 +1844,17 @@ class TagEditWidget(QWidget):
             return
         self._refresh_aliases([tag])
 
-    @Slot(object)
-    def on_add_alias_requested(self, proxy_index):
+    @Slot(str)
+    def on_add_alias_requested(self, tag):
         """Ask for a new alias of a tag."""
-        tag, _alias = self._tag_and_alias(proxy_index)
-        if not tag:
-            return
         alias = ask_alias(self, i18nc("@title:window", "Add Alias"),
                           i18nc("@label", "Another name of '%1':", tag_name(tag)))
         if alias is not None:
             self._store_aliases(tag, [*self.alias_index.aliases(tag), alias])
 
-    @Slot(object)
-    def on_rename_alias_requested(self, proxy_index):
+    @Slot(str, str)
+    def on_rename_alias_requested(self, tag, alias):
         """Ask for the new text of an alias."""
-        tag, alias = self._tag_and_alias(proxy_index)
-        if not tag or not alias:
-            return
         new_alias = ask_alias(self, i18nc("@title:window", "Rename Alias"),
                               i18nc("@label", "Alias of '%1':", tag_name(tag)), alias)
         if new_alias is None or new_alias == alias:
@@ -1877,56 +1865,45 @@ class TagEditWidget(QWidget):
                      if is_real_name(self.alias_index, tag, alias) else {})
         self._store_aliases(tag, aliases, **real_name)
 
-    @Slot(object)
-    def on_delete_alias_requested(self, proxy_index):
+    @Slot(str, str)
+    def on_delete_alias_requested(self, tag, alias):
         """Delete an alias (and the real name mark it may carry)."""
-        tag, alias = self._tag_and_alias(proxy_index)
-        if tag and alias:
-            self._store_aliases(tag, [name for name in self.alias_index.aliases(tag)
-                                      if name != alias])
+        self._store_aliases(tag, [name for name in self.alias_index.aliases(tag)
+                                  if name != alias])
 
-    @Slot(object)
-    def on_real_name_requested(self, proxy_index):
+    @Slot(str, str)
+    def on_real_name_requested(self, tag, alias):
         """Mark a tag or one of its aliases as the real name, or unmark it."""
-        tag, alias = self._tag_and_alias(proxy_index)
-        if not tag:
-            return
         name = alias or tag_name(tag)
         real_name = None if is_real_name(self.alias_index, tag, name) else name
         self._store_aliases(tag, self.alias_index.aliases(tag), real_name=real_name)
 
-    @Slot(object)
-    def on_alias_as_tag_name_requested(self, proxy_index):
+    @Slot(str, str)
+    def on_alias_as_tag_name_requested(self, tag, alias):
         """Rename a tag to one of its aliases, keeping its name as an alias."""
-        tag, alias = self._tag_and_alias(proxy_index)
-        if not tag or not alias:
-            return
         parent = tag.rsplit("/", 1)[0] if "/" in tag else ""
         self._rename_tag(tag, new_tag=f"{parent}/{alias}" if parent else alias,
                          keep_old_name=True)
 
-    @Slot(object)
-    def on_convert_to_alias_requested(self, proxy_index):
+    @Slot(str)
+    def on_convert_to_alias_requested(self, tag):
         """Merge a tag into another one, keeping its name as an alias."""
-        tag, _alias = self._tag_and_alias(proxy_index)
-        if tag:
-            self._rename_tag(tag, new_tag="", keep_old_name=True,
-                             title=i18nc("@title:window", "Convert into Alias"))
+        self._rename_tag(tag, new_tag="", keep_old_name=True,
+                         title=i18nc("@title:window", "Convert into Alias"))
 
-    @Slot(object)
-    def on_rename_all_requested(self, proxy_index):
-        self.on_rename_requested(proxy_index, all_files=True)
+    @Slot(str)
+    def on_rename_all_requested(self, tag):
+        """Rename a tag in every file."""
+        self._rename_tag(tag, all_files=True)
 
-    @Slot(object)
-    def on_rename_viewed_requested(self, proxy_index):
-        self.on_rename_requested(proxy_index, all_files=False)
+    @Slot(str)
+    def on_rename_viewed_requested(self, tag):
+        """Rename a tag in the viewed files only."""
+        self._rename_tag(tag, all_files=False)
 
-    @Slot(object)
-    def on_tag_info_requested(self, proxy_index):
+    @Slot(str)
+    def on_tag_info_requested(self, tag):
         """Handles request to edit tag information."""
-        tag = self._get_tag_path_from_proxy_index(proxy_index)
-        if not tag:
-            return
         if self.browse:
             self.tag_activated.emit(tag)
             return
@@ -1944,15 +1921,14 @@ class TagEditWidget(QWidget):
         self.markdown_editor = dialog.editor
         dialog.show()
 
-    @Slot(object)
-    def on_group_by_tag_requested(self, proxy_index):
+    @Slot(str)
+    def on_group_by_tag_requested(self, tag):
         """Groups the thumbnails by the tags below the chosen tag.
 
         The chosen tag acts as the only root of a region type: each image
         goes to the group of its deepest tags below it.
         """
-        tag = self._get_tag_path_from_proxy_index(proxy_index)
-        if tag and self.main_win:
+        if self.main_win:
             select_view_mode(self.main_win, tag_group_mode(tag))
 
     @Slot(object)
@@ -1960,14 +1936,11 @@ class TagEditWidget(QWidget):
         """Opens the tag information editor when an existing file is available."""
         tag = self._get_tag_path_from_proxy_index(proxy_index)
         if tag and (self.browse or self.tag_info_store.has_info(tag)):
-            self.on_tag_info_requested(proxy_index)
+            self.on_tag_info_requested(tag)
 
-    @Slot(object)
-    def show_in_manager(self, proxy_index):
+    @Slot(str)
+    def show_in_manager(self, tag):
         """Open Bagheera Manager at a tag, or at the person linked to it."""
-        tag = self._get_tag_path_from_proxy_index(proxy_index)
-        if not tag:
-            return
         program, arguments = suite_command("bagheeramanager")
         # Together: a tag may start with a dash.
         started, _pid = QProcess.startDetached(
@@ -1985,21 +1958,19 @@ class TagEditWidget(QWidget):
             return ""
         return self.reconstruct_path(item)
 
-    @Slot(object)
-    def on_add_to_quick_tags_requested(self, proxy_index):
+    @Slot(str)
+    def on_add_to_quick_tags_requested(self, tag):
         """Handles request to add a tag to the quick tags (mru_tags) list."""
-        tag = self._get_tag_path_from_proxy_index(proxy_index)
-        if not tag or not self.main_win:
+        if not self.main_win:
             return
         self.main_win.add_to_mru_tags(tag)
         if hasattr(self.main_win, 'status_lbl'):
             self.main_win.status_lbl.setText(i18nc("@label", "Tag '%1' added to quick tags.", tag))
 
-    @Slot(object)
-    def on_remove_from_quick_tags_requested(self, proxy_index):
+    @Slot(str)
+    def on_remove_from_quick_tags_requested(self, tag):
         """Handles request to remove a tag from the quick tags (mru_tags) list."""
-        tag = self._get_tag_path_from_proxy_index(proxy_index)
-        if not tag or not self.main_win:
+        if not self.main_win:
             return
         if not hasattr(self.main_win, 'mru_tags'):
             return

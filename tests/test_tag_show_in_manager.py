@@ -38,13 +38,18 @@ def tag_widget(tmp_path, monkeypatch):
         store.env.close()
 
 
-def _open_menu(widget, monkeypatch, index, entry=ENTRY):
-    """Choose an entry in the menu of an item; returns all the entries."""
+def _open_menu(widget, monkeypatch, index, entry=ENTRY, while_open=None):
+    """Choose an entry in the menu of an item; returns all the entries.
+
+    while_open is called with the menu open, before choosing.
+    """
     texts = []
 
     class Menu(QMenu):
         def exec(self, *_args):
             texts.extend(action.text() for action in self.actions())
+            if while_open is not None:
+                while_open()
             return next((action for action in self.actions()
                          if action.text() == entry), None)
 
@@ -95,5 +100,36 @@ def test_a_failed_start_is_told(tag_widget, monkeypatch):
     monkeypatch.setattr(widgets.QMessageBox, "warning",
                         lambda *args: told.append(args[-1]))
     widget = tag_widget()
-    widget.show_in_manager(_tag_index(widget))
+    widget.show_in_manager("People/Ana")
     assert told == ["Bagheera Manager could not be started."]
+
+
+@pytest.mark.parametrize("alias", [False, True])
+@pytest.mark.parametrize("load_all", [False, True])
+def test_the_tree_is_rebuilt_with_the_menu_open(
+        tag_widget, monkeypatch, alias, load_all):
+    """Using the index of the deleted item crashed the application.
+
+    The tree changes when the selection does, when a search ends or when
+    another program saves tags, also while the menu is open.
+    """
+    started = []
+    monkeypatch.setattr(
+        widgets.QProcess, "startDetached",
+        lambda _program, arguments: started.append(arguments[-1]) or (True, 1))
+    widget = tag_widget()
+    widget.set_files_data({"/x/a.jpg": ["People/Ana"]})
+    used_node = widget.item_mapping["People/Ana"][1]
+    index = widget.proxy_model.mapFromSource(used_node.index())
+    if alias:
+        index = index.model().index(0, 0, index)
+        assert index.data(widgets.ALIAS_OF_ROLE)
+
+    def rebuild():
+        widget._load_all = load_all
+        widget.set_files_data({
+            f"/x/{number}.jpg": [f"Places/{number}"] for number in range(50)})
+
+    _open_menu(widget, monkeypatch, index, while_open=rebuild)
+
+    assert started == ["--tag=People/Ana"]

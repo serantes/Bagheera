@@ -137,9 +137,8 @@ def test_tag_tree_requests_grouping_by_tag_path(qapp, combo, monkeypatch):
     monkeypatch.setattr(widgets, "select_view_mode",
                         lambda main_win, mode: selected.append(mode))
     tag_widget = SimpleNamespace(main_win=object())
-    tag_widget._get_tag_path_from_proxy_index = lambda _index: "Person/Family"
 
-    widgets.TagEditWidget.on_group_by_tag_requested(tag_widget, None)
+    widgets.TagEditWidget.on_group_by_tag_requested(tag_widget, "Person/Family")
 
     assert selected == ["tag:Person/Family"]
 

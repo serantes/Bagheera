@@ -47,11 +47,11 @@ def test_double_click_opens_existing_tag_information(qapp, tmp_path,
     opened = []
     monkeypatch.setattr(
         tag_widget, "on_tag_info_requested",
-        lambda index: opened.append(index))
+        lambda tag: opened.append(tag))
 
     tag_widget.on_tag_info_double_clicked(proxy_index)
 
-    assert opened == [proxy_index]
+    assert opened == ["animals/cat"]
 
 
 def test_double_click_without_tag_information_does_nothing(qapp, tmp_path,
@@ -64,7 +64,7 @@ def test_double_click_without_tag_information_does_nothing(qapp, tmp_path,
     opened = []
     monkeypatch.setattr(
         tag_widget, "on_tag_info_requested",
-        lambda index: opened.append(index))
+        lambda tag: opened.append(tag))
 
     tag_widget.on_tag_info_double_clicked(proxy_index)
 
