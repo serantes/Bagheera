@@ -44,10 +44,6 @@ def _children(node):
     return [node.child(row, 0) for row in range(node.rowCount())]
 
 
-def _proxy_index(tag_widget, item):
-    return tag_widget.proxy_model.mapFromSource(item.index())
-
-
 def _visible_names(tag_widget):
     names = []
 
@@ -100,37 +96,34 @@ def test_filter_finds_aliases_ignoring_accents_and_kana(tree):
 
 
 def test_alias_actions(tree, store, monkeypatch):
-    node = tree.item_mapping[IORI][0]
     answers = iter(["Io-chan", "Io chan"])
     monkeypatch.setattr(widgets, "ask_alias", lambda *_args: next(answers))
 
-    tree.on_add_alias_requested(_proxy_index(tree, node))
+    tree.on_add_alias_requested(IORI)
     assert store.get_aliases(IORI) == ["伊織いお", "Io-chan"]
     added = [child for child in _children(tree.item_mapping[IORI][0])
              if child.text() == "Io-chan"]
     assert added
 
-    tree.on_rename_alias_requested(_proxy_index(tree, added[0]))
+    tree.on_rename_alias_requested(IORI, "Io-chan")
     assert store.get_aliases(IORI) == ["伊織いお", "Io chan"]
 
     real = _children(tree.item_mapping[IORI][0])[0]
-    tree.on_delete_alias_requested(_proxy_index(tree, real))
+    tree.on_delete_alias_requested(IORI, real.text())
     assert store.get_aliases(IORI) == ["Io chan"]
     assert store.get_real_name(IORI) is None
 
-    tree.on_real_name_requested(_proxy_index(tree, tree.item_mapping[IORI][0]))
+    tree.on_real_name_requested(IORI, "")
     assert store.get_real_name(IORI) == "Iori Io"
     assert tree.item_mapping[IORI][0].data(REAL_NAME_ROLE)
-    tree.on_real_name_requested(_proxy_index(tree, tree.item_mapping[IORI][0]))
+    tree.on_real_name_requested(IORI, "")
     assert store.get_real_name(IORI) is None
 
 
 def test_renaming_alias_keeps_it_as_the_real_name(tree, store, monkeypatch):
     monkeypatch.setattr(widgets, "ask_alias", lambda *_args: "Fujisaki Kotori")
-    real = [child for child in _children(tree.item_mapping[KUREA][0])
-            if child.text() == "藤崎ことり"][0]
 
-    tree.on_rename_alias_requested(_proxy_index(tree, real))
+    tree.on_rename_alias_requested(KUREA, "藤崎ことり")
 
     assert store.get_aliases(KUREA) == ["小鳥遊くれあ", "Fujisaki Kotori"]
     assert store.get_real_name(KUREA) == "Fujisaki Kotori"
@@ -141,8 +134,8 @@ def test_alias_as_tag_name_and_convert_open_the_rename_dialog(tree, monkeypatch)
     monkeypatch.setattr(tree, "_rename_tag", lambda tag, **kwargs: calls.append((tag, kwargs)))
     alias = _children(tree.item_mapping[KUREA][0])[1]
 
-    tree.on_alias_as_tag_name_requested(_proxy_index(tree, alias))
-    tree.on_convert_to_alias_requested(_proxy_index(tree, tree.item_mapping[IORI][0]))
+    tree.on_alias_as_tag_name_requested(KUREA, alias.text())
+    tree.on_convert_to_alias_requested(IORI)
 
     assert calls[0] == (KUREA, {"new_tag": "Gals/Asian/藤崎ことり", "keep_old_name": True})
     assert calls[1][0] == IORI
