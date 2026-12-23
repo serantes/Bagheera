@@ -347,7 +347,7 @@ Version 2.0.0
   installed. The --x11 option of bagheeraview is kept, for the command line.
 - The context menu of the tags in the Filter tab of Bagheera Image Viewer adds
   the tag to all the files shown, or only to the selected ones, or removes it
-  from them.
+  from them. It asks before changing all the files shown.
 
 Version 1.5.0
 =============

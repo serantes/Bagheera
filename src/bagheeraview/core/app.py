@@ -7364,6 +7364,32 @@ class MainWindow(QMainWindow):
             return sorted(self.region_browser.model.paths())
         return list(self.get_visible_image_paths())
 
+    def _confirm_tag_files(self, tag, add_tag, count):
+        """Ask before changing a tag in all the files shown.
+
+        Args:
+            tag (str): The full tag.
+            add_tag (bool): The tag is to be added instead of removed.
+            count (int): The number of files.
+
+        Returns:
+            bool: Whether the user accepts.
+        """
+        if add_tag:
+            title = i18nc("@title:window", "Add Tag")
+            text = i18ncp(
+                "@info", "Do you want to add the tag '%2' to %1 file?",
+                "Do you want to add the tag '%2' to %1 files?", count, tag)
+        else:
+            title = i18nc("@title:window", "Remove Tag")
+            text = i18ncp(
+                "@info", "Do you want to remove the tag '%2' from %1 file?",
+                "Do you want to remove the tag '%2' from %1 files?", count, tag)
+        text += "\n\n" + i18nc("@info", "This action CANNOT be undone.")
+        return QMessageBox.question(
+            self, title, text, QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No) == QMessageBox.Yes
+
     def _show_tags_list_context_menu(self, position):
         """Show the menu of a tag of the filter list.
 
@@ -7391,18 +7417,21 @@ class MainWindow(QMainWindow):
         shown = self._shown_paths()
         selected = self._sidebar_selected_paths()
 
-        def add_tag_action(icon, text, add_tag, paths):
+        def add_tag_action(icon, text, add_tag, paths, confirm=False):
+            def apply():
+                if not confirm or self._confirm_tag_files(tag, add_tag, len(paths)):
+                    self.apply_quick_tag_to_selection(tag, add_tag, paths)
+
             action = menu.addAction(QIcon.fromTheme(icon), text)
             action.setEnabled(bool(paths))
-            action.triggered.connect(
-                lambda: self.apply_quick_tag_to_selection(tag, add_tag, paths))
+            action.triggered.connect(apply)
 
         add_tag_action(
             "list-add", i18nc("@action:inmenu", "Add tag to files"),
-            True, shown)
+            True, shown, confirm=True)
         add_tag_action(
             "list-remove", i18nc("@action:inmenu", "Remove tag from files"),
-            False, shown)
+            False, shown, confirm=True)
         menu.addSeparator()
         add_tag_action(
             "list-add", i18nc("@action:inmenu", "Add tag to selected files"),

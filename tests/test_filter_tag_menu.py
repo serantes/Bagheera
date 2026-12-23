@@ -19,6 +19,7 @@ class _Window:
 
     _show_tags_list_context_menu = MainWindow._show_tags_list_context_menu
     _shown_paths = MainWindow._shown_paths
+    _confirm_tag_files = MainWindow._confirm_tag_files
     _sidebar_selected_paths = MainWindow._sidebar_selected_paths
 
     def __init__(self, tag, selected, regions):
@@ -86,12 +87,32 @@ def test_selection_entries_need_a_selection(open_menu):
     (False, ["/x/a.jpg", "/x/b.jpg"], ["/x/b.jpg"]),
     (True, ["/r/1.jpg", "/r/2.jpg"], ["/r/2.jpg"])])
 def test_entries_act_on_the_files_shown_or_selected(
-        open_menu, regions, shown, selected):
+        open_menu, monkeypatch, regions, shown, selected):
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *_args: QMessageBox.Yes)
     for names, paths in ((FILES, shown), (SELECTED, selected)):
         for name, add in zip(names, (True, False)):
             window, _entries = open_menu(
                 "Trips/Beach", ["/x/b.jpg"], name, regions)
             assert window.applied == [("Trips/Beach", add, paths)]
+
+
+def test_only_the_files_shown_need_a_confirmation(open_menu, monkeypatch):
+    questions = []
+
+    def refuse(_parent, _title, text, _buttons, default):
+        questions.append(text.splitlines()[0])
+        assert default == QMessageBox.No
+        return QMessageBox.No
+
+    monkeypatch.setattr(QMessageBox, "question", refuse)
+    for name in FILES:
+        assert open_menu("Beach", ["/x/a.jpg"], name)[0].applied == []
+    assert questions == ["Do you want to add the tag 'Beach' to 2 files?",
+                         "Do you want to remove the tag 'Beach' from 2 files?"]
+    for name in SELECTED:
+        assert len(open_menu("Beach", ["/x/a.jpg"], name)[0].applied) == 1
+    assert len(questions) == 2
 
 
 def test_failed_files_are_reported_and_the_others_updated(monkeypatch):
