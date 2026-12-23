@@ -418,7 +418,8 @@ below.
     hidden by the filters or in collapsed groups do not change. **Add tag to
     selected files** and **Remove tag from selected files** do the same only
     with the selected ones. While the region thumbnails are shown, the files
-    are the images of those regions. These changes cannot be undone.
+    are the images of those regions. These changes cannot be undone: the first
+    two entries tell the number of files and ask before changing them.
   * **Right-click a region tag** (a tag below the root tags of a region type,
     such as `People/John`) and choose **Show Regions of '...'** to open the
     region thumbnails of that tag.
