@@ -105,7 +105,10 @@ def test_clear_cache_while_other_threads_use_it(
             thread.join(30)
     try:
         assert errors == []
-        assert cache._env_transactions == 0
+        # The writer thread may still be saving what the threads queued last.
+        with cache._env_condition:
+            assert cache._env_condition.wait_for(
+                lambda: not cache._env_transactions, 30)
         assert cache.get_metadata(1, 1, 100.0) == (None, 0, None)
         # Nothing was written with a handle of another database.
         with cache._lmdb_env.begin() as txn:
