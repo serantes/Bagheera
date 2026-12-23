@@ -219,6 +219,9 @@ day: **Apply** adds `Friends` to all of them.
 * **Add Files…** (the `+` button on the right): opens a dialog to choose one
   or more files. It opens the folder of the last files added. Files already in
   the list are not added again.
+* **Drag and drop**: files dragged from Dolphin or another application and
+  dropped on the list are added to it, checked. Files already in the list are
+  not added again and keep their check as it was. Folders are ignored.
 * **Remove** (the button on the right, or the **Delete** key): takes the
   highlighted files out of the list. It does not delete them or change their
   tags.

@@ -3,7 +3,8 @@ the window buttons."""
 import os
 
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -263,6 +264,44 @@ def test_added_files_are_checked_and_shown(window, files, tmp_path, xattrs):
     assert win.files_model.paths() == sorted(files.values(), key=str.casefold)
     assert sorted(win.tag_widget.file_paths) == sorted(files.values())
     assert win.tag_widget.item_mapping["Places/Beach"][0].font().italic()
+
+
+def _drop(table, urls):
+    """Drag URLs over the table and drop them; return whether it took them."""
+    mime = QMimeData()
+    mime.setUrls(urls)
+    actions = Qt.CopyAction | Qt.MoveAction
+    enter = QDragEnterEvent(QPoint(5, 5), actions, mime, Qt.LeftButton, Qt.NoModifier)
+    enter.ignore()
+    QApplication.sendEvent(table.viewport(), enter)
+    if not enter.isAccepted():
+        return False
+    drop = QDropEvent(QPointF(5, 5), actions, mime, Qt.LeftButton, Qt.NoModifier)
+    QApplication.sendEvent(table.viewport(), drop)
+    assert drop.dropAction() == Qt.CopyAction
+    return drop.isAccepted()
+
+
+def test_dropped_files_are_added_checked_and_only_once(window, files, tmp_path):
+    win = window([files["A.jpg"]])
+    table = win.files_panel.table
+    assert table.viewport().acceptDrops()
+    win.files_model.check_none()
+    dropped = [files["c.jpg"], files["A.jpg"], files["b.jpg"], files["c.jpg"],
+               str(tmp_path), str(tmp_path / "missing.jpg")]
+    urls = [QUrl.fromLocalFile(path) for path in dropped]
+    assert _drop(table, urls)
+    assert win.files_model.paths() == sorted(files.values(), key=str.casefold)
+    # The file that was in the list keeps its check.
+    assert win.files_model.checked_paths() == [files["b.jpg"], files["c.jpg"]]
+    assert sorted(win.tag_widget.file_paths) == [files["b.jpg"], files["c.jpg"]]
+
+
+def test_drops_without_local_files_are_rejected(window):
+    win = window([])
+    assert not _drop(win.files_panel.table, [QUrl("https://example.org/a.jpg")])
+    assert not _drop(win.files_panel.table, [])
+    assert win.files_model.paths() == []
 
 
 def test_without_files(window):

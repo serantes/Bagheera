@@ -58,13 +58,54 @@ def _icon_button(icon_name: str, tooltip: str) -> QPushButton:
 class FileTableView(QTableView):
     """Table of files with keys for the selected rows.
 
-    Space toggles their checks and Delete removes them.
+    Space toggles their checks and Delete removes them. Files can be
+    dropped on it from other applications.
 
     Signals:
         remove_requested(): Delete was pressed.
+        files_dropped(list): The absolute paths of the files dropped.
     """
 
     remove_requested = Signal()
+    files_dropped = Signal(list)
+
+    def __init__(self, parent=None):
+        """Create the table.
+
+        Args:
+            parent (QWidget | None): The parent widget.
+        """
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, event):
+        """Accept drags with local files."""
+        self._accept_local_files(event)
+
+    def dragMoveEvent(self, event):
+        """Accept local files anywhere: the list is always sorted."""
+        self._accept_local_files(event)
+
+    def dropEvent(self, event):
+        """Announce the files dropped; folders are left out."""
+        if not self._accept_local_files(event):
+            return
+        paths = [os.path.abspath(url.toLocalFile())
+                 for url in event.mimeData().urls() if url.isLocalFile()]
+        files = [path for path in paths if os.path.isfile(path)]
+        if files:
+            self.files_dropped.emit(files)
+
+    @staticmethod
+    def _accept_local_files(event) -> bool:
+        """Accept or ignore a drag event and return whether it was accepted."""
+        if not any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.ignore()
+            return False
+        # Never a move: the source application could delete the files.
+        event.setDropAction(Qt.CopyAction)
+        event.accept()
+        return True
 
     def selected_rows(self) -> list[int]:
         """Return the selected rows, sorted."""
@@ -215,6 +256,7 @@ class TagManagerWindow(QMainWindow):
         self.btn_apply.clicked.connect(self.apply)
         self.btn_cancel.clicked.connect(self.close)
         self.files_panel.btn_add.clicked.connect(self.ask_files)
+        self.files_panel.table.files_dropped.connect(self.add_files)
         self.files_model.selection_changed.connect(self._on_selection_changed)
         self.files_model.rowsInserted.connect(self._update_status)
         self.files_model.rowsRemoved.connect(self._update_status)

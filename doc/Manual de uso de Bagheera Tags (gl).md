@@ -230,6 +230,10 @@ segundo día: **Aplicar** engade `Friends` a todas.
 * **Engadir ficheiros…** (o botón `+` da dereita): abre un diálogo para
   escoller un ou varios ficheiros. Ábrese no cartafol dos últimos ficheiros
   engadidos. Os ficheiros que xa están na lista non se volven engadir.
+* **Arrastrar e soltar**: os ficheiros arrastrados desde Dolphin ou outra
+  aplicación e soltados na lista engádense a ela, marcados. Os que xa están
+  na lista non se volven engadir e conservan a súa marca como estaba. Os
+  cartafoles ignóranse.
 * **Quitar** (o botón da dereita, ou a tecla **Supr**): saca da lista os
   ficheiros resaltados. Non os borra nin cambia as súas etiquetas.
 
