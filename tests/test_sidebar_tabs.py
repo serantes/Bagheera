@@ -151,6 +151,9 @@ def sidebar_window_factory(qapp, tmp_path, monkeypatch):
     class Cache(QObject):
         thumbnail_loaded = Signal(str, int)
 
+        def preload(self, _items):
+            """Called by a timer when the test lasts long enough."""
+
     class Pool:
         def set_user_active(self, _active):
             pass
