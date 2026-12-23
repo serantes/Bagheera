@@ -156,6 +156,8 @@ Version 2.0.0
   tag information, as those of people, and cannot contain a semicolon.
 - Bagheera Tags shows its version in the title of the window, as the other
   applications do.
+- In Bagheera Tags, files can be dragged from other applications and dropped on
+  the list of the Files tab, which adds them checked.
 - Duplicates window: when no pair is left in the list, or the filter hides all
   of them, the last images are no longer shown, and a pair hidden by the
   filter is no longer selected after an action.

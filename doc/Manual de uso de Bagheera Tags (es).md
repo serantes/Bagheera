@@ -236,6 +236,10 @@ las del segundo día: **Aplicar** añade `Friends` a todas.
 * **Añadir archivos…** (el botón `+` de la derecha): abre un diálogo para
   elegir uno o varios archivos. Se abre en la carpeta de los últimos archivos
   añadidos. Los archivos que ya están en la lista no se vuelven a añadir.
+* **Arrastrar y soltar**: los archivos arrastrados desde Dolphin u otra
+  aplicación y soltados en la lista se añaden a ella, marcados. Los que ya
+  están en la lista no se vuelven a añadir y conservan su marca como estaba.
+  Las carpetas se ignoran.
 * **Quitar** (el botón de la derecha, o la tecla **Supr**): saca de la lista
   los archivos resaltados. No los borra ni cambia sus etiquetas.
 
