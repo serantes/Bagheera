@@ -413,6 +413,12 @@ below.
   * **Tag Column**: Check the box to include images with this tag.
   * **NOT Column**: Check the box to exclude images with this tag. (Checking one
     will uncheck the other in the same row).
+  * **Right-click a tag**: **Add tag to files** and **Remove tag from files**
+    add the tag to all the files shown, or remove it from them. The files
+    hidden by the filters or in collapsed groups do not change. **Add tag to
+    selected files** and **Remove tag from selected files** do the same only
+    with the selected ones. While the region thumbnails are shown, the files
+    are the images of those regions. These changes cannot be undone.
   * **Right-click a region tag** (a tag below the root tags of a region type,
     such as `People/John`) and choose **Show Regions of '...'** to open the
     region thumbnails of that tag.
