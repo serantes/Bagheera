@@ -345,6 +345,9 @@ Version 2.0.0
   taller; the filters keep their height.
 - The "Bagheera Image Viewer (X11)" launcher and its icon are no longer
   installed. The --x11 option of bagheeraview is kept, for the command line.
+- The context menu of the tags in the Filter tab of Bagheera Image Viewer adds
+  the tag to all the files shown, or only to the selected ones, or removes it
+  from them.
 
 Version 1.5.0
 =============

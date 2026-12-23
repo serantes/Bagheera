@@ -256,6 +256,7 @@ Na captura amósanse as imaxes coa etiqueta de solpor e exclúense as de praia c
 * **Táboa de etiquetas**: Listaxe coas etiquetas das imaxes amosadas e o seu número de imaxes.
   * **Columna Etiqueta**: Marca a caixa para incluír as imaxes con esta etiqueta.
   * **Columna NON**: Marca a caixa para **excluír** as imaxes que teñan esta etiqueta (activar unha caixa desmarca automaticamente a oposta).
+  * **Clic dereito sobre unha etiqueta**: **Engadir etiqueta aos ficheiros** e **Quitar etiqueta dos ficheiros** engaden a etiqueta a todos os ficheiros amosados ou quítana deles. Os ficheiros ocultos polos filtros ou en grupos pregados non cambian. **Engadir etiqueta aos ficheiros seleccionados** e **Quitar etiqueta dos ficheiros seleccionados** fan o mesmo só cos seleccionados. Mentres se amosan as miniaturas de rexións, os ficheiros son as imaxes desas rexións. Estes cambios non se poden desfacer.
   * **Clic dereito sobre unha etiqueta de rexión** (unha etiqueta baixo as etiquetas raíz dun tipo de rexión, como `People/Xan`): a opción **Amosar rexións de '...'** abre as miniaturas das rexións desa etiqueta.
 
 #### Marcadores

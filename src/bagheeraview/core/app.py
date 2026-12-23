@@ -7353,23 +7353,64 @@ class MainWindow(QMainWindow):
                 should_show = search_text in item.text().lower()
                 self.tags_list.setRowHidden(row, not should_show)
 
+    def _shown_paths(self):
+        """Return the files whose thumbnails are shown.
+
+        These are the images of the regions while the region thumbnails are
+        shown. Otherwise, the images that pass the filters, without those in
+        collapsed groups.
+        """
+        if MainWindow.is_region_view_active(self):
+            return sorted(self.region_browser.model.paths())
+        return list(self.get_visible_image_paths())
+
     def _show_tags_list_context_menu(self, position):
-        """Offer to show the regions of a region tag of the filter list."""
+        """Show the menu of a tag of the filter list.
+
+        It adds the tag to the files shown or selected, or removes it from
+        them, and shows the regions of a region tag.
+        """
         item = self.tags_list.itemAt(position)
         if item is None:
             return
         tag_item = self.tags_list.item(item.row(), 0)
         tag = tag_item.data(Qt.UserRole) if tag_item else None
-        region_type = region_type_for_tag(tag)
-        if not tag or region_type is None:
+        if not tag:
             return
         menu = QMenu(self.tags_list)
-        action = menu.addAction(
-            QIcon.fromTheme("edit-image-face-show"),
-            i18nc("@action:inmenu", "Show Regions of '%1'",
-                  tag.rsplit("/", 1)[-1]))
-        action.triggered.connect(
-            lambda: self.show_regions_of_tag(region_type, tag))
+        region_type = region_type_for_tag(tag)
+        if region_type is not None:
+            action = menu.addAction(
+                QIcon.fromTheme("edit-image-face-show"),
+                i18nc("@action:inmenu", "Show Regions of '%1'",
+                      tag.rsplit("/", 1)[-1]))
+            action.triggered.connect(
+                lambda: self.show_regions_of_tag(region_type, tag))
+            menu.addSeparator()
+
+        shown = self._shown_paths()
+        selected = self._sidebar_selected_paths()
+
+        def add_tag_action(icon, text, add_tag, paths):
+            action = menu.addAction(QIcon.fromTheme(icon), text)
+            action.setEnabled(bool(paths))
+            action.triggered.connect(
+                lambda: self.apply_quick_tag_to_selection(tag, add_tag, paths))
+
+        add_tag_action(
+            "list-add", i18nc("@action:inmenu", "Add tag to files"),
+            True, shown)
+        add_tag_action(
+            "list-remove", i18nc("@action:inmenu", "Remove tag from files"),
+            False, shown)
+        menu.addSeparator()
+        add_tag_action(
+            "list-add", i18nc("@action:inmenu", "Add tag to selected files"),
+            True, selected)
+        add_tag_action(
+            "list-remove",
+            i18nc("@action:inmenu", "Remove tag from selected files"),
+            False, selected)
         menu.exec(self.tags_list.viewport().mapToGlobal(position))
 
     def on_tag_changed(self, item):
@@ -9266,27 +9307,42 @@ class MainWindow(QMainWindow):
                     self.apply_quick_tag_to_selection(tag, checked, paths))
 
     def apply_quick_tag_to_selection(self, tag, add_tag, paths):
-        """Apply a quick-tag action to all selected image thumbnails."""
+        """Add a tag to some files, or remove it from them.
+
+        Args:
+            tag (str): The full tag.
+            add_tag (bool): Add the tag instead of removing it.
+            paths (list[str]): The files.
+        """
         failed_paths = []
         added_tag = False
-        for path in paths:
-            try:
-                change_file_tags(
-                    path, lambda tags: tags | {tag} if add_tag else tags - {tag})
-            except OSError as exc:
-                failed_paths.append(f"{path}: {exc}")
-                continue
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for path in paths:
+                try:
+                    change_file_tags(
+                        path, lambda tags: tags | {tag} if add_tag else tags - {tag})
+                except OSError as exc:
+                    logger.warning("Could not save the tags of %s: %s", path, exc)
+                    failed_paths.append(path)
+                    continue
 
-            if add_tag:
-                added_tag = True
-            self.update_metadata_for_path(path, refresh=False)
-        # One sidebar refresh and filter pass for the whole selection
-        self._refresh_after_metadata_change()
+                if add_tag:
+                    added_tag = True
+                self.update_metadata_for_path(path, refresh=False)
+            # One sidebar refresh and filter pass for all the files
+            self._refresh_after_metadata_change()
 
-        if added_tag:
-            self.add_to_mru_tags(tag)
+            if added_tag:
+                self.add_to_mru_tags(tag)
+        finally:
+            QApplication.restoreOverrideCursor()
         if failed_paths:
-            QMessageBox.critical(self, i18nc("@title:window", "Error"), "\n".join(failed_paths))
+            QMessageBox.critical(
+                self, i18nc("@title:window", "Error"),
+                i18ncp("@info", "The tags of %1 file could not be saved:\n%2",
+                       "The tags of %1 files could not be saved:\n%2",
+                       len(failed_paths), "\n".join(failed_paths[:20])))
 
     def add_quick_tag_to_selection(self, paths):
         """Prompt for a tag and add it to all selected image thumbnails."""
