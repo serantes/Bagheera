@@ -20,9 +20,9 @@ from .i18n import i18nc
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Search Tool"
 PROG_ID = "bagheerasearch"
-PROG_VERSION = "2.0.0-beta3"
+PROG_VERSION = "2.0.0"
 PROG_BY = "Ignacio Serantes"
-PROG_DATE = "2026-12-10"
+PROG_DATE = "2026-12-24"
 
 CONFIG_DIR = Path(config_dir())
 CONFIG_FILE = CONFIG_DIR / "config.json"

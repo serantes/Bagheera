@@ -354,6 +354,12 @@ Version 2.0.0
 - The context menu of the tags in the Filter tab of Bagheera Image Viewer adds
   the tag to all the files shown, or only to the selected ones, or removes it
   from them. It asks before changing all the files shown.
+- The quick tags menus of Bagheera Image Viewer can group the tags that the
+  image does not have in submenus by their levels, after the five latest ones,
+  which the keys 1 to 5 choose. It is off by default: uncheck "Plain tags" in
+  the Quick tags tab of the settings to use it.
+- Bagheera Image Viewer no longer crashes when an entry of the menu of a tag or
+  of a thumbnail is chosen after the list has changed with the menu open.
 
 Version 1.5.0
 =============
