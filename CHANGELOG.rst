@@ -158,6 +158,12 @@ Version 2.0.0
   applications do.
 - In Bagheera Tags, files can be dragged from other applications and dropped on
   the list of the Files tab, which adds them checked.
+- New window to compare two images, with the views and actions of the
+  duplicates window: "Compare", in the context menu of the thumbnails when two
+  images are selected, and in that of the similar images window, which
+  compares the result with the image searched for.
+- The duplicates window fits the images of the first pair when it opens, and
+  stops its threads when it is closed with Escape.
 - Duplicates window: when no pair is left in the list, or the filter hides all
   of them, the last images are no longer shown, and a pair hidden by the
   filter is no longer selected after an action.

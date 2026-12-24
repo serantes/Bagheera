@@ -473,6 +473,7 @@ O visor pode amosar dúas, tres ou catro imaxes á vez: a actual e as seguintes 
 * **Abrir localización con Dolphin**: Abre o cartafol no xestor de ficheiros coa imaxe seleccionada.
 * **Busca inversa de imaxes**: Envía a imaxe directamente a todos os motores dispoñibles ou a Bing, Google, TinEye ou Yandex, e abre os seus resultados no navegador, sen pasar por ningún aloxamento intermedio. Antes pide confirmación, porque os buscadores poden conservar a imaxe. Google Lens recibe a imaxe desde o propio navegador, mediante unha pequena páxina local. Está dispoñible nos menús contextuais de miniaturas e do visor.
 * **Etiquetas rápidas**: Pon ou quita as etiquetas usadas recentemente (ver sección 4.11).
+* **Comparar**: Só aparece con exactamente dúas imaxes seleccionadas. Ver sección 5.4.
 * **Buscar imaxes similares**: Ver sección 5.3.
 * **Renomear...** (`F2`): Cambia o nome do ficheiro. Con varias imaxes seleccionadas, pídeo para cada unha.
 * **Mover a...** e **Copiar a...**: Trasladan ou duplican as imaxes noutro cartafol.
@@ -499,10 +500,18 @@ Busca as imaxes que máis se parecen á escollida segundo un modelo de IA. Ábre
 * **Umbral de similitude**: Parecido mínimo dos resultados, do 40 ao 100 % (65 % por defecto). Preme **Buscar de novo** despois de cambialo.
 * **Buscar só nas imaxes mostradas**: Marcada por defecto, busca nas imaxes da grella. Se se desmarca, busca na biblioteca (o seu ámbito activo, ver [Biblioteca](#76-biblioteca)).
 * **Resultados**: A táboa amosa a porcentaxe de similitude de cada imaxe. Ao seleccionar unha, vese á dereita; os nomes longos acúrtanse e amósanse enteiros ao pasar o rato.
-* **Menú contextual**: Ver ou abrir a imaxe, abrir a súa localización, etiquetas rápidas, valoración, rexións, portapapeis, papeleira, eliminar e propiedades.
+* **Menú contextual**: Ver ou abrir a imaxe, abrir a súa localización, comparala coa imaxe buscada (ver sección 5.4), etiquetas rápidas, valoración, rexións, portapapeis, papeleira, eliminar e propiedades.
 * **Zoom**: `+`, `-` ou `Ctrl` + roda; `Z` restabléceo e `Ctrl+Z` alterna o axuste á pantalla.
 
 Os vectores calculados gárdanse, así que as buscas seguintes sobre as mesmas imaxes son moito máis rápidas.
+
+### 5.4. Comparar dúas imaxes
+
+**Comparar** abre unha xanela con dúas imaxes: as seleccionadas na grella ou, desde a xanela de imaxes similares, a imaxe buscada e o resultado seleccionado. Require a libraría `imagehash`.
+
+Funciona como o xestor de duplicados (ver sección 6.2.1), coas mesmas vistas, accións e atallos, pero sen a lista de parellas, *Manter Ambas*, *Manter Grupo* nin *Omitir*. A imaxe máis recente queda á esquerda.
+
+* **Desfacer** (`Retroceso`): ocupa o lugar do botón *Omitir* e reverte a última acción feita nesta xanela. A parella só volve quedar pendente ou ignorada se xa o estaba antes.
 
 ## 6. Menú principal
 
@@ -784,6 +793,8 @@ Os atallos do xestor de duplicados e das imaxes similares só entran en conflito
 | Alternar axuste / 1:1 | `Ctrl+Z` |
 | Intercambiar capas superpostas | `S` |
 | Vincular paneis | `L` |
+
+A xanela que compara dúas imaxes usa os mesmos atallos, salvo os de *Manter ambas*, *Manter grupo* e *Omitir*.
 
 Na xanela de imaxes similares: `+`, `-`, `Z` e `Ctrl+Z`, co mesmo significado.
 

@@ -2645,6 +2645,47 @@ class DuplicateCache(QObject):
                         return True
         return False
 
+    def get_stored_pair(self, path1, path2):
+        """
+        Returns what is stored about a pair of files, without revalidating it.
+
+        Args:
+            path1 (str): Path of the first file.
+            path2 (str): Path of the second file.
+
+        Returns:
+            tuple: The pending and the ignored DuplicateResult of the pair,
+            each one None when the pair is not stored as such.
+        """
+        if not self._lmdb_env or self._pending_db is None \
+                or self._exceptions_db is None:
+            return None, None
+        key = self._get_pair_lmdb_key(path1, path2)
+        if not key:
+            return None, None
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                pending = txn.get(key, db=self._pending_db)
+                ignored = txn.get(key, db=self._exceptions_db)
+        # A stored value that cannot be read (such as a path with "|") still
+        # tells that the pair is there, without its scores.
+        if pending is not None:
+            try:
+                scores = _parse_pending_value(pending.decode('utf-8'))[2:]
+            except ValueError:
+                scores = (None, None)
+            pending = DuplicateResult(path1, path2, None, False, *scores)
+        if ignored is not None:
+            # Legacy entries may lack the similarity and the date.
+            parts = ignored.decode('utf-8', 'replace').split('|')
+            try:
+                scores = (int(parts[2]) if len(parts) > 2 and parts[2] else None,
+                          int(parts[3]) if len(parts) > 3 and parts[3] else None)
+            except ValueError:
+                scores = (None, None)
+            ignored = DuplicateResult(path1, path2, None, True, *scores)
+        return pending, ignored
+
     def get_exception_scores(self, paths):
         """
         Returns the ignored pairs whose two files are both in ``paths``.

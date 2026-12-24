@@ -476,6 +476,7 @@ El visor puede mostrar dos, tres o cuatro imágenes a la vez: la actual y las si
 * **Abrir ubicación con Dolphin**: Abre la carpeta en el gestor de archivos con la imagen seleccionada.
 * **Búsqueda inversa de imágenes**: Envía la imagen directamente a todos los motores disponibles o a Bing, Google, TinEye o Yandex, y abre sus resultados en el navegador, sin pasar por ningún alojamiento intermedio. Antes pide confirmación, porque los buscadores pueden conservar la imagen. Google Lens recibe la imagen desde el propio navegador, mediante una pequeña página local. Está disponible en los menús contextuales de miniaturas y del visor.
 * **Etiquetas rápidas**: Pone o quita las etiquetas usadas recientemente (ver sección 4.11).
+* **Comparar**: Solo aparece con exactamente dos imágenes seleccionadas. Ver sección 5.4.
 * **Buscar imágenes similares**: Ver sección 5.3.
 * **Renombrar...** (`F2`): Cambia el nombre del archivo. Con varias imágenes seleccionadas, lo pide para cada una.
 * **Mover a...** y **Copiar a...**: Trasladan o duplican las imágenes en otra carpeta.
@@ -502,10 +503,18 @@ Busca las imágenes que más se parecen a la elegida según un modelo de IA. Se 
 * **Umbral de similitud**: Parecido mínimo de los resultados, del 40 al 100 % (65 % por defecto). Pulsa **Buscar de nuevo** tras cambiarlo.
 * **Buscar solo en las imágenes mostradas**: Marcada por defecto, busca en las imágenes de la cuadrícula. Si se desmarca, busca en la biblioteca (su ámbito activo, ver [Biblioteca](#76-biblioteca)).
 * **Resultados**: La tabla muestra el porcentaje de similitud de cada imagen. Al seleccionar una se ve a la derecha; los nombres largos se acortan y se muestran enteros al pasar el ratón.
-* **Menú contextual**: Ver o abrir la imagen, abrir su ubicación, etiquetas rápidas, valoración, regiones, portapapeles, papelera, eliminar y propiedades.
+* **Menú contextual**: Ver o abrir la imagen, abrir su ubicación, compararla con la imagen buscada (ver sección 5.4), etiquetas rápidas, valoración, regiones, portapapeles, papelera, eliminar y propiedades.
 * **Zoom**: `+`, `-` o `Ctrl` + rueda; `Z` lo restablece y `Ctrl+Z` alterna el ajuste a la pantalla.
 
 Los vectores calculados se guardan, así que las búsquedas siguientes sobre las mismas imágenes son mucho más rápidas.
+
+### 5.4. Comparar dos imágenes
+
+**Comparar** abre una ventana con dos imágenes: las seleccionadas en la cuadrícula o, desde la ventana de imágenes similares, la imagen buscada y el resultado seleccionado. Requiere la librería `imagehash`.
+
+Funciona como el gestor de duplicados (ver sección 6.2.1), con las mismas vistas, acciones y atajos, pero sin la lista de parejas, *Mantener Ambas*, *Mantener Grupo* ni *Omitir*. La imagen más reciente queda a la izquierda.
+
+* **Deshacer** (`Retroceso`): ocupa el lugar del botón *Omitir* y revierte la última acción hecha en esta ventana. La pareja solo vuelve a quedar pendiente o ignorada si ya lo estaba antes.
 
 ## 6. Menú principal
 
@@ -787,6 +796,8 @@ Los atajos del gestor de duplicados y de las imágenes similares solo entran en 
 | Alternar ajuste / 1:1 | `Ctrl+Z` |
 | Intercambiar capas superpuestas | `S` |
 | Vincular paneles | `L` |
+
+La ventana que compara dos imágenes usa los mismos atajos, salvo los de *Mantener ambas*, *Mantener grupo* y *Omitir*.
 
 En la ventana de imágenes similares: `+`, `-`, `Z` y `Ctrl+Z`, con el mismo significado.
 

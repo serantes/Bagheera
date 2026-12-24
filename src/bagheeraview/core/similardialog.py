@@ -411,6 +411,15 @@ class SimilarImagesDialog(QDialog):
 
         menu.addSeparator()
 
+        # The searched image against the selected one
+        if path != self.target_path and os.path.exists(self.target_path):
+            action_compare = menu.addAction(
+                QIcon.fromTheme("view-split-left-right"),
+                i18nc("@action:inmenu", "Compare"))
+            action_compare.triggered.connect(
+                lambda: self.main_win.compare_images(self.target_path, path))
+            menu.addSeparator()
+
         # 2. Quick tags
         action_fast_tag = menu.addAction(
             QIcon.fromTheme("document-properties"),
