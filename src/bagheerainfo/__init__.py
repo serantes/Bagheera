@@ -8,7 +8,7 @@ the metadata of the files, and the clients of Wikipedia and Wikidata. The
 """
 
 __appname__ = "BagheeraInfo"
-__version__ = "2.0.0-beta3"
+__version__ = "2.0.0"
 __author__ = "Ignacio Serantes"
 __email__ = "kde@aynoa.net"
 __license__ = "GPLv3"

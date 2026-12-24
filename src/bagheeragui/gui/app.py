@@ -56,9 +56,9 @@ logger = logging.getLogger(__name__)
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Search"
 PROG_ID = "bagheeragui"
-PROG_VERSION = "2.0.0-beta3"
+PROG_VERSION = "2.0.0"
 PROG_BY = "Ignacio Serantes"
-PROG_DATE = "2026-12-10"
+PROG_DATE = "2026-12-24"
 CONFIG_FILE = f"{PROG_ID}rc"
 CONFIG_DIR = config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILE)

@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        2.0.0~beta3
+Version:        2.0.0
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -194,6 +194,22 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/bagheera
 
 %changelog
+* Thu Dec 24 2026 Ignacio Serantes <kde@aynoa.es> - 2.0.0
+- New application Bagheera Manager: people, groups, albums and tags.
+- New KRunner plugin that searches with Bagheera Search.
+- All the applications share one configuration and one data folder.
+- Searches find people, groups and albums by any of their names.
+- Much faster searches with SUBQUERY and HAVING; new search properties.
+- Query suggestions in Bagheera GUI and Bagheera View.
+- Baloo information of a file, and a button to index it again.
+- Compare two images; duplicate pairs are also compared by their pixels.
+- Bookmark folders, folder navigation and grouped quick tags in the viewer.
+- Smaller and faster thumbnail cache; faster load of known folders.
+- The viewer keeps the changes made by other windows and programs.
+- Backups of the names, bookmarks and settings in Bagheera Manager.
+- Help menus with the user manuals, installed in share/bagheera/doc.
+- Remove the X11 launcher and the option --subquery-indent.
+
 * Thu Dec 10 2026 Ignacio Serantes <kde@aynoa.es> - 1.5.0
 - New application Bagheera Tags, with a Dolphin service menu.
 - The HAVING property "created" is now "changed", with no alias.
