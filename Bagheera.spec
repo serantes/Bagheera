@@ -180,6 +180,9 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/applications/bagheeragui.desktop
 %{_datadir}/applications/bagheeratags.desktop
 %{_datadir}/applications/bagheeramanager.desktop
+# Owned by kf6-filesystem, which nothing here pulls in
+%dir %{_datadir}/krunner
+%dir %{_datadir}/krunner/dbusplugins
 %{_datadir}/krunner/dbusplugins/plasma-runner-bagheera.desktop
 %{_datadir}/dbus-1/services/org.kde.runners.bagheera.service
 # Shared with the other applications that add Dolphin service menus
