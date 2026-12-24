@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        2.0.0
+Version:        2.1.0~beta1
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
