@@ -802,6 +802,7 @@ Tags** act on all the selected images; the other actions, on the first of them.
   This option is available in both the thumbnail and image viewer context
   menus.
 * **Quick Tags**: Sets or removes the recently used tags (see section 4.11).
+* **Compare**: Shown only when exactly two images are selected. See section 5.4.
 * **Find similar images**: See section 5.3.
 * **Rename...** (`F2`): Renames the file. With several images selected, it asks
   for the name of each one.
@@ -849,13 +850,27 @@ libraries; the model is downloaded the first time.
 * **Results**: The table shows the similarity percentage of each image. The
   selected one is shown on the right; long names are shortened, and shown in
   full when hovering over them.
-* **Context menu**: View or open the image, open its location, quick tags,
-  rating, regions, clipboard, trash, delete and properties.
+* **Context menu**: View or open the image, open its location, compare it with
+  the image searched for (see section 5.4), quick tags, rating, regions, clipboard, trash, delete and properties.
 * **Zoom**: `+`, `-` or `Ctrl` + wheel; `Z` resets it and `Ctrl+Z` toggles
   fitting to the screen.
 
 The calculated vectors are kept, so the next searches over the same images are
 much faster.
+
+### 5.4. Compare Two Images
+
+**Compare** opens a window with two images: those selected in the grid or, from
+the similar images window, the image searched for and the selected result. It
+requires the `imagehash` library.
+
+It works as the duplicate manager (see section 6.2.1), with the same views,
+actions and shortcuts, but without the list of pairs, **Keep Both**,
+**Keep Group** and **Skip**. The most recent image is on the left.
+
+* **Undo** (Backspace): takes the place of the Skip button and reverts the last
+  action made in this window. The pair is only marked as pending or ignored
+  again if it was before.
 
 ## 6. Main Menu Options
 
@@ -1321,6 +1336,9 @@ whether to replace it.
 | Toggle fit / 1:1 | `Ctrl+Z` |
 | Swap overlay layers | `S` |
 | Link panes | `L` |
+
+The window that compares two images uses the same shortcuts, except those of Keep
+both, Keep group and Skip.
 
 In the similar images window: `+`, `-`, `Z` and `Ctrl+Z`, with the same meaning.
 

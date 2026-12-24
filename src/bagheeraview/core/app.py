@@ -94,6 +94,7 @@ if HAVE_IMAGEHASH:
     from .duplicatecache import (
         DuplicateCache, DuplicateDetector, HashesMaintenance, IgnoredPairsLoader)
     from .duplicatedialog import DuplicateManagerDialog
+    from .comparedialog import ImageCompareDialog
 else:
     DuplicateCache = None
     DuplicateDetector = None
@@ -9180,6 +9181,16 @@ class MainWindow(QMainWindow):
 
         if HAVE_IMAGEHASH:
             menu.addSeparator()
+            # An image may be selected in several groups.
+            selected_paths = {self.proxy_model.data(index, PATH_ROLE)
+                              for index in selected_indexes}
+            compare_paths = list(dict.fromkeys(quick_tag_paths))
+            if len(selected_paths) == 2 and len(compare_paths) == 2:
+                action_compare = menu.addAction(
+                    QIcon.fromTheme("view-split-left-right"),
+                    i18nc("@action:inmenu", "Compare"))
+                action_compare.triggered.connect(
+                    lambda: self.compare_images(*compare_paths))
             action_find_similar = menu.addAction(QIcon.fromTheme("edit-find"), i18nc("@action:inmenu", "Find similar images"))
             action_find_similar.triggered.connect(lambda: self.find_similar_images(path))
 
@@ -10569,6 +10580,13 @@ class MainWindow(QMainWindow):
             self.status_lbl.setText(i18nc("@label", "Cancel"))
             self.btn_cancel_duplicates.hide()
             self.status_counter_lbl.hide()
+
+    def compare_images(self, path1, path2):
+        """Opens the comparison dialog for two images."""
+        if not HAVE_IMAGEHASH:
+            return
+        dialog = ImageCompareDialog(path1, path2, self.duplicate_cache, self)
+        dialog.show()
 
     def find_similar_images(self, path, query_image=None):
         """Opens the similar images search dialog for the given path."""

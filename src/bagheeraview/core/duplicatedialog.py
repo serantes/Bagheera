@@ -158,9 +158,9 @@ class DuplicateManagerDialog(QDialog):
         layout = QHBoxLayout(self)
 
         # Left side: List of pairs (always visible, outside any tab widget)
-        left_panel = QWidget()
-        left_panel.setMinimumWidth(260)
-        left_layout = QVBoxLayout(left_panel)
+        self.left_panel = QWidget()
+        self.left_panel.setMinimumWidth(260)
+        left_layout = QVBoxLayout(self.left_panel)
 
         header_layout = QHBoxLayout()
         header_layout.addWidget(QLabel(i18nc("@label", "Duplicate Pairs")))
@@ -343,7 +343,7 @@ class DuplicateManagerDialog(QDialog):
         right_container = QWidget()
         right_container.setLayout(main_right_layout)
 
-        layout.addWidget(left_panel, 1)
+        layout.addWidget(self.left_panel, 1)
         layout.addWidget(right_container, 4)
 
         # Store references to the actual ImagePane instances
@@ -372,11 +372,27 @@ class DuplicateManagerDialog(QDialog):
                 pass
 
     def closeEvent(self, event):
-        """
-        Handles the dialog close event.
+        """Releases the resources of the dialog when it is closed."""
+        self._release_resources()
+        super().closeEvent(event)
 
-        Disconnects external signals from the file system watcher and
-        performs cleanup on the image panes to free resources.
+    def done(self, result):
+        """
+        Releases the resources of the dialog when it is finished.
+
+        Escape finishes the dialog without a close event.
+
+        Args:
+            result (int): Result code passed by the dialog's close mechanism.
+        """
+        self._release_resources()
+        super().done(result)
+
+    def _release_resources(self):
+        """
+        Disconnects the file system watcher and stops the image panes.
+
+        Safe to call multiple times.
         """
         self._disconnect_fs_watcher()
 
@@ -386,7 +402,6 @@ class DuplicateManagerDialog(QDialog):
             self.right_pane.cleanup()
         if hasattr(self, 'overlay_canvas'):
             self.overlay_canvas.set_pixmaps(QPixmap(), QPixmap())
-        super().closeEvent(event)
 
     def resizeEvent(self, event):
         """
@@ -397,6 +412,21 @@ class DuplicateManagerDialog(QDialog):
         lazily when the tab becomes active again.
         """
         super().resizeEvent(event)  # Call base class resizeEvent
+        self._fit_side_view()
+
+    def showEvent(self, event):
+        """Fits the images once the panes have their final size."""
+        super().showEvent(event)
+        if not event.spontaneous():
+            QTimer.singleShot(0, self._fit_shown_images)
+
+    def _fit_shown_images(self):
+        """Fits the images, unless the dialog was closed meanwhile."""
+        if self.isVisible():
+            self._fit_side_view()
+
+    def _fit_side_view(self):
+        """Scales the images to their panes, or later if they are hidden."""
         if self.main_tabs.currentIndex() == 0:
             self._apply_linked_scaling()
         else:
