@@ -19,12 +19,12 @@ from stat import S_ISDIR
 from ...tools.alias_tools import expand_tag_aliases
 from ...tools.entity_tools import (
     ROLE_BY_LOWER, add_entity_names, catalog_is_current, expand_entity_terms,
-    mentions_entities)
+    mentions_entities, names_of_tags)
 from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
     BalooTools, folder_document_id, get_dates, get_mime_type, get_mtimes, get_newest_day,
-    get_properties, get_range_counts, get_xattr_terms, get_xattr_value,
+    get_original_tags, get_properties, get_range_counts, get_xattr_terms, get_xattr_value,
     get_xattr_values, has_folder_id, list_tags)
 from ...tools.baloo_tools.baloo_tools import (
     PROPERTIES_ID_MAP, normalize_text, property_keys)
@@ -907,6 +907,8 @@ def _having_filter(having):
         'changed': 'changed' in names,
         'modified': 'modified' in names,
         'entities': not names.isdisjoint(ROLE_BY_LOWER),
+        # The people linked to the tags of the file.
+        'tagged': 'person' in names,
     }
     return predicate, needs
 
@@ -1154,7 +1156,8 @@ class BagheeraSearcher:
     With an entity index, a person is found by any of their names: person
     property terms also look for the other names of the entity, and HAVING
     clauses see them as values of the property (see entity_tools). The
-    person and musician terms look in several properties at once.
+    person and musician terms look in several properties at once, and person
+    in the tags linked to the entity too.
     """
 
     def __init__(self, lib_path: str | os.PathLike | None = None,
@@ -1183,6 +1186,8 @@ class BagheeraSearcher:
         self.entity_catalog = entity_catalog
         # Tags of a file with the alias terms (see with_alias_tags), by tags.
         self._alias_tags = {}
+        # Names of the people linked to the tags of a file, by tags.
+        self._names_by_tags = {}
         # Words of the aliases, normalized (see _narrowed_query).
         self._alias_words = None
         self.baloo_lib = self._load_baloo_wrapper(lib_path)
@@ -1197,6 +1202,7 @@ class BagheeraSearcher:
     @entity_index.setter
     def entity_index(self, index) -> None:
         self._entity_index = index
+        self._names_by_tags = {}
 
     def _load_baloo_wrapper(self, custom_path: str | os.PathLike | None) \
             -> ctypes.CDLL:
@@ -1506,6 +1512,20 @@ class BagheeraSearcher:
                 tags, self.alias_index)
         return list(result)
 
+    def _tagged_names(self, file_id: int) -> list:
+        """Return names_of_tags of the tags of a file, computed once per tag
+        set."""
+        index = self.entity_index
+        tags = get_original_tags(file_id) if index is not None else ()
+        if not tags:
+            return []
+        names = self._names_by_tags.get(tags)
+        if names is None:
+            if len(self._names_by_tags) > 65536:
+                self._names_by_tags.clear()
+            names = self._names_by_tags[tags] = names_of_tags(tags, index)
+        return names
+
     def _get_item_info(self, item, file_id, needs: dict) -> dict:
         """
         Optimized helper to build the file metadata dictionary.
@@ -1535,7 +1555,9 @@ class BagheeraSearcher:
             info.update(get_dates(file_id, needs.get('changed', True),
                                   needs.get('modified', True)))
         if needs.get('entities'):
-            add_entity_names(info, self.entity_index)
+            add_entity_names(
+                info, self.entity_index,
+                self._tagged_names(file_id) if needs.get('tagged') else ())
         return info
 
     def _entity_catalog(self):

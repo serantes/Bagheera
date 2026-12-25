@@ -623,8 +623,7 @@ This applies to `author`, `artist`, `albumartist`, `composer`, `lyricist`,
 
 - They also work without Bagheera Manager, but only with the name you write.
 - In the query they accept `:`, `=` and `==`. In `HAVING`, the other operators too.
-- In `HAVING`, `person` does not look at the linked tags, and `album` only compares
-  the title in the file.
+- In `HAVING`, `album` only compares the title in the file.
 - `--no-aliases` searches the name as written.
 - A name of several words may not be found in the files with several artists or
   authors (see [A phrase is not found in a property with several

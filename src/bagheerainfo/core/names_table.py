@@ -33,7 +33,7 @@ from .catalog import Harvest, PersonLookups, PersonRow
 from .entities import EntityLookups, entity_of_record, implicit_person
 from .names import name_key
 
-TABLE_VERSION = 2
+TABLE_VERSION = 3
 
 # What each record is, the first byte of its key.
 _STATE = b"0"
@@ -42,6 +42,8 @@ _CREDIT = b"c"  # Value: its credit record.
 _NAME = b"n"  # Name: identifiers of the stored entities.
 _VARIANT = b"v"  # Loose form of a name: the same.
 _ALBUM = b"a"  # Title: identifiers of the stored albums.
+_TAG = b"t"  # Tag: identifiers of the stored entities linked to it.
+_TAGGED = b"g"  # Identifier: the names of an entity with linked tags.
 _PERSON = b"p"  # Identifier: the row of the catalog.
 _SPELLING = b"s"  # Name: identifiers of the rows.
 _SPELLING_VARIANT = b"w"  # Loose form of a name: the same.
@@ -102,6 +104,13 @@ def _index_records(index):
                 albums.setdefault(name_key(name), set()).add(entity.id)
     for title, ids in albums.items():
         yield _key(_ALBUM, title), _encode_ids(ids)
+    tagged = set()
+    for tag, ids in index.linked_tags().items():
+        yield _key(_TAG, tag), _encode_ids(ids)
+        tagged |= ids
+    for entity_id in tagged:
+        yield _key(_TAGGED, entity_id), _encode(
+            index.person_names(index.get(entity_id)))
 
 
 def _catalog_records(catalog):
@@ -213,10 +222,17 @@ class _TableIndex(EntityLookups):
         self._by_name = _Records(file, _NAME, _decode_ids)
         self._by_variant = _Records(file, _VARIANT, _decode_ids)
         self._albums = _Records(file, _ALBUM, _decode_ids)
+        self._by_tag = _Records(file, _TAG, _decode_ids)
+        self._tagged = _Records(file, _TAGGED)
 
     def get(self, entity_id):
         """Return a stored entity, or None."""
         return self._entities.get(entity_id)
+
+    def person_names(self, entity):
+        """Return the names of an entity plus those of its linked tags."""
+        names = self._tagged.get(entity.id) if entity.tags else None
+        return entity.names() if names is None else list(names)
 
     def albums_for_title(self, title):
         """Return the stored albums with a title, whatever their owner."""

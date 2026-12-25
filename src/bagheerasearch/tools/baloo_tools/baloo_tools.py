@@ -1021,6 +1021,20 @@ class BalooTools:
         tags = _parse_xattr_terms(value, False)[0]
         return {'tags': _expanded_tags(tags)} if tags else {}
 
+    def get_original_tags(self, file_id: int) -> tuple:
+        """
+        Retrieves the tags of a file as the user wrote them, without the
+        words and levels that HAVING clauses compare (see _expand_tags).
+
+        Args:
+            file_id: The integer ID of the file.
+
+        Returns:
+            A tuple with the full tags.
+        """
+        value = self.get_xattr_value(file_id)
+        return () if value is None else _parse_xattr_terms(value, False)[0]
+
     def get_user_comment(self, file_id: int) -> str:
         """
         Retrieves the file user comment from the Baloo index.
