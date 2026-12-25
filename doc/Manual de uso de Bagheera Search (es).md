@@ -39,7 +39,7 @@ Qué resultados se muestran:
   modificados, como sin la opción), `modified` (primero los más antiguos),
   `filename` (por nombre), `size` (primero los más grandes) o `none` (tal como se
   encuentran).
-- `-l`, `--limit [N]`: Muestra como máximo N resultados.
+- `-l`, `--limit [N]`: Muestra como máximo N resultados (ninguno con 0).
 - `-o`, `--offset [N]`: Se salta los N primeros resultados.
 
 Cómo se muestran:
@@ -59,6 +59,11 @@ Ayuda:
 - `-h`, `--help`: Muestra un resumen de todas las opciones.
 - `--help-query`: Muestra la ayuda detallada de la sintaxis de consulta admitida.
 - `--version`: Muestra la versión de **Bagheera Search**.
+
+Para los guiones, el código de salida es 0 cuando la búsqueda termina, aunque no
+haya resultados; 2 cuando una opción o una fecha es incorrecta; 130 cuando se
+detiene con `Ctrl+C`, así que la lista no está completa; y 1 con cualquier otro
+error.
 
 ```bash
 # Las 20 imágenes más grandes de las modificadas en junio de 2025.
@@ -310,6 +315,10 @@ pon entre comillas los operadores de la shell como `>` y `(`. Por ejemplo,
 `bagheerasearch 'filename="HAVING" SUBQUERY'` busca el valor literal `HAVING`
 en la consulta principal. Las antiguas opciones `--having`, `--subquery` y
 `--subquery-having` y sus alias cortos ya no se admiten.
+
+Un apóstrofo que no se cierra forma parte de la palabra: `rock '90s HAVING
+rating>=8`. Una comilla doble que no se cierra antes de un `HAVING` o un
+`SUBQUERY` detiene la búsqueda con un error.
 
 ### Operadores lógicos
 
@@ -650,11 +659,11 @@ Además, puedes usar:
 - **Valores vacíos**: Puedes comprobar si hay o no un valor con comillas vacías. Por ejemplo, `tags!=""` encuentra cualquier archivo con al menos una etiqueta, y `tags=""` los archivos sin etiquetas.
 - **Valores que faltan**: Un archivo sin una propiedad (un archivo sin valorar no tiene `rating`) solo cumple las comparaciones `!=` y `!:` con un valor. Por ejemplo, `rating<4` no encuentra los archivos sin valorar: usa `rating=""` para encontrarlos, `NOT rating>0` para encontrar los archivos sin valorar o con valoración 0, o `rating<4 OR rating=""` para incluirlos.
 - **Niveles de las etiquetas**: Las comparaciones se hacen con la ruta completa de la etiqueta y con cada una de sus palabras. Un archivo etiquetado `People/María Callas` coincide con `Maria`, `María`, `Callas`, `People`, la ruta completa y la ruta completa con los espacios cambiados por guiones bajos (`People/María_Callas`), pero no con una parte de la ruta de más de una palabra, como `María Callas`.
-- **Listas de valores**: Con las etiquetas de un archivo, o con varios artistas o autores, `=`, `:` y las demás comparaciones positivas se cumplen cuando coincide uno de los valores; `!=` y `!:` se cumplen cuando no coincide ninguno. `tags!=Urgente` es lo mismo que `NOT tags=Urgente`: descarta todos los archivos etiquetados `Urgente`, tengan las demás etiquetas que tengan.
-- **Valores y propiedades**: Un valor entre comillas es siempre un texto: `tags="Location"` busca esa etiqueta. Un nombre de propiedad sin comillas compara las dos propiedades (`width > height`). Los números y las fechas sin comillas son siempre valores.
+- **Listas de valores**: Con las etiquetas de un archivo, o con varios artistas o autores, `=`, `:` y las demás comparaciones positivas se cumplen cuando coincide uno de los valores; `!=` y `!:` se cumplen cuando no coincide ninguno. `tags!=Urgente` es lo mismo que `NOT tags=Urgente`: descarta todos los archivos etiquetados `Urgente`, tengan las demás etiquetas que tengan. Es igual cuando los dos lados son propiedades: `albumartist=artist` se cumple cuando el artista del álbum es uno de los artistas.
+- **Valores y propiedades**: Un valor entre comillas es siempre un texto: `tags="Location"` busca esa etiqueta. Un nombre de propiedad sin comillas compara las dos propiedades (`width > height`). Un archivo sin la segunda propiedad no cumple `>`, `<`, `>=` ni `<=`. Los números y las fechas sin comillas son siempre valores.
 - **Límite de caracteres**: A diferencia de **Baloo**, en `HAVING` no se aplica el mínimo de 3 caracteres para los valores de texto.
 - **Comillas**: Los valores con espacios o con símbolos distintos de `.`, `/` y `-` deben ir entre comillas: `HAVING 'tags="Ciencia ficción"'`. Las letras de cualquier alfabeto no necesitan comillas: `HAVING 'tags=マリア tags=María'`.
-- **Errores de sintaxis**: Una cláusula `HAVING` con un error de sintaxis detiene la búsqueda con un mensaje de error.
+- **Errores de sintaxis**: Una cláusula `HAVING` con un error de sintaxis detiene la búsqueda con un mensaje de error. Una propiedad mal escrita (`artits:Queen`) no la detiene, pero da un aviso.
 - **Velocidad**: Las condiciones que **Baloo** puede buscar por sí mismo (una sola palabra de etiqueta con `=`, y `rating`, `width`, `height` o `modified` comparados con un número o una fecha, unidas con `AND`) se envían también a **Baloo**, así que la expresión se evalúa sobre muchos menos archivos. Los resultados son los mismos.
 
 ---

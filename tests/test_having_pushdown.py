@@ -48,6 +48,8 @@ def test_conditions_baloo_can_look_for(expression, expected):
     "tags='Mayor issues'", "tags=AI/AIg", "tags=Mayor_issues", "tags=Sci-Fi",
     # An unquoted name of a property compares the two properties.
     "tags=width", "width > height",
+    # Baloo finds nothing for a number that does not fit in 64 bits.
+    "rating<9223372036854775808", "width<99999999999999999999",
     # Not a number or a date.
     "rating>=3.5", "modified>=yesterday", "width!=100", "modified>2024-13-45",
     # Other properties, OR and NOT.

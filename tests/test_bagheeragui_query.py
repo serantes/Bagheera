@@ -131,6 +131,16 @@ def test_cli_options_are_rejected_but_quoted_literals_are_allowed(window, search
     assert searches[0][0] == 'filename="--type image"'
 
 
+def test_an_open_quote_before_a_clause_is_told_to_the_user(window, searches, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(gui.QMessageBox, "warning",
+                        lambda parent, title, message: warnings.append(message))
+    window.query_input.setEditText('title:"album HAVING rating>3')
+    window.perform_search()
+    assert not searches
+    assert len(warnings) == 1 and '"album HAVING rating>3' in warnings[0]
+
+
 def test_operator_state_is_restored_and_offset_resets_on_advanced_changes(window, searches):
     window.config["last_state"] = {
         "query": "album", "subquery_active": True, "subquery": "cat",

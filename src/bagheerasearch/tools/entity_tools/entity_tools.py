@@ -24,12 +24,15 @@ The terms are short when the names harvest is available (see
 bagheerainfo.core.catalog): only the spellings found in each property are
 added, and a spelling is left out when another one is part of it (Baloo
 finds a phrase inside a longer value). Without the harvest every name of
-the entity is looked for in every property.
+the entity is looked for in every property, and so it is, with the spellings
+of the harvest, when Baloo has changed its index since the harvest was read:
+a file indexed later may have any of the names in any property.
 
 Functions:
     load_entity_index: Read the stored entities.
     load_harvest_catalog: Join the names harvest with the entities.
     load_entity_catalog: Read the entities and the names harvest.
+    catalog_is_current: Whether the harvest has every file of the index.
     entity_loaders: Functions that read them when they are needed.
     mentions_entities: Whether a query has person or album terms.
     entity_query: The query that finds the files of an entity.
@@ -98,7 +101,7 @@ def _contains(words, part):
                for start in range(len(words) - size + 1))
 
 
-def _minimal_phrases(phrases, values=None):
+def _minimal_phrases(phrases, values=None, current=True):
     """Return the phrases Baloo needs to find some values.
 
     Without values, the phrases that do not contain another one. With
@@ -108,6 +111,8 @@ def _minimal_phrases(phrases, values=None):
     Args:
         phrases (Iterable[str]): Candidate names.
         values (Iterable[str] | None): Values of the files.
+        current (bool): Whether those are the values of every file; when
+            not, the phrases found in no value are kept too.
 
     Returns:
         list[str]: The phrases, in their order (the values last).
@@ -122,6 +127,7 @@ def _minimal_phrases(phrases, values=None):
     value_words = None
     if values is not None:
         value_words = [(value, _baloo_words(value)) for value in values]
+    if value_words is not None and current:
         candidates = [(phrase, words) for phrase, words in candidates
                       if any(_contains(found, words)
                              for _value, found in value_words)]
@@ -152,7 +158,7 @@ def _term(prop, op, name):
     return f"{prop}{op}{_quote(name)}"
 
 
-def _role_phrases(catalog, row, entity, role):
+def _role_phrases(catalog, row, entity, role, current):
     """Return the phrases that find an entity in a property.
 
     The names of the linked tags find the entity, but are not looked for
@@ -161,15 +167,15 @@ def _role_phrases(catalog, row, entity, role):
     """
     if catalog is None or row is None:
         return _minimal_phrases(entity.names())
-    values = row.values.get(role)
-    if not values:
+    values = row.values.get(role) or ()
+    if not values and current:
         return []
     names = [*entity.names(), *(name for name, _count in row.spelling_counts())]
-    return _minimal_phrases(names, values)
+    return _minimal_phrases(names, values, current)
 
 
 def entity_terms(entity, roles, catalog=None, op=":", include_tags=False,
-                 written=None):
+                 written=None, current=True):
     """Return the Baloo terms that find the files of an entity.
 
     Args:
@@ -180,6 +186,8 @@ def entity_terms(entity, roles, catalog=None, op=":", include_tags=False,
         op (str): Operator of the terms.
         include_tags (bool): Add the tags linked to the entity.
         written (str | None): A name already looked for, left out.
+        current (bool): Whether the catalog has every file of the index
+            (see catalog_is_current).
 
     Returns:
         list[str]: The terms, without repeating one.
@@ -189,7 +197,7 @@ def entity_terms(entity, roles, catalog=None, op=":", include_tags=False,
     skipped = _baloo_words(written) if written else None
     terms = []
     for role in roles:
-        for phrase in _role_phrases(catalog, row, entity, role):
+        for phrase in _role_phrases(catalog, row, entity, role, current):
             if skipped and _baloo_words(phrase) == skipped:
                 continue
             term = _term(role.lower(), op, phrase)
@@ -247,12 +255,21 @@ def _unquoted(value):
     return value
 
 
-def find_entities(catalog, index, name, role=None):
+def find_entities(catalog, index, name, role=None, current=True):
     """Return the entities a name stands for in a query.
 
     The stored entities and the spellings found in the files with that name
     first; otherwise the only entity sharing a loose form with it (see
     bagheerainfo.core.names.variant_keys).
+
+    Args:
+        catalog (Catalog | None): The names harvest joined with the entities.
+        index (EntityIndex): The stored entities.
+        name (str): The name.
+        role (str | None): The property it is looked for in.
+        current (bool): Whether the catalog has every file of the index;
+            when not, a stored entity may be in a property where the catalog
+            has no file of it.
 
     Returns:
         list[tuple[Entity, PersonRow | None]]: The entities and their rows.
@@ -263,7 +280,13 @@ def find_entities(catalog, index, name, role=None):
             rows = catalog.variant_matches(name, role)
             if len(rows) != 1:
                 rows = []
-        return [(row.entity, row) for row in rows]
+        found = [(row.entity, row) for row in rows]
+        if not current:
+            known = {entity.id for entity, _row in found}
+            found += [(entity, catalog.person(entity.id))
+                      for entity in index.stored_for_name(name, role)
+                      if entity.id not in known]
+        return found
     entities = index.stored_for_name(name, role)
     if not entities:
         entities = index.stored_for_variant(name, role)
@@ -278,7 +301,7 @@ def mentions_entities(query_text):
         match.group("prop") for match in _TERM_PATTERN.finditer(query_text))
 
 
-def expand_entity_terms(query_text, index, catalog=None):
+def expand_entity_terms(query_text, index, catalog=None, current=True):
     """Expand the person and album terms of a Baloo query.
 
     ``author:"Arthur Clarke"`` becomes an OR of the term and the spellings
@@ -289,6 +312,9 @@ def expand_entity_terms(query_text, index, catalog=None):
         query_text (str | None): A Baloo query.
         index (EntityIndex | None): The stored entities.
         catalog (Catalog | None): The names harvest joined with them.
+        current (bool): Whether the catalog has every file of the index (see
+            catalog_is_current). When not, the names are looked for in every
+            property, not only in those where the catalog has them.
 
     Returns:
         str | None: The query with the terms expanded.
@@ -310,25 +336,32 @@ def expand_entity_terms(query_text, index, catalog=None):
             return _expand_album(match.group(0), value, op, index)
         group = ROLE_GROUPS.get(prop)
         role = None if group else ROLE_BY_LOWER[prop]
-        found = find_entities(catalog, index, value, role)
+        found = find_entities(catalog, index, value, role, current)
         if group is None:
             terms = [match.group(0)]
             for entity, row in found:
                 for term in entity_terms(entity, [role], catalog, op,
-                                         written=value):
+                                         written=value, current=current):
                     if term not in terms:
                         terms.append(term)
             return _or(terms)
         terms = []
         for entity, row in found:
             roles = [item for item in group if row is None
-                     or item in row.roles()] if catalog else list(group)
+                     or item in row.roles()] \
+                if catalog and current else list(group)
             for term in entity_terms(entity, roles, catalog, op,
-                                     include_tags=prop == "person"):
+                                     include_tags=prop == "person",
+                                     current=current):
                 if term not in terms:
                     terms.append(term)
-        if not terms and _baloo_words(value):
-            terms = [_term(item.lower(), op, value) for item in group]
+        # An entity found only by a loose form of the name does not have it
+        # as written, but a file that the catalog does not have may.
+        unknown = catalog is not None and not current \
+            and not catalog.find_persons(value)
+        if (not terms or unknown) and _baloo_words(value):
+            terms += [term for item in group if (
+                term := _term(item.lower(), op, value)) not in terms]
         return _or(terms) or match.group(0)
 
     return _TERM_PATTERN.sub(expand, query_text)
@@ -413,6 +446,21 @@ def load_harvest_catalog(index, harvest_file=None):
     """
     harvest = Harvest.load(harvest_file or DEFAULT_HARVEST_PATH)
     return Catalog(harvest, index) if harvest is not None else None
+
+
+def catalog_is_current(catalog):
+    """Return whether a catalog has every file of the Baloo index: whether
+    its names harvest was read from the index as it is now.
+
+    Args:
+        catalog (Catalog | None): The catalog, or None, which has nothing
+            that can be old.
+    """
+    if catalog is None:
+        return True
+    # Here: it is needed only by a query with person terms.
+    from ..harvest_tools import harvest_is_current
+    return harvest_is_current(catalog.harvest)
 
 
 def load_entity_catalog(path=None, harvest_file=None, alias_index=None):

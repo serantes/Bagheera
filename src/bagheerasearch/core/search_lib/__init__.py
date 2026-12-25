@@ -1,5 +1,6 @@
 from .search import (
-    BagheeraSearcher, EvaluateExpression, _get_evaluator
+    BagheeraSearcher, EvaluateExpression, _get_evaluator, search_folder,
+    unknown_properties
 )
 
 

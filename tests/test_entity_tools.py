@@ -220,3 +220,58 @@ def test_load_entity_catalog(info_store, tmp_path):
     assert len(load_entity_index(info_store.path)) == 1
     assert len(load_entity_index(info_store.path)) == 1
     assert len(load_entity_index(str(tmp_path / "missing"))) == 0
+
+
+def test_an_old_harvest_does_not_limit_the_properties():
+    """A file indexed after the harvest may have a name in a new property."""
+    catalog = Catalog(_harvest(), EntityIndex([_clarke()]))
+
+    def expand(query):
+        return expand_entity_terms(query, None, catalog, current=False)
+
+    expanded = expand('musician:"Freddie Mercury"')
+    assert expanded.startswith('(artist:"Freddie Mercury" OR albumartist:"Freddie Mercury"')
+    assert expanded.count("Freddie Mercury") == len(
+        entity_tools.ROLE_GROUPS["musician"])
+    # The aliases that no file had, and the linked tags.
+    expanded = expand('person:"Arthur C. Clarke"')
+    assert 'author:"Arthur Clarke"' in expanded
+    assert 'composer:"Arthur C. Clarke"' in expanded
+    assert expanded.endswith(' OR tags="People/Clarke")')
+    # A stored person in a property where the harvest has no file of them.
+    assert expand('composer:"Arthur Clarke"') == (
+        '(composer:"Arthur Clarke" OR composer:"Arthur C. Clarke")')
+    # The spellings found are still looked for.
+    assert expand('author:"Stanislaw Lem"') == (
+        '(author:"Stanislaw Lem" OR author:"Stanisław Lem")')
+
+
+def test_an_old_harvest_does_not_replace_the_name_by_a_similar_one():
+    harvest = Harvest(values={"Artist": {"Mercury, Freddie": [1]}})
+    catalog = Catalog(harvest, EntityIndex())
+    current = expand_entity_terms('musician:"Freddie Mercury"', None, catalog)
+    assert current == '(artist:"Mercury, Freddie")' or \
+        current == 'artist:"Mercury, Freddie"'
+    old = expand_entity_terms('musician:"Freddie Mercury"', None, catalog, False)
+    assert 'artist:"Mercury, Freddie"' in old
+    assert 'composer:"Freddie Mercury"' in old
+
+
+def test_the_harvest_is_old_when_the_index_changes(monkeypatch):
+    from bagheerasearch.tools import harvest_tools
+    monkeypatch.setattr(harvest_tools.harvest_tools, "baloo_index_mtime",
+                        lambda tools=None: 7.0)
+    harvest = _harvest()
+    harvest.index_mtime = 7.0
+    catalog = Catalog(harvest, EntityIndex([_clarke()]))
+    assert entity_tools.catalog_is_current(catalog)
+    searcher = BagheeraSearcher.__new__(BagheeraSearcher)
+    searcher.alias_index = None
+    searcher.entity_index = catalog.index
+    searcher.entity_catalog = catalog
+    query = "musician:'Freddie Mercury'"
+    assert "lyricist" not in searcher.expand_names(query)
+    harvest.index_mtime = 6.0
+    assert not entity_tools.catalog_is_current(catalog)
+    assert "lyricist" in searcher.expand_names(query)
+    assert entity_tools.catalog_is_current(None)

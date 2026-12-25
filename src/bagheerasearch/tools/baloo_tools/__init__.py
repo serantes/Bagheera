@@ -1,4 +1,4 @@
-from .baloo_tools import BalooTools
+from .baloo_tools import BalooTools, FILE_TYPES  # noqa: F401 - re-exported
 from typing import Tuple
 
 # Singleton instance to avoid recreating BalooTools (and its LMDB environment)
@@ -12,6 +12,17 @@ def _get_tools() -> BalooTools:
     if _tools is None:
         _tools = BalooTools()
     return _tools
+
+
+def is_indexed_path(path: str) -> bool:
+    """Whether the Baloo index has a path (see file_show.is_indexed_path);
+    True when the index cannot be read."""
+    import lmdb
+    from .file_show import is_indexed_path as is_indexed
+    try:
+        return is_indexed(path, _get_tools())
+    except (lmdb.Error, OSError):
+        return True
 
 
 def get_dates(file_id: int, changed: bool = True, modified: bool = True) -> dict:

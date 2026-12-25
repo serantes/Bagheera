@@ -38,7 +38,7 @@ Which results are shown:
 - `-s`, `--sort [order]`: Orders the results: `auto` (the last modified first, as
   without the option), `modified` (those modified longest ago first), `filename`
   (by name), `size` (the largest first) or `none` (as they are found).
-- `-l`, `--limit [N]`: Shows N results at most.
+- `-l`, `--limit [N]`: Shows N results at most (none with 0).
 - `-o`, `--offset [N]`: Skips the first N results.
 
 How they are shown:
@@ -57,6 +57,10 @@ Help:
 - `-h`, `--help`: Shows a summary of all the options.
 - `--help-query`: Shows detailed help on the supported query syntax.
 - `--version`: Shows the version of **Bagheera Search**.
+
+For scripts, the exit status is 0 when the search finishes, even without
+results; 2 when an option or a date is wrong; 130 when it is stopped with
+`Ctrl+C`, so the list is not complete; and 1 with any other error.
 
 ```bash
 # The 20 largest images of those modified in June 2025.
@@ -299,6 +303,10 @@ where needed for literal values and quote shell operators such as `>` and `(`.
 For example, `bagheerasearch 'filename="HAVING" SUBQUERY'` searches for the
 literal value `HAVING` in the main query. The old `--having`, `--subquery`, and
 `--subquery-having` options and their short aliases are no longer supported.
+
+An apostrophe that is never closed is part of the word: `rock '90s HAVING
+rating>=8`. A double quote that is not closed before a `HAVING` or `SUBQUERY`
+stops the search with an error.
 
 ### Logical Operators
 
@@ -636,11 +644,11 @@ Additionally, you can use:
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
 - **Tag Levels**: Comparisons are performed against the full tag path and each of its words. A file tagged `People/María Callas` matches `Maria`, `María`, `Callas`, `People`, the full path, and the full path changing spaces for underscores (`People/María_Callas`), but not a part of the path with more than one word, like `María Callas`.
-- **Lists of Values**: With the tags of a file, or with several artists or authors, `=`, `:` and the other positive comparisons hold when one of the values matches; `!=` and `!:` hold when none does. `tags!=Urgent` is the same as `NOT tags=Urgent`: it drops every file tagged `Urgent`, whatever its other tags.
-- **Values and Properties**: A quoted value is always a text: `tags="Location"` looks for that tag. An unquoted name of a property compares the two properties (`width > height`). Unquoted numbers and dates are always values.
+- **Lists of Values**: With the tags of a file, or with several artists or authors, `=`, `:` and the other positive comparisons hold when one of the values matches; `!=` and `!:` hold when none does. `tags!=Urgent` is the same as `NOT tags=Urgent`: it drops every file tagged `Urgent`, whatever its other tags. It is the same when the two sides are properties: `albumartist=artist` holds when the album artist is one of the artists.
+- **Values and Properties**: A quoted value is always a text: `tags="Location"` looks for that tag. An unquoted name of a property compares the two properties (`width > height`). A file without the second property does not meet `>`, `<`, `>=` or `<=`. Unquoted numbers and dates are always values.
 - **Character Limit**: Unlike **Baloo**, the 3-character minimum limit for string values is not enforced in `HAVING`.
 - **Quotes**: Values with spaces or with symbols other than `.`, `/` and `-` must be quoted: `HAVING 'tags="Science Fiction"'`. Letters of any script need no quotes: `HAVING 'tags=マリア tags=María'`.
-- **Syntax Errors**: A `HAVING` clause with a syntax error stops the search with an error message.
+- **Syntax Errors**: A `HAVING` clause with a syntax error stops the search with an error message. A misspelled property (`artits:Queen`) does not stop it, but gives a warning.
 - **Speed**: Conditions that **Baloo** can look for itself (a single tag word with `=`, and `rating`, `width`, `height` or `modified` compared with a number or a date, joined with `AND`) are also sent to **Baloo**, so the expression is evaluated on far fewer files. The results are the same.
 
 ---

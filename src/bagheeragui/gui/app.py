@@ -1036,7 +1036,11 @@ class BagheeraSearchWindow(QMainWindow):
                 )
                 return
 
-        query_text, having, subqueries = parse_query_clauses(query_input)
+        try:
+            query_text, having, subqueries = parse_query_clauses(query_input)
+        except ValueError as error:
+            QMessageBox.warning(self, i18nc("@title:window", "Search"), str(error))
+            return
         if having_input:
             # Each one as a whole: "a OR b" and "c" is "(a OR b) AND (c)".
             having = f"({having}) AND ({having_input})" if having else having_input

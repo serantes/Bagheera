@@ -1,0 +1,111 @@
+"""HAVING conditions that compare two properties of a file."""
+import importlib
+
+import pytest
+
+from bagheerasearch.core.search_lib import unknown_properties
+from bagheerasearch.core.search_lib.search import BagheeraSearcher, _having_filter
+
+# The package exports a function called search too.
+search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
+
+FILES = {
+    1: {"releaseyear": 1991, "tracknumber": 3, "artist": ["Queen"],
+        "albumartist": "Queen", "title": "Innuendo", "genre": "Rock"},
+    2: {"releaseyear": 2024, "tracknumber": 9, "artist": ["Queen", "David Bowie"],
+        "albumartist": "Various", "title": "Rock"},
+    3: {"title": "Sin año"},
+}
+DATES = {1: ("2020-01-01", "2020-01-01"), 2: ("2021-05-01", "2019-03-01"),
+         3: ("2022-01-01", "2022-01-01")}
+XATTRS = {1: {"rating": 8, "tags": ["Rock"]}, 2: {"rating": 4, "tags": ["Jazz"]}, 3: {}}
+TYPES = {1: "Audio", 2: "Audio", 3: "Image"}
+
+
+@pytest.fixture
+def searcher(monkeypatch):
+    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
+    monkeypatch.setattr(BagheeraSearcher, "_execute_query", lambda self, options: [
+        {"id": str(file_id), "path": f"/music/{file_id}"} for file_id in FILES])
+    monkeypatch.setattr(
+        search_module, "get_properties", lambda file_id, keys: {
+            name: value for name, value in FILES[file_id].items()
+            if name in dict(keys)})
+    monkeypatch.setattr(
+        search_module, "get_dates", lambda file_id, changed, modified: {
+            name: day for name, day, read in zip(
+                ("changed", "modified"), DATES[file_id], (changed, modified)) if read})
+    monkeypatch.setattr(search_module, "get_xattr_terms",
+                        lambda file_id, _comments: dict(XATTRS[file_id]))
+    monkeypatch.setattr(search_module, "get_xattr_value",
+                        lambda file_id: str(file_id).encode())
+    monkeypatch.setattr(search_module, "get_xattr_values",
+                        lambda file_ids: [str(file_id).encode() for file_id in file_ids])
+    monkeypatch.setattr(search_module, "get_mime_type", lambda file_id: {
+        "mimetype": "Unknown", "types": [TYPES[file_id]]})
+    return BagheeraSearcher()
+
+
+def found(searcher, having):
+    searcher.reset_state()
+    return [int(item["id"]) for item in searcher.search("", {}, {"having": having})]
+
+
+@pytest.mark.parametrize(("having", "expected"), [
+    # The property on the right is read, of whatever class it is.
+    ("rating>tracknumber", [1]), ("tracknumber<rating", [1]),
+    ("modified>releaseyear", [1]), ("releaseyear<modified", [1]),
+    ("changed>modified", [2]), ("modified<changed", [2]),
+    ("title:type", []), ("tags=title", []), ("tags=genre", [1]),
+    ("NOT rating>tracknumber", [2, 3]),
+    # A name in quotes is the property too.
+    ('"tracknumber"=3', [1]), ("'rating'=4", [2]),
+    # A quoted value is a text.
+    ("title='genre'", []), ("rating<'tracknumber'", [1, 2]),
+    # A list of values on the right.
+    ("albumartist=artist", [1]), ("albumartist!=artist", [2, 3]),
+    ("NOT albumartist=artist", [2, 3]), ("artist=albumartist", [1]),
+    ("title:tags", []), ("genre=tags", [1]), ("genre!:tags", [2, 3]),
+])
+def test_both_properties_are_read(searcher, having, expected):
+    assert found(searcher, having) == expected
+
+
+@pytest.mark.parametrize("having", [
+    "tracknumber<releaseyear", "releaseyear>tracknumber",
+])
+def test_a_file_without_the_property_is_not_compared_with_its_name(searcher, having):
+    # "tracknumber" < "releaseyear" as texts is not a comparison of a file.
+    assert found(searcher, having) == [1, 2]
+    predicate, _needs = _having_filter("width<height")
+    assert not predicate({"width": 1920})
+    # A tag called as a property is found in the files without it.
+    assert _having_filter("tags=title")[0]({"tags": ["Title"]})
+
+
+def test_only_the_classes_named_are_read():
+    def read(having):
+        needs = _having_filter(having)[1]
+        return {need for need in ("property", "xattr", "mimetype", "dates", "entities")
+                if needs[need]}
+    assert read("rating>=5") == {"xattr"}
+    assert read("rating>tracknumber") == {"xattr", "property"}
+    assert read("title='rating'") == {"property"}
+    assert read("tags=2024-01-01 OR holiday") == {"xattr"}
+    assert read("title=type NOT modified>changed") == {"property", "mimetype", "dates"}
+    assert read("artist=x") == {"property", "entities"}
+    # The rating is always the one of the extended attributes.
+    needs = _having_filter("rating>5 AND title:x")[1]
+    assert [name for name, _key in needs["properties"]] == ["title"]
+
+
+@pytest.mark.parametrize(("having", "expected"), [
+    ("artits:a", ["artits"]), ("tracknumbr!=1 OR (Hieght>3 NOT tag=x)",
+                               ["hieght", "tag", "tracknumbr"]),
+    ("ARTIST:a person:b musician:c width>height", []),
+    ("holiday changed>2024-01-01 tags=Whatever 84=3", []),
+    ("folder:Photos resolution>=10x10 MODIFIED TODAY", []),
+    ('title="artits:a"', []), (None, []), ("", []),
+])
+def test_unknown_properties(having, expected):
+    assert unknown_properties(having) == expected

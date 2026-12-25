@@ -80,7 +80,7 @@ def test_every_result_is_sorted_before_the_limit(searcher, text, sort, expected)
 @pytest.mark.parametrize(("sort", "expected"), [("filename", BY_NAME), ("size", BY_SIZE)])
 def test_the_limit_for_baloo_applies_after_sorting(searcher, sort, expected):
     assert found(searcher, "word", {"sort": sort, "offset": 2, "limit": 3}) == expected[2:5]
-    assert found(searcher, "word", {"sort": sort, "limit": 0}) == expected
+    assert found(searcher, "word", {"sort": sort, "limit": 0}) == []
     assert all("limit" not in query and "offset" not in query for query in searcher.queries)
 
 
