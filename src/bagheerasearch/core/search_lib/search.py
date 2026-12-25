@@ -23,8 +23,8 @@ from ...tools.entity_tools import (
 from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
-    BalooTools, folder_document_id, get_dates, get_mime_type, get_mtimes, get_properties,
-    get_range_counts, get_xattr_terms, get_xattr_value,
+    BalooTools, folder_document_id, get_dates, get_mime_type, get_mtimes, get_newest_day,
+    get_properties, get_range_counts, get_xattr_terms, get_xattr_value,
     get_xattr_values, has_folder_id, list_tags)
 from ...tools.baloo_tools.baloo_tools import (
     PROPERTIES_ID_MAP, normalize_text, property_keys)
@@ -605,6 +605,16 @@ _PROBE_RESULTS_PER_FOLDER = 50
 # Finding out that it has more takes at most 5 ms.
 _MOST_RESULTS_OUTSIDE = 2000
 
+# To give the newest results of a query, Baloo reads the date of all of them
+# and sorts them: a tenth of a second with 500,000. A query with at least
+# _MANY_RESULTS is asked first only for the files modified in the last days,
+# those with twice the files wanted and never fewer than _FEWEST_NEWEST, which
+# takes one or two milliseconds. With more files wanted than _MOST_NEWEST it
+# saves less than it costs when those days do not have enough results.
+_MANY_RESULTS = 500
+_FEWEST_NEWEST = 2000
+_MOST_NEWEST = 10000
+
 
 # How many results Baloo is asked for at first in a search with a limit (see
 # BagheeraSearcher._query_results): with HAVING, some for each file wanted and
@@ -615,6 +625,20 @@ _RESULTS_PER_FILE = 20
 _MOST_FIRST_RESULTS = 100000
 # The largest limit and offset that the Baloo wrapper reads.
 _MOST_RESULTS = 2**31 - 1
+
+
+def _can_be_joined(query: str) -> bool:
+    """Whether a Baloo query means the same in parentheses, joined to another
+    condition: "a) OR (b" does not."""
+    depth = 0
+    for char in _without_quotes(query):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0 and query.count('"') % 2 == 0
 
 
 # The operators of the SUBQUERY clauses, as (join, negated): how the results
@@ -1267,29 +1291,69 @@ class BagheeraSearcher:
 
     def _execute_folder_query(self, options: dict) -> Sequence:
         """Give the results of _execute_query, sooner when the query has a
-        folder with many files and few results (see _MOST_RESULTS_OUTSIDE).
+        folder with many files and few results (see _MOST_RESULTS_OUTSIDE), or
+        when only the newest of many results are wanted (see _MANY_RESULTS).
         """
         directory = options.get("directory")
         limit = options.get("limit")
         offset = options.get("offset") or 0
+        query = options.get("query") or ""
+        newest = options.get("sort") != "none" and limit is not None \
+            and offset + limit <= _MOST_NEWEST and _can_be_joined(query)
         # Baloo finds nothing for an empty query without a type or a folder.
-        if not directory or limit is not None and limit <= 0 or offset < 0 \
-                or not ((options.get("query") or "").strip()
-                        or options.get("type")) \
-                or not has_folder_id(directory):
+        if not (directory or newest) or limit is not None and limit <= 0 \
+                or offset < 0 or not (query.strip() or options.get("type")) \
+                or directory and not has_folder_id(directory):
             return self._execute_query(options)
         everywhere = {key: value for key, value in options.items()
                       if key not in ("directory", "limit", "offset")}
         # Without sorting, Baloo stops at the limit.
-        files = self._execute_query(
-            dict(everywhere, sort="none", limit=_MOST_RESULTS_OUTSIDE))
-        if len(files) >= _MOST_RESULTS_OUTSIDE:
+        many = _MOST_RESULTS_OUTSIDE if directory else _MANY_RESULTS
+        files = self._execute_query(dict(everywhere, sort="none", limit=many))
+        if len(files) >= many:
+            files = self._newest_results(
+                everywhere, directory, offset + limit) if newest else None
+            if files is None:
+                return self._execute_query(options)
+            return files[offset:offset + limit]
+        if not directory:
             return self._execute_query(options)
         if files and options.get("sort") != "none":
             files = self._execute_query(everywhere)
         inside = _inside_folders([directory])
         files = [item for item in files if inside(item["path"])]
         return files[offset:None if limit is None else offset + limit]
+
+    def _newest_results(self, options: dict, directory: str | None,
+                        wanted: int) -> Sequence | None:
+        """Give the newest results of a query, looking for them only among
+        the files modified in the last days (see _MANY_RESULTS).
+
+        The files left out are older than all of those: when enough are
+        found, they are the first ones of the whole query, in its order.
+
+        Args:
+            options: The options of the query, without a folder nor a limit.
+            directory: The folder the results have to be in, or None.
+            wanted: How many results are needed.
+
+        Returns:
+            At least the results wanted, or None when those days have fewer.
+        """
+        files = max(_FEWEST_NEWEST, 2 * wanted)
+        day = get_newest_day(files, 3 * files)
+        if day is None:
+            return None
+        query = options.get("query") or ""
+        options = dict(options, query=(
+            f"({query}) " if query.strip() else "") + f"modified>={day}")
+        if not directory:
+            options["limit"] = wanted
+        results = self._execute_query(options)
+        if directory:
+            inside = _inside_folders([directory])
+            results = [item for item in results if inside(item["path"])]
+        return results if len(results) >= wanted else None
 
     def _query_results(self, options: dict,
                        search_opts: dict,

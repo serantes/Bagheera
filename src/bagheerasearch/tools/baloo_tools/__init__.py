@@ -46,6 +46,11 @@ def get_mtimes(file_ids: list) -> list:
     return _get_tools().get_mtimes(file_ids)
 
 
+def get_newest_day(files: int, most: int) -> str | None:
+    """Simplified interface for the library."""
+    return _get_tools().get_newest_day(files, most)
+
+
 def get_range_counts(name: str, accepts):
     """Simplified interface for the library."""
     return _get_tools().get_range_counts(name, accepts)

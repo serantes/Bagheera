@@ -313,3 +313,32 @@ def test_valid_settings_are_not_copied(config_file, make_window, monkeypatch):
     monkeypatch.setattr(gui, "save_app_config", save)
     assert gui.load_app_config() == window.config
     assert [file.name for file in config_file.parent.iterdir()] == ["bagheeraguirc"]
+
+
+@pytest.mark.parametrize("names", [
+    ["a.jpg", "b.jpg", "c.JPG", "a.png", "jpg", "a.mp3", "a.mkv"],
+    ["a.txt", "CMakeLists.txt", "README.txt", "b.txt"],
+    ["b.gz", "a.tar.gz", "c.gz", "Makefile", "folder", ".jpg", "a."],
+])
+def test_the_icons_are_those_of_the_type_of_each_file(names):
+    mime_db = gui.QMimeDatabase()
+    known = {}
+    for name in names * 2:
+        assert gui.type_icon_name(mime_db, f"/x.y/{name}", known) == mime_db.mimeTypeForFile(
+            f"/x.y/{name}", gui.QMimeDatabase.MatchMode.MatchExtension).iconName(), name
+
+
+def test_the_type_of_the_images_is_looked_for_once(make_window, monkeypatch):
+    looked = []
+
+    class MimeDatabase(gui.QMimeDatabase):
+        def mimeTypeForFile(self, path, *mode):
+            looked.append(path)
+            return super().mimeTypeForFile(path, *mode)
+
+    monkeypatch.setattr(gui, "QMimeDatabase", MimeDatabase)
+    window = make_window()
+    window._display_results([{"path": f"/x/{number}.jpg", "type": "Image"}
+                             for number in range(500)])
+    assert looked == ["/x/0.jpg"]
+    assert window.results_table.item(499, 2).text() == "Image"

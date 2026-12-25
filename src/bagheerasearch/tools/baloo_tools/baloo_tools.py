@@ -787,6 +787,44 @@ class BalooTools:
                 if value is not None and len(value) == 8 else 0
                 for value in values]
 
+    def get_newest_day(self, files: int, most: int) -> str | None:
+        """
+        Looks for a recent day since which some files have been modified.
+
+        Args:
+            files: How many files have to be modified since that day, at
+                least.
+            most: How many of them there can be, at most: many files may
+                have been modified on the same day.
+
+        Returns:
+            The local day, as yyyy-MM-dd; None when there is none or the
+            index cannot be read.
+        """
+        day = None
+        start = count = 0
+        try:
+            db = self._open_db(b'mtimedb')
+            with self.env.begin(db=db) as txn:
+                cursor = txn.cursor()
+                found = cursor.last()  # By time, with the files of each one.
+                while found:
+                    timestamp = int.from_bytes(cursor.key(), 'little')
+                    if timestamp < start:
+                        return day
+                    count += cursor.count()
+                    if count > most:
+                        return None
+                    if day is None and count >= files:
+                        # The rest of this day is counted too.
+                        day = local_day(timestamp)
+                        start = datetime.fromisoformat(day).timestamp()
+                    found = cursor.prev_nodup()
+        except (lmdb.Error, ValueError, OverflowError, OSError) as e:
+            print(f"Warning: Failed to access Baloo LMDB index: "
+                  f"{e}", file=sys.stderr)
+        return None
+
     def get_range_counts(self, name: str, accepts) -> tuple[int, int, int] | None:
         """
         Counts the files of the Baloo index with some values of a property.
