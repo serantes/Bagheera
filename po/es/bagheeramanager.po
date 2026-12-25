@@ -299,6 +299,10 @@ msgctxt "@action"
 msgid "Real name"
 msgstr "Nombre real"
 
+msgctxt "@info %1 is the name of an action"
+msgid "'%1' can no longer be undone or redone: another window has changed the same names since."
+msgstr "«%1» ya no se puede deshacer ni rehacer: otra ventana ha cambiado los mismos nombres después."
+
 #: src/bagheeramanager/gui/app.py:928
 msgctxt "@action"
 msgid "Change kind"

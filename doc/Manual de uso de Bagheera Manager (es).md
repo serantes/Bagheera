@@ -139,8 +139,8 @@ Image Viewer:
 * **Wikipedia**: busca en Wikipedia y copia el resumen de un artículo en la
   ficha.
 
-Si seleccionas otro nombre sin guardar, Bagheera Manager pregunta qué hacer con
-los cambios.
+Si seleccionas otro nombre o cambias los nombres sin guardar, Bagheera Manager
+pregunta qué hacer con los cambios de la ficha.
 
 ### 4.2. Pestaña Archivos
 
@@ -397,11 +397,14 @@ explica los alias de las etiquetas.
   guardar una ficha, renombrar una etiqueta, y unir, vincular u olvidar nombres
   cuando eso afecta a sus fichas. La lista también se vacía cuando otra
   aplicación de Bagheera cambia los nombres.
+* Deshacer solo devuelve a su estado los nombres a los que afectó el cambio. Si otra
+  ventana los ha cambiado después, Bagheera Manager avisa y los deja como están.
 * **Archivo > Exportar nombres…** escribe los nombres, alias, vínculos y créditos
   partidos en un archivo JSON, como copia de seguridad o para llevarlos a otro
   ordenador. **Las fichas no se incluyen.**
 * **Archivo > Importar nombres…** añade a los tuyos los nombres de uno de esos
-  archivos. Un nombre que viene de la misma exportación se sustituye.
+  archivos. Un nombre que viene de la misma exportación se sustituye, pero conserva
+  su ficha.
 
 ### Copias de seguridad
 

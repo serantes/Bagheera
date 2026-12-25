@@ -1050,6 +1050,10 @@ class TagEditWidget(QWidget):
     current_tag_changed = Signal(str)
     tag_activated = Signal(str)
 
+    #: Asked before renaming a tag, which does not go on if it returns False
+    #: (Callable[[], bool] | None).
+    before_rename = None
+
     def __init__(self, main_win=None, parent=None, standalone=False,
                  browse=False):
         """Initializes the tag editing widget and its UI components.
@@ -1769,6 +1773,8 @@ class TagEditWidget(QWidget):
             keep_old_name (bool): Propose keeping the old name as an alias.
             title (str | None): Title of the dialog.
         """
+        if self.before_rename is not None and not self.before_rename():
+            return
         dialog = TagRenameDialog(full_path, self.main_win, tag_edit_widget=self, parent=self, all_files=all_files,
                                  new_tag=new_tag, keep_old_name=keep_old_name, title=title)
         if dialog.exec() == QDialog.Accepted:

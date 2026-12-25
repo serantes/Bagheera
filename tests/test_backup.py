@@ -509,7 +509,8 @@ def test_backup_and_restore_from_the_window(manager, user_files, tmp_path, monke
     _wait(manager)
     assert os.path.exists(path) and not warnings
 
-    manager.store.restore_entities({"entities": {}, "credits": {}})
+    manager.store.put_entity_changes(store_module.entity_changes(
+        manager.store.snapshot_entities(), {"entities": {}, "credits": {}}))
     manager._set_dismissed({"two"})
     reports = []
     monkeypatch.setattr(manager_app.RestoreDialog, "exec",
