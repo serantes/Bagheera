@@ -1664,7 +1664,8 @@ class FaceCanvas(QLabel):
         """Zooms to a region on double-click."""
         if self.controller.show_regions and event.button() == Qt.LeftButton:
             # The event position is already local to the canvas
-            clicked_face = self.image_panel.viewer._get_clicked_face(event.position().toPoint())
+            clicked_face = self.image_panel._get_clicked_face(
+                event.position().toPoint())
             if clicked_face:
                 self.image_panel.viewer.zoom_manager.zoom_to_rect(clicked_face)
                 event.accept()

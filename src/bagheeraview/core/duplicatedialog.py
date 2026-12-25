@@ -781,22 +781,6 @@ class DuplicateManagerDialog(QDialog):
                 return face
         return None
 
-    def _get_clicked_face(self, pos):
-        """
-        Returns the face region under the given active pane canvas position.
-
-        This method completes the ImagePane/ImageViewer API expected by the
-        FaceCanvas so that double-clicking a region can zoom to it.
-
-        Args:
-            pos (QPoint): Position in canvas coordinates.
-
-        Returns:
-            dict or None: The clicked face/pet region or ``None``.
-        """
-        pane = self.active_pane or self.left_pane
-        return self._get_clicked_face_for_pane(pane, pos)
-
     @property
     def zoom_manager(self):
         """
