@@ -13,7 +13,7 @@ from bagheerasearch.tools.alias_tools import AliasIndex, expand_tag_aliases
 from bagheerasearch.tools.baloo_tools import BalooTools
 
 ALIASES = AliasIndex({
-    "Gals/Asian/Iori Io": (["伊織いお"], "伊織いお"),
+    "Person/Yamada Hanako": (["山田はなこ"], "山田はなこ"),
     "Person/Ana García": (["Anita", "Ana López"], None),
     "Person/Carmen Ruiz": (["Abuela"], None),
     "Person/Rosa Vidal": (["Abuela"], None),
@@ -28,7 +28,7 @@ ALIASES = AliasIndex({
     ("tags:Anita", '(tags:Anita OR tags="Person/Ana García")'),
     ("tags=anita", '(tags=anita OR tags="Person/Ana García")'),
     ('tags:"Ana López"', '(tags:"Ana López" OR tags="Person/Ana García")'),
-    ('Tags:"伊織イオ"', '(Tags:"伊織イオ" OR tags="Gals/Asian/Iori Io")'),
+    ('Tags:"山田ハナコ"', '(Tags:"山田ハナコ" OR tags="Person/Yamada Hanako")'),
     ("tag:Abuela",
      '(tag:Abuela OR tags="Person/Carmen Ruiz" OR tags="Person/Rosa Vidal")'),
     ("(tags:Anita OR type:Image) beach",

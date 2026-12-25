@@ -10,8 +10,8 @@ from bagheerasearch.tools.alias_tools import (
 
 @pytest.mark.parametrize("first, second", [
     ("Kōno", "Kono"),
-    ("水川スミレ", "水川すみれ"),
-    ("ＫＡＲＩＮ", "karin"),
+    ("山田ハナコ", "山田はなこ"),
+    ("ＨＡＮＡ", "hana"),
     ("  Ana   García ", "ana garcia"),
     ("ｶﾞｸ", "がく"),
     ("Straße", "STRASSE"),
@@ -26,7 +26,7 @@ def test_normalize_name_keeps_the_japanese_voiced_marks():
 
 
 def test_clean_alias():
-    assert clean_alias("  Karin   Petitfour ") == "Karin Petitfour"
+    assert clean_alias("  Ana   García ") == "Ana García"
     with pytest.raises(AliasError) as empty:
         clean_alias("   ")
     assert empty.value.reason == "empty"
@@ -38,10 +38,10 @@ def test_clean_alias():
 
 
 def test_clean_aliases_drops_empty_repeated_and_own_names():
-    aliases = clean_aliases("Gals/Asian/Iori Io", [
-        "伊織いお", " ", "IORI IO", "伊織イオ", "Io  Iori", "伊織いお"])
+    aliases = clean_aliases("Person/Yamada Hanako", [
+        "山田はなこ", " ", "YAMADA HANAKO", "山田ハナコ", "Hanako  Yamada", "山田はなこ"])
 
-    assert aliases == ["伊織いお", "Io Iori"]
+    assert aliases == ["山田はなこ", "Hanako Yamada"]
     with pytest.raises(AliasError):
         clean_aliases("Person/Ana", ["Anita", "Ana/B"])
 
@@ -56,9 +56,9 @@ def test_resolve_real_name():
 
 
 def test_encode_and_decode():
-    record = encode_aliases(["Anita", "伊織いお"], "Anita")
+    record = encode_aliases(["Anita", "山田はなこ"], "Anita")
 
-    assert decode_aliases(record) == (["Anita", "伊織いお"], "Anita")
+    assert decode_aliases(record) == (["Anita", "山田はなこ"], "Anita")
     assert decode_aliases(encode_aliases(["Anita"])) == (["Anita"], None)
     assert decode_aliases(None) == ([], None)
     assert decode_aliases(b"not json") == ([], None)

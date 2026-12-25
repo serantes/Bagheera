@@ -633,11 +633,11 @@ def test_leaf_tags_and_person_tag_roots(monkeypatch):
     assert leaf_tags(tags) == ["People/Clarke", "People/Family/John", "Places/Madrid"]
     from bagheeraview.core.constants import APP_CONFIG
     monkeypatch.setitem(APP_CONFIG, "person_tags", "Gente/Familia, People")
-    monkeypatch.setitem(APP_CONFIG, "pet_tags", "Gals")
+    monkeypatch.setitem(APP_CONFIG, "pet_tags", "Persons")
     for key in ("body_tags", "object_tags", "landmark_tags"):
         monkeypatch.setitem(APP_CONFIG, key, "")
     # The roots of the settings, then the usual ones not used by other regions.
-    assert person_tag_roots() == ("Gente", "People", "Person", "Persons", "Trans")
+    assert person_tag_roots() == ("Gente", "People", "Person")
 
 
 def test_unlinked_person_tags_are_listed_and_gone_through(manager):
@@ -744,7 +744,7 @@ def test_files_are_searched_as_in_bagheera_search(monkeypatch):
             yield {"path": "/m/a.mp3", "id": "1"}
 
     monkeypatch.setattr(search_module, "BagheeraSearcher", FakeSearcher)
-    worker = FileSearchWorker(3, 'artist:"꼬깔이"', None, 10, "aliases",
+    worker = FileSearchWorker(3, 'artist:"홍길동"', None, 10, "aliases",
                               entity_index="index", entity_catalog="catalog")
     found = []
     worker.found.connect(lambda *args: found.append(args))

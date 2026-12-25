@@ -11,7 +11,7 @@ from bagheerainfo.core.store import (
 
 def test_name_key_folds_letters_without_decomposition():
     assert name_key("Stanisław Lem") == name_key("Stanislaw Lem")
-    assert name_key("HIROYUKI  YOSHIDA") == name_key("Hiroyuki Yoshida")
+    assert name_key("TARO  YAMADA") == name_key("Taro Yamada")
     assert name_key("Philip José Farmer") == name_key("Philip Jose Farmer")
     assert name_key("J.R.R. Tolkien") != name_key("J. R. R. Tolkien")
 
@@ -23,8 +23,8 @@ def test_variant_keys_join_spellings_of_one_name():
     assert "walter m miller" in variant_keys("Walter M. Miller Jr.")
     # A name of initials only keeps its words.
     assert variant_keys("J. R. R. Tolkien") == {"j r r tolkien"}
-    assert "yoshida hiroyuki" in variant_keys("Hiroyuki Yoshida", eastern=True)
-    assert "yoshida hiroyuki" not in variant_keys("Hiroyuki Yoshida")
+    assert "yamada taro" in variant_keys("Taro Yamada", eastern=True)
+    assert "yamada taro" not in variant_keys("Taro Yamada")
 
 
 def test_split_credits_by_kind_of_property():
