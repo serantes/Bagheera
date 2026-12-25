@@ -470,7 +470,8 @@ def test_export_and_import(manager, tmp_path, monkeypatch):
     assert data["credits"] == [{"value": "Arthur C. Clarke & Gentry Lee",
                                 "names": ["Arthur C. Clarke"]}]
     snapshot = manager.store.snapshot_entities()
-    manager.store.restore_entities({"entities": {}, "credits": {}})
+    manager.store.put_entity_changes(store_module.entity_changes(
+        manager.store.snapshot_entities(), {"entities": {}, "credits": {}}))
     manager.reload()
     assert manager.index.entities() == []
     manager.import_entities()

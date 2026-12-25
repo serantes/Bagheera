@@ -60,6 +60,10 @@ _MERGED_DOCUMENTS_SEPARATOR = "\n\n---\n\n"
 _KEEP = object()
 
 
+class EntitiesChangedError(ValueError):
+    """The records an action changed have been changed again since."""
+
+
 class TagInformationConflict(ValueError):
     """Two tags being merged have different information documents.
 
@@ -72,6 +76,29 @@ class TagInformationConflict(ValueError):
         super().__init__(f"{source} and {destination} have different information")
         self.source = source
         self.destination = destination
+
+
+def entity_changes(before, after):
+    """Return what differs between two snapshots of the entities.
+
+    Args:
+        before (dict): See TagInformationStore.snapshot_entities.
+        after (dict): A later one.
+
+    Returns:
+        dict[str, dict[bytes, tuple]]: The records changed in each database,
+        by their key: the old and the new one, None where there was none.
+        Empty when nothing changed.
+    """
+    changes = {}
+    for name, old in before.items():
+        new = after[name]
+        changed = {key: (old.get(key), new.get(key))
+                   for key in old.keys() | new.keys()
+                   if old.get(key) != new.get(key)}
+        if changed:
+            changes[name] = changed
+    return changes
 
 
 class _Batch(threading.local):
@@ -718,6 +745,21 @@ class TagInformationStore:
             artist=entity.artist, folder=entity.folder,
             description=entity.description)
 
+    def _stored_locked(self, txn, entity):
+        """Return an entity as it is stored now.
+
+        Another window may have changed it since the caller read it: what
+        is not being changed is taken from the store.
+
+        Returns:
+            Entity: The stored entity, or the one given when it is implicit
+            or is not stored any more.
+        """
+        value = txn.get(self._encode(entity.id), db=self.entities_db) \
+            if entity.stored else None
+        return (decode_entity(entity.id, value) if value is not None
+                else None) or entity
+
     def _put_entity_locked(self, txn, entity):
         entity = self._cleaned_entity(entity)
         txn.put(self._encode(entity.id), entity.encode(), db=self.entities_db)
@@ -740,6 +782,32 @@ class TagInformationStore:
         """
         with self._write() as txn:
             return self._put_entity_locked(txn, entity)
+
+    def set_entity_aliases(self, entity, aliases, real_name):
+        """Save the aliases and the real name of an entity, as edited.
+
+        Only what was edited is written: the rest of the entity, and the
+        aliases added or removed elsewhere meanwhile, stay as stored.
+
+        Args:
+            entity (Entity): The entity as it was when the editing began.
+            aliases (Iterable[str]): Its aliases now.
+            real_name (str | None): Its real name now.
+
+        Returns:
+            Entity: The stored entity.
+        """
+        known = {name_key(alias) for alias in entity.aliases}
+        with self._write() as txn:
+            stored = self._stored_locked(txn, entity)
+            removed = known - {name_key(alias) for alias in stored.aliases}
+            stored.aliases = [
+                *(alias for alias in aliases if name_key(alias) not in removed),
+                *(alias for alias in stored.aliases
+                  if name_key(alias) not in known)]
+            if real_name != entity.real:
+                stored.real = real_name
+            return self._put_entity_locked(txn, stored)
 
     def delete_entity(self, entity_id):
         """Delete a stored entity; its card goes if nothing else uses it."""
@@ -773,19 +841,13 @@ class TagInformationStore:
         target = self._cleaned_entity(target) if not target.stored \
             else target
         with self._write() as txn:
-            if target.stored:
-                value = txn.get(self._encode(target.id), db=self.entities_db)
-                if value is not None:
-                    target = decode_entity(target.id, value) or target
+            target = self._stored_locked(txn, target)
             aliases = list(target.aliases)
             for source in sources:
                 if source.id == target.id:
                     continue
                 if source.stored:
-                    value = txn.get(self._encode(source.id),
-                                    db=self.entities_db)
-                    if value is not None:
-                        source = decode_entity(source.id, value) or source
+                    source = self._stored_locked(txn, source)
                     txn.delete(self._encode(source.id), db=self.entities_db)
                 aliases.extend(source.names(imported=False))
                 for origin, names in source.imported.items():
@@ -861,10 +923,7 @@ class TagInformationStore:
             Entity: The stored entity, with its card.
         """
         with self._write() as txn:
-            if entity.stored:
-                value = txn.get(self._encode(entity.id), db=self.entities_db)
-                if value is not None:
-                    entity = decode_entity(entity.id, value) or entity
+            entity = self._stored_locked(txn, entity)
             if not entity.info:
                 entity.info = str(uuid.uuid4())
             txn.put(self._encode(entity.info), self._encode(markdown),
@@ -882,7 +941,10 @@ class TagInformationStore:
             entity.info = None
             return entity
         with self._write() as txn:
+            entity = self._stored_locked(txn, entity)
             info = entity.info
+            if not info:  # Removed elsewhere.
+                return entity
             entity.info = None
             stored = self._put_entity_locked(txn, entity)
             self._drop_orphan_information_locked(txn, self._encode(info))
@@ -901,6 +963,7 @@ class TagInformationStore:
             info_key = txn.get(self._encode(source_tag), db=self.tags_db)
             if info_key is None:
                 raise KeyError(source_tag)
+            entity = self._stored_locked(txn, entity)
             old_info = entity.info
             entity.info = self._decode(bytes(info_key))
             stored = self._put_entity_locked(txn, entity)
@@ -935,10 +998,7 @@ class TagInformationStore:
             raise ValueError(f"Unknown information choice {information!r}")
         tag_key = self._encode(tag)
         with self._write() as txn:
-            if entity.stored:
-                value = txn.get(self._encode(entity.id), db=self.entities_db)
-                if value is not None:
-                    entity = decode_entity(entity.id, value) or entity
+            entity = self._stored_locked(txn, entity)
             tag_info = txn.get(tag_key, db=self.tags_db)
             tag_info = self._decode(bytes(tag_info)) if tag_info else None
             entity_info = entity.info
@@ -974,8 +1034,10 @@ class TagInformationStore:
         Returns:
             Entity: The stored entity.
         """
-        entity.tags = [linked for linked in entity.tags if linked != tag]
-        return self.save_entity(entity)
+        with self._write() as txn:
+            entity = self._stored_locked(txn, entity)
+            entity.tags = [linked for linked in entity.tags if linked != tag]
+            return self._put_entity_locked(txn, entity)
 
     def snapshot_entities(self):
         """Return the raw entity and credit records, to undo changes."""
@@ -987,17 +1049,34 @@ class TagInformationStore:
                             in txn.cursor(self.credits_db)},
             }
 
-    def restore_entities(self, snapshot):
-        """Put back the entity and credit records of a snapshot."""
+    def put_entity_changes(self, changes, undo=False):
+        """Do again what changed in the entities and credits, or undo it.
+
+        Only those records are written: the others may have been changed
+        elsewhere since.
+
+        Args:
+            changes (dict): The records (see entity_changes).
+            undo (bool): Put back the old ones.
+
+        Raises:
+            EntitiesChangedError: When one of them is not as the changes
+                left it; nothing is written then.
+        """
         with self._write() as txn:
-            for name, db in (("entities", self.entities_db),
-                             ("credits", self.credits_db)):
-                records = snapshot[name]
-                for key in [bytes(key) for key, _ in txn.cursor(db)]:
-                    if key not in records:
+            for name, records in changes.items():
+                db = {"entities": self.entities_db,
+                      "credits": self.credits_db}[name]
+                for key, (old, new) in records.items():
+                    if undo:
+                        old, new = new, old
+                    if txn.get(key, db=db) != old:
+                        raise EntitiesChangedError(
+                            key.decode("utf-8", "replace"))
+                    if new is None:
                         txn.delete(key, db=db)
-                for key, value in records.items():
-                    txn.put(key, value, db=db)
+                    else:
+                        txn.put(key, new, db=db)
 
     # --- Backup ---------------------------------------------------------
 

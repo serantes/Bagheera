@@ -280,9 +280,8 @@ class EntitySubject:
 
     def set_aliases(self, aliases, real_name):
         """Store the aliases and the real name; return the stored aliases."""
-        self.entity.aliases = list(aliases)
-        self.entity.real = real_name
-        self.entity = self.store.save_entity(self.entity)
+        self.entity = self.store.set_entity_aliases(
+            self.entity, aliases, real_name)
         return list(self.entity.aliases)
 
     def alias_error_text(self):

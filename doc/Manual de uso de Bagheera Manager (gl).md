@@ -133,8 +133,8 @@ Os botóns de arriba son os da información das etiquetas en Bagheera Image View
   nomes se busca.
 * **Wikipedia**: busca na Wikipedia e copia o resumo dun artigo na ficha.
 
-Se seleccionas outro nome sen gardar, Bagheera Manager pregunta que facer cos
-cambios.
+Se seleccionas outro nome ou cambias os nomes sen gardar, Bagheera Manager
+pregunta que facer cos cambios da ficha.
 
 ### 4.2. Lapela Ficheiros
 
@@ -379,11 +379,13 @@ explica os alias das etiquetas.
   gardar unha ficha, renomear unha etiqueta, e unir, vincular ou esquecer nomes
   cando iso afecta ás súas fichas. A lista tamén se baleira cando outra aplicación
   de Bagheera cambia os nomes.
+* Desfacer só devolve ao seu estado os nomes aos que afectou o cambio. Se outra xanela
+  os cambiou despois, Bagheera Manager avisa e déixaos como están.
 * **Ficheiro > Exportar nomes…** escribe os nomes, alias, vínculos e créditos
   partidos nun ficheiro JSON, como copia de seguranza ou para levalos a outro
   ordenador. **As fichas non se inclúen.**
 * **Ficheiro > Importar nomes…** engade aos teus os nomes dun deses ficheiros. Un
-  nome que vén da mesma exportación substitúese.
+  nome que vén da mesma exportación substitúese, pero conserva a súa ficha.
 
 ### Copias de seguranza
 

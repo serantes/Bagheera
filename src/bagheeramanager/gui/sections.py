@@ -484,19 +484,22 @@ class TagSection(QWidget):
     current_tag_changed = Signal(str)
     tag_activated = Signal(str)
 
-    def __init__(self, menu_extender=None, parent=None):
+    def __init__(self, menu_extender=None, parent=None, before_rename=None):
         """Build the tree.
 
         Args:
             menu_extender (Callable[[QMenu, str], None] | None): Adds
                 entries to the menu of a tag.
             parent (QWidget | None): The parent widget.
+            before_rename (Callable[[], bool] | None): Asked before renaming
+                a tag, which does not go on if it returns False.
         """
         super().__init__(parent)
         from bagheeraview.core.widgets import TagEditWidget
 
         layout = QVBoxLayout(self)
         self.tag_widget = TagEditWidget(browse=True)
+        self.tag_widget.before_rename = before_rename
         layout.addWidget(self.tag_widget)
         self._loaded = False  # Or about to be.
         self._filled = False
@@ -555,11 +558,19 @@ class TagSection(QWidget):
 
     def refresh(self):
         """Read the tags of Baloo again, keeping the current one."""
-        if self._loaded:
-            tag = self.current_tag()
+        if not self._loaded:
+            return
+        tag = self.current_tag()
+        # The tree is emptied and filled again: the tag has not changed.
+        blocked = self.blockSignals(True)
+        try:
             self.tag_widget.refresh_available_tags()
             if tag and self.current_tag() != tag:
                 self.tag_widget.select_tag(tag)
+        finally:
+            self.blockSignals(blocked)
+        if self.current_tag() != tag:
+            self.current_tag_changed.emit(self.current_tag())
 
     @Slot()
     def _on_tags_renamed(self):

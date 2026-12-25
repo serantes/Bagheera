@@ -6,7 +6,7 @@ from bagheerainfo.core.entities import (
 from bagheerainfo.core.names import (
     is_ignored_name, name_key, split_credits, variant_keys)
 from bagheerainfo.core.store import (
-    TagInformationConflict, TagInformationStore)
+    TagInformationConflict, TagInformationStore, entity_changes)
 
 
 def test_name_key_folds_letters_without_decomposition():
@@ -244,7 +244,8 @@ def test_credits_and_snapshots(store):
     _entities, credits = store.entity_records()
     assert list(credits.values()) == [
         ("Arkadi y Boris Strugatski", ["Arkadi S.", "Boris S."])]
-    store.restore_entities(snapshot)
+    changes = entity_changes(snapshot, store.snapshot_entities())
+    store.put_entity_changes(changes, undo=True)
     entities, credits = store.entity_records()
     assert entities == []
     assert credits[name_key("AA. VV.")] == ("AA. VV.", [])

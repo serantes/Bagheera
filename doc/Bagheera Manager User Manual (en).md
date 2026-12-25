@@ -133,8 +133,8 @@ Viewer:
 * **Wikipedia**: searches Wikipedia and copies the summary of an article to
   the card.
 
-If you select another name without saving, Bagheera Manager asks what to do
-with the changes.
+If you select another name or change the names without saving, Bagheera Manager
+asks what to do with the changes to the card.
 
 ### 4.2. Files Tab
 
@@ -375,11 +375,13 @@ explains the aliases of the tags.
   saving a card, renaming a tag, and joining, linking or forgetting names when
   their cards are affected. The list is also cleared when another Bagheera
   application changes the names.
+* Undoing only puts back the names that the change affected. If another window has
+  changed them since, Bagheera Manager says so and leaves them as they are.
 * **File > Export Names…** writes the names, aliases, links and splits to a JSON
   file, as a backup or to take them to another computer. **The cards are not
   included.**
 * **File > Import Names…** adds the names of one of those files to yours. A name
-  that came from the same export is replaced.
+  that came from the same export is replaced, but it keeps its card.
 
 ### Backups
 
