@@ -15,24 +15,25 @@ By default the language follows the system (``LANGUAGE``, ``LC_ALL``,
 lets the application override it with a language chosen by the user.
 """
 import gettext
-import logging
 import os
 import re
-from pathlib import Path
 
-logger = logging.getLogger(__name__)
+from bagheerainfo.core.log import LazyLogger
+
+logger = LazyLogger(__name__)
 
 TRANSLATION_DOMAIN = "bagheerainfo"
 SYSTEM_LANGUAGE = "system"
 
 # Catalogs compiled next to the package (source tree and pip installs).
-PACKAGE_LOCALE_DIR = Path(__file__).resolve().parent.parent / "locale"
+PACKAGE_LOCALE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "locale")
 
 _PLACEHOLDER = re.compile(r"%(\d+)")
 _translations: gettext.NullTranslations | None = None
 
 
-def _locale_dirs() -> list[Path]:
+def _locale_dirs() -> list[str]:
     """Return the directories searched for compiled catalogs, in order."""
     dirs = [PACKAGE_LOCALE_DIR]
     data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
@@ -40,7 +41,7 @@ def _locale_dirs() -> list[Path]:
     data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
     for base in [data_home, *data_dirs.split(":")]:
         if base:
-            dirs.append(Path(base) / "locale")
+            dirs.append(os.path.join(base, "locale"))
     return dirs
 
 

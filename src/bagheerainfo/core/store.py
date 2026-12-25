@@ -27,7 +27,7 @@ import uuid
 import lmdb
 
 from .aliases import (
-    AliasIndex, clean_aliases, decode_aliases, encode_aliases,
+    ALIASES_DB_NAME, AliasIndex, clean_aliases, decode_aliases, encode_aliases,
     normalize_name, resolve_real_name, tag_name)
 from .entities import Entity, decode_credit, decode_entity, encode_credit
 from .names import clean_name, clean_names, name_key
@@ -38,9 +38,6 @@ logger = logging.getLogger(__name__)
 #: The store opened when no other path is given (it follows
 #: BAGHEERA_DATA_DIR, see paths).
 TAG_INFO_DB_PATH = tag_info_path()
-
-#: Named database holding the aliases (read by Bagheera Search too).
-ALIASES_DB_NAME = b"aliases"
 
 _TEMPLATES_DB = b"templates"
 _INFORMATION_DB = b"information"

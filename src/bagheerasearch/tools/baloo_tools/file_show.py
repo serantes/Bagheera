@@ -12,7 +12,9 @@ from datetime import datetime
 
 import lmdb
 
-from .baloo_tools import BalooTools, iter_baloo_terms
+from .baloo_tools import (  # noqa: F401 - some are re-exported
+    MAX_DEPTH, BalooTools, devid_and_inode_to_id, file_path_to_id,
+    iter_baloo_terms)
 
 # The databases of the index that balooshow reads.
 _ID_TREE_DB = b"idtree"
@@ -22,9 +24,6 @@ _DATA_DB = b"documentdatadb"
 _TERMS_DB = b"docterms"
 _FILENAME_TERMS_DB = b"docfilenameterms"
 _XATTR_TERMS_DB = b"docxatrrterms"
-
-# Baloo gives up on deeper paths: the index may be corrupted.
-_MAX_DEPTH = 512
 
 # The term of the type Folder (KFileMetaData::Type::Folder, see MIME_TYPE_MAP).
 _FOLDER_TYPE = "T9"
@@ -118,15 +117,6 @@ PROPERTY_NAMES = {
 }
 
 
-def devid_and_inode_to_id(device: int, inode: int) -> int:
-    """Return the Baloo document id of a device id and an inode.
-
-    The device id is in the low 32 bits and the inode in the high ones;
-    both are truncated to 32 bits, as Baloo does.
-    """
-    return (device & 0xFFFFFFFF) | ((inode & 0xFFFFFFFF) << 32)
-
-
 def id_to_device(file_id: int) -> int:
     """Return the device id of a Baloo document id."""
     return file_id & 0xFFFFFFFF
@@ -135,26 +125,6 @@ def id_to_device(file_id: int) -> int:
 def id_to_inode(file_id: int) -> int:
     """Return the inode of a Baloo document id."""
     return file_id >> 32
-
-
-def file_path_to_id(path: str) -> int:
-    """Return the Baloo document id of a file, or 0 if it cannot be read.
-
-    As Baloo does, links are not followed, and the device id is the
-    identifier of the file system when it has one (folded into 32 bits).
-    """
-    try:
-        status = os.lstat(path)
-    except OSError:
-        return 0
-    device = status.st_dev
-    try:
-        fsid = os.statvfs(path).f_fsid
-    except OSError:
-        fsid = 0
-    if fsid:
-        device = (fsid ^ (fsid >> 32)) & 0xFFFFFFFF
-    return devid_and_inode_to_id(device, status.st_ino)
 
 
 def iso_time(timestamp: int) -> str:
@@ -277,7 +247,7 @@ class _Reader:
         """Return the path of a document in the index, or ""."""
         parts = []
         current = file_id
-        for _depth in range(_MAX_DEPTH + 1):
+        for _depth in range(MAX_DEPTH + 1):
             entry = self.file_path(current)
             if entry is None:
                 return ""

@@ -10,8 +10,8 @@ import calendar
 import re
 import unicodedata
 from datetime import datetime, timedelta
-from typing import Dict, Optional
 
+from . import KEYWORDS
 from ..quotes import split_quoted
 
 
@@ -33,7 +33,7 @@ class BagheeraQueryParser:
 
     # Number words of the three languages; no word means different numbers
     # in two of them.
-    NUMBER_MAP: Dict[str, int] = {
+    NUMBER_MAP: dict[str, int] = {
         'ONE': 1, 'TWO': 2, 'THREE': 3, 'FOUR': 4, 'FIVE': 5,
         'SIX': 6, 'SEVEN': 7, 'EIGHT': 8, 'NINE': 9, 'TEN': 10,
         'ELEVEN': 11, 'TWELVE': 12, 'THIRTEEN': 13, 'FOURTEEN': 14,
@@ -92,8 +92,6 @@ class BagheeraQueryParser:
         r"\b(?:MODIFIED\s+" + _NUMBER + r"\s+" + _UNIT + r"\s+AGO"
         r"|MODIFICADO\s+(?:HACE|HAI)\s+" + _NUMBER + r"\s+" + _UNIT + r")\b",
         re.IGNORECASE)
-    # The first word of every expression, in uppercase (see parse_date).
-    _KEYWORDS = ("MODIFIED ", "MODIFICADO ")
 
     def __init__(self):
         # Initialize today, but it will be refreshed on each parse_date call
@@ -122,9 +120,9 @@ class BagheeraQueryParser:
         None)."""
         return [group for group in match.groups() if group is not None]
 
-    def _safe_replace_date(self, dt: datetime, year: Optional[int] = None,
-                           month: Optional[int] = None,
-                           day: Optional[int] = None) -> datetime:
+    def _safe_replace_date(self, dt: datetime, year: int | None = None,
+                           month: int | None = None,
+                           day: int | None = None) -> datetime:
         """Handles date replacement safely (e.g., Feb 29 on non-leap years)."""
         try:
             return dt.replace(
@@ -179,7 +177,7 @@ class BagheeraQueryParser:
         ranges. A quoted text is not one: title:"MODIFIED TODAY"."""
         # Quick exit: If the query doesn't contain 'MODIFIED ' (case sensitive),
         # we can skip the heavy regex processing entirely.
-        if not query or not any(word in query for word in self._KEYWORDS):
+        if not query or not any(word in query for word in KEYWORDS):
             return query
 
         self.today = datetime.now().replace(

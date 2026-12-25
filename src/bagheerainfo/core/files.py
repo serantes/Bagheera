@@ -1,7 +1,6 @@
 """Writing the files of the user: settings, history, layouts, exports..."""
 import contextlib
 import os
-import tempfile
 
 
 @contextlib.contextmanager
@@ -21,6 +20,9 @@ def replace_file(path, binary=False):
     Raises:
         OSError: The file could not be written; it is as it was.
     """
+    # Here: loading it took a twentieth of the start of Bagheera Search, which
+    # seldom writes a file.
+    import tempfile
     path = os.path.realpath(path)
     try:
         mode = os.stat(path).st_mode & 0o7777

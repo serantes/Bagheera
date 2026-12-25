@@ -34,7 +34,6 @@ import random
 import re
 
 import pytest
-from pyparsing import ParserElement
 
 from bagheerasearch.core.search_lib.search import (
     BagheeraSearcher, EvaluateExpression, _AnyOf, _baloo_terms, _having_filter)
@@ -158,13 +157,6 @@ def file_with(value):
 @pytest.fixture(scope="module")
 def evaluator():
     return EvaluateExpression()
-
-
-@pytest.fixture(autouse=True)
-def small_parser_cache():
-    """Packrat caches of many expressions make pyparsing slow."""
-    yield
-    ParserElement.reset_cache()
 
 
 # --- Every operator with every type of value ------------------------------
@@ -292,12 +284,8 @@ def test_random_expressions_follow_the_model():
     rng = random.Random(20261206)
     files = [random_file(rng) for _ in range(60)]
     evaluator = EvaluateExpression()
-    for number in range(300):
+    for _ in range(300):
         text, expected = random_expression(rng, 3)
-        if number % 50 == 0:
-            # The parser cache of deep expressions grows large and slow.
-            ParserElement.reset_cache()
-            evaluator = EvaluateExpression()
         predicate = evaluator.compile(text, strict=True)
         for data in files:
             assert predicate(data) is expected(data), (text, data)

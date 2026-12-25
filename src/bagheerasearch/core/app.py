@@ -10,12 +10,11 @@ import os
 import re
 import sys
 import time
+from collections import namedtuple
 from datetime import date
-from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Tuple
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
-from .help_texts import query_syntax_help
+from .baloo_library import load_ahead
 from .i18n import i18nc
 from .quotes import starts_quote
 
@@ -26,8 +25,8 @@ PROG_VERSION = "2.1.0-beta1"
 PROG_BY = "Ignacio Serantes"
 PROG_DATE = "2026-12-24"
 
-CONFIG_DIR = Path(config_dir())
-CONFIG_FILE = CONFIG_DIR / "config.json"
+CONFIG_DIR = config_dir()
+CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 
 
 # Exit status of a search stopped with Ctrl+C, as the shell gives it (128 and
@@ -40,7 +39,7 @@ SORT_ORDERS = ("auto", "none", "modified", "filename", "size")
 
 def load_config() -> dict:
     """Loads user configuration from disk."""
-    if CONFIG_FILE.exists():
+    if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
@@ -52,7 +51,7 @@ def load_config() -> dict:
 def save_config(config: dict) -> None:
     """Saves user configuration to disk."""
     try:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        os.makedirs(CONFIG_DIR, exist_ok=True)
         with replace_file(CONFIG_FILE) as f:
             json.dump(config, f, indent=4)
     except OSError as e:
@@ -61,6 +60,7 @@ def save_config(config: dict) -> None:
 
 def print_help_query() -> None:
     """Prints the detailed help for query syntax."""
+    from .help_texts import query_syntax_help
     print(query_syntax_help(PROG_NAME, PROG_ID))
 
 
@@ -72,13 +72,12 @@ def print_version() -> None:
     )
 
 
-class Subquery(NamedTuple):
-    operator: str
-    query: str
-    having: Optional[str]
+# A SUBQUERY of a query: its operator, its query and its HAVING expression,
+# or None.
+Subquery = namedtuple("Subquery", ("operator", "query", "having"))
 
 
-def _clause_at(query: str, index: int) -> Optional[str]:
+def _clause_at(query: str, index: int) -> str | None:
     """Return the clause keyword that starts at a position, or None."""
     if index and not query[index - 1].isspace():
         return None
@@ -103,7 +102,7 @@ def _closing_quote(query: str, index: int) -> int:
     return -1
 
 
-def parse_query_clauses(query: str) -> Tuple[str, Optional[str], List[Subquery]]:
+def parse_query_clauses(query: str) -> tuple[str, str | None, list[Subquery]]:
     """Split the query into independently evaluated search sections.
 
     An apostrophe that is never closed is part of a word ("rock '90s HAVING
@@ -113,9 +112,9 @@ def parse_query_clauses(query: str) -> Tuple[str, Optional[str], List[Subquery]]
         ValueError: A double quote that is never closed has a clause after
             it, which may be part of the text or not.
     """
-    main_section: Dict[str, List[str]] = {"query": [], "having": []}
+    main_section: dict[str, list[str]] = {"query": [], "having": []}
     current = main_section
-    subquery_sections: List[Tuple[str, Dict[str, List[str]]]] = []
+    subquery_sections: list[tuple[str, dict[str, list[str]]]] = []
     section = "query"
     start = 0
     i = 0
@@ -158,7 +157,7 @@ def parse_query_clauses(query: str) -> Tuple[str, Optional[str], List[Subquery]]
     if text:
         current[section].append(text)
 
-    def join_having(parts: List[str]) -> Optional[str]:
+    def join_having(parts: list[str]) -> str | None:
         # Each clause in parentheses: "HAVING a OR b HAVING c" is
         # "(a OR b) AND (c)", not "a OR (b AND c)".
         if len(parts) > 1:
@@ -303,8 +302,13 @@ def main() -> None:
 
 def run_command() -> None:
     """Runs the command line: a search, the help or the version."""
+    if not {"-h", "--help", "--help-query", "--version"}.intersection(sys.argv):
+        load_ahead()
+    # argparse makes a formatter for each option added, and with the default
+    # one each asks for the width of the terminal, which only the help needs.
     parser = argparse.ArgumentParser(
-        description=i18nc("@info:shell", "An improved search tool for Baloo")
+        description=i18nc("@info:shell", "An improved search tool for Baloo"),
+        formatter_class=lambda prog: argparse.HelpFormatter(prog, width=80)
     )
     parser.add_argument("query", nargs="?", help=i18nc(
         "@info:shell",
@@ -329,6 +333,8 @@ def run_command() -> None:
 
     parser.add_argument("--help-query", action="store_true", help=i18nc("@info:shell", "show query syntax help"))
     parser.add_argument("--version", action="store_true", help=i18nc("@info:shell", "show version information"))
+
+    parser.formatter_class = argparse.HelpFormatter
 
     args, unknown_args = parse_search_arguments(parser)
 

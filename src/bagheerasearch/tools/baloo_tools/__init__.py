@@ -1,5 +1,4 @@
 from .baloo_tools import BalooTools, FILE_TYPES  # noqa: F401 - re-exported
-from typing import Tuple
 
 # Singleton instance to avoid recreating BalooTools (and its LMDB environment)
 # for every property lookup on each file.
@@ -23,6 +22,18 @@ def is_indexed_path(path: str) -> bool:
         return is_indexed(path, _get_tools())
     except (lmdb.Error, OSError):
         return True
+
+
+def folder_document_id(path: str) -> int:
+    """Return the document id of an indexed folder, or 0 (see
+    file_show.folder_document_id)."""
+    from .file_show import folder_document_id as document_id
+    return document_id(path, _get_tools())
+
+
+def has_folder_id(path: str) -> bool:
+    """Simplified interface for the library."""
+    return _get_tools().has_folder_id(path)
 
 
 def get_dates(file_id: int, changed: bool = True, modified: bool = True) -> dict:
@@ -60,7 +71,7 @@ def get_mime_type(file_id: int) -> dict:
     return _get_tools().get_mime_type(file_id)
 
 
-def get_resolution(file_id: int) -> Tuple[int, int]:
+def get_resolution(file_id: int) -> tuple[int, int]:
     """Simplified interface for the library."""
     return _get_tools().get_resolution(file_id)
 

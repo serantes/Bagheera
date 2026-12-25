@@ -80,7 +80,8 @@ def _isolate_baloo_index(monkeypatch):
     the same time for every file, the results keep the order in which the
     searches found them. Tests of the order patch get_mtimes themselves.
     The folder of --directory is not looked for in the index either: the
-    folders are found by a query to the fake index of each test. Nor are the
+    folders are found by a query to the fake index of each test, which gets
+    the folder in every query. Nor are the
     files counted whose width or height is in the range of a HAVING, nor the
     tags and the extended attributes read.
     """
@@ -90,6 +91,7 @@ def _isolate_baloo_index(monkeypatch):
     monkeypatch.setattr(search_module, "get_mtimes",
                         lambda file_ids: [0] * len(file_ids))
     monkeypatch.setattr(search_module, "folder_document_id", lambda path: 0)
+    monkeypatch.setattr(search_module, "has_folder_id", lambda path: False)
     # Every range of numbers is looked for by Baloo.
     monkeypatch.setattr(search_module, "get_range_counts",
                         lambda name, accepts: None)
@@ -98,6 +100,14 @@ def _isolate_baloo_index(monkeypatch):
     monkeypatch.setattr(search_module, "get_xattr_value",
                         lambda file_id: str(file_id).encode())
     monkeypatch.setattr(search_module, "get_xattr_values", lambda file_ids: [])
+
+
+@pytest.fixture(autouse=True)
+def _do_not_load_the_wrapper_ahead(monkeypatch):
+    """Keep main() from loading the wrapper, and with it the Qt of the
+    system, in the process of the tests, which has that of PySide6."""
+    from bagheerasearch.core import app
+    monkeypatch.setattr(app, "load_ahead", lambda: None)
 
 
 @pytest.fixture(autouse=True)

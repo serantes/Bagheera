@@ -16,7 +16,6 @@ import threading
 import time
 import unicodedata
 from datetime import datetime
-from typing import List, Optional, Tuple
 
 
 INTERNAL_PROPERTY_MAP = {
@@ -226,6 +225,39 @@ def iter_baloo_terms(raw):
             yield previous
 
 
+# Baloo gives up on deeper paths: the index may be corrupted.
+MAX_DEPTH = 512
+
+
+def devid_and_inode_to_id(device: int, inode: int) -> int:
+    """Return the Baloo document id of a device id and an inode.
+
+    The device id is in the low 32 bits and the inode in the high ones;
+    both are truncated to 32 bits, as Baloo does.
+    """
+    return (device & 0xFFFFFFFF) | ((inode & 0xFFFFFFFF) << 32)
+
+
+def file_path_to_id(path: str) -> int:
+    """Return the Baloo document id of a file, or 0 if it cannot be read.
+
+    As Baloo does, links are not followed, and the device id is the
+    identifier of the file system when it has one (folded into 32 bits).
+    """
+    try:
+        status = os.lstat(path)
+    except OSError:
+        return 0
+    device = status.st_dev
+    try:
+        fsid = os.statvfs(path).f_fsid
+    except OSError:
+        fsid = 0
+    if fsid:
+        device = (fsid ^ (fsid >> 32)) & 0xFFFFFFFF
+    return devid_and_inode_to_id(device, status.st_ino)
+
+
 def split_baloo_terms(raw) -> list:
     """Returns the terms of a Baloo term list; see iter_baloo_terms."""
     return list(iter_baloo_terms(raw))
@@ -236,7 +268,7 @@ def decode_baloo_terms(raw_bytes: bytes) -> list[str]:
     return split_baloo_terms(raw_bytes.decode("utf-8", errors="ignore"))
 
 
-def get_kfile_metadata_types(mime_type: str) -> List[str]:
+def get_kfile_metadata_types(mime_type: str) -> list[str]:
     """
     Translates a MIME type into KFileMetaData categories.
 
@@ -248,7 +280,7 @@ def get_kfile_metadata_types(mime_type: str) -> List[str]:
         mime_type (str): The full MIME type string.
 
     Returns:
-        List[str]: A list of detected KFileMetaData types.
+        list[str]: A list of detected KFileMetaData types.
     """
     types = []
 
@@ -562,7 +594,7 @@ def _expanded_tags(tags: tuple) -> list:
 
 class BalooTools:
     """Class to interact directly with the Baloo LMDB index."""
-    _shared_env: Optional[lmdb.Environment] = None
+    _shared_env: lmdb.Environment | None = None
     _shared_dbs: dict = {}
     _shared_lock = threading.RLock()
     # Changes when a database is opened: a transaction begun before cannot
@@ -609,7 +641,7 @@ class BalooTools:
                 BalooTools._dbs_generation += 1
             return BalooTools._shared_dbs[name]
 
-    def list_tags(self) -> List[str]:
+    def list_tags(self) -> list[str]:
         """List indexed tags using the shared Baloo environment."""
         postingdb = self._open_db(b"postingdb")
         tags = []
@@ -677,6 +709,27 @@ class BalooTools:
                   f"{e}", file=sys.stderr)
         return None
 
+    def has_folder_id(self, path: str) -> bool:
+        """Whether the index has a folder by the document id it has now.
+
+        It is how Baloo looks for the files inside a folder. It finds none
+        in a link, nor in a folder of a disk whose identifier changed since
+        it was indexed, whatever the paths in the index say.
+
+        Args:
+            path: The absolute path of the folder, without a final "/".
+        """
+        file_id = file_path_to_id(path)
+        names = []
+        while file_id and len(names) < MAX_DEPTH:
+            entry = self._read_single_value(b"idfilename", file_id)
+            if entry is None or len(entry) < 8:
+                return False
+            file_id = int.from_bytes(entry[:8], "little")
+            names.append(entry[8:])
+        return bool(names) and not file_id and \
+            b"/" + b"/".join(reversed(names)) == os.fsencode(path)
+
     def get_dates(self, file_id: int, changed: bool = True,
                   modified: bool = True) -> dict:
         """
@@ -704,7 +757,7 @@ class BalooTools:
             return {}
         return result
 
-    def get_mtimes(self, file_ids: List[int]) -> List[int]:
+    def get_mtimes(self, file_ids: list[int]) -> list[int]:
         """
         Retrieves the modification times of files from the Baloo index:
         Baloo sorts the results of a search by them, newest first.
@@ -734,7 +787,7 @@ class BalooTools:
                 if value is not None and len(value) == 8 else 0
                 for value in values]
 
-    def get_range_counts(self, name: str, accepts) -> Optional[Tuple[int, int, int]]:
+    def get_range_counts(self, name: str, accepts) -> tuple[int, int, int] | None:
         """
         Counts the files of the Baloo index with some values of a property.
 
@@ -803,7 +856,7 @@ class BalooTools:
         except (json.JSONDecodeError, KeyError):
             return {}
 
-    def get_properties(self, file_id: int, keys: Optional[tuple] = None) -> dict:
+    def get_properties(self, file_id: int, keys: tuple | None = None) -> dict:
         """
         Retrieves file metadata from the Baloo index with lowercase names.
 
@@ -876,7 +929,7 @@ class BalooTools:
         # TODO: This method is currently implemented in a naive way,
         return 0
 
-    def get_resolution(self, file_id: int, sep: str = 'x') -> Tuple[int, int]:
+    def get_resolution(self, file_id: int, sep: str = 'x') -> tuple[int, int]:
         """
         Retrieves the width and height of an image/video from the Baloo index.
 
@@ -893,13 +946,13 @@ class BalooTools:
         except (json.JSONDecodeError, KeyError):
             return -1, -1
 
-    def get_xattr_value(self, file_id: int) -> Optional[bytes]:
+    def get_xattr_value(self, file_id: int) -> bytes | None:
         """Reads the raw xattr value from the shared environment: the files
         with the same tags, rating and comment have the same one, and those
         with none of them have None."""
         return self._read_single_value(b'docxatrrterms', file_id)
 
-    def get_xattr_values(self, file_ids: List[int]) -> list:
+    def get_xattr_values(self, file_ids: list[int]) -> list:
         """Reads the raw xattr values of files (see get_xattr_value), in the
         same order and in one transaction; none if the index cannot be
         read."""
