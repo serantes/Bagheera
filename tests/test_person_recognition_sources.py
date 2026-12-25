@@ -76,8 +76,8 @@ def test_relocate_sources_keeps_encodings_and_tags(db, tmp_path):
 
 
 def test_relocate_sources_with_non_ascii_paths(db, tmp_path):
-    old = str(tmp_path / "日本" / "伊織いお.jpg")
-    new = str(tmp_path / "Asian" / "Iori Io.jpg")
+    old = str(tmp_path / "日本" / "山田はなこ.jpg")
+    new = str(tmp_path / "Japan" / "Yamada Hanako.jpg")
     _add(db, "face_jp", old)
     db.close()  # Matched against the raw stored records.
 

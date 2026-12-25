@@ -26,7 +26,7 @@ baloo_phrases = search_module.baloo_phrases
     ("(tags:'a b' OR tags:c)", '(tags:"a_b" OR tags:c)'),
     ('tags:"Work" OR tags:"Science Fiction"', 'tags:"Work" OR tags:"Science_Fiction"'),
     ('usercomment:"(office suit)"', 'usercomment:"(office_suit)"'),
-    ('tags:"AI Angels*"', 'tags:"AI_Angels*"'),
+    ('tags:"Sea Birds*"', 'tags:"Sea_Birds*"'),
     # Baloo has no escapes: a double quote inside single quotes separates.
     ("title:'say \"hi\" now'", 'title:"say_hi_now"'),
     # Left as written: no spaces, no quotes, an apostrophe in a word, a
@@ -111,11 +111,11 @@ def test_having_keeps_its_spaces(searcher, monkeypatch):
 
 
 @pytest.mark.parametrize("query, expected", [
-    ('tags:"AI Angels" type:Image', ['tags:"AI_Angels"', "type:Image"]),
-    ("tags:'AI Angels'", ['tags:"AI_Angels"']),
+    ('tags:"Sea Birds" type:Image', ['tags:"Sea_Birds"', "type:Image"]),
+    ("tags:'Sea Birds'", ['tags:"Sea_Birds"']),
     ('"perfect face"', ['"perfect_face"']),
-    ('tags:"AI Angels" OR tags:"Nyan flash"',
-     ['tags:"AI_Angels"', "OR", 'tags:"Nyan_flash"']),
+    ('tags:"Sea Birds" OR tags:"Red flash"',
+     ['tags:"Sea_Birds"', "OR", 'tags:"Red_flash"']),
     ('usercomment:"(office suit)"', ['usercomment:"(office_suit)"']),
     ("title:'say \"hi\" now'", ['title:"say_hi_now"']),
     ('tags:"Work"', ['tags:"Work"']),

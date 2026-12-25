@@ -117,7 +117,7 @@ def variant_keys(text, eastern=False):
     Args:
         text (str): A name.
         eastern (bool): Add the name with its two words swapped, for names
-            written with the family name first or last ("Yoshida Hiroyuki").
+            written with the family name first or last ("Yamada Taro").
 
     Returns:
         frozenset[str]: The loose forms; none for a name without words.

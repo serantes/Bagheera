@@ -143,35 +143,35 @@ def test_having_filter_reads_the_properties_of_person():
 
 def test_names_of_tags():
     index = EntityIndex([
-        _clarke(), Entity(id="c2", name="伊織いお", tags=["Gals/Asian/Iori Io"])],
+        _clarke(), Entity(id="c2", name="山田はなこ", tags=["Person/Yamada Hanako"])],
         alias_index=AliasIndex({"People/Clarke": (["Sir Arthur"], None)}))
     # The names of the tag are names of the person, as in a query.
     assert names_of_tags(["People/Clarke"], index) == [
         "Arthur C. Clarke", "Arthur Clarke", "Clarke", "Sir Arthur"]
     # The subtags are of the person too, but not the levels above, the words
     # of a tag nor other tags that start as it.
-    assert names_of_tags(["Gals/Asian/Iori Io/G027"], index) == ["伊織いお", "Iori Io"]
+    assert names_of_tags(["Person/Yamada Hanako/Work"], index) == ["山田はなこ", "Yamada Hanako"]
     assert names_of_tags(
-        ["Gals/Asian", "Iori Io", "Gals/Asian/Iori Io 2", "People"], index) == []
+        ["Person", "Yamada Hanako", "Person/Yamada Hanako 2", "People"], index) == []
     assert names_of_tags(
-        ["Gals/Asian/Iori Io", "Gals/Asian/Iori Io/G027"], index) == ["伊織いお", "Iori Io"]
+        ["Person/Yamada Hanako", "Person/Yamada Hanako/Work"], index) == ["山田はなこ", "Yamada Hanako"]
 
 
 @pytest.mark.parametrize(("having", "expected"), [
-    ('person="Iori Io"', True), ('person=="伊織いお"', True), ("person:Iori", True),
-    ('person!="Iori Io"', False), ('NOT person="Iori Io"', False),
+    ('person="Yamada Hanako"', True), ('person=="山田はなこ"', True), ("person:Yamada", True),
+    ('person!="Yamada Hanako"', False), ('NOT person="Yamada Hanako"', False),
     ("person=Queen", True), ('person="Arthur Clarke"', False), ('person=""', False),
     # Only person looks in the tags, as in a query.
-    ('musician="Iori Io"', False), ('artist="Iori Io"', False), ('author=""', True),
+    ('musician="Yamada Hanako"', False), ('artist="Yamada Hanako"', False), ('author=""', True),
 ])
 def test_having_finds_a_person_by_the_linked_tags(monkeypatch, having, expected):
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
     monkeypatch.setattr(search_module, "get_properties",
                         lambda _file_id, _keys=None: {"artist": "Queen"})
     monkeypatch.setattr(search_module, "get_original_tags",
-                        lambda _file_id: ("Gals/Asian/Iori Io/G027", "Karada"))
+                        lambda _file_id: ("Person/Yamada Hanako/Work", "Places/Beach"))
     searcher = BagheeraSearcher(entity_index=EntityIndex([
-        _clarke(), Entity(id="c2", name="伊織いお", tags=["Gals/Asian/Iori Io"])]))
+        _clarke(), Entity(id="c2", name="山田はなこ", tags=["Person/Yamada Hanako"])]))
     predicate, needs = _having_filter(having)
     for _ in range(2):  # The second time, with the names already found.
         info = searcher._get_item_info({"path": "/a.jpg"}, 1, needs)
