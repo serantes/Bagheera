@@ -844,6 +844,9 @@ libraries; the model is downloaded the first time.
 
 * **Similarity Threshold**: Minimum similarity of the results, from 40 to 100%
   (65% by default). Click **Rescan** after changing it.
+* **Rescan**: Searches again. If another image has been selected in the main
+  window, it searches for that one; otherwise it repeats the search for the same
+  image or crop. The title of the window shows the image searched for.
 * **Search only in displayed images**: Checked by default, it searches the
   images of the grid. When unchecked, it searches the library (its active scope,
   see [Library](#76-library)).

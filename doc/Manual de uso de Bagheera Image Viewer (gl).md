@@ -498,6 +498,7 @@ Busca as imaxes que máis se parecen á escollida segundo un modelo de IA. Ábre
 ![Bagheera Image Viewer - Imaxes similares](BagheeraView%20-%20similar%20images%20(gl).png)
 
 * **Umbral de similitude**: Parecido mínimo dos resultados, do 40 ao 100 % (65 % por defecto). Preme **Buscar de novo** despois de cambialo.
+* **Buscar de novo**: Repite a busca. Se seleccionaches outra imaxe na xanela principal, busca as similares a esa; se non, volve usar a mesma imaxe ou o mesmo recorte. O título da xanela amosa a imaxe buscada.
 * **Buscar só nas imaxes mostradas**: Marcada por defecto, busca nas imaxes da grella. Se se desmarca, busca na biblioteca (o seu ámbito activo, ver [Biblioteca](#76-biblioteca)).
 * **Resultados**: A táboa amosa a porcentaxe de similitude de cada imaxe. Ao seleccionar unha, vese á dereita; os nomes longos acúrtanse e amósanse enteiros ao pasar o rato.
 * **Menú contextual**: Ver ou abrir a imaxe, abrir a súa localización, comparala coa imaxe buscada (ver sección 5.4), etiquetas rápidas, valoración, rexións, portapapeis, papeleira, eliminar e propiedades.
