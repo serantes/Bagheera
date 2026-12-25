@@ -1036,9 +1036,6 @@ class SimilarImagesDialog(QDialog):
         """
         Returns the face region under the given preview canvas position.
 
-        This method completes the ImagePane/ImageViewer API expected by the
-        FaceCanvas so that double-clicking a region can zoom to it.
-
         Args:
             pos (QPoint): Position in canvas coordinates.
 
