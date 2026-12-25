@@ -145,7 +145,7 @@ texto va en la barra de búsqueda, y lo demás se elige con los controles.
 La barra que hay bajo los resultados indica cuántos se muestran y avisa de lo que
 puede explicarlos: un nombre de **Having** que no es una propiedad o una carpeta que
 no está en el índice de Baloo. Al cambiar la consulta o un filtro se vuelve a la
-primera página.
+primera página, y las flechas de las páginas se desactivan hasta que busques de nuevo.
 
 | Control | Qué hace |
 | --- | --- |
@@ -239,6 +239,9 @@ El menú contextual de un resultado tiene:
 * **Información de Baloo…**: ver más abajo.
 * **Portapapeles**: copia la ruta del archivo, la de su carpeta o su URL.
 
+Si el archivo ya no existe, o su unidad no está montada, el menú indica **Archivo no
+encontrado** y solo tiene **Portapapeles**.
+
 ### Información de Baloo
 
 ![Bagheera Search GUI - Información de Baloo](BagheeraGui%20-%20baloo%20information%20(es).png)
@@ -290,7 +293,7 @@ la palabra con la primera sugerencia. Si no hay ninguna seleccionada, **Intro** 
 
 | Tecla | Acción |
 | --- | --- |
-| Intro | Busca, desde la barra de búsqueda. |
+| Intro | Busca, desde la barra de búsqueda o desde cualquier filtro que se escriba. |
 | Ctrl+F | Va a la barra de búsqueda. |
 | Ctrl+Espacio | Muestra las sugerencias. |
 | Ctrl+Inicio | Vuelve a la primera página de resultados. |

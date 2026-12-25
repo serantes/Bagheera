@@ -523,8 +523,9 @@ class SubqueryRow(QWidget):
         self.having_completer = QueryCompleter(self.having_input, HAVING)
 
         self.operator_combo.currentIndexChanged.connect(window._reset_offset_on_query_change)
-        self.query_input.lineEdit().textChanged.connect(window._reset_offset_on_query_change)
-        self.having_input.lineEdit().textChanged.connect(window._reset_offset_on_query_change)
+        for combo in (self.query_input, self.having_input):
+            combo.lineEdit().textChanged.connect(window._reset_offset_on_query_change)
+            combo.lineEdit().returnPressed.connect(window._enter_timer.start)
 
 
 class BagheeraSearchWindow(QMainWindow):
@@ -548,6 +549,16 @@ class BagheeraSearchWindow(QMainWindow):
         self._thumb_timer.setSingleShot(True)
         self._thumb_timer.setInterval(30)
         self._thumb_timer.timeout.connect(self._load_visible_thumbnails)
+        # Enter in the filters searches once the key has been attended: the
+        # combo box gives it twice to its field, and the completer of the
+        # folders writes the one chosen afterwards.
+        self._enter_timer = QTimer(self)
+        self._enter_timer.setSingleShot(True)
+        self._enter_timer.setInterval(0)
+        self._enter_timer.timeout.connect(self.perform_search)
+        # Whether the fields are still those of the last search, which is the
+        # one whose pages the arrows show.
+        self._fields_searched = False
         self.config = load_app_config()
         self.setWindowTitle(f"{PROG_NAME} v{PROG_VERSION}")
         self.resize(1000, 700)
@@ -902,6 +913,8 @@ class BagheeraSearchWindow(QMainWindow):
         self.having_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
         self.dir_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
         self.year_combo.currentTextChanged.connect(self._reset_offset_on_query_change)
+        for combo in (self.having_input, self.dir_input, self.year_combo):
+            combo.lineEdit().returnPressed.connect(self._enter_timer.start)
         for combo in (self.type_combo, self.month_combo, self.day_combo):
             combo.currentIndexChanged.connect(self._reset_offset_on_query_change)
         self.sort_combo.currentIndexChanged.connect(self._on_order_changed)
@@ -917,6 +930,7 @@ class BagheeraSearchWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Save current field values to configuration before closing."""
+        self._enter_timer.stop()
         self._save_current_state()
         # Those of the searches canceled before may be running too.
         workers = [worker for worker in (self.worker, *self._cancelled_workers)
@@ -1063,19 +1077,8 @@ class BagheeraSearchWindow(QMainWindow):
         """Tell the user that something asked for was not done."""
         QMessageBox.warning(self, PROG_NAME, text)
 
-    def _show_context_menu(self, pos):
-        """Displays a context menu for the selected result."""
-        item = self.results_table.itemAt(pos)
-        if not item:
-            return
-
-        row = item.row()
-        path = self.results_table.item(row, 1).text()
-        if not os.path.exists(path):
-            return
-
-        menu = QMenu(self)
-
+    def _populate_file_menu(self, menu, path):
+        """Add to a menu what can be done with a file that exists."""
         # Open Submenu
         open_menu = menu.addMenu(i18nc("@title:menu", "Open"))
         self._populate_open_menu(open_menu, path)
@@ -1090,6 +1093,21 @@ class BagheeraSearchWindow(QMainWindow):
                 i18nc("@action:inmenu", "Baloo Information…"))
             info_action.triggered.connect(lambda: self._show_baloo_info(path))
 
+    def _show_context_menu(self, pos):
+        """Displays a context menu for the selected result."""
+        item = self.results_table.itemAt(pos)
+        if not item:
+            return
+
+        row = item.row()
+        path = self.results_table.item(row, 1).text()
+
+        menu = QMenu(self)
+        if os.path.exists(path):
+            self._populate_file_menu(menu, path)
+        else:
+            # Deleted after the search, or in a drive that is not mounted.
+            menu.addAction(i18nc("@info", "File not found")).setEnabled(False)
         menu.addSeparator()
 
         # Clipboard Submenu
@@ -1241,6 +1259,7 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_prev_page.setEnabled(False)
         self.btn_next_page.setEnabled(False)
         self.btn_cancel.setVisible(True)
+        self._fields_searched = True
 
         worker = SearchWorker(query_text, main_opts, other_opts)
         worker.results_found.connect(self._display_results)
@@ -1391,10 +1410,13 @@ class BagheeraSearchWindow(QMainWindow):
     def _reset_offset_on_query_change(self):
         """
         Resets the offset spinbox to 0 when the query or a filter changes.
-        This prevents unexpected pagination when the search criteria changes.
+        This prevents unexpected pagination when the search criteria changes:
+        the arrows would skip the first page of a search not made yet.
         """
+        self._fields_searched = False
         if self.offset_spin.value() != 0:
             self.offset_spin.setValue(0)
+        self._update_pagination_state()
 
     def _on_order_changed(self):
         """Show the next results in the order chosen, from the first page.
@@ -1416,11 +1438,11 @@ class BagheeraSearchWindow(QMainWindow):
         """Updates the enabled state of pagination buttons based on current results and limit."""
         limit = self.limit_spin.value()
         # Requirements: Enable only when there is a limit value > 0
-        has_limit = limit > 0
+        has_pages = limit > 0 and self._fields_searched
         current_offset = self.offset_spin.value()
         results_count = self.results_table.rowCount()
-        self.btn_prev_page.setEnabled(has_limit and current_offset > 0)
-        self.btn_next_page.setEnabled(has_limit and results_count > 0 and results_count == limit)
+        self.btn_prev_page.setEnabled(has_pages and current_offset > 0)
+        self.btn_next_page.setEnabled(has_pages and results_count > 0 and results_count == limit)
 
     def _go_to_previous_page(self):
         """Decrements the offset and performs a new search."""
@@ -1538,15 +1560,23 @@ class BagheeraSearchWindow(QMainWindow):
         return [combo]
 
     def _set_history_items(self, combo, history, text):
+        """Replace the previous values of a field, and write a text in it.
+
+        Only a different text is told to the others: the list may be updated
+        while the field keeps its own.
+        """
+        current = combo.currentText()
         combo.blockSignals(True)
         if combo.lineEdit():
             combo.lineEdit().blockSignals(True)
         combo.clear()
         combo.addItems(history)
-        combo.setEditText(text)
+        combo.setEditText(current)
         if combo.lineEdit():
             combo.lineEdit().blockSignals(False)
         combo.blockSignals(False)
+        if text != current:
+            combo.setEditText(text)
 
     def _clear_combo_history(self, combo, key):
         """Clears the history for a given combo and updates config."""
@@ -1673,7 +1703,7 @@ class BagheeraSearchWindow(QMainWindow):
             return
 
         try:
-            with open(file_path, mode='w', newline='', encoding='utf-8') as f:
+            with replace_file(file_path) as f:
                 writer = csv.writer(f)
                 # Header row
                 headers = []

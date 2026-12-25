@@ -499,6 +499,11 @@ msgctxt "@title:menu"
 msgid "Clipboard"
 msgstr "Portapapeles"
 
+#: src/bagheeragui/gui/app.py:1110
+msgctxt "@info"
+msgid "File not found"
+msgstr "Archivo no encontrado"
+
 #: src/bagheeragui/gui/app.py:976
 msgctxt "@action:inmenu"
 msgid "Copy File Path"
