@@ -254,6 +254,64 @@ def test_shutdown_does_not_wait_forever_for_a_blocked_thread(
         window.duplicate_cache.lmdb_close()
 
 
+def test_shutdown_waits_for_a_replaced_scan(window, monkeypatch):
+    from bagheeraview.core import utils
+
+    release = threading.Event()
+    started = threading.Event()
+
+    def search(_scanner, query):
+        if query == "replaced":
+            started.set()
+            release.wait(30)
+
+    monkeypatch.setattr(utils, "_forced_exit", False)
+    monkeypatch.setattr(app, "SHUTDOWN_WAIT_MS", 300)
+    monkeypatch.setattr(imagescanner.ImageScanner, "_search", search)
+    window.process_term("search:/replaced")
+    replaced = window.scanner
+    try:
+        assert started.wait(5)
+        window.process_term("search:/current")
+        assert window.scanner is not replaced
+        window.perform_shutdown()
+        assert replaced.isRunning()
+        assert utils.forced_exit_requested()
+    finally:
+        release.set()
+        _wait_until(lambda: not replaced.isRunning())
+        QApplication.processEvents()
+        assert window.cache.lmdb_close()
+        window.duplicate_cache.lmdb_close()
+
+
+@pytest.mark.parametrize("term", ["search:/late", "file:/image", "layout:/late"])
+def test_no_scan_starts_when_closed_while_a_search_is_prepared(
+        window, tmp_path, monkeypatch, term):
+    from PySide6.QtCore import QTimer
+
+    image = tmp_path / "image.png"
+    image.write_bytes(b"image")
+    if term == "file:/image":
+        term = f"file:/{image}"
+    monkeypatch.setattr(app, "_layout_path_from_term", lambda _term: str(image))
+    window.is_xcb = True
+    for name in ("ImageScanner", "ImageViewer"):
+        monkeypatch.setattr(
+            app, name, lambda *_args, **_kwargs: pytest.fail("started at exit"))
+    monkeypatch.setattr(window, "restore_layout",
+                        lambda _path: pytest.fail("layout restored at exit"))
+
+    # process_term processes the events pending before it starts the scan.
+    QTimer.singleShot(0, window.perform_shutdown)
+    assert not window.process_term(term)
+    assert window._is_shutting_down
+
+    # Nor is one started by what is still delivered afterwards.
+    assert not window.process_term(term)
+    window.start_scan([str(tmp_path)])
+
+
 def test_shutdown_closes_the_databases_when_threads_end(window, monkeypatch):
     from bagheeraview.core import utils
     monkeypatch.setattr(utils, "_forced_exit", False)
