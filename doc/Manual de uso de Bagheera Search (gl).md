@@ -218,6 +218,9 @@ filename:Portugal SUBQUERY tags:Solpor HAVING rating>=8 AND NOT SUBQUERY tags:Fa
 ### Resultados
 
 * Fai **dobre clic** nun resultado para abrilo.
+* As **miniaturas** son as da caché do escritorio, que tamén usan Dolphin e outros
+  programas, incluídas as de vídeos e documentos. Se falta a dunha imaxe, créase e
+  engádese a esa caché, agás nos volumes cifrados: poderíase ver co volume pechado.
 * As **rutas longas** acúrtanse polo centro. Pasa o rato por enriba dunha para lela
   enteira.
 * A liña de abaixo di que resultados se amosan, ou por que fallou a busca.

@@ -16,7 +16,7 @@ from PySide6.QtCore import (
     QThread, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
 )
 from PySide6.QtGui import (
-    QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPixmap, QShortcut
+    QDesktopServices, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QCompleter, QFileDialog,
@@ -35,6 +35,7 @@ from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerainfo.gui.querycompletion import HAVING
 
 from .i18n import current_language, i18nc
+from .thumbnails import load_thumbnail
 
 try:
     from bagheerasearch.core.app import (
@@ -400,14 +401,14 @@ class ThumbnailSignals(QObject):
 
     Signals:
         loaded(int, str, QImage): Search the result belongs to, its path,
-            and its thumbnail: a null image when the file is not an image
-            or could not be read.
+            and its thumbnail: a null image when it has none.
     """
     loaded = Signal(int, str, QImage)
 
 
 class ThumbnailLoader(QRunnable):
-    """Decode the thumbnail of a result, at the size of the table icons."""
+    """Read the thumbnail of a result, at the size of the table icons, or
+    make it if it is an image (see thumbnails.py)."""
 
     def __init__(self, generation, path, size, running):
         """Prepare the decoding.
@@ -430,16 +431,7 @@ class ThumbnailLoader(QRunnable):
         self.running.add((self.generation, self.path))
         image = QImage()
         try:
-            mime_type = QMimeDatabase().mimeTypeForFile(self.path)
-            if mime_type.name().startswith("image/"):
-                reader = QImageReader(self.path)
-                reader.setAutoTransform(True)
-                source = reader.size()
-                if source.isValid():
-                    # Decoded at the icon size instead of the full size.
-                    reader.setScaledSize(
-                        source.scaled(self.size, Qt.KeepAspectRatio))
-                image = reader.read()
+            image = load_thumbnail(self.path, self.size)
         except Exception:
             logger.exception("Could not read the thumbnail of %s", self.path)
         self.signals.loaded.emit(self.generation, self.path, image)
@@ -714,8 +706,8 @@ class BagheeraSearchWindow(QMainWindow):
         self.hide_icons_check = QCheckBox(i18nc("@option:check", "Hide Icons"))
         self.hide_icons_check.setToolTip(i18nc(
             "@info:tooltip",
-            "Hiding icons skips thumbnail generation: the thumbnails of the rows on screen are read from "
-            "their files after the results are shown."))
+            "Hiding icons skips thumbnail generation: the thumbnails of the rows on screen are read after "
+            "the results are shown, and those missing are made."))
         self.hide_icons_check.setChecked(False)
         self.hide_icons_check.toggled.connect(self._toggle_icon_column_visibility)
         basic_form.addRow(self.hide_icons_check)

@@ -713,7 +713,7 @@ def test_search_worker_shows_the_results_without_decoding_thumbnails(
     monkeypatch.setattr(gui, "HAVE_BALOO_TOOLS", False)
     monkeypatch.setattr(gui, "BagheeraSearcher", FakeSearcher, raising=False)
     monkeypatch.setattr(gui, "load_alias_index", lambda: {}, raising=False)
-    monkeypatch.setattr(gui, "QImageReader", no_decoding)
+    monkeypatch.setattr(gui, "load_thumbnail", no_decoding)
     worker = gui.SearchWorker("", {}, {})
     found = []
     worker.results_found.connect(found.append)

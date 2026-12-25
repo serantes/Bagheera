@@ -247,10 +247,10 @@ msgstr "Ocultar iconas"
 msgctxt "@info:tooltip"
 msgid ""
 "Hiding icons skips thumbnail generation: the thumbnails of the rows on "
-"screen are read from their files after the results are shown."
+"screen are read after the results are shown, and those missing are made."
 msgstr ""
-"Ocultar as iconas evita xerar as miniaturas: as das filas visibles lense dos "
-"seus ficheiros despois de amosar os resultados."
+"Ocultar as iconas evita xerar as miniaturas: as das filas visibles lense "
+"despois de amosar os resultados, e as que faltan créanse."
 
 #: src/bagheeragui/gui/app.py:593
 msgctxt "@title:group"
