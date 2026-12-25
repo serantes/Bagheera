@@ -3,8 +3,10 @@ Reading of the names, albums and tags of the Baloo index.
 
 Bagheera Manager shows the people, groups and albums found in the metadata
 of the files. Baloo keeps the metadata of each file as a JSON object in its
-"documentdatadb" database; reading all of it takes seconds (about 8 s for
-half a million files), so the result is kept as a bagheerainfo Harvest and
+"documentdatadb" database, and the files with each word of a property in
+"postingdb". Reading the metadata of all the files takes seconds (5.5 s for
+half a million), so only those with a word of these properties are read
+(half a second for 30,000). The result is kept as a bagheerainfo Harvest and
 read again only when the index changes.
 
 The index is opened read-only and without locking, like the rest of
@@ -20,6 +22,7 @@ import json
 import logging
 import os
 import time
+from array import array
 from collections import defaultdict
 
 from bagheerainfo.core.catalog import AlbumOccurrence, Harvest
@@ -37,7 +40,8 @@ _ALBUM_KEY = PROPERTY_IDS_BY_LOWER[ALBUM_PROPERTY.lower()]
 _ALBUM_ARTIST_KEY = PROPERTY_IDS_BY_LOWER[ALBUM_ARTIST_PROPERTY.lower()]
 _ARTIST_KEY = PROPERTY_IDS_BY_LOWER[ARTIST_PROPERTY.lower()]
 _YEAR_KEY = PROPERTY_IDS_BY_LOWER[YEAR_PROPERTY.lower()]
-_NEEDLES = tuple(f'"{key}":'.encode() for key in (*_ROLE_KEYS, _ALBUM_KEY))
+# Prefixes of the Baloo terms of the words of those properties.
+_WORD_PREFIXES = tuple(f"X{key}-".encode() for key in (*_ROLE_KEYS, _ALBUM_KEY))
 _TAG_PREFIX = b"TAG-"
 # Baloo terms of the types of file (KFileMetaData::Type) of each kind of
 # bagheerainfo.core.catalog.FILE_KINDS: texts, spreadsheets and
@@ -47,8 +51,9 @@ _KIND_TERMS = {
     "audio": (b"T2",),
     "document": (b"T5", b"T6", b"T7", b"T8"),
 }
-# Bytes of one document identifier in a posting list.
-_POSTING_ITEM = 8
+# Files read even without a word in those properties: Baloo has no words of a
+# name like "!!!", which is that of a band.
+_AUDIO_TERM = b"T2"
 _ROOT = b"\0" * 8
 
 
@@ -137,14 +142,27 @@ def _albums(tracks, txn, idfilename):
 
 def _posting_list(value):
     """Return the file identifiers of a posting list, in its order."""
-    value = bytes(value or b"")
-    return [int.from_bytes(value[start:start + _POSTING_ITEM], "little")
-            for start in range(0, len(value), _POSTING_ITEM)]
+    # As Baloo writes them: whole integers of 8 bytes of this machine.
+    return array("Q", bytes(value or b""))
 
 
-def _posting_ids(txn, postings, term):
-    """Return the identifiers of the files of a term of the index."""
-    return set(_posting_list(txn.get(term, db=postings)))
+def _terms(txn, postings, prefix):
+    """Yield the terms that start with a prefix, with their posting lists."""
+    cursor = txn.cursor(postings)
+    if cursor.set_range(prefix):
+        for term, value in cursor:
+            if not term.startswith(prefix):
+                return
+            yield term, _posting_list(value)
+
+
+def _files_with_names(txn, postings):
+    """Return the identifiers of the files that may have names, sorted."""
+    found = set(_posting_list(txn.get(_AUDIO_TERM, db=postings)))
+    for prefix in _WORD_PREFIXES:
+        for _term, files in _terms(txn, postings, prefix):
+            found.update(files)
+    return sorted(found)
 
 
 def harvest_baloo(tools=None, should_stop=None):
@@ -172,23 +190,27 @@ def harvest_baloo(tools=None, should_stop=None):
     kinds = {}
     with env.begin() as txn:
         documents = env.open_db(b"documentdatadb", txn=txn)
+        postings = env.open_db(b"postingdb", txn=txn)
         try:
             idfilename = env.open_db(b"idfilename", txn=txn)
         except Exception:  # noqa: BLE001 - only used to group some albums
             idfilename = None
-        for count, (key, raw) in enumerate(txn.cursor(documents)):
+        # In the order of the identifiers, as the documents are stored.
+        for count, doc_id in enumerate(_files_with_names(txn, postings)):
             if should_stop is not None and count % 1000 == 0 and should_stop():
                 raise HarvestCancelled()
-            if not any(needle in raw for needle in _NEEDLES):
+            key = doc_id.to_bytes(8, "little")
+            raw = txn.get(key, db=documents)
+            if raw is None:
                 continue
             try:
-                data = json.loads(bytes(raw))
+                data = json.loads(raw)
             except ValueError:
                 continue
-            doc_id = int.from_bytes(bytes(key), "little")
             for prop, role in _ROLE_KEYS.items():
-                for value in _values(data.get(prop)):
-                    values[role][value].append(doc_id)
+                if prop in data:
+                    for value in _values(data[prop]):
+                        values[role][value].append(doc_id)
             titles = _values(data.get(_ALBUM_KEY))
             if titles:
                 album_artist = next(iter(_values(data.get(_ALBUM_ARTIST_KEY))),
@@ -196,29 +218,20 @@ def harvest_baloo(tools=None, should_stop=None):
                 year = next(iter(_values(data.get(_YEAR_KEY))), None)
                 tracks.append((titles[0], album_artist,
                                _values(data.get(_ARTIST_KEY)), year, doc_id,
-                               bytes(key)))
+                               key))
         albums = _albums(tracks, txn, idfilename)
-        try:
-            postings = env.open_db(b"postingdb", txn=txn)
-        except Exception:  # noqa: BLE001 - tags are optional
-            postings = None
-        if postings is not None:
-            harvested = {doc_id for found in values.values()
-                         for files in found.values() for doc_id in files}
-            harvested.update(track[4] for track in tracks)
-            for kind, terms in _KIND_TERMS.items():
-                files = set()
-                for term in terms:
-                    files |= _posting_ids(txn, postings, term) & harvested
-                kinds[kind] = sorted(files)
-            cursor = txn.cursor(postings)
-            if cursor.set_range(_TAG_PREFIX):
-                for key, value in cursor:
-                    if not bytes(key).startswith(_TAG_PREFIX):
-                        break
-                    tag = bytes(key[len(_TAG_PREFIX):]).decode("utf-8",
-                                                               "replace")
-                    tags[tag] = _posting_list(value)
+        harvested = {doc_id for found in values.values()
+                     for files in found.values() for doc_id in files}
+        harvested.update(track[4] for track in tracks)
+        for kind, terms in _KIND_TERMS.items():
+            files = set()
+            for term in terms:
+                files |= harvested.intersection(
+                    _posting_list(txn.get(term, db=postings)))
+            kinds[kind] = sorted(files)
+        for term, files in _terms(txn, postings, _TAG_PREFIX):
+            tag = term[len(_TAG_PREFIX):].decode("utf-8", "replace")
+            tags[tag] = files.tolist()
     return Harvest(
         values={role: dict(found) for role, found in values.items() if found},
         albums=albums, tags=tags, kinds=kinds, index_mtime=mtime,
