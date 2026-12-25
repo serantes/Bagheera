@@ -163,6 +163,8 @@ def split_credits(value, role):
     if not text:
         return []
     if role in AUTHOR_ROLES:
+        if "&" not in text and ";" not in text:
+            return [text]  # Nearly all of them.
         parts = _AUTHOR_SEPARATORS.split(text)
     elif role in MUSIC_ROLES:
         parts = _MUSIC_SEPARATORS.split(text)

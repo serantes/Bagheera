@@ -16,8 +16,8 @@ import shlex
 from PySide6.QtCore import QProcess, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QLabel, QMenu, QToolButton, QTreeWidget,
-    QTreeWidgetItem, QVBoxLayout, QWidget)
+    QAbstractItemView, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton,
+    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from bagheerainfo.core.programs import suite_command
 
@@ -31,10 +31,15 @@ except ImportError:  # Without Bagheera Search GUI, or the lmdb module.
 
 logger = logging.getLogger(__name__)
 
+# Most characters of the query shown above the files.
+_QUERY_TEXT_LENGTH = 2000
+
 #: Delay before searching after the selection changes.
 SEARCH_DELAY_MS = 300
 #: Most files listed.
 FILE_LIMIT = 5000
+#: Most files opened at once.
+OPEN_LIMIT = 20
 
 
 def bagheera_search_command():
@@ -70,11 +75,11 @@ class FilesPanel(QWidget):
     """The files found by the query of the selection.
 
     Signals:
-        count_changed(object): The number of files found (an int), or None
-            while unknown.
+        count_changed(object, bool): The number of files found (an int), or
+            None while unknown, and whether there are more.
     """
 
-    count_changed = Signal(object)
+    count_changed = Signal(object, bool)
 
     def __init__(self, alias_index=None, parent=None, entities=None):
         """Build the panel.
@@ -92,6 +97,8 @@ class FilesPanel(QWidget):
         self._entities = entities or (lambda: (None, None))
         self._query = ""
         self._folder = None
+        self._selected = 0
+        self._make_query = None
         self._stale = False
         self._request = 0
         self._workers = []
@@ -116,6 +123,12 @@ class FilesPanel(QWidget):
         self.open_search_button.setMenu(open_menu)
         self.open_search_button.setDefaultAction(self.open_search_action)
         self.open_search_button.setEnabled(False)
+        self.search_button = QPushButton(
+            QIcon.fromTheme("system-search"),
+            i18nc("@action:button", "Search Their Files"))
+        self.search_button.clicked.connect(self._search_postponed)
+        self.search_button.hide()
+        top.addWidget(self.search_button)
         top.addWidget(self.open_search_button)
         layout.addLayout(top)
 
@@ -149,49 +162,92 @@ class FilesPanel(QWidget):
         """Return the query of the selection."""
         return self._query
 
-    def set_request(self, query, folder=None):
+    def set_request(self, query, folder=None, selected=1):
         """Show the files of a query (searched when the tab is visible).
 
         Args:
             query (str): The Baloo query; empty for none.
             folder (str | None): Folder the search is limited to.
+            selected (int): How many names it is of.
         """
         query = query or ""
-        if query == self._query and folder == self._folder and not self._stale:
+        if query == self._query and folder == self._folder and \
+                bool(selected) == bool(self._selected) and \
+                self._make_query is None and not self._stale:
             return
+        self._make_query = None
+        self._start_request(query, folder, selected)
+
+    def postpone_request(self, selected, make_query):
+        """Show that many names are selected; search when the user asks.
+
+        Args:
+            selected (int): How many names are selected.
+            make_query (Callable[[], str]): Returns the query of their files.
+        """
+        self._make_query = make_query
+        self._start_request("", None, selected)
+
+    @Slot()
+    def _search_postponed(self):
+        make_query, selected = self._make_query, self._selected
+        if make_query is None:
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self.set_request(make_query(), selected=selected)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+
+    def _start_request(self, query, folder, selected):
         self._query = query
         self._folder = folder
+        self._selected = selected
         self._request += 1
         self._cancel_running()
         self.list.clear()
         self.query_label.setText(self._query_text())
         self.open_search_button.setEnabled(bool(query))
+        self.search_button.setVisible(self._make_query is not None)
         if not query:
             self._stale = False
             self.status_label.setText("")
-            self.count_changed.emit(None)
+            self.count_changed.emit(None, False)
             return
+        self._mark_stale()
+
+    def _mark_stale(self):
+        """Search the query again when the tab is visible."""
         self._stale = True
         self.status_label.setText(i18nc("@info:status", "Not searched yet"))
-        self.count_changed.emit(None)
+        self.count_changed.emit(None, False)
         if self.isVisible():
             self._timer.start()
 
     def refresh(self):
-        """Search the current query again."""
+        """Search the current query again: the files have changed."""
         if self._query:
-            self._stale = True
             self._request += 1
-            if self.isVisible():
-                self._timer.start()
+            self._cancel_running()
+            self._mark_stale()
 
     def _query_text(self):
+        if self._make_query is not None:
+            return i18ncp(
+                "@info", "%1 name selected. Searching its files may take a while.",
+                "%1 names selected. Searching their files may take a while.",
+                self._selected)
         if not self._query:
-            return i18nc("@info", "Select a name to see its files.")
+            return i18nc("@info", "No files can be found for the selection.") \
+                if self._selected else \
+                i18nc("@info", "Select a name to see its files.")
+        # The text of thousands of names takes seconds to be laid out.
+        query = self._query if len(self._query) <= _QUERY_TEXT_LENGTH \
+            else self._query[:_QUERY_TEXT_LENGTH] + "…"
         if self._folder:
             return i18nc("@info %1 is a query, %2 a folder", "%1 in %2",
-                         self._query, self._folder)
-        return self._query
+                         query, self._folder)
+        return query
 
     def showEvent(self, event):
         """Search when the tab is shown with the list out of date."""
@@ -262,14 +318,14 @@ class FilesPanel(QWidget):
         else:
             self.status_label.setText(i18ncp(
                 "@info:status", "%1 file", "%1 files", len(paths)))
-        self.count_changed.emit(len(paths))
+        self.count_changed.emit(len(paths), more)
 
     @Slot(int, str)
     def _on_failed(self, request, message):
         if request != self._request:
             return
         self.status_label.setText(i18nc("@info:status", "Search error: %1", message))
-        self.count_changed.emit(None)
+        self.count_changed.emit(None, False)
 
     def stop(self):
         """Stop the searches and wait for them (the window is closing)."""
@@ -287,10 +343,12 @@ class FilesPanel(QWidget):
     def _on_item_activated(self, item, _column=0):
         self._open_paths([item.data(0, Qt.UserRole)])
 
-    @staticmethod
-    def _open_paths(paths):
-        for path in paths[:20]:
+    def _open_paths(self, paths):
+        for path in paths[:OPEN_LIMIT]:
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        if len(paths) > OPEN_LIMIT:
+            self.status_label.setText(i18nc(
+                "@info:status", "Only the first %1 were opened.", OPEN_LIMIT))
 
     @Slot(object)
     def _on_context_menu(self, position):
@@ -313,6 +371,7 @@ class FilesPanel(QWidget):
         copy_action = menu.addAction(QIcon.fromTheme("edit-copy"),
                                      i18nc("@action:inmenu", "Copy Path"))
         action = menu.exec(self.list.viewport().mapToGlobal(position))
+        menu.deleteLater()
         if action is open_action:
             self._open_paths(paths)
         elif action is folder_action:

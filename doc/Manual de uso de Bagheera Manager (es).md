@@ -161,10 +161,12 @@ muestra todos.
 * El menú contextual tiene **Abrir**, **Abrir la carpeta contenedora**,
   **Información de Baloo…** (lo que el índice sabe del archivo, con un botón para
   volver a indexarlo) y **Copiar ruta**.
-* Muestra 5000 archivos como máximo.
+* Muestra 5000 archivos como máximo; el título de la pestaña es entonces
+  **Archivos (5000+)**. **Abrir** abre los 20 primeros archivos seleccionados.
 
 Selecciona varios nombres, con Ctrl o Mayús, para ver los archivos de cualquiera
-de ellos.
+de ellos. Con más de 200 nombres, la búsqueda empieza al pulsar **Buscar sus
+archivos**.
 
 ---
 

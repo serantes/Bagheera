@@ -9,6 +9,7 @@ Classes:
     PersonsFromTagsDialog: Choose the tags to create persons for.
 
 Functions:
+    shown: Show a dialog and free it once its answer is read.
     person_tag_roots: The roots of the tags of people.
     choose_entity: Choose an entity of the catalog.
     choose_ignored_value: Choose a value that credits nobody.
@@ -16,6 +17,7 @@ Functions:
     ask_card_choice: Which card to keep when two are joined.
 """
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from PySide6.QtCore import QTimer, Qt
@@ -34,6 +36,25 @@ logger = logging.getLogger(__name__)
 # Usual roots of the tags of people, besides the ones of the settings of
 # Bagheera Image Viewer (see person_tag_roots).
 PERSON_TAG_ROOTS = ("People", "Person", "Persons", "Gals", "Trans")
+
+
+@contextmanager
+def shown(dialog):
+    """Show a dialog and wait for the user; free it at the end.
+
+    Its window would keep it until it is closed, and a list of thousands of
+    names takes several megabytes.
+
+    Args:
+        dialog (QDialog): The dialog.
+
+    Yields:
+        bool: Whether it was accepted. Its answer can be read meanwhile.
+    """
+    try:
+        yield dialog.exec() == QDialog.Accepted
+    finally:
+        dialog.deleteLater()
 
 
 def person_tag_roots():
@@ -169,9 +190,8 @@ def choose_entity(parent, catalog, title, exclude=(), initial_filter=""):
     dialog = FilteredListDialog(title, i18nc("@label", "Name:"), items, parent)
     if initial_filter:
         dialog.set_filter(initial_filter)
-    if dialog.exec() != QDialog.Accepted:
-        return None
-    return dialog.value()
+    with shown(dialog) as accepted:
+        return dialog.value() if accepted else None
 
 
 def choose_ignored_value(parent, catalog):
@@ -203,9 +223,8 @@ def choose_ignored_value(parent, catalog):
     dialog = FilteredListDialog(
         i18nc("@title:window", "Ignored Values"),
         i18nc("@label", "Values that credit nobody:"), items, parent)
-    if dialog.exec() != QDialog.Accepted:
-        return None
-    return dialog.value()
+    with shown(dialog) as accepted:
+        return dialog.value() if accepted else None
 
 
 def choose_tag(parent, tags, title, alias_index=None, initial_filter=""):
@@ -237,9 +256,8 @@ def choose_tag(parent, tags, title, alias_index=None, initial_filter=""):
     dialog = FilteredListDialog(title, i18nc("@label", "Tag:"), items, parent)
     if initial_filter:
         dialog.set_filter(initial_filter)
-    if dialog.exec() != QDialog.Accepted:
-        return None
-    return dialog.value()
+    with shown(dialog) as accepted:
+        return dialog.value() if accepted else None
 
 
 class MainNameDialog(QDialog):
@@ -381,9 +399,9 @@ def ask_card_choice(parent, tag, entity_name):
     join_button = box.addButton(i18nc("@action:button", "Join Both"),
                                 QMessageBox.AcceptRole)
     box.addButton(QMessageBox.Cancel)
-    box.exec()
-    return {tag_button: "tag", entity_button: "entity",
-            join_button: "join"}.get(box.clickedButton())
+    with shown(box):
+        return {tag_button: "tag", entity_button: "entity",
+                join_button: "join"}.get(box.clickedButton())
 
 
 @dataclass(frozen=True)

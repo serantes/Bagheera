@@ -323,6 +323,10 @@ class EntitySubject:
                             *self.entity.imported_names(),
                             *self._extra_names])
 
+    def set_extra_names(self, names):
+        """Change the names found in the files (see extra_names)."""
+        self._extra_names = list(names)
+
     def summary(self):
         """Return the rich text given when the subject was created."""
         return self._summary
