@@ -139,7 +139,8 @@ the search bar, and the rest is chosen with the controls.
 
 The bar under the results tells how many are shown, and warns about what may
 explain them: a name in **Having** that is not a property, or a folder that is not
-in the Baloo index. Changing the query or a filter goes back to the first page.
+in the Baloo index. Changing the query or a filter goes back to the first page, and
+the arrows of the pages are disabled until you search again.
 
 | Control | What it does |
 | --- | --- |
@@ -231,6 +232,9 @@ The context menu of a result has:
 * **Baloo Information…**: see below.
 * **Clipboard**: copies the path of the file, that of its folder or its URL.
 
+If the file no longer exists, or its drive is not mounted, the menu says **File not
+found** and only has **Clipboard**.
+
 ### Baloo Information
 
 ![Bagheera Search GUI - Baloo Information](BagheeraGui%20-%20baloo%20information%20(en).png)
@@ -279,7 +283,7 @@ opens the suggestions at any time, and **Esc** closes them.
 
 | Key | Action |
 | --- | --- |
-| Enter | Searches, from the search bar. |
+| Enter | Searches, from the search bar or from any filter that is written. |
 | Ctrl+F | Goes to the search bar. |
 | Ctrl+Space | Shows the suggestions. |
 | Ctrl+Home | Goes back to the first page of results. |

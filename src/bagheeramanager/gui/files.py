@@ -339,7 +339,8 @@ class FilesPanel(QWidget):
         if not self._query:
             return
         program, arguments = bagheera_search_command()
-        arguments = [*arguments, "--query", self._query]
+        # In one argument: a query may start with a hyphen.
+        arguments = [*arguments, f"--query={self._query}"]
         if self._folder:
             arguments += ["--directory", self._folder]
         started, _pid = QProcess.startDetached(program, arguments)

@@ -1,12 +1,14 @@
 """The errors of the window of Bagheera Search found in the audit 7."""
 import json
+import resource
 import subprocess
 import sys
 import time
 
 import pytest
-from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QTableWidgetItem
 
 from bagheeragui.gui import app as gui
 from bagheeragui.gui import main as gui_main
@@ -101,6 +103,7 @@ def test_a_search_of_another_application_may_have_a_folder(make_window, searches
 @pytest.mark.parametrize("arguments, expected", [
     (["--query", "beach"], [("beach", None)]),
     (["--query", "beach", "--directory", "/x"], [("beach", "/x")]),
+    (["--query=-beach", "--directory", "/x"], [("-beach", "/x")]),
     ([], []),
 ])
 def test_the_command_line_opens_the_search(monkeypatch, arguments, expected):
@@ -148,10 +151,12 @@ def test_changing_a_filter_goes_back_to_the_first_page(make_window, change):
 
 def test_the_next_page_keeps_the_filters_and_the_offset(make_window, searches):
     window = make_window()
-    window.open_search("beach", "/photos")
+    window.query_input.setEditText("beach")
+    window.dir_input.setEditText("/photos")
     window.type_combo.setCurrentIndex(1)
+    window.perform_search()
     _wait(window)
-    window._go_to_next_page()
+    window.btn_next_page.click()
     _wait(window)
     assert searches[1][1] == {
         "directory": "/photos", "type": "image", "limit": 100, "offset": 100}
@@ -342,3 +347,224 @@ def test_the_type_of_the_images_is_looked_for_once(make_window, monkeypatch):
                              for number in range(500)])
     assert looked == ["/x/0.jpg"]
     assert window.results_table.item(499, 2).text() == "Image"
+
+
+@pytest.mark.parametrize("while_searching", [False, True])
+@pytest.mark.parametrize("change", [
+    lambda window: window.query_input.setEditText("other"),
+    lambda window: window.having_input.setEditText("width>1"),
+    lambda window: window.dir_input.setEditText("/photos"),
+    lambda window: window.type_combo.setCurrentIndex(1),
+    lambda window: window.year_combo.setCurrentIndex(1),
+    lambda window: window.sort_combo.setCurrentIndex(1),
+    lambda window: window.subquery_active_check.setChecked(True),
+])
+def test_the_arrows_only_follow_the_search_shown(
+        make_window, searches, change, while_searching):
+    window = make_window()
+    window.open_search("beach")
+    if not while_searching:
+        _wait(window)
+        window.btn_next_page.click()
+        _wait(window)
+        assert window.btn_prev_page.isEnabled() and window.btn_next_page.isEnabled()
+    change(window)
+    _wait(window)
+    made = len(searches)
+    for button in (window.btn_prev_page, window.btn_next_page):
+        assert not button.isEnabled()
+        button.click()
+    window.limit_spin.setValue(50)  # It does not enable them again.
+    window.limit_spin.setValue(100)
+    assert not window.btn_next_page.isEnabled()
+    assert len(searches) == made
+
+    window.perform_search()
+    _wait(window)
+    assert searches[-1][1].get("offset", searches[-1][2]["offset"]) == 0
+    assert window.btn_next_page.isEnabled()
+
+
+def test_the_arrows_follow_the_same_search(make_window, searches):
+    window = make_window()
+    window.open_search("beach")
+    _wait(window)
+    for button in (window.btn_next_page, window.btn_next_page, window.btn_prev_page):
+        button.click()
+        _wait(window)
+    assert [main["offset"] for _query, main, _other in searches] == [0, 100, 200, 100]
+
+
+def _wait_after_enter(window):
+    _attend(20)  # The search starts once the key has been attended.
+    _wait(window)
+    _attend(20)
+
+
+def _press_enter(line_edit, text, down=0):
+    """Write a text and press Enter as the user does, with its suggestions."""
+    line_edit.setFocus()
+    line_edit.selectAll()
+    QTest.keyClicks(line_edit, text)
+    _attend(300 if down else 20)
+    target = QApplication.activePopupWidget() or line_edit
+    assert target is not line_edit or not down
+    for _ in range(down):
+        QTest.keyClick(target, Qt.Key_Down)
+    QTest.keyClick(target, Qt.Key_Return)
+
+
+@pytest.fixture
+def shown_window(make_window, searches):
+    window = make_window()
+    window.show()
+    window.activateWindow()
+    window.query_input.setEditText("beach")
+    window.subquery_active_check.setChecked(True)
+    window._add_subquery_row()
+    _attend(20)
+    return window
+
+
+@pytest.mark.parametrize("field, text", [
+    (lambda window: window.query_input, "cat"),
+    (lambda window: window.dir_input, "/missing-folder"),
+    (lambda window: window.having_input, "width>1"),
+    (lambda window: window.year_combo, "1987"),
+    (lambda window: window.subquery_input, "cat"),
+    (lambda window: window.subquery_having_input, "width>1"),
+    (lambda window: window.subquery_rows[1].query_input, "cat"),
+    (lambda window: window.subquery_rows[1].having_input, "width>1"),
+])
+def test_enter_searches_once_from_every_field(shown_window, searches, field, text):
+    line_edit = field(shown_window).lineEdit()
+    _press_enter(line_edit, text)
+    _wait_after_enter(shown_window)
+    assert line_edit.text() == text
+    assert len(searches) == 1
+
+
+def test_enter_tells_a_wrong_year_once(shown_window, searches, warned):
+    _press_enter(shown_window.year_combo.lineEdit(), "99999")
+    _attend(20)
+    assert len(warned) == 1 and not searches
+
+
+def test_enter_on_a_folder_suggested_searches_in_it(shown_window, searches, tmp_path):
+    (tmp_path / "holidays").mkdir()
+    _press_enter(shown_window.dir_input.lineEdit(), f"{tmp_path}/hol", down=1)
+    _wait_after_enter(shown_window)
+    assert [main["directory"] for _query, main, _other in searches] == [
+        f"{tmp_path}/holidays"]
+    # Writing the folder is not a change made after the search.
+    assert shown_window.btn_next_page.isEnabled()
+
+
+def test_enter_on_a_property_suggested_only_writes_it(shown_window, searches):
+    line_edit = shown_window.having_input.lineEdit()
+    _press_enter(line_edit, "heigh", down=1)
+    _attend(20)
+    assert line_edit.text().strip() == "height" and not searches
+
+
+def test_enter_just_before_closing_does_not_search(shown_window, searches):
+    _press_enter(shown_window.having_input.lineEdit(), "width>1")
+    shown_window.close()
+    _attend(20)
+    assert not searches
+
+
+def test_clearing_the_history_tells_the_text_is_gone(make_window, searches, monkeypatch):
+    monkeypatch.setattr(gui.QMessageBox, "question",
+                        lambda *args: gui.QMessageBox.Yes)
+    window = make_window({"directory_history": ["/a", "/b"]})
+    window.open_search("beach", "/photos")
+    _wait(window)
+    window.offset_spin.setValue(100)
+    texts = []
+    window.dir_input.lineEdit().textChanged.connect(texts.append)
+    window._clear_combo_history(window.dir_input, "directory_history")
+    assert window.config["directory_history"] == [] and window.dir_input.count() == 0
+    assert window.dir_input.currentText() == ""
+    assert texts == [""]  # The button that empties the field hides with this.
+    assert window.offset_spin.value() == 0
+    assert not window.btn_next_page.isEnabled()
+
+
+def _menu_of(window, path, monkeypatch):
+    """Return the texts of the context menu of a result; [] for a submenu."""
+    window.results_table.setRowCount(1)
+    for column, text in enumerate(("", path, "Image")):
+        window.results_table.setItem(0, column, QTableWidgetItem(text))
+    shown = []
+
+    class Menu(gui.QMenu):
+        def exec(self, *_args):
+            for action in self.actions():
+                if action.menu():
+                    shown.append((action.text(), action.menu()))
+                elif not action.isSeparator():
+                    shown.append((action.text(), action.isEnabled()))
+
+    monkeypatch.setattr(gui, "QMenu", Menu)
+    rect = window.results_table.visualItemRect(window.results_table.item(0, 1))
+    window._show_context_menu(rect.center() if rect.isValid() else QPoint(5, 5))
+    return dict(shown)
+
+
+def test_the_menu_of_a_missing_file_only_copies_its_path(
+        make_window, tmp_path, monkeypatch):
+    window = make_window()
+    path = tmp_path / "a.jpg"
+    menu = _menu_of(window, str(path), monkeypatch)
+    assert list(menu) == ["File not found", "Clipboard"]
+    assert menu["File not found"] is False
+    copied = []
+    monkeypatch.setattr(gui.QApplication, "clipboard",
+                        lambda: type("Clipboard", (), {"setText": copied.append}))
+    menu = _menu_of(window, str(path), monkeypatch)
+    for action in menu["Clipboard"].actions():
+        action.trigger()
+    assert copied == [str(path), str(tmp_path), path.as_uri()]
+
+    path.touch()
+    menu = _menu_of(window, str(path), monkeypatch)
+    assert "File not found" not in menu
+    assert {"Open", "Open location", "Clipboard"} <= set(menu)
+
+
+def _export(window, target, paths, monkeypatch):
+    window.results_table.setSortingEnabled(False)
+    window.results_table.setRowCount(len(paths))
+    for row, path in enumerate(paths):
+        window.results_table.setItem(row, 1, QTableWidgetItem(path))
+        window.results_table.setItem(row, 2, QTableWidgetItem("Image"))
+    monkeypatch.setattr(gui.QFileDialog, "getSaveFileName",
+                        lambda *_args: (str(target), ""))
+    window._export_to_csv()
+
+
+def test_a_failed_export_keeps_the_previous_file(
+        make_window, tmp_path, warned, monkeypatch):
+    window = make_window()
+    target = tmp_path / "results.csv"
+    target.write_text("previous")
+    # The write fails in the middle, as with a full disk.
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (16384, limits[1]))
+    try:
+        _export(window, target, [f"/photos/{n}.jpg" for n in range(2000)], monkeypatch)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    assert len(warned) == 1 and "File too large" in warned[0]
+    assert target.read_text() == "previous"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_the_export_is_the_same_csv(make_window, tmp_path, warned, monkeypatch):
+    window = make_window()
+    target = tmp_path / "results.csv"
+    _export(window, target, ['/ñ, "a"\nb.jpg', "/c.jpg"], monkeypatch)
+    assert not warned
+    assert target.read_bytes() == (
+        'Path,Type\r\n"/ñ, ""a""\nb.jpg",Image\r\n/c.jpg,Image\r\n').encode()

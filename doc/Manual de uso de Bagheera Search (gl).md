@@ -141,7 +141,7 @@ busca, e o demais escóllese cos controis.
 A barra que hai baixo os resultados indica cantos se mostran e avisa do que pode
 explicalos: un nome de **Having** que non é unha propiedade ou un cartafol que non
 está no índice de Baloo. Ao cambiar a consulta ou un filtro vólvese á primeira
-páxina.
+páxina, e as frechas das páxinas desactívanse ata que busques de novo.
 
 | Control | Que fai |
 | --- | --- |
@@ -234,6 +234,9 @@ O menú contextual dun resultado ten:
 * **Información de Baloo…**: ver máis abaixo.
 * **Portapapeis**: copia a ruta do ficheiro, a do seu cartafol ou o seu URL.
 
+Se o ficheiro xa non existe, ou a súa unidade non está montada, o menú indica **Ficheiro
+non atopado** e só ten **Portapapeis**.
+
 ### Información de Baloo
 
 ![Bagheera Search GUI - Información de Baloo](BagheeraGui%20-%20baloo%20information%20(gl).png)
@@ -283,7 +286,7 @@ palabra coa primeira suxestión. Se non hai ningunha seleccionada, **Intro** bus
 
 | Tecla | Acción |
 | --- | --- |
-| Intro | Busca, dende a barra de busca. |
+| Intro | Busca, dende a barra de busca ou dende calquera filtro que se escriba. |
 | Ctrl+F | Vai á barra de busca. |
 | Ctrl+Espazo | Amosa as suxestións. |
 | Ctrl+Inicio | Volve á primeira páxina de resultados. |

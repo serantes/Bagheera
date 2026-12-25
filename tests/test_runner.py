@@ -221,7 +221,10 @@ def test_open_result_and_full_search(service, monkeypatch, tmp_path):
     instance.Run(path.as_uri(), "openFolder")
     assert popen.call_args.args[0] == ["kde-open", tmp_path.as_uri()]
     instance.Run(runner.GUI + "tags%3AWork%20HAVING%20rating%3E3", "")
-    assert popen.call_args.args[0][-2:] == ["--query", "tags:Work HAVING rating>3"]
+    assert popen.call_args.args[0][-1] == "--query=tags:Work HAVING rating>3"
+    # It would be taken for an option as an argument of its own.
+    instance.Run(runner.GUI + "-beach", "")
+    assert popen.call_args.args[0][-1] == "--query=-beach"
     uri = runner.DOLPHIN + "search=foo&checkContent=yes&url=file%3A%2F%2F%2F"
     instance.Run(uri, "")
     assert popen.call_args.args[0] == ["dolphin", uri]
