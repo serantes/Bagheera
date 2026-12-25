@@ -180,7 +180,6 @@ Qt 6 development headers to compile the C++ wrapper.
 ### Python Dependencies
 
 - `lmdb`
-- `pyparsing`
 - `PySide6` (all the applications except the command line search)
 - `geopy`, `imagehash`, `Pillow`, `psutil`, `requests` and `watchdog` (Bagheera
   Image Viewer, and Bagheera Tags and Bagheera Manager, which use it)

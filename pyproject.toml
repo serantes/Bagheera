@@ -88,7 +88,7 @@ dependencies = ["lmdb"]
 [tool.bagheera.components.search]
 requires = ["info"]
 packages = ["bagheerasearch"]
-dependencies = ["lmdb", "pyparsing"]
+dependencies = ["lmdb"]
 scripts = { bagheerasearch = "bagheerasearch.core.app:main" }
 
 [tool.bagheera.components.gui]
@@ -111,7 +111,6 @@ dependencies = [
     "lmdb",
     "Pillow",
     "psutil",
-    "pyparsing",
     "PySide6",
     "requests",
     "watchdog",

@@ -39,24 +39,24 @@ Functions:
     album_query: The query that finds the files of an album.
     expand_entity_terms: Expand the person and album terms of a query.
     add_entity_names: Add the names of the entities to file properties.
+
+The modules of the entities, the catalog and the store are loaded when they
+are needed: most searches name nobody, and loading them took a tenth of the
+start of Bagheera Search.
 """
 import functools
-import logging
 import os
 import re
 import unicodedata
 
-from bagheerainfo.core.catalog import Catalog, Harvest
-from bagheerainfo.core.entities import (
-    EntityIndex, decode_credit, decode_entity)
+from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import (
     ALBUM_PROPERTY, MUSIC_ROLES, PERSON_ROLES, ROLE_GROUPS, name_key)
 from bagheerainfo.core.paths import harvest_path
-from bagheerainfo.core.store import opened_store
 
 from ..alias_tools import alias_tools
 
-logger = logging.getLogger(__name__)
+logger = LazyLogger(__name__)
 
 #: The names harvest read when no other is given.
 DEFAULT_HARVEST_PATH = harvest_path()
@@ -322,7 +322,11 @@ def expand_entity_terms(query_text, index, catalog=None, current=True):
     if not query_text:
         return query_text
     if index is None:
-        index = catalog.index if catalog is not None else EntityIndex()
+        if catalog is not None:
+            index = catalog.index
+        else:
+            from bagheerainfo.core.entities import EntityIndex
+            index = EntityIndex()
 
     def expand(match):
         prop = match.group("prop")
@@ -428,6 +432,7 @@ def load_entity_index(path=None, alias_index=None):
     Returns:
         EntityIndex: The entities; empty when the store cannot be read.
     """
+    from bagheerainfo.core.entities import EntityIndex
     entities, credits = _read_entities(
         path or alias_tools.DEFAULT_TAG_INFO_PATH)
     return EntityIndex(entities, credits, alias_index)
@@ -444,6 +449,7 @@ def load_harvest_catalog(index, harvest_file=None):
     Returns:
         Catalog | None: The catalog; None without a harvest.
     """
+    from bagheerainfo.core.catalog import Catalog, Harvest
     harvest = Harvest.load(harvest_file or DEFAULT_HARVEST_PATH)
     return Catalog(harvest, index) if harvest is not None else None
 
@@ -502,13 +508,14 @@ def entity_loaders(alias_index=None):
 
 
 def _read_entities(path):
-    store = opened_store(path)
+    store = alias_tools.opened_store(path)
     if store is not None:
         return store.entity_records()
     if not os.path.isfile(os.path.join(path, "data.mdb")):
         return [], {}
     try:
         import lmdb
+        from bagheerainfo.core.entities import decode_credit, decode_entity
         env = lmdb.open(path, readonly=True, max_dbs=8, create=False)
         try:
             with env.begin() as txn:

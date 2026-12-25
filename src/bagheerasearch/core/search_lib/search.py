@@ -5,40 +5,37 @@ A Python interface for the Baloo search wrapper.
 
 import ctypes
 import datetime
-from collections.abc import Sequence
-import hashlib
+from collections.abc import Callable, Iterator, Sequence
 import itertools
 import json
-import logging
 import os
 import re
-import sys
 import threading
 from collections import Counter
 from operator import eq, ge, gt, le, lt, ne
 from os import stat as stat_path
-from pathlib import Path
 from stat import S_ISDIR
-from typing import Any, Callable, Dict, Iterator, Optional, Union
 
 from ...tools.alias_tools import expand_tag_aliases
 from ...tools.entity_tools import (
     ROLE_BY_LOWER, add_entity_names, catalog_is_current, expand_entity_terms,
     mentions_entities)
+from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
-    BalooTools, get_dates, get_mime_type, get_mtimes, get_properties,
+    BalooTools, folder_document_id, get_dates, get_mime_type, get_mtimes, get_properties,
     get_range_counts, get_xattr_terms, get_xattr_value,
-    get_xattr_values, list_tags)
+    get_xattr_values, has_folder_id, list_tags)
 from ...tools.baloo_tools.baloo_tools import (
     PROPERTIES_ID_MAP, normalize_text, property_keys)
-from ...tools.baloo_tools.file_show import folder_document_id
+from ..baloo_library import find_library
 from ..query_parser_lib import parse_date
 from ..quotes import split_quoted
+from .having_parser import Quoted, parse_having
 
 import lmdb
 
-logger = logging.getLogger(__name__)
+logger = LazyLogger(__name__)
 _baloo_wrapper_lock = threading.Lock()
 
 
@@ -71,12 +68,6 @@ def with_alias_tags(tags: list, alias_index) -> list:
 # (tags) they must hold for every item, so ``tags!=X`` is ``NOT tags=X``.
 _NEGATIVE_OPERATORS = frozenset(("!=", "!:"))
 _ORDER_OPERATORS = {">": gt, "<": lt, ">=": ge, "<=": le}
-
-
-class _Quoted(str):
-    """A quoted value of a HAVING expression: always a literal text, never
-    the name of a property to compare with (see EvaluateExpression)."""
-    __slots__ = ()
 
 
 def _is_empty(value):
@@ -358,7 +349,8 @@ def _baloo_terms(func):
 
 class EvaluateExpression:
     """
-    A class to parse and evaluate complex search expressions.
+    A class to evaluate complex search expressions (their syntax is in
+    having_parser).
 
     Features:
     - Logical operators (AND, OR, NOT).
@@ -374,8 +366,7 @@ class EvaluateExpression:
     """
 
     def __init__(self):
-        """Initializes the evaluator and builds the grammar."""
-        self.grammar = self._build_grammar()
+        """Initializes the evaluator."""
         # Compiled expressions by text: they do not depend on the files.
         self._compiled = {}
 
@@ -390,19 +381,18 @@ class EvaluateExpression:
     def _compare(self, data, left_key, op, right_val):
         """Resolves data keys and handles list-type values."""
         r_val = right_val
-        if not isinstance(right_val, _Quoted):
+        if not isinstance(right_val, Quoted):
             r_val = data.get(str(right_val).lower(), right_val)
         return _value_comparator(op, r_val)(data.get(left_key))
 
-    def _create_evaluator_func(self, tokens):
-        """Creates a function for a parsed condition block."""
-        t = tokens[0]
+    def _create_evaluator_func(self, t):
+        """Creates a function for a condition, from its texts."""
         if len(t) == 1:
             names = ["path"]
         else:
             names = [t[0].lower()]
             # An unquoted value may be the name of another property.
-            if len(t) > 2 and not isinstance(t[2], _Quoted) \
+            if len(t) > 2 and not isinstance(t[2], Quoted) \
                     and t[2].lower() in _PROPERTY_NAMES:
                 names.append(t[2].lower())
         return _with_names(self._create_condition(t), names)
@@ -422,7 +412,7 @@ class EvaluateExpression:
             return lambda data: literal(data.get(l_key))
         term = _baloo_term(l_key, op, r_val)
         terms = (term,) if term else ()
-        if isinstance(r_val, _Quoted) or _INTEGER_VALUE.fullmatch(r_val) \
+        if isinstance(r_val, Quoted) or _INTEGER_VALUE.fullmatch(r_val) \
                 or _DATE_VALUE.fullmatch(r_val):
             # Numbers and dates are literal too: get_info keeps the number
             # of a property it does not know as its name.
@@ -463,76 +453,25 @@ class EvaluateExpression:
             terms = ()
         return _with_baloo_terms(condition, terms)
 
-    def _build_grammar(self):
-        """
-        Constructs the grammar: conditions combined with NOT, AND and OR, in
-        that order of precedence, and parentheses. Conditions written one
-        after the other are joined with AND, with the same precedence as an
-        AND written out ("a OR b c" is "a OR (b AND c)"). Operators of the
-        same level are taken left to right.
+    @staticmethod
+    def _negate(func):
+        """Creates the function of a NOT, which gives Baloo nothing to look
+        for."""
+        return _with_names(lambda data: not func(data), _names(func))
 
-        AND, OR and NOT are only operators in uppercase, and an uppercase
-        AND, OR or NOT is never a value or a word: "tags=AI OR" is a syntax
-        error, not a search for the word "OR" in the path.
-        """
-        # Imported here: most searches have no HAVING, and importing it took
-        # a third of the start of Bagheera Search.
-        from pyparsing import (
-            Forward, Group, Optional as pyOptional, ParserElement,
-            QuotedString, Regex, Suppress, infix_notation, one_of, opAssoc)
-        ParserElement.enable_packrat()
-
-        operators = one_of(["==", ">=", "<=", "!=", "!:", "=", ">", "<", ":"])
-
-        # A logical operator ends where a word would end, so "ORANGE" and
-        # "NOTES" are words.
-        def keyword(word):
-            return Regex(word + r"(?![\w./\\-])")
-        not_, and_, or_ = keyword("NOT"), keyword("AND"), keyword("OR")
-        # Unicode letters too, so `tags=ñandú` or `album:Música` parse (\w
-        # covers the letters and digits of every script; building the same
-        # set of characters with pyparsing_unicode took most of a second).
-        identifier = Regex(r"(?!(?:AND|OR|NOT)(?![\w./\\-]))[\w./\\-]+")
-        quoted_string = (QuotedString("'") | QuotedString('"')) \
-            .set_parse_action(lambda t: _Quoted(t[0]))
-        operand = quoted_string | identifier
-
-        condition = Group(
-            (operand + operators + pyOptional(operand)) |
-            operand
-        )
-        condition.set_parse_action(self._create_evaluator_func)
-
-        expression = Forward()
-        parens = Suppress("(") + expression + Suppress(")")
-        atom = parens | condition
-
-        def logical(combine):
-            def action(tokens):
-                items = [f for f in tokens[0] if callable(f)]
-                func = lambda d: combine(f(d) for f in items)  # noqa: E731
-                _with_names(func, frozenset().union(*map(_names, items)))
-                terms = [_baloo_terms(f) for f in items]
-                if combine is all:  # Every term of every item holds.
-                    return _with_baloo_terms(
-                        func, itertools.chain.from_iterable(terms))
-                # An OR with a condition Baloo cannot look for, or a NOT,
-                # gives it nothing to look for.
-                return _with_baloo_terms(
-                    func, [_AnyOf(terms)] if all(terms) else ())
-            return action
-
-        expression <<= infix_notation(
-            atom,
-            [
-                (not_, 1, opAssoc.RIGHT, lambda t: _with_names(
-                    lambda d, f=t[0][-1]: not f(d), _names(t[0][-1]))),
-                # AND written out or implied by a sequence of conditions.
-                (pyOptional(and_), 2, opAssoc.LEFT, logical(all)),
-                (or_, 2, opAssoc.LEFT, logical(any)),
-            ]
-        )
-        return expression
+    @staticmethod
+    def _join(combine, items):
+        """Creates the function of conditions joined by AND (all) or OR
+        (any)."""
+        func = _with_names(lambda data: combine(f(data) for f in items),
+                           frozenset().union(*map(_names, items)))
+        terms = [_baloo_terms(f) for f in items]
+        if combine is all:  # Every term of every item holds.
+            return _with_baloo_terms(
+                func, itertools.chain.from_iterable(terms))
+        # An OR with a condition Baloo cannot look for, or a NOT, gives it
+        # nothing to look for.
+        return _with_baloo_terms(func, [_AnyOf(terms)] if all(terms) else ())
 
     def compile(self, expression, strict=False):
         """Compiles a query string into a callable function.
@@ -549,7 +488,8 @@ class EvaluateExpression:
         if compiled is not None:
             return compiled
         try:
-            compiled = self.grammar.parse_string(expression, parse_all=True)[0]
+            compiled = parse_having(
+                expression, self._create_evaluator_func, self._negate, self._join)
         except Exception as e:
             if strict:
                 raise ValueError(
@@ -561,8 +501,8 @@ class EvaluateExpression:
         return compiled
 
 
-# Module-level cached evaluator to avoid reconstructing pyparsing grammar
-# on every search call.
+# Module-level cached evaluator, which keeps the compiled expressions of the
+# searches before.
 _evaluator: EvaluateExpression = None
 
 
@@ -575,7 +515,7 @@ def _get_evaluator() -> EvaluateExpression:
 
 
 # Lowercase form of the property names (a few hundred at most).
-_LOWERCASE_NAMES: Dict[str, str] = {}
+_LOWERCASE_NAMES: dict[str, str] = {}
 
 
 def _update_lowercase(info: dict, values: dict) -> None:
@@ -627,7 +567,7 @@ def _inside_folders(folders) -> Callable[[str], bool]:
     """
     names = {folder.rstrip("/") for folder in folders}
     root = "" in names
-    parents: Dict[str, bool] = {}
+    parents: dict[str, bool] = {}
 
     def inside(path: str) -> bool:
         name = path.rstrip("/")
@@ -657,6 +597,13 @@ def _inside_folders(folders) -> Callable[[str], bool]:
 _MANY_FOLDERS = 16
 _MANY_FOLDERS_IN_DIRECTORY = 256
 _PROBE_RESULTS_PER_FOLDER = 50
+
+
+# To search in a folder, Baloo first lists every file inside it: a tenth of a
+# second with 500,000. A query with fewer results than these in the whole
+# index is asked without the folder, and the files outside it are left out.
+# Finding out that it has more takes at most 5 ms.
+_MOST_RESULTS_OUTSIDE = 2000
 
 
 # How many results Baloo is asked for at first in a search with a limit (see
@@ -813,7 +760,7 @@ def _size_key(path: str) -> int:
 _SORTS = frozenset(("modified", "filename", "size"))
 
 
-def _sort_files(sort: str, paths: Dict[str, str], check) -> list:
+def _sort_files(sort: str, paths: dict[str, str], check) -> list:
     """Sort files in an order that Baloo does not know (see _SORTS).
 
     Args:
@@ -889,7 +836,7 @@ def _compile_having(having):
         expand_shortcuts(parse_date(having)), strict=True)
 
 
-def unknown_properties(having: Optional[str]) -> list:
+def unknown_properties(having: str | None) -> list:
     """Return the names a HAVING expression compares that are no property,
     in lowercase: no file has a value for them.
 
@@ -951,7 +898,7 @@ _SHORTCUT_TERM = re.compile(
 _DIMENSIONS = re.compile(r"(\d+)x(\d+)", re.IGNORECASE)
 
 
-def expand_shortcuts(query_text: Optional[str]) -> Optional[str]:
+def expand_shortcuts(query_text: str | None) -> str | None:
     """Write the folder and resolution terms with real properties.
 
     ``folder:Photos`` is ``(type:folder AND filename:Photos)``, and
@@ -1006,7 +953,7 @@ def _without_quotes(text: str) -> str:
     return "".join(part for quoted, part in split_quoted(text) if not quoted)
 
 
-def baloo_phrases(query_text: Optional[str]) -> Optional[str]:
+def baloo_phrases(query_text: str | None) -> str | None:
     """Write the quoted texts of a Baloo query as Baloo finds them.
 
     Baloo looks for a text in double quotes as a phrase, its words together
@@ -1030,7 +977,7 @@ def baloo_phrases(query_text: Optional[str]) -> Optional[str]:
     return "".join(result)
 
 
-def check_baloo_query(query_text: Optional[str]) -> None:
+def check_baloo_query(query_text: str | None) -> None:
     """Reject a Baloo query with the NOT operator.
 
     Baloo has no NOT: it looks for the word "NOT", joined with AND to the
@@ -1051,17 +998,37 @@ def check_baloo_query(query_text: Optional[str]) -> None:
             "subquery.")
 
 
+# The size of the results of a query, about 80,000 of them, from which the
+# memory that Baloo used is returned to the system.
+_BIG_RESPONSE = 10_000_000
+
+
+def _return_free_memory() -> None:
+    """Return to the system the memory that the C libraries have freed.
+
+    The system library keeps it for the next allocations: 100 MB after a
+    query with 490,000 results, for as long as the program runs.
+    """
+    try:
+        ctypes.CDLL(None).malloc_trim(ctypes.c_size_t(0))
+    except (OSError, AttributeError):
+        pass  # Only glibc has it.
+
+
 class _QueryResults(Sequence):
     """The results of a query, as dicts made when they are read.
 
     The search reads the results one by one and keeps only those it yields:
-    a dict per result made at once took 90 MB with 490.000 results.
+    a dict per result made at once took 90 MB with 490.000 results. The ids
+    and paths are also decoded when they are read: as one text, an emoji in
+    a single path made it take four bytes for each character of all.
     """
 
     __slots__ = ("_ids", "_paths")
 
     def __init__(self, ids: list, paths: list) -> None:
-        """Keep the hexadecimal ids and the paths, in the same order."""
+        """Keep the hexadecimal ids and the paths, in the same order, as
+        UTF-8 bytes."""
         self._ids = ids
         self._paths = paths
 
@@ -1070,16 +1037,18 @@ class _QueryResults(Sequence):
 
     def __getitem__(self, index):
         if isinstance(index, slice):
-            return [{"path": path, "id": file_id} for file_id, path in
+            return [{"path": path.decode(), "id": file_id.decode()}
+                    for file_id, path in
                     zip(self._ids[index], self._paths[index])]
-        return {"path": self._paths[index], "id": self._ids[index]}
+        return {"path": self._paths[index].decode(),
+                "id": self._ids[index].decode()}
 
-    def __iter__(self) -> Iterator[Dict[str, str]]:
+    def __iter__(self) -> Iterator[dict[str, str]]:
         for file_id, path in zip(self._ids, self._paths):
-            yield {"path": path, "id": file_id}
+            yield {"path": path.decode(), "id": file_id.decode()}
 
 
-def search_folder(folder: str) -> Optional[str]:
+def search_folder(folder: str) -> str | None:
     """The folder of a search as Baloo finds it, or None for the root folder.
 
     Baloo finds nothing in a folder written with ~ (quoted in a shell, or
@@ -1111,6 +1080,9 @@ class _FileFilter:
         self._read = searcher._get_item_info
         names = _names(self._predicate)
         self._by_value = bool(names) and names <= _XATTR_NAMES
+        if self._by_value:
+            from hashlib import blake2b
+            self._digest = blake2b
         self._verdicts = {}
         self._values = {}  # Those read ahead, by file.
 
@@ -1124,7 +1096,7 @@ class _FileFilter:
             key = get_xattr_value(file_id)
         if key is not None and len(key) > 64:
             # The words of the comments made the values take 35 MB.
-            key = hashlib.blake2b(key, digest_size=16).digest()
+            key = self._digest(key, digest_size=16).digest()
         verdict = self._verdicts.get(key)
         if verdict is None:
             if len(self._verdicts) >= self._MOST_VERDICTS:
@@ -1161,7 +1133,7 @@ class BagheeraSearcher:
     person and musician terms look in several properties at once.
     """
 
-    def __init__(self, lib_path: Optional[Union[str, Path]] = None,
+    def __init__(self, lib_path: str | os.PathLike | None = None,
                  alias_index=None, entity_index=None,
                  entity_catalog=None) -> None:
         """Load the Baloo wrapper.
@@ -1202,48 +1174,13 @@ class BagheeraSearcher:
     def entity_index(self, index) -> None:
         self._entity_index = index
 
-    def _load_baloo_wrapper(self, custom_path: Optional[Union[str, Path]]) \
+    def _load_baloo_wrapper(self, custom_path: str | os.PathLike | None) \
             -> ctypes.CDLL:
         """Loads and configures the Baloo C wrapper library."""
-        if custom_path:
-            lib_path = Path(custom_path)
-        else:
-            lib_name = "libbaloo_wrapper.so"
-            if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
-                base_dir = Path(getattr(sys, '_MEIPASS')) / 'lib'
-            else:
-                base_dir = Path(__file__).parent.absolute()
-
-            search_paths = [base_dir]
-
-            if sys.prefix != sys.base_prefix:
-                venv_base = Path(sys.prefix)
-                search_paths.append(venv_base / "lib64")
-                search_paths.append(venv_base / "lib")
-
-            search_paths.extend([
-                Path("/lib64"),
-                Path("/lib"),
-                Path("/usr/lib64"),
-                Path("/usr/lib"),
-                Path("/usr/local/lib64"),
-                Path("/usr/local/lib")
-            ])
-
-            lib_path = None
-            for path in search_paths:
-                potential_path = path / lib_name
-                if potential_path.exists():
-                    lib_path = potential_path
-                    break
-
-        if lib_path is None or not lib_path.exists():
+        if custom_path and not os.path.exists(custom_path):
             raise FileNotFoundError(
-                f"ERROR: Baloo wrapper '{lib_name}' not found at "
-                f"{search_paths}"
-            )
-
-        lib = ctypes.CDLL(str(lib_path))
+                f"ERROR: Baloo wrapper not found at {custom_path}")
+        lib = ctypes.CDLL(os.fspath(custom_path or find_library()))
         lib.execute_baloo_query.argtypes = [ctypes.c_char_p]
         lib.execute_baloo_query.restype = ctypes.c_char_p
         lib.get_file_properties.argtypes = [ctypes.c_char_p]
@@ -1259,7 +1196,7 @@ class BagheeraSearcher:
 
         return lib
 
-    def get_baloo_info(self, file_path: str) -> Dict[str, str]:
+    def get_baloo_info(self, file_path: str) -> dict[str, str]:
         """Extract properties for a specific file directly from file."""
         with _baloo_wrapper_lock:
             result = self.baloo_lib.get_file_properties(file_path.encode("utf-8"))
@@ -1275,7 +1212,7 @@ class BagheeraSearcher:
 
         return properties
 
-    def _execute_query(self, options: Dict[str, Any]) -> Sequence:
+    def _execute_query(self, options: dict) -> Sequence:
         """Helper method to execute the query against the C wrapper.
 
         Returns:
@@ -1320,20 +1257,44 @@ class BagheeraSearcher:
                 raise RuntimeError("Baloo wrapper returned no query response")
             # The buffer is reused by the next call: copy it under the lock.
             raw = ctypes.string_at(pointer, size.value)
-        try:
-            fields = raw.decode("utf-8").split("\0")
-        except UnicodeDecodeError as e:
-            raise RuntimeError(
-                "Baloo wrapper returned an invalid query response") from e
+        if size.value >= _BIG_RESPONSE:
+            _return_free_memory()
+        fields = raw.split(b"\0")
         if len(fields) % 2 != 1 or fields[-1]:
             raise RuntimeError(
                 "Baloo wrapper returned an invalid query response")
         return _QueryResults(fields[0:-1:2], fields[1::2])
 
-    def _query_results(self, options: Dict[str, Any],
-                       search_opts: Dict[str, Any],
-                       file_filter: Optional[_FileFilter]) \
-            -> Iterator[Dict[str, str]]:
+    def _execute_folder_query(self, options: dict) -> Sequence:
+        """Give the results of _execute_query, sooner when the query has a
+        folder with many files and few results (see _MOST_RESULTS_OUTSIDE).
+        """
+        directory = options.get("directory")
+        limit = options.get("limit")
+        offset = options.get("offset") or 0
+        # Baloo finds nothing for an empty query without a type or a folder.
+        if not directory or limit is not None and limit <= 0 or offset < 0 \
+                or not ((options.get("query") or "").strip()
+                        or options.get("type")) \
+                or not has_folder_id(directory):
+            return self._execute_query(options)
+        everywhere = {key: value for key, value in options.items()
+                      if key not in ("directory", "limit", "offset")}
+        # Without sorting, Baloo stops at the limit.
+        files = self._execute_query(
+            dict(everywhere, sort="none", limit=_MOST_RESULTS_OUTSIDE))
+        if len(files) >= _MOST_RESULTS_OUTSIDE:
+            return self._execute_query(options)
+        if files and options.get("sort") != "none":
+            files = self._execute_query(everywhere)
+        inside = _inside_folders([directory])
+        files = [item for item in files if inside(item["path"])]
+        return files[offset:None if limit is None else offset + limit]
+
+    def _query_results(self, options: dict,
+                       search_opts: dict,
+                       file_filter: _FileFilter | None) \
+            -> Iterator[dict[str, str]]:
         """Yield the results of a query, in their order, asking Baloo only
         for the first ones when they may be enough.
 
@@ -1362,13 +1323,14 @@ class BagheeraSearcher:
             # Those of the searches before this one are left out too.
             first += len(self.ids_processed)
             if first <= _MOST_FIRST_RESULTS:
-                files = self._execute_query(dict(options, limit=first))
+                files = self._execute_folder_query(
+                    dict(options, limit=first))
                 yield from items(files)
                 cancelled = search_opts.get("cancelled")
                 if len(files) < first or (
                         cancelled is not None and cancelled()):
                     return
-        yield from items(self._execute_query(options))
+        yield from items(self._execute_folder_query(options))
 
     def _is_alias_word(self, word: str) -> bool:
         """Whether a word is one of the words of an alias: HAVING sees the
@@ -1427,7 +1389,7 @@ class BagheeraSearcher:
                 texts.append(text)
         return texts
 
-    def _tags_with(self, value: str) -> Optional[str]:
+    def _tags_with(self, value: str) -> str | None:
         """Return the text of a Baloo query that finds every file where the
         HAVING condition ``tags:value`` holds, or None.
 
@@ -1525,7 +1487,7 @@ class BagheeraSearcher:
             self.entity_catalog = catalog
         return catalog
 
-    def expand_names(self, query_text: Optional[str]) -> Optional[str]:
+    def expand_names(self, query_text: str | None) -> str | None:
         """Return a query with its person and tags terms expanded (see
         expand_entity_terms and expand_tag_aliases)."""
         if mentions_entities(query_text):
@@ -1552,7 +1514,7 @@ class BagheeraSearcher:
         check_baloo_query(query_text)
         return baloo_phrases(self.expand_names(query_text))
 
-    def _found_in(self, files, having_filter, check) -> Iterator[Dict[str, Any]]:
+    def _found_in(self, files, having_filter, check) -> Iterator[dict]:
         """Yield the results of a query that pass its HAVING filter (a
         (predicate, needs) pair of _having_filter), calling check before
         each evaluation."""
@@ -1568,9 +1530,9 @@ class BagheeraSearcher:
     def search_combined(
         self,
         query_text: str,
-        main_options: Dict[str, Any],
-        search_opts: Dict[str, Any],
-    ) -> Iterator[Dict[str, Any]]:
+        main_options: dict,
+        search_opts: dict,
+    ) -> Iterator[dict]:
         """Combine the results of the subqueries inside the folders that the
         main query selects.
 
@@ -1601,9 +1563,9 @@ class BagheeraSearcher:
     def _search_combined(
         self,
         query_text: str,
-        main_options: Dict[str, Any],
-        search_opts: Dict[str, Any],
-    ) -> Iterator[Dict[str, Any]]:
+        main_options: dict,
+        search_opts: dict,
+    ) -> Iterator[dict]:
         """See search_combined.
 
         Raises:
@@ -1661,7 +1623,8 @@ class BagheeraSearcher:
                 folder_filter[0])
             check()
             folders = list(self._found_in(
-                self._execute_query(folder_options), folder_filter, check))
+                self._execute_folder_query(folder_options), folder_filter,
+                check))
             if not folders:
                 return
             # Baloo searches the subfolders of a folder too: the folders
@@ -1678,11 +1641,11 @@ class BagheeraSearcher:
 
         # Hexadecimal document id -> path of every item Baloo found, in the
         # order it found them (a dict per item took seven times more).
-        items: Dict[str, str] = {}
+        items: dict[str, str] = {}
         # By subquery, as (query, HAVING expression): the ids Baloo found
         # and, once every one was evaluated, those that pass the HAVING.
-        searched: Dict[tuple, list] = {}
-        complete: Dict[tuple, set] = {}
+        searched: dict[tuple, list] = {}
+        complete: dict[tuple, set] = {}
         # Whether a file passes a HAVING expression that several subqueries
         # share ("SUBQUERY a HAVING x OR SUBQUERY b HAVING x").
         havings = [having or None for _operator, _query, having in subqueries]
@@ -1690,7 +1653,7 @@ class BagheeraSearcher:
         verdicts = {having: {} for having in set(havings)
                     if having and havings.count(having) > 1}
 
-        def single_query(query_options: dict) -> Optional[dict]:
+        def single_query(query_options: dict) -> dict | None:
             # The options of the one query that may find a subquery's files
             # in every selected folder (see _MANY_FOLDERS), if it is asked.
             count = len(search_folders)
@@ -1705,7 +1668,7 @@ class BagheeraSearcher:
                 return None
             return single
 
-        def found_items(query_options: dict) -> Iterator[Dict[str, str]]:
+        def found_items(query_options: dict) -> Iterator[dict[str, str]]:
             # What Baloo finds in the selected folders: by one query when
             # it finds every file, or else by folder.
             single = single_query(query_options)
@@ -1716,10 +1679,13 @@ class BagheeraSearcher:
                     yield from (item for item in found
                                 if inside(item["path"]))
                     return
+            # With several folders it would be asked again for each one.
+            execute = self._execute_folder_query \
+                if len(search_folders) == 1 else self._execute_query
             for folder in search_folders:
                 check()
                 query_options["directory"] = folder
-                yield from self._execute_query(query_options)
+                yield from execute(query_options)
 
         def search(key: tuple) -> list:
             ids = searched.get(key)
@@ -1751,7 +1717,7 @@ class BagheeraSearcher:
                 known[doc_id] = verdict
             return verdict
 
-        def results(key: tuple, candidates: Optional[set]) -> set:
+        def results(key: tuple, candidates: set | None) -> set:
             # See _combine_results: the HAVING expression is evaluated only
             # on the candidates.
             found = complete.get(key)
@@ -1805,9 +1771,9 @@ class BagheeraSearcher:
     def _search_sorted(
         self,
         query_text: str,
-        main_options: Dict[str, Any],
-        search_opts: Dict[str, Any],
-    ) -> Iterator[Dict[str, Any]]:
+        main_options: dict,
+        search_opts: dict,
+    ) -> Iterator[dict]:
         """Search without subqueries in an order that Baloo does not know
         (see _SORTS).
 
@@ -1835,7 +1801,8 @@ class BagheeraSearcher:
         processed = self.ids_processed
         check()
         paths = {item["id"]: item["path"] for item in self._found_in(
-                     self._execute_query(options), having_filter, check)
+                     self._execute_folder_query(options), having_filter,
+                     check)
                  if item["id"] not in processed}
         page = _Pagination(search_opts)
         stop = None if limit is None else offset + limit
@@ -1850,9 +1817,9 @@ class BagheeraSearcher:
     def search(
         self,
         query_text: str,
-        main_options: Dict[str, Any],
-        search_opts: Dict[str, Any],
-    ) -> Iterator[Dict[str, Any]]:
+        main_options: dict,
+        search_opts: dict,
+    ) -> Iterator[dict]:
         """
         Main search generator. Yields file dictionaries.
 

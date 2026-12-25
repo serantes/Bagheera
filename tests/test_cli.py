@@ -576,9 +576,9 @@ def test_combined_having_is_compiled_once(monkeypatch, indexed_files_are_regular
                         lambda self, item, file_id, needs: {"rating": "5"})
     parsed = []
     evaluator = search_module._get_evaluator()
-    original = evaluator.grammar.parse_string
+    original = search_module.parse_having
     monkeypatch.setattr(evaluator, "_compiled", {})
-    monkeypatch.setattr(evaluator.grammar, "parse_string",
+    monkeypatch.setattr(search_module, "parse_having",
                         lambda *args, **kwargs: parsed.append(args) or original(*args, **kwargs))
     options = {"having": None, "subqueries": [("AND", "y", "rating=5")],
                "limit": 10, "offset": 0}
@@ -589,6 +589,7 @@ def test_combined_having_is_compiled_once(monkeypatch, indexed_files_are_regular
 @pytest.mark.parametrize("raw, expected", [
     (b"", []),
     (b"1a\0/a\0ff\0/b c\0", [{"path": "/a", "id": "1a"}, {"path": "/b c", "id": "ff"}]),
+    ("1a\0/ñ 😀\0".encode(), [{"path": "/ñ 😀", "id": "1a"}]),
 ])
 def test_raw_wrapper_results(raw, expected):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
@@ -622,7 +623,7 @@ def test_raw_wrapper_results_are_new_dicts_each_time():
     assert results[-1] == {"path": "/a", "id": "1a"}
 
 
-@pytest.mark.parametrize("raw", [b"1a\0/a", b"1a\0", b"\xff\0/a\0"])
+@pytest.mark.parametrize("raw", [b"1a\0/a", b"1a\0", b"1a\0/a\0ff"])
 def test_invalid_raw_wrapper_results(raw):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
