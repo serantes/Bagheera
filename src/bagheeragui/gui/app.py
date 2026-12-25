@@ -1030,7 +1030,7 @@ class BagheeraSearchWindow(QMainWindow):
                 "· width > height\n"
                 "· tags=\"\" (no tags)\n"
                 "· tags!=\"\" (with tags)\n"
-                "· NOT (tags=gals)\n"
+                "· NOT (tags=work)\n"
                 "· changed >= \"2024-01-01\"\n"
                 "· userComment:vacations\n"
                 "\n"

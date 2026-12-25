@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 # Usual roots of the tags of people, besides the ones of the settings of
 # Bagheera Image Viewer (see person_tag_roots).
-PERSON_TAG_ROOTS = ("People", "Person", "Persons", "Gals", "Trans")
+PERSON_TAG_ROOTS = ("People", "Person", "Persons")
 
 
 @contextmanager
