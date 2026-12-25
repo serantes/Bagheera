@@ -559,6 +559,9 @@ class BagheeraSearchWindow(QMainWindow):
         # Whether the fields are still those of the last search, which is the
         # one whose pages the arrows show.
         self._fields_searched = False
+        self._page_shown = False  # Whether its results are on the table.
+        # Its offset: the field may change before the results arrive.
+        self._searched_offset = 0
         self.config = load_app_config()
         self.setWindowTitle(f"{PROG_NAME} v{PROG_VERSION}")
         self.resize(1000, 700)
@@ -1260,6 +1263,8 @@ class BagheeraSearchWindow(QMainWindow):
         self.btn_next_page.setEnabled(False)
         self.btn_cancel.setVisible(True)
         self._fields_searched = True
+        self._page_shown = False
+        self._searched_offset = self.offset_spin.value()
 
         worker = SearchWorker(query_text, main_opts, other_opts)
         worker.results_found.connect(self._display_results)
@@ -1438,7 +1443,7 @@ class BagheeraSearchWindow(QMainWindow):
         """Updates the enabled state of pagination buttons based on current results and limit."""
         limit = self.limit_spin.value()
         # Requirements: Enable only when there is a limit value > 0
-        has_pages = limit > 0 and self._fields_searched
+        has_pages = limit > 0 and self._fields_searched and self._page_shown
         current_offset = self.offset_spin.value()
         results_count = self.results_table.rowCount()
         self.btn_prev_page.setEnabled(has_pages and current_offset > 0)
@@ -1651,15 +1656,15 @@ class BagheeraSearchWindow(QMainWindow):
 
         self._update_status_label(len(results))
         self.export_action.setEnabled(len(results) > 0)
+        self._page_shown = True
         self._update_pagination_state()
         self._schedule_thumbnails()
 
     def _update_status_label(self, count):
         """Updates the status label with current range info."""
-        current_offset = self.offset_spin.value()
         if count > 0:
-            start_range = current_offset + 1
-            end_range = current_offset + count
+            start_range = self._searched_offset + 1
+            end_range = self._searched_offset + count
             self.status_label.setText(
                 i18nc("@info:status", "Showing %1-%2 results", start_range, end_range)
             )

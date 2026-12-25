@@ -395,6 +395,54 @@ def test_the_arrows_follow_the_same_search(make_window, searches):
     assert [main["offset"] for _query, main, _other in searches] == [0, 100, 200, 100]
 
 
+def _on_page_three(window):
+    """Leave a window searching its third page of 100 results."""
+    window.open_search("beach")
+    _wait(window)
+    window.btn_next_page.click()
+    _wait(window)
+    window.btn_next_page.click()
+    assert window.worker is not None
+
+
+def test_the_arrows_wait_for_the_search(make_window, searches):
+    window = make_window()
+    _on_page_three(window)
+    window.limit_spin.setValue(50)
+    for button in (window.btn_prev_page, window.btn_next_page):
+        assert not button.isEnabled()
+    _wait(window)
+    assert window.status_label.text() == "Showing 201-300 results"
+    assert window.btn_prev_page.isEnabled()
+    window.btn_prev_page.click()
+    _wait(window)
+    assert searches[-1][1]["offset"] == 150
+    assert window.status_label.text() == "Showing 151-250 results"
+
+
+def test_the_arrows_stay_disabled_after_canceling(make_window, searches):
+    window = make_window()
+    _on_page_three(window)
+    window.cancel_search()
+    window.limit_spin.setValue(50)
+    assert not window.btn_prev_page.isEnabled()
+    _wait(window)
+
+
+@pytest.mark.parametrize("change", [
+    lambda window: window.query_input.setEditText("other"),
+    lambda window: window.type_combo.setCurrentIndex(1),
+    lambda window: window.offset_spin.setValue(700),
+])
+def test_the_status_tells_the_page_searched(make_window, searches, change):
+    window = make_window()
+    _on_page_three(window)
+    change(window)
+    _wait(window)
+    assert window.results_table.item(0, 1).text() == "/x/beach0.jpg"
+    assert window.status_label.text() == "Showing 201-300 results"
+
+
 def _wait_after_enter(window):
     _attend(20)  # The search starts once the key has been attended.
     _wait(window)
