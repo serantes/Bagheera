@@ -1038,15 +1038,15 @@ class TagEditWidget(QWidget):
     Signals:
         tags_updated(dict): The changes were saved; maps each edited file
             to its sorted list of tags.
-        tags_renamed(): A tag was renamed, possibly in files that are not
-            being edited.
+        tags_renamed(str, str): A tag was renamed, possibly in files that
+            are not being edited: its old name and the new one.
         current_tag_changed(str): The current tag of the tree changed (the
             tag of an alias for an alias; empty for none).
         tag_activated(str): The information of a tag was asked for, in
             browse mode.
     """
     tags_updated = Signal(dict)
-    tags_renamed = Signal()
+    tags_renamed = Signal(str, str)
     current_tag_changed = Signal(str)
     tag_activated = Signal(str)
 
@@ -1263,8 +1263,40 @@ class TagEditWidget(QWidget):
                 self.sync_tags(node)
         self.reset_expansion()
 
+    def _expanded_tags(self):
+        """Return the tags of the tree that are expanded, parents first."""
+        tags = []
+
+        def walk(parent):
+            for row in range(self.proxy_model.rowCount(parent)):
+                index = self.proxy_model.index(row, 0, parent)
+                if not self.tree_view.isExpanded(index):
+                    continue
+                tag = self._get_tag_path_from_proxy_index(index)
+                if tag:
+                    tags.append(tag)
+                walk(index)
+
+        walk(QModelIndex())
+        return tags
+
+    def _expand_tags(self, tags):
+        """Expand some tags of ALL TAGS, those that are still in it."""
+        for tag in tags:
+            node = self._branch_nodes[0].get(tag)
+            if node is not None:
+                index = self.proxy_model.mapFromSource(node.index())
+                if index.isValid():
+                    self.tree_view.expand(index)
+
     def refresh_available_tags(self):
-        """Manual refresh of available tags from Baloo."""
+        """Manual refresh of available tags from Baloo.
+
+        In browse mode the search and the expanded tags are kept: the tags
+        are also read when nobody asked for it.
+        """
+        search = self.search_bar.text() if self.browse else ""
+        expanded = self._expanded_tags() if self.browse and not search else ()
         self.search_bar.clear()
         self.initial_states = {}
         self.manually_changed = set()
@@ -1273,6 +1305,9 @@ class TagEditWidget(QWidget):
         self._migrate_legacy_tag_information()
         self._load_all = True
         self.init_data()
+        self._expand_tags(expanded)
+        if search:
+            self.search_bar.setText(search)
 
     def load_available_tags(self):
         """Loads all known tags from the Baloo index database."""
@@ -1808,7 +1843,7 @@ class TagEditWidget(QWidget):
 
             # 3. Refresh available tags and rebuild TagTreeView
             self.refresh_available_tags()
-            self.tags_renamed.emit()
+            self.tags_renamed.emit(old_tag, new_tag)
 
             # 4. Notify main window components if available
             if self.main_win:

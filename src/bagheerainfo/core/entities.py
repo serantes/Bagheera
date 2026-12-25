@@ -26,7 +26,9 @@ Functions:
     album_key: Identity of an album.
     decode_entity, entity_of_record: Entity of a stored record.
     encode_credit, decode_credit: Credit records.
+    credit_db_key, credit_key: The keys the credit records are stored by.
 """
+import hashlib
 import json
 import logging
 from collections import defaultdict
@@ -46,6 +48,11 @@ ALBUM_KIND = "album"
 #: Prefixes of the identifiers of implicit entities.
 IMPLICIT_PERSON_PREFIX = "n:"
 IMPLICIT_ALBUM_PREFIX = "a:"
+
+# The longest key of LMDB, and what a digest used instead starts with (no
+# name_key has it).
+_MOST_KEY_BYTES = 511
+_DIGEST_PREFIX = "\0"
 
 
 def album_key(title, artist=None, folder=None):
@@ -150,6 +157,10 @@ class Entity:
             list[str]: Its name, the real name, the aliases and the imported
             names, in that order.
         """
+        if not (self.real or self.aliases or self.imported):
+            # Most of the entities: the names found in the files.
+            name = clean_name(self.name)
+            return [name] if name_key(name) else []
         names = [self.name, self.real or "", *self.aliases]
         if imported:
             names += self.imported_names()
@@ -246,6 +257,42 @@ def entity_of_record(entity_id, record):
         folder=_string(record.get("folder")),
         description=_string(record.get("description")),
     )
+
+
+def credit_db_key(key):
+    """Return the database key of the credit record of a value.
+
+    LMDB takes keys of up to 511 bytes, and a value may credit an orchestra:
+    a longer key is replaced by its digest.
+
+    Args:
+        key (str): The name_key of the value.
+
+    Returns:
+        bytes: The key.
+    """
+    data = key.encode("utf-8")
+    if len(data) <= _MOST_KEY_BYTES:
+        return data
+    digest = hashlib.blake2b(data, digest_size=32).hexdigest()
+    return (_DIGEST_PREFIX + digest).encode("ascii")
+
+
+def credit_key(db_key, record):
+    """Return the name_key that a credit record is stored by.
+
+    Args:
+        db_key (bytes): Its database key (see credit_db_key).
+        record (tuple[str, list[str]]): The value and the names.
+
+    Returns:
+        str: The key of the record. When it is not the one of its value, the
+        record is stored under a wrong key.
+    """
+    key = name_key(record[0])
+    if credit_db_key(key) == db_key:
+        return key
+    return db_key.decode("utf-8", "replace")
 
 
 def encode_credit(value, names):
@@ -389,6 +436,7 @@ class EntityIndex(EntityLookups):
         self._albums = defaultdict(set)
         self._by_tag = defaultdict(set)
         self._credits = dict(credits or {})
+        self._alias_index = alias_index
         for entity in entities:
             self._entities[entity.id] = entity
             if entity.is_album:
@@ -396,21 +444,25 @@ class EntityIndex(EntityLookups):
                     self._albums[album_key(
                         name, entity.artist, entity.folder)].add(entity.id)
                 continue
-            for name in self.person_names(entity, alias_index):
+            for name in self.person_names(entity):
                 self._by_name[name_key(name)].add(entity.id)
                 for key in variant_keys(name):
                     self._by_variant[key].add(entity.id)
             for tag in entity.tags:
                 self._by_tag[tag].add(entity.id)
 
-    @staticmethod
-    def person_names(entity, alias_index=None):
-        """Return the names of an entity plus those of its linked tags."""
+    def person_names(self, entity):
+        """Return the names of an entity plus those of its linked tags.
+
+        The names of a tag are its last level and its aliases.
+        """
         names = entity.names()
+        if not entity.tags:
+            return names
         for tag in entity.tags:
             names.append(tag_name(tag))
-            if alias_index:
-                names.extend(alias_index.aliases(tag))
+            if self._alias_index:
+                names.extend(self._alias_index.aliases(tag))
         return clean_names(names)
 
     def __len__(self):

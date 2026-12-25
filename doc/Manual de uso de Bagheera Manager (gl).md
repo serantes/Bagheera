@@ -153,10 +153,12 @@ que escribiu está en **Autores**, e **Persoas** amósaos todos.
 * O menú contextual ten **Abrir**, **Abrir o cartafol contedor**, **Información de
   Baloo…** (o que o índice sabe do ficheiro, cun botón para volver indexalo) e
   **Copiar ruta**.
-* Amosa 5000 ficheiros como máximo.
+* Amosa 5000 ficheiros como máximo; o título da lapela é entón **Ficheiros
+  (5000+)**. **Abrir** abre os 20 primeiros ficheiros seleccionados.
 
 Selecciona varios nomes, con Ctrl ou Maiús, para ver os ficheiros de calquera
-deles.
+deles. Con máis de 200 nomes, a busca comeza ao premer **Buscar os seus
+ficheiros**.
 
 ---
 

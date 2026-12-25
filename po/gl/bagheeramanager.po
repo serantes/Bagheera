@@ -548,6 +548,13 @@ msgid_plural "%1 names imported."
 msgstr[0] "%1 nome importado."
 msgstr[1] "%1 nomes importados."
 
+#: src/bagheeramanager/gui/app.py
+msgctxt "@info:status"
+msgid "%1 record could not be read."
+msgid_plural "%1 records could not be read."
+msgstr[0] "Non se puido ler %1 rexistro."
+msgstr[1] "Non se puideron ler %1 rexistros."
+
 #: src/bagheeramanager/gui/app.py:1649 src/bagheeramanager/gui/app.py:1671
 msgctxt "@title:window"
 msgid "Make Backup"
@@ -1088,6 +1095,23 @@ msgctxt "@info"
 msgid "Select a name to see its files."
 msgstr "Selecciona un nome para ver os seus ficheiros."
 
+#: src/bagheeramanager/gui/files.py
+msgctxt "@action:button"
+msgid "Search Their Files"
+msgstr "Buscar os seus ficheiros"
+
+#: src/bagheeramanager/gui/files.py
+msgctxt "@info"
+msgid "%1 name selected. Searching its files may take a while."
+msgid_plural "%1 names selected. Searching their files may take a while."
+msgstr[0] "%1 nome seleccionado. Buscar os seus ficheiros pode tardar."
+msgstr[1] "%1 nomes seleccionados. Buscar os seus ficheiros pode tardar."
+
+#: src/bagheeramanager/gui/files.py
+msgctxt "@info"
+msgid "No files can be found for the selection."
+msgstr "Non se pode atopar ningún ficheiro da selección."
+
 #: src/bagheeramanager/gui/files.py:192
 msgctxt "@info %1 is a query, %2 a folder"
 msgid "%1 in %2"
@@ -1103,6 +1127,11 @@ msgstr "Buscando…"
 msgctxt "@info:status"
 msgid "Only the first %1 files are listed."
 msgstr "Só se amosan os primeiros %1 ficheiros."
+
+#: src/bagheeramanager/gui/files.py
+msgctxt "@info:status"
+msgid "Only the first %1 were opened."
+msgstr "Só se abriron os %1 primeiros."
 
 #: src/bagheeramanager/gui/files.py:264
 msgctxt "@info:status"

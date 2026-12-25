@@ -203,5 +203,5 @@ def test_a_change_in_the_rules_needs_a_new_version():
               split_credits(text, "Author"), split_credits(text, "Artist"))
              for text in texts]
     digest = hashlib.sha256(repr(rules).encode()).hexdigest()[:16]
-    assert (names_table.TABLE_VERSION, digest) == (1, "bc82ab3fbc02e0dc"), \
+    assert (names_table.TABLE_VERSION, digest) == (2, "bc82ab3fbc02e0dc"), \
         "Raise TABLE_VERSION and write the new pair here"

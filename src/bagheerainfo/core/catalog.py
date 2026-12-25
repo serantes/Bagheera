@@ -134,6 +134,21 @@ class Harvest:
                            exc_info=True)
             return None
 
+    def rename_tag(self, old, new):
+        """Rename a tag and those below it, as was done in the files.
+
+        Args:
+            old (str): The full tag.
+            new (str): Its new name; when the tag exists, both are joined.
+        """
+        tags = {}
+        for tag, files in self.tags.items():
+            if tag == old or tag.startswith(old + "/"):
+                tag = new + tag[len(old):]
+            known = tags.get(tag)
+            tags[tag] = files if known is None else sorted({*known, *files})
+        self.tags = tags
+
     def save(self, path):
         """Write the harvest to a file, replacing it atomically."""
         folder = os.path.dirname(path) or "."

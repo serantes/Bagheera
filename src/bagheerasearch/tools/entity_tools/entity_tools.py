@@ -599,30 +599,31 @@ def _read_stored_entities(path):
         return [], {}
     try:
         import lmdb
-        from bagheerainfo.core.entities import decode_credit, decode_entity
+        from bagheerainfo.core.entities import (
+            credit_key, decode_credit, decode_entity)
         env = lmdb.open(path, readonly=True, max_dbs=8, create=False)
         try:
             with env.begin() as txn:
-                entities = _read_db(env, txn, b"entities", decode_entity, True)
-                credits = _read_db(env, txn, b"credits", decode_credit, False)
+                entities = [decode_entity(key.decode("utf-8"), value) for
+                            key, value in _read_db(env, txn, b"entities")]
+                records = [(key, decode_credit(value)) for
+                           key, value in _read_db(env, txn, b"credits")]
         finally:
             env.close()
     except Exception:  # noqa: BLE001 - searching must work without entities
         logger.warning("Could not read the entities from %s", path,
                        exc_info=True)
         return [], {}
-    return [entity for entity in entities.values() if entity is not None], \
-        {key: record for key, record in credits.items() if record is not None}
+    return [entity for entity in entities if entity is not None], \
+        {credit_key(key, record): record
+         for key, record in records if record is not None}
 
 
-def _read_db(env, txn, name, decode, with_key):
+def _read_db(env, txn, name):
+    """Return the keys and the values of a database; none if it is missing."""
     import lmdb
     try:
         db = env.open_db(name, txn=txn, create=False)
     except lmdb.NotFoundError:
-        return {}
-    result = {}
-    for key, value in txn.cursor(db):
-        text = bytes(key).decode("utf-8")
-        result[text] = decode(text, value) if with_key else decode(value)
-    return result
+        return []
+    return [(bytes(key), bytes(value)) for key, value in txn.cursor(db)]

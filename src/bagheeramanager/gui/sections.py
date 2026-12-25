@@ -21,9 +21,7 @@ from PySide6.QtWidgets import (
 from bagheerainfo.gui.aliasui import AliasDelegate
 
 from .i18n import i18nc
-from .model import (
-    ENTITY_ROLE, NAME_KIND_ROLE, NAME_ROLE, TAG_ROLE, UNLINKED_TAG_KIND,
-    SectionFilterProxy, build_model)
+from .model import UNLINKED_TAG_KIND, SectionFilterProxy, build_model
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +49,6 @@ class Selected:
     def key(self):
         """Return what identifies the row: the entity or ("tag", tag)."""
         return self.entity_id if self.tag is None else ("tag", self.tag)
-
-
-def _row_key(index):
-    """Return the key (see Selected.key) of a top level row."""
-    tag = index.data(TAG_ROLE)
-    return ("tag", tag) if tag else index.data(ENTITY_ROLE)
 
 
 class EntitySection(QWidget):
@@ -104,6 +96,7 @@ class EntitySection(QWidget):
         self.tag_rows = ()
         self._dirty = False
         self._model = None
+        self._expanded = set()  # Keys of the rows whose names are shown.
 
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
@@ -167,6 +160,8 @@ class EntitySection(QWidget):
         header.customContextMenuRequested.connect(self._on_header_menu)
         self.view.selectionModel().selectionChanged.connect(
             self._on_selection_changed)
+        self.view.expanded.connect(self._on_expanded)
+        self.view.collapsed.connect(self._on_collapsed)
 
     @staticmethod
     def _kind_choice_title(key):
@@ -210,13 +205,17 @@ class EntitySection(QWidget):
 
     @Slot()
     def refresh(self):
-        """Rebuild the model, keeping the selection and the sort order."""
+        """Rebuild the model, keeping what the user sees: the selection, the
+        names expanded, the sort order and the place in the list."""
         if not self._dirty or self.catalog is None:
             return
         self._dirty = False
         selected = [item.key for item in self.selected()]
         current = self.view.currentIndex()
         current_id = self._row_key(current) if current.isValid() else None
+        position = self.view.verticalScrollBar().value()
+        was_seen = current.isValid() and self.view.visualRect(
+            current).intersects(self.view.viewport().rect())
         header = self.view.header()
         first = self._model is None
         if first:
@@ -227,6 +226,13 @@ class EntitySection(QWidget):
             sort_title = self._title(header.sortIndicatorSection())
             sort_order = header.sortIndicatorOrder()
         model = build_model(self.catalog, self.section, self, self.tag_rows)
+        if not first:
+            known, current_id = selected, self._moved_key(current_id, model)
+            selected = [self._moved_key(key, model) for key in known]
+            self._expanded = {self._moved_key(key, model)
+                              for key in self._expanded}
+        else:
+            known = selected
         selection_model = self.view.selectionModel()
         selection_model.blockSignals(True)
         try:
@@ -247,12 +253,54 @@ class EntitySection(QWidget):
             if sort_column is None:
                 sort_column, sort_order = self._default_sort()
             self.view.sortByColumn(sort_column, sort_order)
+            self._restore_expanded()
             self.select_entities(selected, current_id, emit=False)
+            if not first:
+                # Scrolling to a row lays out the new ones first.
+                self.view.scrollTo(self.proxy.index(0, 0))
+                self.view.verticalScrollBar().setValue(position)
+                if was_seen:
+                    self.view.scrollTo(self.view.currentIndex())
         finally:
             selection_model.blockSignals(False)
         self._update_count()
-        if selected and [item.key for item in self.selected()] != selected:
+        if known and [item.key for item in self.selected()] != known:
             self.selection_changed.emit()
+
+    def _moved_key(self, key, model):
+        """Return the key that a row of the model shown has in a new one.
+
+        An entity gets another identifier when it is stored, joined into
+        another one or forgotten: it is then the one with its name.
+        """
+        if key is None or model.row_of_key(key) is not None:
+            return key
+        row = self._model.row_of_key(key)
+        entity = getattr(row, "entity", None)
+        if entity is None:
+            return key
+        if entity.is_album:
+            return self.catalog.index.resolve_album(
+                entity.name, entity.artist, entity.folder).id
+        found = self.catalog.find_persons(entity.name)
+        return found[0].entity.id if len(found) == 1 else key
+
+    @Slot(object)
+    def _on_expanded(self, index):
+        self._expanded.add(self._row_key(index))
+
+    @Slot(object)
+    def _on_collapsed(self, index):
+        self._expanded.discard(self._row_key(index))
+
+    def _restore_expanded(self):
+        """Show again the names of the rows that the user expanded."""
+        if self._model is None or not self._expanded:
+            return
+        for source in self._model.indexes_of(set(self._expanded)).values():
+            index = self.proxy.mapFromSource(source)
+            if index.isValid():
+                self.view.expand(index)
 
     def _set_resize_modes(self):
         """Share the width among the columns of names; fit the others."""
@@ -317,19 +365,47 @@ class EntitySection(QWidget):
     @Slot()
     def _apply_filter(self):
         self.proxy.set_text(self.filter_edit.text())
-        self._update_count()
+        self._filtered()
 
     @Slot()
     def _apply_kinds(self):
         key = self.kind_combo.currentData()
         kinds = dict(self.KIND_CHOICES).get(key)
         self.proxy.set_kinds(kinds)
-        self._update_count()
+        self._filtered()
 
     @Slot(bool)
     def _apply_suggestions(self, enabled):
         self.proxy.set_suggestions_only(enabled)
+        self._filtered()
+
+    def _filtered(self):
+        # The view forgets the rows that a filter hides.
+        self._restore_expanded()
         self._update_count()
+
+    def reveal_entities(self, entity_ids):
+        """Select some entities, removing the filters that hide them.
+
+        Args:
+            entity_ids (Iterable[str]): The entities.
+        """
+        entity_ids = list(entity_ids)
+        self.refresh()
+        if self.kind_combo is not None:
+            self.kind_combo.setCurrentIndex(self.kind_combo.findData("all"))
+        if self._filter_timer.isActive():
+            self._filter_timer.stop()
+            self._apply_filter()
+        shown = self._model.indexes_of(entity_ids).values() \
+            if self._model is not None else ()
+        if not all(self.proxy.mapFromSource(source).isValid()
+                   for source in shown):
+            self.filter_edit.clear()
+            self._filter_timer.stop()
+            self._apply_filter()
+            self.suggestions_button.setChecked(False)
+        self.select_entities(entity_ids)
 
     def showing_tags(self):
         """Return whether the person tags linked to nobody are shown."""
@@ -352,10 +428,8 @@ class EntitySection(QWidget):
     # --- Selection ---
 
     def _row_key(self, proxy_index):
-        index = proxy_index.siblingAtColumn(0)
-        if index.parent().isValid():
-            index = index.parent()
-        return _row_key(index)
+        """Return the key (see Selected.key) of the entity of an index."""
+        return self._model.row_of(self.proxy.mapToSource(proxy_index))[1].key
 
     def selected(self):
         """Return the selected entities, each once, in the order of the tree.
@@ -366,24 +440,40 @@ class EntitySection(QWidget):
             list[Selected]: The selection.
         """
         result = {}
-        rows = sorted(self.view.selectionModel().selectedRows(0),
-                      key=lambda index: (index.parent().row(), index.row()))
-        for index in rows:
-            parent = index.parent()
-            if parent.isValid():
-                entity_id = parent.data(ENTITY_ROLE)
-                if entity_id and entity_id not in result:
-                    result[entity_id] = Selected(
-                        entity_id, index.data(NAME_ROLE),
-                        index.data(NAME_KIND_ROLE))
+        for position, below in self._selected_rows():
+            index = self.proxy.index(position, 0) if below is None else \
+                self.proxy.index(below, 0, self.proxy.index(position, 0))
+            row, entity_row = self._model.row_of(self.proxy.mapToSource(index))
+            key = entity_row.key
+            if key in result:
+                continue
+            if row is not entity_row:
+                result[key] = Selected(key, row.name, row.kind)
+            elif isinstance(key, tuple):
+                result[key] = Selected(None, tag=key[1])
             else:
-                tag = index.data(TAG_ROLE)
-                entity_id = index.data(ENTITY_ROLE)
-                if tag:
-                    result[("tag", tag)] = Selected(None, tag=tag)
-                elif entity_id:
-                    result[entity_id] = Selected(entity_id)
+                result[key] = Selected(key)
         return list(result.values())
+
+    def _selected_rows(self):
+        """Return the rows selected, the entities first.
+
+        They are read from the ranges of the selection: asking for the index
+        of each one took seconds with everything selected.
+
+        Returns:
+            list[tuple[int, int | None]]: The row of each entity, and that
+            of the name below it if a name is what is selected.
+        """
+        entities, names = set(), set()
+        for selected in self.view.selectionModel().selection():
+            rows = range(selected.top(), selected.bottom() + 1)
+            parent = selected.parent()
+            if parent.isValid():
+                names.update((parent.row(), row) for row in rows)
+            else:
+                entities.update(rows)
+        return [*((row, None) for row in sorted(entities)), *sorted(names)]
 
     def select_entities(self, entity_ids, current_id=None, emit=True):
         """Select some entities (the ones in the tree).
@@ -421,12 +511,9 @@ class EntitySection(QWidget):
         if emit:
             self.selection_changed.emit()
 
-    def current_row(self):
-        """Return the row of the current entity in the tree, or -1."""
-        index = self.view.currentIndex()
-        while index.isValid() and index.parent().isValid():
-            index = index.parent()
-        return index.row() if index.isValid() else -1
+    def selected_row(self):
+        """Return the row of the first entity selected in the tree, or -1."""
+        return min((row for row, _below in self._selected_rows()), default=-1)
 
     def select_row(self, row):
         """Select the entity of a row of the tree (the last one if past it).
@@ -471,6 +558,7 @@ class EntitySection(QWidget):
                 lambda checked, column=column:
                     header.setSectionHidden(column, not checked))
         menu.exec(header.mapToGlobal(position))
+        menu.deleteLater()
 
 
 class TagSection(QWidget):
@@ -572,6 +660,6 @@ class TagSection(QWidget):
         if self.current_tag() != tag:
             self.current_tag_changed.emit(self.current_tag())
 
-    @Slot()
-    def _on_tags_renamed(self):
+    @Slot(str, str)
+    def _on_tags_renamed(self, _old, _new):
         self.current_tag_changed.emit(self.current_tag())

@@ -541,6 +541,9 @@ def test_dialogs_count_the_tagged_files_of_a_person(manager, monkeypatch):
 
         exec = reject
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(manager_pickers, "FilteredListDialog", Dialog)
     assert manager_pickers.choose_entity(manager, manager.catalog, "Title") is None
     # One file as author and four tagged: the first of the list.
@@ -564,6 +567,9 @@ def test_dialogs_count_the_tagged_files_of_a_person(manager, monkeypatch):
 
         def exec(self):
             return QDialog.Rejected
+
+        def deleteLater(self):
+            pass
 
     monkeypatch.setattr(manager_app, "PersonsFromTagsDialog", TagsDialog)
     assert manager.create_persons_for_tags(["Work/Gentry Lee"]) is None
@@ -647,8 +653,7 @@ def test_unlinked_person_tags_are_listed_and_gone_through(manager):
     QApplication.processEvents()
     assert manager._card.subject.tag == "People/Family/John Doe"
     assert manager.files_panel.query == 'tags="People/Family/John Doe"'
-    manager._from_tag_rows(persons, lambda: manager.create_person_from_tag(
-        "People/Family/John Doe"))
+    manager.create_person_from_tag("People/Family/John Doe")
     # The tag leaves the list and the next one is selected.
     assert list(_tag_rows(persons)) == ["People/Clarke", "People/Gentry Lee"]
     assert [item.tag for item in persons.selected()] == ["People/Gentry Lee"]

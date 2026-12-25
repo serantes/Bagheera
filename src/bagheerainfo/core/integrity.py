@@ -137,7 +137,7 @@ def find_problems(catalog, alias_index=None, records=None, known_tags=None):
     problems = []
     if records is not None:
         problems += _record_problems(catalog, records)
-    problems += _shared_problems(catalog, alias_index)
+    problems += _shared_problems(catalog)
     problems += _entity_problems(catalog)
     problems += _split_problems(catalog)
     if known_tags:
@@ -193,7 +193,7 @@ def _roles_overlap(entities):
     return False
 
 
-def _shared_problems(catalog, alias_index):
+def _shared_problems(catalog):
     """Yield the names, tags and Wikidata items that several entities have.
 
     The entities are told once, with everything they share.
@@ -205,7 +205,7 @@ def _shared_problems(catalog, alias_index):
         entities = [index.get(entity_id) for entity_id in ids]
         if _roles_overlap(entities):
             shared[ids][key] = next(
-                name for name in index.person_names(entities[0], alias_index)
+                name for name in index.person_names(entities[0])
                 if name_key(name) == key)
     tags = defaultdict(list)
     for tag, ids in index.linked_tags().items():
@@ -278,14 +278,14 @@ def _split_problems(catalog):
                 values[name_key(value)].setdefault(role, value)
 
     # Names that their own value does not credit: no file has them.
+    credits = index.credits()
     for entity in index.entities():
         if entity.is_album:
             continue
         for name in entity.names():
             key = name_key(name)
-            record = index.credit_record(name)
-            if record is not None:
-                split = record
+            if key in credits:
+                split = credits[key][1]
             elif key in values:
                 roles = [role for role in values[key]
                          if entity.matches_role(role)]
@@ -310,7 +310,7 @@ def _split_problems(catalog):
             yield Problem("split_name", (entity.id,), name, tuple(split),
                           fixes)
 
-    for key, (value, names) in index.credits().items():
+    for key, (value, names) in credits.items():
         restore = Fix("delete_credit", text=value)
         if key != name_key(value):
             yield Problem("split_key", subject=value, names=tuple(names),
@@ -389,11 +389,11 @@ def _similar_problems(catalog):
     words = {word for key in typed for word in key.split()}
     by_word = defaultdict(set)
     for entity_id, row in catalog.persons.items():
-        for name in (*row.entity.names(), *row.spellings):
+        # Usually the name of an entity is also its only spelling.
+        for name in {*row.entity.names(), *row.spellings}:
             key = name_key(name)
-            for word in key.split():
-                if word in words:
-                    by_word[word].add((key, name, entity_id))
+            for word in words.intersection(key.split()):
+                by_word[word].add((key, name, entity_id))
     told = set()
     for key, name in typed.items():
         words = key.split()

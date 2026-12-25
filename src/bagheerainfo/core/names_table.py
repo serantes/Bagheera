@@ -33,7 +33,7 @@ from .catalog import Harvest, PersonLookups, PersonRow
 from .entities import EntityLookups, entity_of_record, implicit_person
 from .names import name_key
 
-TABLE_VERSION = 1
+TABLE_VERSION = 2
 
 # What each record is, the first byte of its key.
 _STATE = b"0"

@@ -29,7 +29,9 @@ import lmdb
 from .aliases import (
     ALIASES_DB_NAME, AliasIndex, clean_aliases, decode_aliases, encode_aliases,
     normalize_name, resolve_real_name, tag_name)
-from .entities import Entity, decode_credit, decode_entity, encode_credit
+from .entities import (
+    Entity, credit_db_key, credit_key, decode_credit, decode_entity,
+    encode_credit)
 from .names import clean_name, clean_names, name_key
 from .paths import tag_info_path
 from .store_lock import STORE_LOCK
@@ -650,7 +652,7 @@ class TagInformationStore:
             for key, value in txn.cursor(self.credits_db):
                 record = decode_credit(value)
                 if record is not None:
-                    credits[self._decode(bytes(key))] = record
+                    credits[credit_key(bytes(key), record)] = record
         return entities, credits
 
     def entity_records(self):
@@ -684,16 +686,17 @@ class TagInformationStore:
             and ``"tag_cards"``, the document of each tag.
         """
         entities, credits = self.entity_records()
-        readable = {entity.id for entity in entities}
+        readable = {self._encode(entity.id) for entity in entities}
+        readable_credits = set(map(credit_db_key, credits))
         unreadable = []
         with self._read() as txn:
             for name, db, known in (
                     ("entities", self.entities_db, readable),
-                    ("credits", self.credits_db, credits)):
+                    ("credits", self.credits_db, readable_credits)):
                 for key in txn.cursor(db).iternext(values=False):
-                    text = bytes(key).decode("utf-8", "replace")
-                    if text not in known:
-                        unreadable.append((name, text))
+                    if bytes(key) not in known:
+                        unreadable.append(
+                            (name, bytes(key).decode("utf-8", "replace")))
             for key, value in txn.cursor(self.aliases_db):
                 # A record is only stored with aliases or a real name.
                 if decode_aliases(value) == ([], None):
@@ -888,8 +891,8 @@ class TagInformationStore:
             names (list[str]): The names it credits.
         """
         with self._write(db=self.credits_db) as txn:
-            txn.delete(self._encode(key))
-            txn.put(self._encode(name_key(value)),
+            txn.delete(credit_db_key(key))
+            txn.put(credit_db_key(name_key(value)),
                     encode_credit(clean_name(value), clean_names(names)),
                     overwrite=False)
 
@@ -901,7 +904,7 @@ class TagInformationStore:
             names (list[str] | None): The names it credits (empty ignores
                 the value); None deletes the record.
         """
-        key = self._encode(name_key(value))
+        key = credit_db_key(name_key(value))
         with self._write(db=self.credits_db) as txn:
             if names is None:
                 txn.delete(key)
@@ -1109,12 +1112,12 @@ class TagInformationStore:
                 else:
                     result["entities"].append(entity)
             for key, value in txn.cursor(self.credits_db):
-                key = bytes(key).decode("utf-8", "replace")
                 record = decode_credit(value)
                 if record is None:
-                    result["unreadable"].append(("credits", key))
+                    result["unreadable"].append(
+                        ("credits", bytes(key).decode("utf-8", "replace")))
                 else:
-                    result["credits"][key] = record
+                    result["credits"][credit_key(bytes(key), record)] = record
             for key, value in txn.cursor(self.aliases_db):
                 key = bytes(key).decode("utf-8", "replace")
                 record = decode_aliases(value)

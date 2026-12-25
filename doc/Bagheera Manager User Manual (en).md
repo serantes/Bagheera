@@ -154,9 +154,11 @@ book he wrote is in **Authors**, and **Persons** shows all of them.
 * The context menu has **Open**, **Open Containing Folder**, **Baloo
   Information…** (what the index knows about the file, with a button to index
   it again) and **Copy Path**.
-* It lists 5000 files at most.
+* It lists 5000 files at most; the title of the tab is then **Files (5000+)**.
+  **Open** opens the first 20 files selected.
 
-Select several names, with Ctrl or Shift, to list the files of any of them.
+Select several names, with Ctrl or Shift, to list the files of any of them. With
+more than 200 names, the search starts when you press **Search Their Files**.
 
 ---
 
