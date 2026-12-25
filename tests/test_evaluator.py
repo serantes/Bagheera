@@ -1,7 +1,5 @@
 import pytest
-from bagheerasearch.core.search_lib.search import (
-    EvaluateExpression, analyze_query_properties
-)
+from bagheerasearch.core.search_lib.search import EvaluateExpression
 
 
 @pytest.fixture
@@ -324,70 +322,3 @@ def test_quoted_string_value(eval_expr):
 def test_double_quoted_string_value(eval_expr):
     func = eval_expr.compile('artist="Pink Floyd"')
     assert func({"artist": "Pink Floyd"}) is True
-
-
-# === analyze_query_properties ===
-
-def test_analyze_query_properties_dates():
-    result = analyze_query_properties("modified=2024-01-01")
-    assert result["dates"] == 1
-    assert result["mimetype"] == 0
-    assert result["property"] == 0
-    assert result["xattr"] == 0
-
-
-def test_analyze_query_properties_mimetype():
-    result = analyze_query_properties("type=Audio")
-    assert result["mimetype"] == 1
-
-    result2 = analyze_query_properties("mimetype=image")
-    assert result2["mimetype"] == 1
-
-
-def test_analyze_query_properties_xattr():
-    result = analyze_query_properties("rating=5")
-    assert result["xattr"] == 1
-
-    result2 = analyze_query_properties("tags=Vacaciones")
-    assert result2["xattr"] == 1
-
-    result3 = analyze_query_properties("usercomment=test")
-    assert result3["xattr"] == 1
-
-
-def test_analyze_query_properties_other():
-    result = analyze_query_properties("width > 800")
-    assert result["property"] == 1
-    assert result["dates"] == 0
-    assert result["mimetype"] == 0
-    assert result["xattr"] == 0
-
-
-def test_analyze_query_properties_mixed():
-    query = "type=Audio modified=2024-01-01 rating >= 4"
-    result = analyze_query_properties(query)
-    assert result["mimetype"] == 1
-    assert result["dates"] == 1
-    assert result["xattr"] == 1
-
-
-def test_analyze_query_properties_no_match():
-    result = analyze_query_properties("vacaciones")
-    assert result == {"dates": 0, "mimetype": 0, "property": 0, "xattr": 0}
-
-
-def test_analyze_query_properties_empty():
-    result = analyze_query_properties("")
-    assert result == {"dates": 0, "mimetype": 0, "property": 0, "xattr": 0}
-
-
-def test_analyze_query_properties_case_insensitive():
-    result = analyze_query_properties("MODIFIED=2024-01-01")
-    assert result["dates"] == 1
-
-
-def test_analyze_query_properties_quoted_values():
-    """Quoted values should not affect property detection."""
-    result = analyze_query_properties("artist=\"Pink Floyd\" type=Audio")
-    assert result["mimetype"] == 1
-    assert result["property"] == 1

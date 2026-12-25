@@ -23,7 +23,8 @@ from typing import Any, Callable, Dict, Iterator, Optional, Union
 
 from ...tools.alias_tools import expand_tag_aliases
 from ...tools.entity_tools import (
-    ROLE_BY_LOWER, add_entity_names, expand_entity_terms, mentions_entities)
+    ROLE_BY_LOWER, add_entity_names, catalog_is_current, expand_entity_terms,
+    mentions_entities)
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
     BalooTools, get_dates, get_mime_type, get_mtimes, get_properties,
@@ -33,17 +34,12 @@ from ...tools.baloo_tools.baloo_tools import (
     PROPERTIES_ID_MAP, normalize_text, property_keys)
 from ...tools.baloo_tools.file_show import folder_document_id
 from ..query_parser_lib import parse_date
+from ..quotes import split_quoted
 
 import lmdb
 
 logger = logging.getLogger(__name__)
 _baloo_wrapper_lock = threading.Lock()
-
-
-PROP_ANALYSIS_PATTERN = re.compile(
-    r"\"[^\"]*\"|'[^']*'|\b(\w+)[ \t]*(?:==|!=|!:|>=|<=|=|>|<|:)",
-    re.IGNORECASE
-)
 
 
 def with_alias_tags(tags: list, alias_index) -> list:
@@ -69,50 +65,6 @@ def with_alias_tags(tags: list, alias_index) -> list:
     if not aliases:
         return tags
     return sorted(set(tags) | set(BalooTools._expand_tags(aliases)))
-
-
-def analyze_query_properties(text: str) -> dict:
-    """
-    Analyzes a query string and classifies properties, correctly handling
-    quoted values while identifying the property name preceding them.
-
-    Categories:
-    - dates: changed, modified
-    - mimetype: mimetype, type
-    - property: any other property followed by an operator
-    - xattr: rating, tags, usercomment
-    """
-    results = {
-        "dates": 0,
-        "mimetype": 0,
-        "property": 0,
-        "xattr": 0,
-    }
-
-    # Changed is not supported by Baloo, but we can still recognize it as a date property.
-    date_keywords = {"changed", "modified"}
-    mimetype_keywords = {"type", "mimetype"}
-    xattr_keywords = {"tags", "rating", "usercomment"}
-
-    # finditer allows us to process matches one by one
-    for match in PROP_ANALYSIS_PATTERN.finditer(text):
-        # group(1) will only be present if the third part of the regex (the
-        # property) matched
-        prop_name = match.group(1)
-
-        if prop_name:
-            prop_lower = prop_name.lower()
-
-            if prop_lower in xattr_keywords:
-                results["xattr"] += 1
-            elif prop_lower in date_keywords:
-                results["dates"] += 1
-            elif prop_lower in mimetype_keywords:
-                results["mimetype"] += 1
-            else:
-                results["property"] += 1
-
-    return results
 
 
 # Operators that hold when the value is not there: on a list of values
@@ -211,9 +163,22 @@ def _single_comparator(op, r_val):
 
 def _value_comparator(op, r_val):
     """Return a function comparing a property value (one value or a list)
-    with a fixed right value."""
-    single = _single_comparator(op, r_val)
+    with a fixed right value.
+
+    The right value is a list too when it is the one of another property
+    ("albumartist!=artist"): a positive operator needs a pair of values that
+    match, and a negative one, that every pair does.
+    """
     every = op in _NEGATIVE_OPERATORS
+    if isinstance(r_val, list):
+        values = [value for value in r_val if not _is_empty_value(value)]
+        if len(values) > 1:
+            comparators = [_value_comparator(op, value) for value in values]
+            combine = all if every else any
+            return lambda l_val: combine(
+                compare(l_val) for compare in comparators)
+        r_val = values[0] if values else None
+    single = _single_comparator(op, r_val)
 
     def compare(l_val):
         if isinstance(l_val, list):
@@ -234,6 +199,9 @@ _BALOO_DATE_KEYS = frozenset(("modified",))
 _BALOO_ORDER_OPERATORS = frozenset(("=", "==", ">", "<", ">=", "<="))
 _INTEGER_VALUE = re.compile(r"\d+")
 _DATE_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# Baloo finds nothing when a number does not fit in 64 bits: one with these
+# digits always does.
+_MOST_DIGITS = 18
 # A word as Baloo stores it (letters and digits): a HAVING tag of that form
 # is one of the words Baloo indexes for the tags of the file.
 _WORD_VALUE = re.compile(r"[^\W_]+")
@@ -258,7 +226,8 @@ def _baloo_term(key, op, value):
         return key, value, None
     if op in _BALOO_ORDER_OPERATORS:
         baloo_op = "=" if op == "==" else op
-        if key in _BALOO_NUMBER_KEYS and _INTEGER_VALUE.fullmatch(value):
+        if key in _BALOO_NUMBER_KEYS and _INTEGER_VALUE.fullmatch(value) \
+                and len(value.lstrip("0")) <= _MOST_DIGITS:
             # Baloo finds nothing for "rating=05": the number is written
             # as Baloo reads it, while HAVING compares 05 as 5.
             return key, value, f"{key}{baloo_op}{int(value)}"
@@ -365,22 +334,20 @@ def _with_baloo_terms(func, terms):
     return func
 
 
-# The names that depend only on the extended attributes of a file, and those
-# that _get_item_info always gives, which do not.
+# The names that depend only on the extended attributes of a file.
 _XATTR_NAMES = frozenset(("tags", "rating", "usercomment"))
-_FILE_NAMES = frozenset(("path", "filename", "type"))
 
 
-def _with_xattr_only(func, xattr_only):
-    """Attach to a compiled HAVING function whether it reads nothing of a
-    file but its extended attributes (see _FileFilter)."""
-    func.xattr_only = xattr_only
+def _with_names(func, names):
+    """Attach to a compiled HAVING function the lowercase names of the
+    properties it reads of a file (see _having_filter)."""
+    func.names = frozenset(names)
     return func
 
 
-def _is_xattr_only(func):
-    """Whether a compiled HAVING function reads only extended attributes."""
-    return getattr(func, "xattr_only", False)
+def _names(func):
+    """Return the names of the properties a compiled HAVING function reads."""
+    return getattr(func, "names", frozenset())
 
 
 def _baloo_terms(func):
@@ -430,11 +397,15 @@ class EvaluateExpression:
     def _create_evaluator_func(self, tokens):
         """Creates a function for a parsed condition block."""
         t = tokens[0]
-        # An unquoted value may be the name of another property.
-        return _with_xattr_only(self._create_condition(t), (
-            len(t) > 1 and t[0].lower() in _XATTR_NAMES
-            and (len(t) == 2 or isinstance(t[2], _Quoted)
-                 or t[2].lower() not in _FILE_NAMES)))
+        if len(t) == 1:
+            names = ["path"]
+        else:
+            names = [t[0].lower()]
+            # An unquoted value may be the name of another property.
+            if len(t) > 2 and not isinstance(t[2], _Quoted) \
+                    and t[2].lower() in _PROPERTY_NAMES:
+                names.append(t[2].lower())
+        return _with_names(self._create_condition(t), names)
 
     def _create_condition(self, t):
         """Creates the function of a condition, from its texts."""
@@ -468,10 +439,13 @@ class EvaluateExpression:
         # build one per file). By type too: 1 and 1.0 are the same key, but
         # not the same text.
         comparators = {}
+        # A file without that property is not compared with its name in order
+        # ("width<height"), but tags=title still finds the tag "title".
+        no_order = op in _ORDER_OPERATORS and r_key in _PROPERTY_NAMES
 
         def condition(data):
             if r_key not in data:
-                return literal(data.get(l_key))
+                return not no_order and literal(data.get(l_key))
             r_data = data[r_key]
             key = (type(r_data), r_data)
             try:
@@ -537,7 +511,7 @@ class EvaluateExpression:
             def action(tokens):
                 items = [f for f in tokens[0] if callable(f)]
                 func = lambda d: combine(f(d) for f in items)  # noqa: E731
-                _with_xattr_only(func, all(map(_is_xattr_only, items)))
+                _with_names(func, frozenset().union(*map(_names, items)))
                 terms = [_baloo_terms(f) for f in items]
                 if combine is all:  # Every term of every item holds.
                     return _with_baloo_terms(
@@ -551,9 +525,8 @@ class EvaluateExpression:
         expression <<= infix_notation(
             atom,
             [
-                (not_, 1, opAssoc.RIGHT, lambda t: _with_xattr_only(
-                    lambda d, f=t[0][-1]: not f(d),
-                    _is_xattr_only(t[0][-1]))),
+                (not_, 1, opAssoc.RIGHT, lambda t: _with_names(
+                    lambda d, f=t[0][-1]: not f(d), _names(t[0][-1]))),
                 # AND written out or implied by a sequence of conditions.
                 (pyOptional(and_), 2, opAssoc.LEFT, logical(all)),
                 (or_, 2, opAssoc.LEFT, logical(any)),
@@ -693,6 +666,8 @@ _PROBE_RESULTS_PER_FOLDER = 50
 _FIRST_RESULTS = 5000
 _RESULTS_PER_FILE = 20
 _MOST_FIRST_RESULTS = 100000
+# The largest limit and offset that the Baloo wrapper reads.
+_MOST_RESULTS = 2**31 - 1
 
 
 # The operators of the SUBQUERY clauses, as (join, negated): how the results
@@ -902,14 +877,32 @@ class _Pagination:
         return True
 
 
-_WORD = re.compile(r"\w+")
+def _compile_having(having):
+    """Return the compiled function of a HAVING expression (see
+    EvaluateExpression.compile).
+
+    Raises:
+        ValueError: The expression has a syntax error or a wrong term (see
+            expand_shortcuts).
+    """
+    return _get_evaluator().compile(
+        expand_shortcuts(parse_date(having)), strict=True)
 
 
-def _is_compared(name: str, expression: str) -> bool:
-    """Whether a HAVING expression may compare a property: its name is
-    before an operator, and not only a value ("tags=Person")."""
-    return re.search(rf"\b{name}\b[\"']?\s*[=!:<>]", expression,
-                     re.IGNORECASE) is not None
+def unknown_properties(having: Optional[str]) -> list:
+    """Return the names a HAVING expression compares that are no property,
+    in lowercase: no file has a value for them.
+
+    Raises:
+        ValueError: The expression has a syntax error or a wrong term.
+    """
+    if not having:
+        return []
+    # A number is the name of a property that Bagheera does not know yet
+    # (see BalooTools.get_info).
+    return sorted(name for name in _names(_compile_having(having))
+                  if name not in _PROPERTY_NAMES and name not in ROLE_GROUPS
+                  and not name.isdigit())
 
 
 def _having_filter(having):
@@ -921,32 +914,35 @@ def _having_filter(having):
     """
     if not having:
         return None, {}
-    expression = expand_shortcuts(parse_date(having))
-    predicate = _get_evaluator().compile(expression, strict=True)
-    needs = {key: count > 0 for key, count in
-             analyze_query_properties(expression).items()}
-    # Every name the expression could compare a file by: the words of the
-    # expression (a few more, from values, do no harm).
-    words = set(_WORD.findall(expression.lower()))
-    # Splitting the user comment words is most of the cost of reading the
-    # xattr terms: done only when the expression may use them.
-    needs['usercomment'] = 'usercomment' in words
-    # Only the properties and dates the expression names are read; person
-    # and musician name every property they look in (see add_entity_names).
-    names = set(words)
-    for group, roles in ROLE_GROUPS.items():
-        if group in words and _is_compared(group, expression):
-            names.update(role.lower() for role in roles)
-    needs['properties'] = property_keys(names)
-    needs['entities'] = not names.isdisjoint(ROLE_BY_LOWER)
-    needs['changed'] = 'changed' in words
-    needs['modified'] = 'modified' in words
+    predicate = _compile_having(having)
+    names = _names(predicate)
+    # person and musician name every property they look in (see
+    # add_entity_names).
+    names = names.union(*(
+        [role.lower() for role in roles]
+        for group, roles in ROLE_GROUPS.items() if group in names))
+    # Only what the expression names is read. The rating is the one of the
+    # extended attributes, as for Baloo.
+    properties = property_keys(names - _XATTR_NAMES)
+    needs = {
+        'property': bool(properties),
+        'properties': properties,
+        'xattr': not names.isdisjoint(_XATTR_NAMES),
+        # Splitting the user comment words is most of the cost of reading
+        # the xattr terms.
+        'usercomment': 'usercomment' in names,
+        'mimetype': not names.isdisjoint(("mimetype", "type")),
+        'dates': not names.isdisjoint(("changed", "modified")),
+        'changed': 'changed' in names,
+        'modified': 'modified' in names,
+        'entities': not names.isdisjoint(ROLE_BY_LOWER),
+    }
     return predicate, needs
 
 
 # A folder or resolution term. The quoted texts are matched first, so that
 # what looks like a term inside them is left alone; an apostrophe only opens
-# one where a value starts (see _starts_quote).
+# one where a value starts (see quotes.starts_quote).
 _SHORTCUT_TERM = re.compile(
     r"""(?P<quoted>"[^"]*"|(?<![^\s=!:<>(])'[^']*')|"""
     r"""(?<![^\s(])(?P<prop>folder|resolution)\s*"""
@@ -1006,30 +1002,8 @@ _BALOO_NOT = re.compile(r"(?<![\w./\\-])NOT(?![\w./\\-])")
 
 
 def _without_quotes(text: str) -> str:
-    """Return a Baloo query without its quoted values. An apostrophe starts
-    a quote only where a value starts ("artist=O'Brien" has none), as in
-    app.parse_query_clauses."""
-    result = []
-    quote = None
-    for index, char in enumerate(text):
-        if quote:
-            if char == quote:
-                quote = None
-            continue
-        if _starts_quote(text, index):
-            quote = char
-            continue
-        result.append(char)
-    return "".join(result)
-
-
-def _starts_quote(text: str, index: int) -> bool:
-    """Whether the character at index opens a quoted value: a double quote,
-    or an apostrophe where a value starts."""
-    char = text[index]
-    return char == '"' or (char == "'" and (
-        index == 0 or text[index - 1].isspace()
-        or text[index - 1] in "=!:<>("))
+    """Return a Baloo query without its quoted values (see quotes)."""
+    return "".join(part for quoted, part in split_quoted(text) if not quoted)
 
 
 def baloo_phrases(query_text: Optional[str]) -> Optional[str]:
@@ -1047,29 +1021,12 @@ def baloo_phrases(query_text: Optional[str]) -> Optional[str]:
     if not query_text or ("'" not in query_text and '"' not in query_text):
         return query_text
     result = []
-    quote = None
-    start = 0
-    for index, char in enumerate(query_text):
-        if quote:
-            if char == quote:
-                value = query_text[start:index]
-                if any(c.isspace() for c in value):
-                    # Baloo has no escapes: a double quote inside single
-                    # quotes is one more separator.
-                    words = value.replace('"', " ").split()
-                    result.append('"' + "_".join(words) + '"')
-                else:
-                    result.append(quote + value + quote)
-                quote = None
-            continue
-        if _starts_quote(query_text, index):
-            quote = char
-            start = index + 1
-            continue
-        result.append(char)
-    if quote:
-        # A quote that is not closed: left as written.
-        result.append(query_text[start - 1:])
+    for quoted, part in split_quoted(query_text):
+        if quoted and any(char.isspace() for char in part):
+            # Baloo has no escapes: a double quote inside single quotes is
+            # one more separator.
+            part = '"' + "_".join(part[1:-1].replace('"', " ").split()) + '"'
+        result.append(part)
     return "".join(result)
 
 
@@ -1152,9 +1109,8 @@ class _FileFilter:
         """
         self._predicate, self._needs = having_filter
         self._read = searcher._get_item_info
-        self._by_value = _is_xattr_only(self._predicate) and not any(
-            self._needs.get(need) for need in
-            ("property", "mimetype", "dates", "entities"))
+        names = _names(self._predicate)
+        self._by_value = bool(names) and names <= _XATTR_NAMES
         self._verdicts = {}
         self._values = {}  # Those read ahead, by file.
 
@@ -1326,6 +1282,10 @@ class BagheeraSearcher:
             The results, as ``{"path": ..., "id": ...}`` dicts (the id is
             the hexadecimal Baloo document id).
         """
+        # The wrapper reads as 0 a number that does not fit in 32 bits.
+        options = {key: min(value, _MOST_RESULTS)
+                   if key in ("limit", "offset") and value else value
+                   for key, value in options.items()}
         query_json = json.dumps(options).encode("utf-8")
         raw_query = getattr(self.baloo_lib, "execute_baloo_query_raw", None)
         if raw_query is not None and \
@@ -1569,8 +1529,10 @@ class BagheeraSearcher:
         """Return a query with its person and tags terms expanded (see
         expand_entity_terms and expand_tag_aliases)."""
         if mentions_entities(query_text):
+            catalog = self._entity_catalog()
             query_text = expand_entity_terms(
-                query_text, self.entity_index, self._entity_catalog())
+                query_text, self.entity_index, catalog,
+                catalog_is_current(catalog))
         return expand_tag_aliases(query_text, self.alias_index)
 
     def parse_properties(self, query_text: str) -> str:
@@ -1865,8 +1827,7 @@ class BagheeraSearcher:
         options = dict(main_options)
         sort = options["sort"]
         options["sort"] = "none"
-        # For Baloo, a limit of 0 is no limit.
-        limit = options.pop("limit", None) or None
+        limit = options.pop("limit", None)
         offset = options.pop("offset", None) or 0
         options["query"] = self._narrowed_query(
             self.parse_properties(parse_date(query_text)), having_filter[0])

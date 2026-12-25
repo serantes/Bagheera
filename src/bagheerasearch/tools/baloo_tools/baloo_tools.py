@@ -42,6 +42,10 @@ MIME_TYPE_MAP = {
     b'T9': 'Folder',
 }
 
+# The types a search can ask for, in the order of the manual.
+FILE_TYPES = tuple(MIME_TYPE_MAP[term].lower() for term in (
+    b'T1', b'T9', b'T2', b'T3', b'T4', b'T5', b'T6', b'T7', b'T8'))
+
 PROPERTIES_ID_MAP = {
     '0': 'Empty',
     '1': 'BitRate',

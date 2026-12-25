@@ -12,6 +12,8 @@ import unicodedata
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
+from ..quotes import split_quoted
+
 
 def _without_accents(text: str) -> str:
     """Uppercase text without accents or tildes ("AÑO" is "ANO")."""
@@ -173,6 +175,8 @@ class BagheeraQueryParser:
             return dt - timedelta(days=n)
 
     def parse_date(self, query):
+        """Return a query with its date expressions written as Baloo date
+        ranges. A quoted text is not one: title:"MODIFIED TODAY"."""
         # Quick exit: If the query doesn't contain 'MODIFIED ' (case sensitive),
         # we can skip the heavy regex processing entirely.
         if not query or not any(word in query for word in self._KEYWORDS):
@@ -180,6 +184,11 @@ class BagheeraQueryParser:
 
         self.today = datetime.now().replace(
             hour=0, minute=0, second=0, microsecond=0)
+        return "".join(part if quoted else self._replace_dates(part)
+                       for quoted, part in split_quoted(query))
+
+    def _replace_dates(self, query):
+        """Replace the date expressions of a text without quotes."""
         q = query
 
         # 1. Replacement of TODAY / YESTERDAY

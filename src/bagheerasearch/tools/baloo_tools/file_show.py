@@ -370,6 +370,25 @@ def folder_document_id(path: str, tools: BalooTools | None = None) -> int:
     return 0
 
 
+def is_indexed_path(path: str, tools: BalooTools | None = None) -> bool:
+    """Whether the index has a path: a document, or a folder that holds one.
+
+    Args:
+        path: The absolute path.
+        tools: The reader of the index; a new one by default.
+
+    Raises:
+        lmdb.Error: The index cannot be opened.
+    """
+    tools = tools or BalooTools()
+    reader = _Reader(tools)
+    file_id = file_path_to_id(path)
+    with tools.env.begin() as txn:
+        reader.txn = txn
+        return bool(file_id and reader.document_url(file_id) == path
+                    or reader.document_id(path))
+
+
 def show_file(path: str, tools: BalooTools | None = None) -> FileShow:
     """Return what the Baloo index knows about a file, as balooshow -x.
 

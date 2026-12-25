@@ -39,7 +39,7 @@ Que resultados se amosan:
   modificados, coma sen a opción), `modified` (primeiro os máis antigos),
   `filename` (por nome), `size` (primeiro os máis grandes) ou `none` (tal como se
   atopan).
-- `-l`, `--limit [N]`: Amosa como máximo N resultados.
+- `-l`, `--limit [N]`: Amosa como máximo N resultados (ningún con 0).
 - `-o`, `--offset [N]`: Sáltase os N primeiros resultados.
 
 Como se amosan:
@@ -58,6 +58,10 @@ Axuda:
 - `-h`, `--help`: Amosa un resumo de todas as opcións.
 - `--help-query`: Amosa a axuda detallada da sintaxe de consulta admitida.
 - `--version`: Amosa a versión de **Bagheera Search**.
+
+Para os guións, o código de saída é 0 cando a busca remata, aínda que non haxa
+resultados; 2 cando unha opción ou unha data é incorrecta; 130 cando se detén con
+`Ctrl+C`, así que a lista non está completa; e 1 con calquera outro erro.
 
 ```bash
 # As 20 imaxes máis grandes das modificadas en xuño de 2025.
@@ -304,6 +308,10 @@ shell como `>` e `(`. Por exemplo, `bagheerasearch 'filename="HAVING" SUBQUERY'`
 busca o valor literal `HAVING` na consulta principal. As antigas opcións
 `--having`, `--subquery` e `--subquery-having` e os seus alias curtos xa non se
 admiten.
+
+Un apóstrofo que non se pecha forma parte da palabra: `rock '90s HAVING
+rating>=8`. Unha comiña dobre que non se pecha antes dun `HAVING` ou dun
+`SUBQUERY` detén a busca cun erro.
 
 ### Operadores lóxicos
 
@@ -644,11 +652,11 @@ Ademais, podes usar:
 - **Valores baleiros**: Podes comprobar se hai ou non un valor con comiñas baleiras. Por exemplo, `tags!=""` atopa calquera ficheiro con polo menos unha etiqueta, e `tags=""` os ficheiros sen etiquetas.
 - **Valores que faltan**: Un ficheiro sen unha propiedade (un ficheiro sen valorar non ten `rating`) só cumpre as comparacións `!=` e `!:` cun valor. Por exemplo, `rating<4` non atopa os ficheiros sen valorar: usa `rating=""` para atopalos, `NOT rating>0` para atopar os ficheiros sen valorar ou con valoración 0, ou `rating<4 OR rating=""` para incluílos.
 - **Niveis das etiquetas**: As comparacións fanse coa ruta completa da etiqueta e con cada unha das súas palabras. Un ficheiro etiquetado `People/María Callas` coincide con `Maria`, `María`, `Callas`, `People`, a ruta completa e a ruta completa cos espazos cambiados por guións baixos (`People/María_Callas`), pero non cunha parte da ruta de máis dunha palabra, como `María Callas`.
-- **Listas de valores**: Coas etiquetas dun ficheiro, ou con varios artistas ou autores, `=`, `:` e as demais comparacións positivas cúmprense cando coincide un dos valores; `!=` e `!:` cúmprense cando non coincide ningún. `tags!=Urxente` é o mesmo que `NOT tags=Urxente`: descarta todos os ficheiros etiquetados `Urxente`, teñan as outras etiquetas que teñan.
-- **Valores e propiedades**: Un valor entre comiñas é sempre un texto: `tags="Location"` busca esa etiqueta. Un nome de propiedade sen comiñas compara as dúas propiedades (`width > height`). Os números e as datas sen comiñas son sempre valores.
+- **Listas de valores**: Coas etiquetas dun ficheiro, ou con varios artistas ou autores, `=`, `:` e as demais comparacións positivas cúmprense cando coincide un dos valores; `!=` e `!:` cúmprense cando non coincide ningún. `tags!=Urxente` é o mesmo que `NOT tags=Urxente`: descarta todos os ficheiros etiquetados `Urxente`, teñan as outras etiquetas que teñan. É igual cando os dous lados son propiedades: `albumartist=artist` cúmprese cando o artista do álbum é un dos artistas.
+- **Valores e propiedades**: Un valor entre comiñas é sempre un texto: `tags="Location"` busca esa etiqueta. Un nome de propiedade sen comiñas compara as dúas propiedades (`width > height`). Un ficheiro sen a segunda propiedade non cumpre `>`, `<`, `>=` nin `<=`. Os números e as datas sen comiñas son sempre valores.
 - **Límite de caracteres**: A diferenza de **Baloo**, en `HAVING` non se aplica o mínimo de 3 caracteres para os valores de texto.
 - **Comiñas**: Os valores con espazos ou con símbolos distintos de `.`, `/` e `-` deben ir entre comiñas: `HAVING 'tags="Ciencia ficción"'`. As letras de calquera alfabeto non precisan comiñas: `HAVING 'tags=マリア tags=María'`.
-- **Erros de sintaxe**: Unha cláusula `HAVING` cun erro de sintaxe detén a busca cunha mensaxe de erro.
+- **Erros de sintaxe**: Unha cláusula `HAVING` cun erro de sintaxe detén a busca cunha mensaxe de erro. Unha propiedade mal escrita (`artits:Queen`) non a detén, pero dá un aviso.
 - **Velocidade**: As condicións que **Baloo** pode buscar por si mesmo (unha soa palabra de etiqueta con `=`, e `rating`, `width`, `height` ou `modified` comparados cun número ou unha data, unidas con `AND`) envíanse tamén a **Baloo**, así que a expresión avalíase sobre moitos menos ficheiros. Os resultados son os mesmos.
 
 ---

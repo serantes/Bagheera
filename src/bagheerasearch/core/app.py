@@ -10,12 +10,14 @@ import os
 import re
 import sys
 import time
+from datetime import date
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
 from .help_texts import query_syntax_help
 from .i18n import i18nc
+from .quotes import starts_quote
 
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Search Tool"
@@ -26,6 +28,14 @@ PROG_DATE = "2026-12-24"
 
 CONFIG_DIR = Path(config_dir())
 CONFIG_FILE = CONFIG_DIR / "config.json"
+
+
+# Exit status of a search stopped with Ctrl+C, as the shell gives it (128 and
+# the number of the signal): its results are not complete.
+CANCELED = 130
+
+# The orders of the results (see BagheeraSearcher.search).
+SORT_ORDERS = ("auto", "none", "modified", "filename", "size")
 
 
 def load_config() -> dict:
@@ -68,13 +78,45 @@ class Subquery(NamedTuple):
     having: Optional[str]
 
 
+def _clause_at(query: str, index: int) -> Optional[str]:
+    """Return the clause keyword that starts at a position, or None."""
+    if index and not query[index - 1].isspace():
+        return None
+    return next(
+        (word for word in ("HAVING", "SUBQUERY")
+         if query.startswith(word, index)
+         and (index + len(word) == len(query) or query[index + len(word)].isspace())),
+        None,
+    )
+
+
+def _closing_quote(query: str, index: int) -> int:
+    """Return where the quoted text that opens at a position is closed, or
+    -1. A backslash escapes the next character."""
+    end = index + 1
+    while end < len(query):
+        if query[end] == "\\":
+            end += 1
+        elif query[end] == query[index]:
+            return end
+        end += 1
+    return -1
+
+
 def parse_query_clauses(query: str) -> Tuple[str, Optional[str], List[Subquery]]:
-    """Split the query into independently evaluated search sections."""
+    """Split the query into independently evaluated search sections.
+
+    An apostrophe that is never closed is part of a word ("rock '90s HAVING
+    rating>=8").
+
+    Raises:
+        ValueError: A double quote that is never closed has a clause after
+            it, which may be part of the text or not.
+    """
     main_section: Dict[str, List[str]] = {"query": [], "having": []}
     current = main_section
     subquery_sections: List[Tuple[str, Dict[str, List[str]]]] = []
     section = "query"
-    quote = None
     start = 0
     i = 0
     while i < len(query):
@@ -82,19 +124,15 @@ def parse_query_clauses(query: str) -> Tuple[str, Optional[str], List[Subquery]]
         if char == "\\" and i + 1 < len(query):
             i += 2
             continue
-        if quote:
-            if char == quote:
-                quote = None
-        elif char == '"' or (char == "'" and
-                             (i == 0 or query[i - 1].isspace() or query[i - 1] in "=!:<>")):
-            quote = char
-        elif i == 0 or query[i - 1].isspace():
-            keyword = next(
-                (word for word in ("HAVING", "SUBQUERY")
-                 if query.startswith(word, i)
-                 and (i + len(word) == len(query) or query[i + len(word)].isspace())),
-                None,
-            )
+        if char in "\"'" and starts_quote(query, i):
+            end = _closing_quote(query, i)
+            if end >= 0:
+                i = end
+            elif char == '"' and any(_clause_at(query, j) for j in range(i + 1, len(query))):
+                raise ValueError(i18nc(
+                    "@info:shell", "Missing closing quote: %1", query[i:]))
+        elif char in "HS":
+            keyword = _clause_at(query, i)
             if keyword:
                 text = query[start:i].strip()
                 operator = "AND"
@@ -153,12 +191,30 @@ def build_search_request(parser, args, unknown_args):
     """Build the query and options shared by CLI and library clients."""
     query_parts = [args.query] if args.query else []
     query_parts.extend(unknown_args)
-    query_text, having, subqueries = parse_query_clauses(" ".join(query_parts))
+    try:
+        query_text, having, subqueries = parse_query_clauses(" ".join(query_parts))
+    except ValueError as e:
+        parser.error(str(e))
 
     if args.day is not None and args.month is None:
         parser.error(i18nc("@info:shell", "Missing --month (required when --day is used)"))
     if args.month is not None and args.year is None:
         parser.error(i18nc("@info:shell", "Missing --year (required when --month is used)"))
+    if args.year is not None:
+        # Baloo ignores a month 13, and takes a February 31 for another day.
+        month = 1 if args.month is None else args.month
+        try:
+            date(args.year, month, 1 if args.day is None else args.day)
+        except (ValueError, OverflowError):
+            parser.error(i18nc("@info:shell", "The date does not exist: %1", "-".join(
+                f"{part:02}" for part in (args.year, args.month, args.day) if part is not None)))
+    for option, value in (("--limit", args.limit), ("--offset", args.offset)):
+        if value is not None and value < 0:
+            parser.error(i18nc("@info:shell", "%1 cannot be negative", option))
+    sort = args.sort.lower() if args.sort else None
+    if sort and sort not in SORT_ORDERS:
+        parser.error(i18nc("@info:shell", "Unknown sorting criteria '%1'; use one of: %2",
+                           args.sort, ", ".join(SORT_ORDERS)))
 
     # With HAVING (or subqueries) results are filtered in Python, so limit
     # and offset must be applied after the filter, not by Baloo.
@@ -179,8 +235,8 @@ def build_search_request(parser, args, unknown_args):
         main_options["month"] = args.month
     if args.day is not None:
         main_options["day"] = args.day
-    if args.sort:
-        main_options["sort"] = args.sort
+    if sort:
+        main_options["sort"] = sort
 
     other_options = {
         "having": having,
@@ -191,7 +247,7 @@ def build_search_request(parser, args, unknown_args):
         else 99999999999,
         "offset": args.offset if paginate_after_filter and args.offset is not None
         else 0,
-        "sort": args.sort,
+        "sort": sort,
         "verbose": getattr(args, "verbose", False),
     }
     if subqueries:
@@ -199,8 +255,54 @@ def build_search_request(parser, args, unknown_args):
     return query_text, main_options, other_options
 
 
+def warn_unknown_properties(other_options: dict) -> None:
+    """Warns about the names of the HAVING expressions that no file has: a
+    misspelled one compares nothing, or everything with "!="."""
+    expressions = [other_options["having"], *(
+        subquery.having for subquery in other_options.get("subqueries") or ())]
+    expressions = [expression for expression in expressions if expression]
+    if not expressions:
+        return
+    from .search_lib import unknown_properties
+    names = [name for expression in expressions for name in unknown_properties(expression)]
+    for name in dict.fromkeys(names):
+        print(i18nc("@info:shell", "Warning: HAVING compares '%1', which is not a property", name),
+              file=sys.stderr)
+
+
+def warn_nothing_to_find(main_options: dict) -> None:
+    """Warns about the options that explain a search without results."""
+    from ..tools.baloo_tools import FILE_TYPES, is_indexed_path
+    file_type = main_options.get("type")
+    if file_type and file_type.lower() not in FILE_TYPES:
+        print(i18nc("@info:shell", "Warning: Unknown type '%1'; use one of: %2",
+                    file_type, ", ".join(FILE_TYPES)), file=sys.stderr)
+    directory = main_options.get("directory")
+    if directory:
+        from .search_lib import search_folder
+        folder = search_folder(directory)
+        if folder and not is_indexed_path(folder):
+            print(i18nc("@info:shell", "Warning: The folder %1 is not in the Baloo index", folder),
+                  file=sys.stderr)
+
+
 def main() -> None:
     """Main entry point for the CLI tool."""
+    try:
+        try:
+            run_command()
+        finally:
+            # Here, and not when Python ends, to know if the reader has gone.
+            sys.stdout.flush()
+    except BrokenPipeError:
+        # Silence errors when used with 'head' or 'less' and the pipe is closed
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        sys.exit(1)
+
+
+def run_command() -> None:
+    """Runs the command line: a search, the help or the version."""
     parser = argparse.ArgumentParser(
         description=i18nc("@info:shell", "An improved search tool for Baloo")
     )
@@ -261,7 +363,7 @@ def main() -> None:
     # person terms.
     from ..tools.alias_tools import expand_tag_aliases, load_alias_index
     from ..tools.entity_tools import (
-        entity_loaders, expand_entity_terms, mentions_entities)
+        catalog_is_current, entity_loaders, expand_entity_terms, mentions_entities)
     start_time = time.time()
     alias_index = entity_index = entity_catalog = None
     if not args.no_aliases:
@@ -273,9 +375,10 @@ def main() -> None:
         expanded_query = query_text
         if mentions_entities(query_text):
             # Read once, for the searcher too.
+            catalog = entity_catalog and entity_catalog()
             expanded_query = expand_entity_terms(
-                query_text, entity_index and entity_index(),
-                entity_catalog and entity_catalog())
+                query_text, entity_index and entity_index(), catalog,
+                catalog_is_current(catalog))
         expanded_query = expand_tag_aliases(expanded_query, alias_index)
         if expanded_query != query_text:
             print(i18nc("@info:shell", "Query with aliases: '%1'", expanded_query))
@@ -289,6 +392,7 @@ def main() -> None:
             alias_index=alias_index, entity_index=entity_index,
             entity_catalog=entity_catalog)
         files_count = 0
+        warn_unknown_properties(other_options)
 
         # Pre-cache constant flags and formatting strings for the loop
         show_id = other_options["id"]
@@ -312,6 +416,9 @@ def main() -> None:
                 sys.stdout.flush()
             files_count += 1
 
+        if files_count == 0:
+            warn_nothing_to_find(main_options)
+
         if other_options["verbose"]:
             elapsed = time.time() - start_time
             if files_count == 0:
@@ -325,12 +432,9 @@ def main() -> None:
     except KeyboardInterrupt:
         # Capture Ctrl+C inside main for an immediate and clean exit
         print(i18nc("@info:shell", "\nSearch canceled at user request."), file=sys.stderr)
-        sys.exit(0)
+        sys.exit(CANCELED)
     except BrokenPipeError:
-        # Silence errors when used with 'head' or 'less' and the pipe is closed
-        devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, sys.stdout.fileno())
-        sys.exit(1)
+        raise  # See main.
     except Exception as e:
         print(i18nc("@info:shell", "Error executing search: %1", e), file=sys.stderr)
         sys.exit(1)
@@ -343,9 +447,9 @@ if __name__ == "__main__":
         # Backup in case the interruption occurs outside the main block of main
         print(i18nc("@info:shell", "\nSearch canceled at user request."), file=sys.stderr)
         try:
-            sys.exit(0)
+            sys.exit(CANCELED)
         except SystemExit:
-            os._exit(0)
+            os._exit(CANCELED)
     except Exception as e:
         print(i18nc("@info:shell", "Critical error: %1", e), file=sys.stderr)
         sys.exit(1)
