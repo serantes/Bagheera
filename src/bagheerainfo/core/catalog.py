@@ -17,6 +17,7 @@ from them.
 Classes:
     Harvest: What a reading of the index found.
     PersonRow, AlbumRow: An entity with its files.
+    PersonLookups: The lookups by name of a catalog.
     Catalog: The rows of every entity.
 """
 import json
@@ -223,7 +224,51 @@ class AlbumRow:
     titles: dict = field(default_factory=lambda: defaultdict(int))
 
 
-class Catalog:
+class PersonLookups:
+    """The rows of the names, whatever keeps them: this process (see Catalog)
+    or a file (see names_table).
+
+    Attributes:
+        persons: Rows of the person entities by entity identifier.
+        _by_spelling: name_key of a name to the identifiers of its entities.
+        _by_variant: Loose form of a name to the identifiers.
+    """
+
+    def person(self, entity_id):
+        """Return the row of a person entity, or None."""
+        return self.persons.get(entity_id)
+
+    def _rows(self, ids, role):
+        rows = (self.persons[entity_id] for entity_id in ids
+                if entity_id in self.persons)
+        return sorted((row for row in rows if role is None
+                       or row.role_files.get(role)
+                       or (row.entity.stored and row.entity.matches_role(role)
+                           and not row.role_files)),
+                      key=lambda row: row.entity.name.casefold())
+
+    def find_persons(self, name, role=None):
+        """Return the rows with a name (stored names, tags or spellings).
+
+        Args:
+            name (str): The name.
+            role (str | None): Only rows with files in that property (or
+                stored rows without files that can be credited in it).
+
+        Returns:
+            list[PersonRow]: The rows, sorted by name.
+        """
+        return self._rows(self._by_spelling.get(name_key(name), ()), role)
+
+    def variant_matches(self, name, role=None):
+        """Return the rows sharing a loose form with a name."""
+        ids = set()
+        for key in variant_keys(name):
+            ids |= self._by_variant.get(key, set())
+        return self._rows(ids, role)
+
+
+class Catalog(PersonLookups):
     """The rows of every entity: the harvest joined with the entities.
 
     Attributes:
@@ -320,42 +365,9 @@ class Catalog:
         counts["other"] = len(left)
         return counts
 
-    def person(self, entity_id):
-        """Return the row of a person entity, or None."""
-        return self.persons.get(entity_id)
-
     def album(self, entity_id):
         """Return the row of an album, or None."""
         return self.albums.get(entity_id)
-
-    def _rows(self, ids, role):
-        rows = (self.persons[entity_id] for entity_id in ids
-                if entity_id in self.persons)
-        return sorted((row for row in rows if role is None
-                       or row.role_files.get(role)
-                       or (row.entity.stored and row.entity.matches_role(role)
-                           and not row.role_files)),
-                      key=lambda row: row.entity.name.casefold())
-
-    def find_persons(self, name, role=None):
-        """Return the rows with a name (stored names, tags or spellings).
-
-        Args:
-            name (str): The name.
-            role (str | None): Only rows with files in that property (or
-                stored rows without files that can be credited in it).
-
-        Returns:
-            list[PersonRow]: The rows, sorted by name.
-        """
-        return self._rows(self._by_spelling.get(name_key(name), ()), role)
-
-    def variant_matches(self, name, role=None):
-        """Return the rows sharing a loose form with a name."""
-        ids = set()
-        for key in variant_keys(name):
-            ids |= self._by_variant.get(key, set())
-        return self._rows(ids, role)
 
     def suggestions(self, row):
         """Return the other rows that may be the same entity as a row."""

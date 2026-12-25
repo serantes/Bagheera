@@ -19,11 +19,12 @@ ignore it) with a *credit* record, stored in the "credits" database.
 
 Classes:
     Entity: An entity, implicit or stored.
+    EntityLookups: The lookups by name of an index of entities.
     EntityIndex: The stored entities and credits, with lookups by name.
 
 Functions:
     album_key: Identity of an album.
-    decode_entity: Entity of a stored record.
+    decode_entity, entity_of_record: Entity of a stored record.
     encode_credit, decode_credit: Credit records.
 """
 import json
@@ -218,8 +219,12 @@ def decode_entity(entity_id, value):
     except (UnicodeDecodeError, ValueError, TypeError):
         logger.warning("Ignoring an unreadable entity record %s", entity_id)
         return None
-    if not isinstance(record, dict):
-        return None
+    return entity_of_record(entity_id, record) \
+        if isinstance(record, dict) else None
+
+
+def entity_of_record(entity_id, record):
+    """Return the entity of a record (see Entity.to_record)."""
     imported = record.get("imported")
     ids = record.get("ids")
     return Entity(
@@ -280,70 +285,16 @@ def implicit_album(title, artist=None, folder=None):
                   artist=artist or None, folder=None if artist else folder)
 
 
-class EntityIndex:
-    """The stored entities and credits, with lookups by name.
+class EntityLookups:
+    """The entities of the names, whatever keeps them: this process (see
+    EntityIndex) or a file (see names_table).
 
-    Names are compared with names.name_key. A name may belong to several
-    entities (two people called "John Williams"); entities limited to some
-    properties (Entity.roles) only answer for them. The names of the tags
-    linked to an entity (their last level and their aliases) are names of
-    the entity too.
+    Attributes:
+        _entities: The stored entities by identifier.
+        _by_name: name_key of a name to the identifiers of its entities.
+        _by_variant: Loose form of a name to the identifiers.
+        _credits: name_key of a value to its credit record.
     """
-
-    def __init__(self, entities=(), credits=None, alias_index=None):
-        """Build the index.
-
-        Args:
-            entities (Iterable[Entity]): The stored entities.
-            credits (Mapping[str, tuple[str, list[str]]] | None): name_key of
-                a value to the value and the names it credits.
-            alias_index (aliases.AliasIndex | None): Aliases of the tags, for
-                the names of the linked tags.
-        """
-        self._entities = {}
-        self._by_name = defaultdict(set)
-        self._by_variant = defaultdict(set)
-        self._albums = defaultdict(set)
-        self._by_tag = defaultdict(set)
-        self._credits = dict(credits or {})
-        for entity in entities:
-            self._entities[entity.id] = entity
-            if entity.is_album:
-                for name in entity.names():
-                    self._albums[album_key(
-                        name, entity.artist, entity.folder)].add(entity.id)
-                continue
-            for name in self.person_names(entity, alias_index):
-                self._by_name[name_key(name)].add(entity.id)
-                for key in variant_keys(name):
-                    self._by_variant[key].add(entity.id)
-            for tag in entity.tags:
-                self._by_tag[tag].add(entity.id)
-
-    @staticmethod
-    def person_names(entity, alias_index=None):
-        """Return the names of an entity plus those of its linked tags."""
-        names = entity.names()
-        for tag in entity.tags:
-            names.append(tag_name(tag))
-            if alias_index:
-                names.extend(alias_index.aliases(tag))
-        return clean_names(names)
-
-    def __len__(self):
-        return len(self._entities)
-
-    def entities(self):
-        """Return the stored entities."""
-        return list(self._entities.values())
-
-    def get(self, entity_id):
-        """Return a stored entity, or None."""
-        return self._entities.get(entity_id)
-
-    def credits(self):
-        """Return the credit records: name_key to (value, names)."""
-        return dict(self._credits)
 
     def credit_record(self, value):
         """Return the names a credit record gives a value, or None."""
@@ -410,6 +361,72 @@ class EntityIndex:
         return [(name, entity)
                 for name in self.credited_names(value, role)
                 for entity in self.resolve_name(name, role)]
+
+
+class EntityIndex(EntityLookups):
+    """The stored entities and credits, with lookups by name.
+
+    Names are compared with names.name_key. A name may belong to several
+    entities (two people called "John Williams"); entities limited to some
+    properties (Entity.roles) only answer for them. The names of the tags
+    linked to an entity (their last level and their aliases) are names of
+    the entity too.
+    """
+
+    def __init__(self, entities=(), credits=None, alias_index=None):
+        """Build the index.
+
+        Args:
+            entities (Iterable[Entity]): The stored entities.
+            credits (Mapping[str, tuple[str, list[str]]] | None): name_key of
+                a value to the value and the names it credits.
+            alias_index (aliases.AliasIndex | None): Aliases of the tags, for
+                the names of the linked tags.
+        """
+        self._entities = {}
+        self._by_name = defaultdict(set)
+        self._by_variant = defaultdict(set)
+        self._albums = defaultdict(set)
+        self._by_tag = defaultdict(set)
+        self._credits = dict(credits or {})
+        for entity in entities:
+            self._entities[entity.id] = entity
+            if entity.is_album:
+                for name in entity.names():
+                    self._albums[album_key(
+                        name, entity.artist, entity.folder)].add(entity.id)
+                continue
+            for name in self.person_names(entity, alias_index):
+                self._by_name[name_key(name)].add(entity.id)
+                for key in variant_keys(name):
+                    self._by_variant[key].add(entity.id)
+            for tag in entity.tags:
+                self._by_tag[tag].add(entity.id)
+
+    @staticmethod
+    def person_names(entity, alias_index=None):
+        """Return the names of an entity plus those of its linked tags."""
+        names = entity.names()
+        for tag in entity.tags:
+            names.append(tag_name(tag))
+            if alias_index:
+                names.extend(alias_index.aliases(tag))
+        return clean_names(names)
+
+    def __len__(self):
+        return len(self._entities)
+
+    def entities(self):
+        """Return the stored entities."""
+        return list(self._entities.values())
+
+    def get(self, entity_id):
+        """Return a stored entity, or None."""
+        return self._entities.get(entity_id)
+
+    def credits(self):
+        """Return the credit records: name_key to (value, names)."""
+        return dict(self._credits)
 
     def entities_for_tag(self, tag):
         """Return the stored entities linked to a tag."""
