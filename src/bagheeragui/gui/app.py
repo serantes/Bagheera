@@ -191,6 +191,31 @@ _COMMAND_OPTIONS = frozenset((
     "--having", "--subquery", "--subquery-having"))
 
 
+def type_icon_name(mime_db, path, known):
+    """Return the name of the icon of the type of a file, by its name only.
+
+    Looking for the type took most of the time of showing the results. The
+    extension is enough for the images, the sounds and the videos, which are
+    the long lists; that of other files may not be ("CMakeLists.txt",
+    "photos.tar.gz").
+
+    Args:
+        mime_db (QMimeDatabase): The file types.
+        path (str): The file.
+        known (dict): The icons by extension, where the new ones are added.
+    """
+    extension = path.rpartition("/")[2].rpartition(".")
+    extension = extension[2] if extension[1] else None
+    icon_name = known.get(extension)
+    if icon_name is None:
+        mime_type = mime_db.mimeTypeForFile(
+            path, QMimeDatabase.MatchMode.MatchExtension)
+        icon_name = mime_type.iconName()
+        if extension and mime_type.name().startswith(("image/", "audio/", "video/")):
+            known[extension] = icon_name
+    return icon_name
+
+
 def find_query_option(query):
     """Find an option of the command line outside quoted query text.
 
@@ -1562,17 +1587,21 @@ class BagheeraSearchWindow(QMainWindow):
         self.results_table.setSortingEnabled(False)
         self.results_table.setRowCount(len(results))
         mime_db = QMimeDatabase()
+        icon_names = {}  # See type_icon_name.
         icons = {}
+        labels = {}
 
         for i, item in enumerate(results):
             path = item.get("path", "")
-            item_type = file_type_label(item.get("type", "Unknown"))
+            item_type = item.get("type", "Unknown")
+            label = labels.get(item_type)
+            if label is None:
+                label = labels[item_type] = file_type_label(item_type)
 
             # The icon of the type until the thumbnail is loaded (see
             # _load_visible_thumbnails). By the name only: reading every
             # file here would block the window.
-            icon_name = mime_db.mimeTypeForFile(
-                path, QMimeDatabase.MatchMode.MatchExtension).iconName()
+            icon_name = type_icon_name(mime_db, path, icon_names)
             icon = icons.get(icon_name)
             if icon is None:
                 icon = icons[icon_name] = QIcon.fromTheme(
@@ -1587,7 +1616,7 @@ class BagheeraSearchWindow(QMainWindow):
             path_item = QTableWidgetItem(path)
             path_item.setToolTip(path)
             self.results_table.setItem(i, 1, path_item)
-            self.results_table.setItem(i, 2, QTableWidgetItem(item_type))
+            self.results_table.setItem(i, 2, QTableWidgetItem(label))
         self.results_table.setSortingEnabled(True)
 
         self._update_status_label(len(results))

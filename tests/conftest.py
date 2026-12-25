@@ -95,6 +95,9 @@ def _isolate_baloo_index(monkeypatch):
     # Every range of numbers is looked for by Baloo.
     monkeypatch.setattr(search_module, "get_range_counts",
                         lambda name, accepts: None)
+    # The newest results are not looked for in the last days first.
+    monkeypatch.setattr(search_module, "_MOST_NEWEST", 0)
+    monkeypatch.setattr(search_module, "get_newest_day", lambda files, most: None)
     # "tags:text" is left to HAVING, and every file has its own attributes.
     monkeypatch.setattr(search_module, "list_tags", lambda: None)
     monkeypatch.setattr(search_module, "get_xattr_value",
