@@ -32,6 +32,7 @@ from .aliases import (
 from .entities import Entity, decode_credit, decode_entity, encode_credit
 from .names import clean_name, clean_names, name_key
 from .paths import tag_info_path
+from .store_lock import STORE_LOCK
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,6 @@ _MIGRATION_TEMPLATE_MARKER = b"migration:legacy_template_v1"
 _MAP_SIZE = 256 * 1024 * 1024
 _MAX_DBS = 8
 _STORES = {}
-_STORES_LOCK = threading.Lock()
 
 # Separator between two documents joined by merge_tag.
 _MERGED_DOCUMENTS_SEPARATOR = "\n\n---\n\n"
@@ -1177,12 +1177,13 @@ def get_tag_information_store(path=None):
 
     It is also called from worker threads (the image scanner reads the
     aliases), and LMDB does not allow opening an environment twice in one
-    process, so the store is created under a lock.
+    process, so the store is created under a lock, which the searches that
+    read it without a store also hold (see store_lock).
     """
     resolved_path = os.path.abspath(path or TAG_INFO_DB_PATH)
     store = _STORES.get(resolved_path)
     if store is None:
-        with _STORES_LOCK:
+        with STORE_LOCK:
             store = _STORES.get(resolved_path)
             if store is None:
                 store = TagInformationStore(resolved_path)

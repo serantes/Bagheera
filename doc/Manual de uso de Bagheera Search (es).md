@@ -142,6 +142,11 @@ texto va en la barra de búsqueda, y lo demás se elige con los controles.
 2. Elige los filtros que necesites. Todos son opcionales.
 3. Pulsa **Intro** o **Buscar**. Mientras busca, el botón pasa a ser **Cancelar**.
 
+La barra que hay bajo los resultados indica cuántos se muestran y avisa de lo que
+puede explicarlos: un nombre de **Having** que no es una propiedad o una carpeta que
+no está en el índice de Baloo. Al cambiar la consulta o un filtro se vuelve a la
+primera página.
+
 | Control | Qué hace |
 | --- | --- |
 | **Directorio** | Busca solo en esa carpeta y en las que contiene. Mientras escribes, propone carpetas. El botón **...** la elige. |
@@ -179,7 +184,9 @@ Los botones que hay junto a los campos:
 * **Limpiar**, junto a **Buscar**: vacía todos los campos y los resultados. No borra
   los historiales.
 
-Al cerrar la ventana, sus campos se guardan para la próxima vez.
+Al cerrar la ventana, sus campos se guardan para la próxima vez. Una búsqueda abierta
+desde Bagheera Manager o KRunner no usa los filtros de la última vez, solo su límite y
+su orden.
 
 ### Subconsultas en la ventana
 

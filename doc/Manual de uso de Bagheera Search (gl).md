@@ -138,6 +138,11 @@ busca, e o demais escóllese cos controis.
 2. Escolle os filtros que precises. Todos son opcionais.
 3. Preme **Intro** ou **Buscar**. Mentres busca, o botón pasa a ser **Cancelar**.
 
+A barra que hai baixo os resultados indica cantos se mostran e avisa do que pode
+explicalos: un nome de **Having** que non é unha propiedade ou un cartafol que non
+está no índice de Baloo. Ao cambiar a consulta ou un filtro vólvese á primeira
+páxina.
+
 | Control | Que fai |
 | --- | --- |
 | **Directorio** | Busca só nese cartafol e nos que contén. Mentres escribes, propón cartafoles. O botón **...** escólleo. |
@@ -175,7 +180,9 @@ Os botóns que hai a carón dos campos:
 * **Limpar**, a carón de **Buscar**: baleira todos os campos e os resultados. Non borra
   os historiais.
 
-Ao pechar a xanela, os seus campos gárdanse para a próxima vez.
+Ao pechar a xanela, os seus campos gárdanse para a próxima vez. Unha busca aberta
+desde Bagheera Manager ou KRunner non usa os filtros da última vez, só o seu límite e
+a súa orde.
 
 ### Subconsultas na xanela
 

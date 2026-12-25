@@ -37,11 +37,8 @@ def main():
 
     window = BagheeraSearchWindow()
     window.show()
-    if args.directory:
-        window.dir_input.setEditText(args.directory)
-    if args.query:
-        window.query_input.setEditText(args.query)
-        QTimer.singleShot(0, window.perform_search)
+    if args.query or args.directory:
+        QTimer.singleShot(0, lambda: window.open_search(args.query, args.directory))
 
     leave_application(app.exec())
 

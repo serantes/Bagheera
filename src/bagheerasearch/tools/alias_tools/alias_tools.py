@@ -20,6 +20,7 @@ from bagheerainfo.core.aliases import (  # noqa: F401 - re-exported
     resolve_real_name, tag_name)
 from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.paths import tag_info_path
+from bagheerainfo.core.store_lock import STORE_LOCK
 
 logger = LazyLogger(__name__)
 
@@ -105,11 +106,16 @@ def load_alias_index(path=None):
         read.
     """
     path = path or DEFAULT_TAG_INFO_PATH
-    store = opened_store(path)
-    if store is not None:
-        # This process already has the store open (a GUI application
-        # searching): LMDB does not allow opening it again.
-        return store.alias_index()
+    with STORE_LOCK:
+        store = opened_store(path)
+        if store is None:
+            return _read_alias_index(path)
+    # This process already has the store open (a GUI application searching):
+    # LMDB does not allow opening it again.
+    return store.alias_index()
+
+
+def _read_alias_index(path):
     if not os.path.isfile(os.path.join(path, "data.mdb")):
         return AliasIndex()
     try:

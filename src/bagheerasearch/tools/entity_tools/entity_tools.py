@@ -54,6 +54,7 @@ from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import (
     ALBUM_PROPERTY, MUSIC_ROLES, PERSON_ROLES, ROLE_GROUPS, name_key)
 from bagheerainfo.core.paths import harvest_path, names_table_path
+from bagheerainfo.core.store_lock import STORE_LOCK
 
 from ..alias_tools import alias_tools
 
@@ -567,12 +568,13 @@ def _file_state(path):
 
 
 def _last_transaction(path):
-    store = alias_tools.opened_store(path)
-    if store is not None:
-        return store.env.info()["last_txnid"]
     import lmdb
-    with lmdb.open(path, readonly=True, max_dbs=8, create=False) as env:
-        return env.info()["last_txnid"]
+    with STORE_LOCK:
+        store = alias_tools.opened_store(path)
+        if store is None:
+            with lmdb.open(path, readonly=True, max_dbs=8, create=False) as env:
+                return env.info()["last_txnid"]
+    return store.env.info()["last_txnid"]
 
 
 def _write_names_table(state, index, catalog):
@@ -585,9 +587,14 @@ def _write_names_table(state, index, catalog):
 
 
 def _read_entities(path):
-    store = alias_tools.opened_store(path)
-    if store is not None:
-        return store.entity_records()
+    with STORE_LOCK:
+        store = alias_tools.opened_store(path)
+        if store is None:
+            return _read_stored_entities(path)
+    return store.entity_records()
+
+
+def _read_stored_entities(path):
     if not os.path.isfile(os.path.join(path, "data.mdb")):
         return [], {}
     try:
