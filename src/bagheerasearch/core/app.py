@@ -186,6 +186,26 @@ def parse_search_arguments(parser, argv=None):
     return args, unknown_args
 
 
+def date_problem(year, month=None, day=None) -> str | None:
+    """Return why the files of a date cannot be searched, or None.
+
+    Baloo ignores a month 13, and takes a February 31 or a year of five
+    digits for another date.
+
+    Args:
+        year: The year, as a number or a text.
+        month: The month, or None for the whole year.
+        day: The day, or None for the whole month.
+    """
+    parts = [part for part in (year, month, day) if part is not None]
+    try:
+        date(*map(int, parts), *[1] * (3 - len(parts)))
+    except (ValueError, OverflowError):
+        return i18nc("@info:shell", "The date does not exist: %1",
+                     "-".join(str(part).zfill(2) for part in parts))
+    return None
+
+
 def build_search_request(parser, args, unknown_args):
     """Build the query and options shared by CLI and library clients."""
     query_parts = [args.query] if args.query else []
@@ -200,13 +220,9 @@ def build_search_request(parser, args, unknown_args):
     if args.month is not None and args.year is None:
         parser.error(i18nc("@info:shell", "Missing --year (required when --month is used)"))
     if args.year is not None:
-        # Baloo ignores a month 13, and takes a February 31 for another day.
-        month = 1 if args.month is None else args.month
-        try:
-            date(args.year, month, 1 if args.day is None else args.day)
-        except (ValueError, OverflowError):
-            parser.error(i18nc("@info:shell", "The date does not exist: %1", "-".join(
-                f"{part:02}" for part in (args.year, args.month, args.day) if part is not None)))
+        problem = date_problem(args.year, args.month, args.day)
+        if problem:
+            parser.error(problem)
     for option, value in (("--limit", args.limit), ("--offset", args.offset)):
         if value is not None and value < 0:
             parser.error(i18nc("@info:shell", "%1 cannot be negative", option))
@@ -254,35 +270,41 @@ def build_search_request(parser, args, unknown_args):
     return query_text, main_options, other_options
 
 
-def warn_unknown_properties(other_options: dict) -> None:
-    """Warns about the names of the HAVING expressions that no file has: a
-    misspelled one compares nothing, or everything with "!="."""
-    expressions = [other_options["having"], *(
-        subquery.having for subquery in other_options.get("subqueries") or ())]
+def unknown_property_warnings(other_options: dict) -> list[str]:
+    """Return a warning for each name of the HAVING expressions that no file
+    has: a misspelled one compares nothing, or everything with "!=".
+
+    Raises:
+        ValueError: A HAVING expression has a syntax error.
+    """
+    expressions = [other_options.get("having"), *(
+        subquery[2] for subquery in other_options.get("subqueries") or ())]
     expressions = [expression for expression in expressions if expression]
     if not expressions:
-        return
+        return []
     from .search_lib import unknown_properties
     names = [name for expression in expressions for name in unknown_properties(expression)]
-    for name in dict.fromkeys(names):
-        print(i18nc("@info:shell", "Warning: HAVING compares '%1', which is not a property", name),
-              file=sys.stderr)
+    return [i18nc("@info:shell", "Warning: HAVING compares '%1', which is not a property", name)
+            for name in dict.fromkeys(names)]
 
 
-def warn_nothing_to_find(main_options: dict) -> None:
-    """Warns about the options that explain a search without results."""
+def nothing_found_warnings(main_options: dict) -> list[str]:
+    """Return a warning for each option that explains a search without
+    results."""
     from ..tools.baloo_tools import FILE_TYPES, is_indexed_path
+    warnings = []
     file_type = main_options.get("type")
     if file_type and file_type.lower() not in FILE_TYPES:
-        print(i18nc("@info:shell", "Warning: Unknown type '%1'; use one of: %2",
-                    file_type, ", ".join(FILE_TYPES)), file=sys.stderr)
+        warnings.append(i18nc("@info:shell", "Warning: Unknown type '%1'; use one of: %2",
+                              file_type, ", ".join(FILE_TYPES)))
     directory = main_options.get("directory")
     if directory:
         from .search_lib import search_folder
         folder = search_folder(directory)
         if folder and not is_indexed_path(folder):
-            print(i18nc("@info:shell", "Warning: The folder %1 is not in the Baloo index", folder),
-                  file=sys.stderr)
+            warnings.append(i18nc(
+                "@info:shell", "Warning: The folder %1 is not in the Baloo index", folder))
+    return warnings
 
 
 def main() -> None:
@@ -398,7 +420,8 @@ def run_command() -> None:
             alias_index=alias_index, entity_index=entity_index,
             entity_catalog=entity_catalog)
         files_count = 0
-        warn_unknown_properties(other_options)
+        for warning in unknown_property_warnings(other_options):
+            print(warning, file=sys.stderr)
 
         # Pre-cache constant flags and formatting strings for the loop
         show_id = other_options["id"]
@@ -423,7 +446,8 @@ def run_command() -> None:
             files_count += 1
 
         if files_count == 0:
-            warn_nothing_to_find(main_options)
+            for warning in nothing_found_warnings(main_options):
+                print(warning, file=sys.stderr)
 
         if other_options["verbose"]:
             elapsed = time.time() - start_time

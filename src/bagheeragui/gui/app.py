@@ -7,6 +7,7 @@ import csv
 import json
 import logging
 import os
+import shutil
 import sys
 from datetime import datetime
 
@@ -36,7 +37,9 @@ from bagheerainfo.gui.querycompletion import HAVING
 from .i18n import current_language, i18nc
 
 try:
-    from bagheerasearch.core.app import Subquery, parse_query_clauses
+    from bagheerasearch.core.app import (
+        Subquery, date_problem, nothing_found_warnings, parse_query_clauses,
+        unknown_property_warnings)
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
     from bagheerasearch.tools.alias_tools import load_alias_index
     from bagheerasearch.tools.entity_tools import entity_loaders
@@ -79,15 +82,76 @@ def leave_application(status):
     sys.exit(status)
 
 
-def load_app_config():
-    """Loads the main application configuration from the JSON file."""
-    if not os.path.exists(CONFIG_PATH):
+_HISTORIES = ("query_history", "directory_history", "having_history",
+              "subquery_history", "subquery_having_history")
+# The type of the values of the last state (see _save_current_state).
+_STATE_TYPES = {
+    "query": str, "directory": str, "type": str, "sort": str, "limit": int,
+    "offset": int, "year": str, "month_index": int, "day_index": int,
+    "having": str, "subquery": str, "subquery_having": str,
+    "subquery_active": bool, "subquery_operator": str,
+    "extra_subqueries": list, "hide_icons": bool,
+}
+
+
+def _is_valid_value(value, kind):
+    """Whether a setting has a type; the numbers go to Qt, which only takes
+    those of 32 bits."""
+    if type(value) is not kind:
+        return False
+    return kind is not int or 0 <= value < 2**31
+
+
+def _valid_config(config):
+    """Return the settings without the values that would keep the window from
+    opening: the file may be damaged or edited by hand."""
+    if not isinstance(config, dict):
         return {}
+    config = dict(config)
+    for key in _HISTORIES:
+        if key in config:
+            entries = config[key] if isinstance(config[key], list) else []
+            config[key] = [entry for entry in entries if isinstance(entry, str)]
+    if "last_state" in config:
+        state = config["last_state"]
+        state = {key: value for key, value in state.items()
+                 if _is_valid_value(value, _STATE_TYPES.get(key, type(value)))
+                 } if isinstance(state, dict) else {}
+        if "extra_subqueries" in state:
+            state["extra_subqueries"] = [
+                row for row in state["extra_subqueries"]
+                if isinstance(row, dict)
+                and all(isinstance(value, str) for value in row.values())]
+        config["last_state"] = state
+    return config
+
+
+def load_app_config():
+    """Return the settings of the application, read from the JSON file.
+
+    What is not valid is left out. The next save would lose it, so the file is
+    copied first, with ".damaged" after its name.
+    """
     try:
         with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError):
+            stored = json.load(f)
+    except FileNotFoundError:
         return {}
+    except OSError:
+        logger.warning("Could not read %s", CONFIG_PATH, exc_info=True)
+        return {}
+    except ValueError:  # Not JSON, or not UTF-8.
+        stored = None
+    config = _valid_config(stored)
+    if config != stored:
+        copy = f"{CONFIG_PATH}.damaged"
+        logger.warning("Some settings of %s are not valid; it is kept as %s",
+                       CONFIG_PATH, copy)
+        try:
+            shutil.copyfile(CONFIG_PATH, copy)
+        except OSError:
+            logger.warning("Could not write %s", copy, exc_info=True)
+    return config
 
 
 def save_app_config(config):
@@ -117,8 +181,22 @@ def file_type_label(file_type):
     return labels.get(file_type, file_type)
 
 
+# The options of the command line (see bagheerasearch.core.app.run_command),
+# with those removed from it. Not "-0", which may be a number.
+_COMMAND_OPTIONS = frozenset((
+    "-d", "--directory", "-h", "--help", "--help-query", "-i", "--id",
+    "-k", "--konsole", "-l", "--limit", "--no-aliases", "--null",
+    "-o", "--offset", "-s", "--sort", "-t", "--type", "-v", "--verbose",
+    "--version", "--year", "--month", "--day",
+    "--having", "--subquery", "--subquery-having"))
+
+
 def find_query_option(query):
-    """Find an option outside quoted query text."""
+    """Find an option of the command line outside quoted query text.
+
+    Other words that start with a hyphen are left alone: the negative numbers
+    ("photoGpsLongitude < -8") and texts such as "Simon - Garfunkel".
+    """
     quote = None
     i = 0
     while i < len(query):
@@ -133,7 +211,9 @@ def find_query_option(query):
                              (i == 0 or query[i - 1].isspace() or query[i - 1] in "=!:<>")):
             quote = char
         elif char == "-" and (i == 0 or query[i - 1].isspace()):
-            return query[i:].split(maxsplit=1)[0]
+            word = query[i:].split(maxsplit=1)[0]
+            if word.split("=", 1)[0] in _COMMAND_OPTIONS:
+                return word
         i += 1
     return None
 
@@ -213,6 +293,8 @@ class SearchWorker(QThread):
     Worker thread to handle the search process without blocking the GUI.
     """
     results_found = Signal(list)
+    # Texts that explain the results; after results_found.
+    warnings_found = Signal(list)
     search_failed = Signal(str)
     # Not named `finished`, which would shadow QThread.finished.
     search_done = Signal()
@@ -234,6 +316,7 @@ class SearchWorker(QThread):
         try:
             # Tags and people are found by any of their names (see
             # alias_tools and entity_tools).
+            warnings = unknown_property_warnings(self.other_opts)
             alias_index = load_alias_index()
             entity_index, entity_catalog = entity_loaders(alias_index)
             searcher = BagheeraSearcher(
@@ -265,8 +348,12 @@ class SearchWorker(QThread):
                     except (ValueError, TypeError):
                         pass
 
+            if not results:
+                warnings += nothing_found_warnings(self.main_opts)
             if not self._cancelled:
                 self.results_found.emit(results)
+                if warnings:
+                    self.warnings_found.emit(warnings)
         except Exception as e:
             if not self._cancelled:
                 self.search_failed.emit(str(e))
@@ -276,6 +363,11 @@ class SearchWorker(QThread):
     def cancel(self):
         """Requests a cooperative stop; results are then discarded."""
         self._cancelled = True
+
+    @property
+    def cancelled(self):
+        """Whether the search was cancelled."""
+        return self._cancelled
 
 
 class ThumbnailSignals(QObject):
@@ -767,6 +859,8 @@ class BagheeraSearchWindow(QMainWindow):
         # --- STATUS ---
         self.status_label = QLabel(i18nc("@info:status", "Ready"))
         self.status_label.setFrameStyle(QFrame.StyledPanel | QFrame.Sunken)
+        # A long warning does not make the window wider.
+        self.status_label.setWordWrap(True)
         main_layout.addWidget(self.status_label)
 
         if not HAVE_SEARCH_LIB:
@@ -781,6 +875,10 @@ class BagheeraSearchWindow(QMainWindow):
         self.first_page_shortcut.activated.connect(self._go_to_first_page)
         self.query_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
         self.having_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
+        self.dir_input.lineEdit().textChanged.connect(self._reset_offset_on_query_change)
+        self.year_combo.currentTextChanged.connect(self._reset_offset_on_query_change)
+        for combo in (self.type_combo, self.month_combo, self.day_combo):
+            combo.currentIndexChanged.connect(self._reset_offset_on_query_change)
         self.sort_combo.currentIndexChanged.connect(self._on_order_changed)
         self.subquery_active_check.toggled.connect(self._reset_offset_on_query_change)
 
@@ -1072,16 +1170,17 @@ class BagheeraSearchWindow(QMainWindow):
 
         year_str = self.year_combo.currentText()
         if year_str != i18nc("@item:inlistbox", "Any") and year_str.strip():
-            month_txt = self.month_combo.currentText()
-            day_txt = self.day_combo.currentText()
-            try:
-                main_opts["year"] = int(year_str)
-                if self.month_combo.isEnabled() and month_txt != i18nc("@item:inlistbox", "Any"):
-                    main_opts["month"] = int(month_txt)
-                    if self.day_combo.isEnabled() and day_txt != i18nc("@item:inlistbox", "Any"):
-                        main_opts["day"] = int(day_txt)
-            except ValueError:
-                pass
+            # The first item of the lists is "Any".
+            parts = [year_str.strip()]
+            if self.month_combo.currentIndex() > 0:
+                parts.append(self.month_combo.currentText())
+                if self.day_combo.currentIndex() > 0:
+                    parts.append(self.day_combo.currentText())
+            problem = date_problem(*parts)
+            if problem:
+                QMessageBox.warning(self, i18nc("@title:window", "Search"), problem)
+                return
+            main_opts.update(zip(("year", "month", "day"), map(int, parts)))
 
         # With HAVING (or subqueries) results are filtered in Python, so
         # limit/offset are applied after the filter instead of by Baloo.
@@ -1120,6 +1219,7 @@ class BagheeraSearchWindow(QMainWindow):
 
         worker = SearchWorker(query_text, main_opts, other_opts)
         worker.results_found.connect(self._display_results)
+        worker.warnings_found.connect(self._on_search_warnings)
         worker.search_failed.connect(self._on_search_error)
         worker.search_done.connect(self._on_search_finished)
         worker.finished.connect(lambda w=worker: self._release_worker(w))
@@ -1265,7 +1365,7 @@ class BagheeraSearchWindow(QMainWindow):
 
     def _reset_offset_on_query_change(self):
         """
-        Resets the offset spinbox to 0 when the main query text changes.
+        Resets the offset spinbox to 0 when the query or a filter changes.
         This prevents unexpected pagination when the search criteria changes.
         """
         if self.offset_spin.value() != 0:
@@ -1383,7 +1483,9 @@ class BagheeraSearchWindow(QMainWindow):
         self._toggle_icon_column_visibility(self.hide_icons_check.isChecked())
 
         # Cascading date restore
-        self.year_combo.setEditText(state.get("year", i18nc("@item:inlistbox", "Any")))
+        # "Any" is stored in the language of that session.
+        year = state.get("year", "").strip()
+        self.year_combo.setEditText(year if year.isdecimal() else i18nc("@item:inlistbox", "Any"))
         self._update_date_visibility()  # Enables month if year is valid
         self.month_combo.setCurrentIndex(state.get("month_index", 0))
         self._update_date_visibility()  # Enables day and sets range if month is valid
@@ -1440,6 +1542,11 @@ class BagheeraSearchWindow(QMainWindow):
         for target in self._history_combos(combo, key):
             self._set_history_items(target, [], "" if target is combo else target.currentText())
 
+    def _is_from_cancelled_search(self):
+        """Whether the signal being attended is of a cancelled search: it
+        may have been sent just before."""
+        return getattr(self.sender(), "cancelled", False)
+
     @Slot(list)
     def _display_results(self, results):
         """
@@ -1448,6 +1555,8 @@ class BagheeraSearchWindow(QMainWindow):
         Args:
             results: A list of result dictionaries from the search engine.
         """
+        if self._is_from_cancelled_search():
+            return
         self._reset_thumbnails()
         self._toggle_icon_column_visibility(self.hide_icons_check.isChecked())
         self.results_table.setSortingEnabled(False)
@@ -1500,12 +1609,15 @@ class BagheeraSearchWindow(QMainWindow):
 
     def cancel_search(self):
         """Stops the current search worker."""
-        if self.worker and self.worker.isRunning():
-            # Cooperative cancel: terminate() could leave Baloo/LMDB in a
-            # broken state. The worker stops at the next result and its
-            # results are discarded.
-            worker = self.worker
-            worker.cancel()
+        worker = self.worker
+        if worker is None:
+            return
+        # Cooperative cancel: terminate() could leave Baloo/LMDB in a
+        # broken state. The worker stops at the next result and its
+        # results are discarded, also those already on their way when it has
+        # ended (see _is_from_cancelled_search).
+        worker.cancel()
+        if worker.isRunning():
             worker.search_done.disconnect(self._on_search_finished)
             # Keep a reference until the thread really ends: destroying a
             # running QThread aborts the process.
@@ -1564,17 +1676,38 @@ class BagheeraSearchWindow(QMainWindow):
 
     @Slot(str)
     def _on_search_error(self, message):
+        if self._is_from_cancelled_search():
+            return
         self.status_label.setText(i18nc("@info:status", "Search error: %1", message))
 
-    def _clear_filters(self):
+    @Slot(list)
+    def _on_search_warnings(self, warnings):
+        """Add to the status what may explain the results."""
+        if self._is_from_cancelled_search():
+            return
+        self.status_label.setText("\n".join([self.status_label.text(), *warnings]))
+
+    def open_search(self, query=None, directory=None):
+        """Search what another application asks for (see main).
+
+        The filters of the last session would leave out some of its files.
+        The limit, the order and the icons, which do not, are kept.
+
+        Args:
+            query: The query; without one nothing is searched.
+            directory: The folder to search in, or None for all of them.
         """
-        Resets all search input fields and filters to their default states.
-        """
+        self._clear_conditions()
+        self.dir_input.setEditText(directory or "")
+        if query:
+            self.query_input.setEditText(query)
+            self.perform_search()
+
+    def _clear_conditions(self):
+        """Empty the fields that choose which files are found."""
         self.query_input.setEditText("")
         self.dir_input.setEditText("")
         self.type_combo.setCurrentIndex(0)  # "Any"
-        self.sort_combo.setCurrentIndex(0)  # "auto"
-        self.limit_spin.setValue(100)
         self.offset_spin.setValue(0)
         self.year_combo.setCurrentIndex(0)
         self.month_combo.setCurrentIndex(0)  # "Any"
@@ -1586,6 +1719,15 @@ class BagheeraSearchWindow(QMainWindow):
         self.subquery_operator_combo.setCurrentIndex(0)
         for row in self.subquery_rows[1:]:
             self._remove_subquery_row(row)
+
+    def _clear_filters(self):
+        """
+        Resets all search input fields and filters to their default states.
+        """
+        self.cancel_search()  # Its results would appear afterwards.
+        self._clear_conditions()
+        self.sort_combo.setCurrentIndex(0)  # "auto"
+        self.limit_spin.setValue(100)
         self.hide_icons_check.setChecked(False)
 
         self._reset_thumbnails()

@@ -137,6 +137,10 @@ the search bar, and the rest is chosen with the controls.
 3. Press **Enter** or **Search**. While it searches, the button becomes
    **Cancel**.
 
+The bar under the results tells how many are shown, and warns about what may
+explain them: a name in **Having** that is not a property, or a folder that is not
+in the Baloo index. Changing the query or a filter goes back to the first page.
+
 | Control | What it does |
 | --- | --- |
 | **Directory** | Searches only in that folder and those inside it. While you write, it offers folders. The **...** button chooses it. |
@@ -174,7 +178,9 @@ The buttons next to the fields:
 * **Clear**, next to **Search**: empties all the fields and the results. It does
   not delete the histories.
 
-When you close the window, its fields are kept for the next time.
+When you close the window, its fields are kept for the next time. A search opened
+from Bagheera Manager or KRunner does not use the filters of the last time, only its
+limit and its order.
 
 ### Subqueries
 
