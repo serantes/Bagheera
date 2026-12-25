@@ -1077,6 +1077,10 @@ class TagEditWidget(QWidget):
         self.manually_changed = set()
         self.forced_sync_tags = set()
         self.item_mapping = {}
+        # The nodes of ALL TAGS and of USED TAGS by their path, those that
+        # are only the parent of a tag included: looking for each one among
+        # its siblings took over a second with 2,000 tags.
+        self._branch_nodes = ({}, {})
         self.available_tags = []
         self._is_updating = False
         self.root_favs = None
@@ -1340,6 +1344,7 @@ class TagEditWidget(QWidget):
         self._is_updating = True
         try:
             self.root_all.removeRows(0, self.root_all.rowCount())
+            self._branch_nodes[0].clear()
             for nodes in self.item_mapping.values():
                 nodes[0] = None
 
@@ -1374,6 +1379,7 @@ class TagEditWidget(QWidget):
                 self.alias_index = self.tag_info_store.alias_index()
                 self.source_model.clear()
                 self.item_mapping = {}
+                self._branch_nodes = ({}, {})
                 self.root_favs = QStandardItem(i18nc("@label", "⭐ USED TAGS"))
                 self.root_all = QStandardItem(i18nc("@label", "📂 ALL TAGS"))
 
@@ -1436,6 +1442,7 @@ class TagEditWidget(QWidget):
 
                 if self.root_favs.hasChildren():
                     self.root_favs.removeRows(0, self.root_favs.rowCount())
+                    self._branch_nodes[1].clear()
                     # Clear references to deleted items in the 'Used Tags' section
                     for key in self.item_mapping:
                         self.item_mapping[key][1] = None
@@ -1488,16 +1495,12 @@ class TagEditWidget(QWidget):
             italic (bool): Whether the node font should be italic.
         """
         parts, curr = full_path.split('/'), root
+        branch = 0 if root == self.root_all else 1
+        nodes = self._branch_nodes[branch]
         for i, part in enumerate(parts):
             c_path = "/".join(parts[:i+1])
-            found = None
-            # Find if child already exists (aliases are not sub-tags)
-            for row in range(curr.rowCount()):
-                child = curr.child(row, 0)
-                if child.text() == part and child.data(ALIAS_OF_ROLE) is None:
-                    found = child
-                    break
-            if not found:
+            found = nodes.get(c_path)
+            if found is None:
                 # Create new node if it doesn't exist
                 node = QStandardItem(part)
                 node.setData(normalize_name(part), NORMALIZED_TEXT_ROLE)
@@ -1513,9 +1516,9 @@ class TagEditWidget(QWidget):
                     if full_path not in self.item_mapping:
                         self.item_mapping[full_path] = [None, None]
                     # Store reference to the node under 'all' or 'used' root
-                    self.item_mapping[full_path][0 if root == self.root_all else 1] = \
-                        node
+                    self.item_mapping[full_path][branch] = node
                 curr.appendRow(node)
+                nodes[c_path] = node
                 if c_path == full_path:
                     self._update_alias_children(node, full_path)
                 curr = node

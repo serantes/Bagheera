@@ -140,8 +140,10 @@ class Harvest:
         os.makedirs(folder, exist_ok=True)
         if not self.created:
             self.created = time.time()
+        # At once: json.dump writes it in pieces, three times slower.
+        text = json.dumps(self.to_json(), ensure_ascii=False)
         with replace_file(path) as file:
-            json.dump(self.to_json(), file, ensure_ascii=False)
+            file.write(text)
 
 
 @dataclass
