@@ -16,7 +16,8 @@ from bagheerainfo.core.names import name_key, split_credits, variant_keys
 from bagheerainfo.core.store import TagInformationStore
 from bagheerasearch.tools.alias_tools import AliasIndex, alias_tools
 from bagheerasearch.tools.entity_tools import (
-    add_entity_names, entity_loaders, entity_tools, expand_entity_terms)
+    add_entity_names, entity_loaders, entity_tools, expand_entity_terms,
+    names_of_tags)
 
 ORCHESTRA = ", ".join(f"Músico número {number}" for number in range(60))
 NAMES = ["Arthur C. Clarke", "Arthur Clarke", "Clarke, Arthur C.", "ACC",
@@ -60,6 +61,8 @@ def _answers(index, catalog):
             info = {role.lower(): value}
             add_entity_names(info, index)
             result.append({name: sorted(names) for name, names in info.items()})
+    result += [sorted(names_of_tags([tag], index)) for tag in (
+        "People/Clarke", "People/Clarke/2001", "People", "Clarke", "")]
     return result
 
 
@@ -78,6 +81,7 @@ def test_the_table_answers_as_what_it_was_made_of(tmp_path, with_harvest):
     if with_harvest:
         assert names.catalog.harvest.index_mtime == 12.5
     assert _answers(names.index, names.catalog) == _answers(index, catalog)
+    assert "Sir Arthur" in names_of_tags(["People/Clarke"], names.index)
 
 
 def test_a_table_is_shared_and_can_be_replaced_while_it_is_open(tmp_path):
@@ -203,5 +207,5 @@ def test_a_change_in_the_rules_needs_a_new_version():
               split_credits(text, "Author"), split_credits(text, "Artist"))
              for text in texts]
     digest = hashlib.sha256(repr(rules).encode()).hexdigest()[:16]
-    assert (names_table.TABLE_VERSION, digest) == (2, "bc82ab3fbc02e0dc"), \
+    assert (names_table.TABLE_VERSION, digest) == (3, "bc82ab3fbc02e0dc"), \
         "Raise TABLE_VERSION and write the new pair here"

@@ -630,8 +630,7 @@ Ademais, **Bagheera** ten dúas propiedades que buscan en varias á vez:
 
 - Funcionan tamén sen Bagheera Manager, pero só co nome que escribas.
 - Na consulta admiten `:`, `=` e `==`. En `HAVING`, tamén os demais operadores.
-- En `HAVING`, `person` non mira as etiquetas vinculadas, e `album` só compara o
-  título que está no ficheiro.
+- En `HAVING`, `album` só compara o título que está no ficheiro.
 - `--no-aliases` busca o nome tal como se escribe.
 - Un nome de varias palabras pode non atoparse nos ficheiros con varios artistas ou
   autores (ver [Non se atopa unha frase nunha propiedade con varios

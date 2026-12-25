@@ -340,6 +340,7 @@ class EntityLookups:
         _entities: The stored entities by identifier.
         _by_name: name_key of a name to the identifiers of its entities.
         _by_variant: Loose form of a name to the identifiers.
+        _by_tag: Tag to the identifiers of the entities linked to it.
         _credits: name_key of a value to its credit record.
     """
 
@@ -408,6 +409,16 @@ class EntityLookups:
         return [(name, entity)
                 for name in self.credited_names(value, role)
                 for entity in self.resolve_name(name, role)]
+
+    def entities_for_tag(self, tag):
+        """Return the stored entities linked to a tag."""
+        return sorted((self._entities[entity_id]
+                       for entity_id in self._by_tag.get(tag, ())),
+                      key=lambda entity: entity.name.casefold())
+
+    def person_names(self, entity):
+        """Return the names of an entity plus those of its linked tags."""
+        raise NotImplementedError
 
 
 class EntityIndex(EntityLookups):
@@ -479,12 +490,6 @@ class EntityIndex(EntityLookups):
     def credits(self):
         """Return the credit records: name_key to (value, names)."""
         return dict(self._credits)
-
-    def entities_for_tag(self, tag):
-        """Return the stored entities linked to a tag."""
-        return sorted((self._entities[entity_id]
-                       for entity_id in self._by_tag.get(tag, ())),
-                      key=lambda entity: entity.name.casefold())
 
     def linked_tags(self):
         """Return every linked tag with its entities' identifiers."""

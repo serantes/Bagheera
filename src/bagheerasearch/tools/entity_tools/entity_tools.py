@@ -40,6 +40,7 @@ Functions:
     album_query: The query that finds the files of an album.
     expand_entity_terms: Expand the person and album terms of a query.
     add_entity_names: Add the names of the entities to file properties.
+    names_of_tags: The names of the people linked to the tags of a file.
 
 The modules of the entities, the catalog and the store are loaded when they
 are needed: most searches name nobody, and loading them took a tenth of the
@@ -387,19 +388,44 @@ def _expand_album(term, title, op, index):
     return _or([term, *(_term("album", op, name) for name in phrases)])
 
 
-def add_entity_names(info, index):
+def names_of_tags(tags, index):
+    """Return the names of the people linked to some tags.
+
+    A person linked to a level of a tag is in its subtags too, as Baloo finds
+    them by the ``tags=`` term of a person (see entity_terms).
+
+    Args:
+        tags (Iterable[str]): The full tags of a file, as written: a word of
+            a tag may be another tag.
+        index (EntityLookups): The stored entities.
+
+    Returns:
+        list[str]: The names, without repeating one.
+    """
+    names = {}  # In order, without repeated ones.
+    for tag in tags:
+        levels = tag.split("/")
+        for depth in range(1, len(levels) + 1):
+            for entity in index.entities_for_tag("/".join(levels[:depth])):
+                names.update(dict.fromkeys(index.person_names(entity)))
+    return list(names)
+
+
+def add_entity_names(info, index, tag_names=()):
     """Add to the properties of a file the names of their entities.
 
     HAVING compares the properties of each file: a value crediting an
     entity gets the entity's names too, so ``author==Arthur Clarke`` holds
     for "Arthur C. Clarke & Gentry Lee" when Clarke has that alias. The
     virtual ``person`` and ``musician`` properties get every name of their
-    properties.
+    properties, and ``person`` those of the people linked to the tags too.
 
     Args:
         info (dict): Properties of a file by lowercase name; modified.
         index (EntityIndex | None): The stored entities; without them only
             the virtual properties are added.
+        tag_names (Iterable[str]): The names of the people linked to the
+            tags of the file (see names_of_tags).
     """
     groups = {name: [] for name in ROLE_GROUPS}
     for lower, role in ROLE_BY_LOWER.items():
@@ -410,13 +436,14 @@ def add_entity_names(info, index):
         names = [str(value) for value in values]
         for value in values if index is not None else ():
             for name, entity in index.resolve_value(value, role):
-                for item in (name, *entity.names()):
+                for item in (name, *index.person_names(entity)):
                     if item not in names:
                         names.append(item)
         info[lower] = names
         groups["person"].extend(names)
         if role in MUSIC_ROLES:
             groups["musician"].extend(names)
+    groups["person"].extend(tag_names)
     for name, names in groups.items():
         info.setdefault(name, names)
 

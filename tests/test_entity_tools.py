@@ -3,6 +3,7 @@ import importlib
 
 import pytest
 
+from bagheerainfo.core.aliases import AliasIndex
 from bagheerainfo.core.catalog import AlbumOccurrence, Catalog, Harvest
 from bagheerainfo.core.entities import Entity, EntityIndex
 from bagheerainfo.core import store as store_module
@@ -12,7 +13,7 @@ from bagheerasearch.tools.entity_tools import entity_tools
 from bagheerasearch.tools.entity_tools import (
     add_entity_names, album_query, entity_loaders, entity_query,
     expand_entity_terms, load_entity_catalog, load_entity_index,
-    mentions_entities)
+    mentions_entities, names_of_tags)
 
 # The package exports a function called search too.
 search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
@@ -140,6 +141,57 @@ def test_having_filter_reads_the_properties_of_person():
     assert predicate({"tags": ["Person"], "person": ["Gentry Lee"]})
 
 
+def test_names_of_tags():
+    index = EntityIndex([
+        _clarke(), Entity(id="c2", name="伊織いお", tags=["Gals/Asian/Iori Io"])],
+        alias_index=AliasIndex({"People/Clarke": (["Sir Arthur"], None)}))
+    # The names of the tag are names of the person, as in a query.
+    assert names_of_tags(["People/Clarke"], index) == [
+        "Arthur C. Clarke", "Arthur Clarke", "Clarke", "Sir Arthur"]
+    # The subtags are of the person too, but not the levels above, the words
+    # of a tag nor other tags that start as it.
+    assert names_of_tags(["Gals/Asian/Iori Io/G027"], index) == ["伊織いお", "Iori Io"]
+    assert names_of_tags(
+        ["Gals/Asian", "Iori Io", "Gals/Asian/Iori Io 2", "People"], index) == []
+    assert names_of_tags(
+        ["Gals/Asian/Iori Io", "Gals/Asian/Iori Io/G027"], index) == ["伊織いお", "Iori Io"]
+
+
+@pytest.mark.parametrize(("having", "expected"), [
+    ('person="Iori Io"', True), ('person=="伊織いお"', True), ("person:Iori", True),
+    ('person!="Iori Io"', False), ('NOT person="Iori Io"', False),
+    ("person=Queen", True), ('person="Arthur Clarke"', False), ('person=""', False),
+    # Only person looks in the tags, as in a query.
+    ('musician="Iori Io"', False), ('artist="Iori Io"', False), ('author=""', True),
+])
+def test_having_finds_a_person_by_the_linked_tags(monkeypatch, having, expected):
+    monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
+    monkeypatch.setattr(search_module, "get_properties",
+                        lambda _file_id, _keys=None: {"artist": "Queen"})
+    monkeypatch.setattr(search_module, "get_original_tags",
+                        lambda _file_id: ("Gals/Asian/Iori Io/G027", "Karada"))
+    searcher = BagheeraSearcher(entity_index=EntityIndex([
+        _clarke(), Entity(id="c2", name="伊織いお", tags=["Gals/Asian/Iori Io"])]))
+    predicate, needs = _having_filter(having)
+    for _ in range(2):  # The second time, with the names already found.
+        info = searcher._get_item_info({"path": "/a.jpg"}, 1, needs)
+        assert predicate(info) is expected
+    # Without the entities (--no-aliases), the tags name nobody.
+    searcher.entity_index = None
+    info = searcher._get_item_info({"path": "/a.jpg"}, 1, needs)
+    assert info.get("person", ["Queen"]) == ["Queen"]
+
+
+def test_having_finds_a_name_that_only_the_linked_tag_has():
+    index = EntityIndex([_clarke()], alias_index=AliasIndex(
+        {"People/Clarke": (["Sir Arthur"], None)}))
+    # The query finds the files of the author by that name.
+    assert "Arthur C. Clarke" in expand_entity_terms('author:"Sir Arthur"', index)
+    info = {"author": "Arthur C. Clarke"}
+    add_entity_names(info, index)
+    assert "Sir Arthur" in info["author"] and "Sir Arthur" in info["person"]
+
+
 def test_searcher_reads_the_catalog_only_when_needed():
     calls = []
 
@@ -174,7 +226,7 @@ def test_searcher_reads_the_entities_only_when_needed(
                         lambda self, path: None)
     monkeypatch.setattr(BagheeraSearcher, "_execute_query", lambda self, options: [
         {"id": "1", "path": "/a"}, {"id": "2", "path": "/b"}])
-    for reader in ("get_properties", "get_xattr_terms"):
+    for reader in ("get_properties", "get_xattr_terms", "get_original_tags"):
         monkeypatch.setattr(search_module, reader, lambda *args: {})
     searcher = BagheeraSearcher(
         entity_index=lambda: calls.append(1) or EntityIndex([_clarke()]),

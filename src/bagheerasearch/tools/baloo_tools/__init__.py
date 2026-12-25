@@ -86,6 +86,11 @@ def get_tags(file_id: int) -> dict:
     return _get_tools().get_tags(file_id)
 
 
+def get_original_tags(file_id: int) -> tuple:
+    """Simplified interface for the library."""
+    return _get_tools().get_original_tags(file_id)
+
+
 def list_tags() -> list:
     """List all indexed Baloo tags."""
     return _get_tools().list_tags()
