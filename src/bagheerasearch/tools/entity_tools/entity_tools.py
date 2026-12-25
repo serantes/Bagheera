@@ -33,7 +33,8 @@ Functions:
     load_harvest_catalog: Join the names harvest with the entities.
     load_entity_catalog: Read the entities and the names harvest.
     catalog_is_current: Whether the harvest has every file of the index.
-    entity_loaders: Functions that read them when they are needed.
+    entity_loaders: Functions that read them when they are needed, from the
+        names table when it is up to date.
     mentions_entities: Whether a query has person or album terms.
     entity_query: The query that finds the files of an entity.
     album_query: The query that finds the files of an album.
@@ -52,7 +53,7 @@ import unicodedata
 from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import (
     ALBUM_PROPERTY, MUSIC_ROLES, PERSON_ROLES, ROLE_GROUPS, name_key)
-from bagheerainfo.core.paths import harvest_path
+from bagheerainfo.core.paths import harvest_path, names_table_path
 
 from ..alias_tools import alias_tools
 
@@ -60,6 +61,9 @@ logger = LazyLogger(__name__)
 
 #: The names harvest read when no other is given.
 DEFAULT_HARVEST_PATH = harvest_path()
+
+#: The names of the entities and the harvest, by name.
+DEFAULT_NAMES_TABLE_PATH = names_table_path()
 
 #: Lowercase query names of the person properties.
 ROLE_BY_LOWER = {role.lower(): role for role in PERSON_ROLES}
@@ -488,23 +492,96 @@ def entity_loaders(alias_index=None):
     took longer than some of them: BagheeraSearcher calls these functions the
     first time a search needs what they return. Each one reads only once.
 
+    They read from the names table (see bagheerainfo.core.names_table) the
+    names that the search asks for. When the entities, the aliases or the
+    harvest have changed since the table was made, they read everything, and
+    the second one makes the table again for the next searches.
+
     Args:
         alias_index (AliasIndex | None): The tag aliases (names of the
-            linked tags).
+            linked tags), those of alias_tools.load_alias_index. Without
+            them the table, which has them, is not used.
 
     Returns:
-        tuple[Callable[[], EntityIndex], Callable[[], Catalog | None]]: The
-        entity_index and entity_catalog arguments of BagheeraSearcher.
+        tuple[Callable[[], EntityLookups], Callable[[], PersonLookups | None]]:
+        The entity_index and entity_catalog arguments of BagheeraSearcher.
     """
     @functools.cache
+    def table():
+        # Before anything else is read: if something changes meanwhile, the
+        # table made has an old state and is not used.
+        state = None if alias_index is None else _names_state()
+        if state is None:
+            return None, None
+        from bagheerainfo.core.names_table import open_table
+        return state, open_table(DEFAULT_NAMES_TABLE_PATH, state)
+
+    @functools.cache
     def index():
-        return load_entity_index(alias_index=alias_index)
+        _state, names = table()
+        return names.index if names is not None else \
+            load_entity_index(alias_index=alias_index)
 
     @functools.cache
     def catalog():
-        return load_harvest_catalog(index())
+        state, names = table()
+        if names is not None:
+            return names.catalog
+        result = load_harvest_catalog(index())
+        if state is not None:
+            _write_names_table(state, index(), result)
+        return result
 
     return index, catalog
+
+
+def _names_state():
+    """Return what identifies what the names table is made of, or None when
+    it cannot be known.
+
+    It changes with every write to the tag information store, which has the
+    entities and the aliases, with every harvest, and with the version of
+    the rules that compare the names.
+    """
+    from bagheerainfo.core.names_table import TABLE_VERSION
+    path = alias_tools.DEFAULT_TAG_INFO_PATH
+    try:
+        store = _file_state(os.path.join(path, "data.mdb"))
+        if store is not None:
+            # The number of the last transaction: LMDB may write one without
+            # changing the size or, within the same instant, the time.
+            store = [store[0], _last_transaction(path)]
+        harvest = _file_state(DEFAULT_HARVEST_PATH)
+    except Exception:  # noqa: BLE001 - searching must work without the table
+        logger.warning("Could not read the state of the names", exc_info=True)
+        return None
+    return [TABLE_VERSION, unicodedata.unidata_version, store, harvest]
+
+
+def _file_state(path):
+    try:
+        status = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return [status.st_ino, status.st_size, status.st_mtime_ns]
+
+
+def _last_transaction(path):
+    store = alias_tools.opened_store(path)
+    if store is not None:
+        return store.env.info()["last_txnid"]
+    import lmdb
+    with lmdb.open(path, readonly=True, max_dbs=8, create=False) as env:
+        return env.info()["last_txnid"]
+
+
+def _write_names_table(state, index, catalog):
+    from bagheerainfo.core.names_table import write_table
+    try:
+        write_table(DEFAULT_NAMES_TABLE_PATH, state, index, catalog)
+    except Exception:  # noqa: BLE001 - it only makes the next search slower
+        logger.warning("Could not write the names table %s",
+                       DEFAULT_NAMES_TABLE_PATH, exc_info=True)
 
 
 def _read_entities(path):

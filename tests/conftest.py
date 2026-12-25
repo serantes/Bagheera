@@ -163,6 +163,8 @@ def _isolate_tag_information(monkeypatch, _session_tag_information_path):
     # The names harvest of Bagheera Search and Bagheera Manager (missing).
     monkeypatch.setattr(entity_tools, "DEFAULT_HARVEST_PATH",
                         _session_tag_information_path + "-harvest.json")
+    monkeypatch.setattr(entity_tools, "DEFAULT_NAMES_TABLE_PATH",
+                        _session_tag_information_path + "-table.mdb")
 
 
 @pytest.fixture(autouse=True)
