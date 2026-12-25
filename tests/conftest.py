@@ -40,6 +40,11 @@ constants.FAISS_EMBEDDINGS_DB_PATH = os.path.join(
 constants.MOUNT_POINTS_PATH = os.path.join(
     _USER_DATA_DIR.name, "mount_points.json")
 
+# Nor do they add thumbnails to those of the desktop of the user.
+from bagheeragui.gui import thumbnails  # noqa: E402
+
+thumbnails.CACHE_FOLDER = os.path.join(_USER_DATA_DIR.name, "thumbnails")
+
 # One QApplication for the whole session. Many fixtures use
 # "QApplication.instance() or QApplication([])"; when the first of them ran
 # with no application yet, the instance was only referenced by that fixture

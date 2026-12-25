@@ -222,6 +222,10 @@ filename:Portugal SUBQUERY tags:Atardecer HAVING rating>=8 AND NOT SUBQUERY tags
 ### Resultados
 
 * Haz **doble clic** en un resultado para abrirlo.
+* Las **miniaturas** son las de la caché del escritorio, que también usan Dolphin y otros
+  programas, incluidas las de vídeos y documentos. Si falta la de una imagen, se crea y
+  se añade a esa caché, salvo en los volúmenes cifrados: se podría ver con el volumen
+  cerrado.
 * Las **rutas largas** se acortan por el centro. Pasa el ratón por encima de una para
   leerla entera.
 * La línea de abajo dice qué resultados se muestran, o por qué falló la búsqueda.

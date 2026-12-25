@@ -217,6 +217,10 @@ filename:Portugal SUBQUERY tags:Sunset HAVING rating>=8 AND NOT SUBQUERY tags:Fa
 ### Results
 
 * **Double-click** a result to open it.
+* The **thumbnails** are those of the cache of the desktop, which Dolphin and other
+  programs also use, for videos and documents too. When that of an image is missing, it
+  is made and added to that cache, except in encrypted volumes: it would be readable
+  once they are closed.
 * **Long paths** are shortened in the middle. Hover over one to read it whole.
 * The line at the bottom says which results are shown, or why the search failed.
 * The last button of the search bar (**…**) opens a menu with **Export to CSV…**,
