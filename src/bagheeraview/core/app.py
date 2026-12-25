@@ -142,7 +142,7 @@ from .imagelibrary import (
     library_settings, scope_names, set_active_scope)
 from .utils import (
     SHUTDOWN_WAIT_MS, application_exit, cancel_deferred_starts,
-    lingering_threads, request_forced_exit, run_when_few_lingering,
+    linger, lingering_threads, request_forced_exit, run_when_few_lingering,
     wait_for_thread)
 
 logger = logging.getLogger(__name__)
@@ -2566,9 +2566,6 @@ class MainWindow(QMainWindow):
         self.mru_tags = deque(maxlen=APP_CONFIG.get(
             "tags_menu_max_items", TAGS_MENU_MAX_ITEMS_DEFAULT))
         self.scanner = None
-        # Threads kept alive until they finish, so that dropping our
-        # reference never destroys a running QThread.
-        self._retired_threads = set()
         self._scan_generation = 0
         self._directory_navigation_root = None
         self._directory_navigation_paths = []
@@ -5868,6 +5865,10 @@ class MainWindow(QMainWindow):
             select_paths (list): A list of paths to select automatically.
             scan_max_level (Integer): Custom scan_max_level
         """
+        if getattr(self, "_is_shutting_down", False):
+            # The shutdown has already waited for the threads: destroying a
+            # new one at exit, still running, would abort the process.
+            return
         self.is_cleaning = True
         self._suppress_updates = True
         if self.scanner:
@@ -8521,6 +8522,9 @@ class MainWindow(QMainWindow):
         Returns:
             bool: False if the term could not be processed.
         """
+        if getattr(self, "_is_shutting_down", False):
+            return False
+
         if term.startswith("layout:/"):
             if not (self.is_xcb or self.is_wayland):
                 return False
@@ -8556,6 +8560,10 @@ class MainWindow(QMainWindow):
         self.btn_load_more.hide()
         self.btn_cancel_duplicates.hide()
         QApplication.processEvents()
+        if getattr(self, "_is_shutting_down", False):
+            # The window was closed by one of those events: nothing would
+            # wait for the threads started now.
+            return False
 
         if term.startswith("layout:/"):
             self.restore_layout(_layout_path_from_term(term))
@@ -10541,17 +10549,12 @@ class MainWindow(QMainWindow):
         dialog.show()
 
     def _retire_thread(self, thread):
-        """Keeps a reference to a still-running QThread until it finishes."""
-        if thread is None:
-            return
-        try:
-            if not thread.isRunning():
-                return
-        except RuntimeError:  # C++ object already deleted
-            return
-        self._retired_threads.add(thread)
-        thread.finished.connect(
-            lambda t=thread: self._retired_threads.discard(t))
+        """Keep a still-running QThread alive until it finishes.
+
+        The shutdown waits for it too (see lingering_threads).
+        """
+        if thread is not None:
+            linger(thread)
 
     def on_duplicate_detection_finished(self):
         """Cleans up after duplicate detection is complete."""
