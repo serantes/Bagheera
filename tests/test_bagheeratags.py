@@ -102,6 +102,21 @@ def test_paths_are_absolute_and_file_urls_are_accepted(tmp_path, monkeypatch):
     assert normalize_path("~/x.jpg") == os.path.expanduser("~/x.jpg")
 
 
+@pytest.mark.parametrize("url, path", [
+    ("file://localhost/tmp/a.jpg", "/tmp/a.jpg"),
+    # Not encoded, as some programs write them.
+    ("file:///tmp/Trip #2.jpg", "/tmp/Trip #2.jpg"),
+    ("file:///tmp/Where?.jpg", "/tmp/Where?.jpg"),
+    ("file:///tmp/a;b.jpg", "/tmp/a;b.jpg"),
+    ("file:///tmp/Trip%20%232%3F.jpg", "/tmp/Trip #2?.jpg"),
+    ("file:///tmp/%C3%A1rbol.jpg", "/tmp/\u00e1rbol.jpg"),
+    ("file:///tmp/\u00e1rbol.jpg", "/tmp/\u00e1rbol.jpg"),
+    # A name that is not UTF-8.
+    ("file:///tmp/%E1rbol.jpg", os.fsdecode(b"/tmp/\xe1rbol.jpg"))])
+def test_file_urls_give_the_name_of_the_file(url, path):
+    assert normalize_path(url) == path
+
+
 def test_missing_and_repeated_files_are_separated(files):
     existing, missing = split_existing(
         [files["b.jpg"], "/does/not/exist.jpg", "file://" + files["b.jpg"], files["A.jpg"]])
@@ -293,6 +308,38 @@ def test_ok_without_changes_does_not_touch_the_files(window, monkeypatch):
     win.show()
     monkeypatch.setattr(win.tag_widget, "save_changes",
                         lambda: pytest.fail("Nothing to save"))
+    win.btn_ok.click()
+    assert not win.isVisible()
+
+
+def test_ok_without_files_does_not_lose_the_changes(
+        window, files, xattrs, monkeypatch):
+    win = window()
+    win.show()
+    shown = []
+    monkeypatch.setattr(tags_app.QMessageBox, "warning",
+                        lambda _parent, _title, text: shown.append(text))
+    _check(win.tag_widget, "Family", False)
+    _check(win.tag_widget, PARTY)
+    win.files_model.check_none()
+    win.btn_ok.click()
+    assert win.isVisible()
+    assert shown == [
+        "The changes have not been applied because no file is selected."]
+
+    win.files_model.check_all()
+    win.btn_ok.click()
+    assert not win.isVisible() and len(shown) == 1
+    assert _tags(xattrs, files["A.jpg"]) == {PARTY}
+    assert _tags(xattrs, files["b.jpg"]) == {PARTY, "Places/Beach"}
+
+
+def test_ok_without_files_nor_changes_closes(window, monkeypatch):
+    win = window()
+    win.show()
+    monkeypatch.setattr(tags_app.QMessageBox, "warning",
+                        lambda *_args: pytest.fail("Nothing to tell"))
+    win.files_model.check_none()
     win.btn_ok.click()
     assert not win.isVisible()
 

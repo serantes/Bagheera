@@ -436,12 +436,18 @@ class TagManagerWindow(QMainWindow):
 
         Returns:
             True when every file was written, or there was nothing to write.
+            Changes without a checked file are told, and kept.
         """
         if self._refresh_timer.isActive():
             self.refresh_tags()
-        checked = self.files_model.checked_paths()
-        if not checked or not self.tag_widget.manually_changed:
+        if not self.tag_widget.pending_changes():
             return True
+        checked = self.files_model.checked_paths()
+        if not checked:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Tags Not Saved"),
+                i18nc("@info", "The changes have not been applied because no file is selected."))
+            return False
         self._saved_files = None
         self.tag_widget.save_changes()
         saved = self._saved_files or {}
@@ -461,7 +467,7 @@ class TagManagerWindow(QMainWindow):
         if self.apply():
             self.close()
 
-    @Slot(dict)
+    @Slot(object)
     def _on_tags_updated(self, files):
         self._saved_files = files
         self._unread.difference_update(files)
@@ -474,7 +480,7 @@ class TagManagerWindow(QMainWindow):
         self.files_model.reload_tags()
         files = {path: self.files_model.tags(path)
                  for path in self.files_model.checked_paths()}
-        self.tag_widget.set_files_data(files)
+        self.tag_widget.set_files_data(files, keep_pending=True)
 
     @Slot()
     def _on_selection_changed(self):

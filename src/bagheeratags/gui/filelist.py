@@ -11,7 +11,7 @@ import queue
 import threading
 from bisect import bisect_left
 from itertools import groupby
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote_to_bytes
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 
@@ -39,7 +39,10 @@ def normalize_path(argument: str) -> str:
         The absolute, normalized path.
     """
     if argument.startswith("file://"):
-        argument = unquote(urlparse(argument).path)
+        # Without its host, if any. Not as the other URLs: "#" and "?" are
+        # part of the name when a program does not encode them.
+        _host, slash, path = argument[len("file://"):].partition("/")
+        argument = os.fsdecode(unquote_to_bytes(os.fsencode(slash + path)))
     return os.path.abspath(os.path.expanduser(argument))
 
 

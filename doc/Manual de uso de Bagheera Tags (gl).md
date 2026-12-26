@@ -137,9 +137,10 @@ Un cambio nunha póla vese tamén na outra.
   márcaa para todos os ficheiros marcados. Usa `/` para crear unha etiqueta
   dentro doutra, por exemplo `Nature/Beach`; se hai unha etiqueta resaltada
   na árbore, a súa ruta xa aparece escrita e só tes que engadir o novo nivel.
+  Unha etiqueta non pode conter unha coma.
 * **Refrescar (Refrescar etiquetas dispoñibles dende a base de datos de
-  Baloo)**: volve ler as etiquetas do índice de **Baloo**. Descarta os
-  cambios que non se aplicaron.
+  Baloo)**: volve ler as etiquetas do índice de **Baloo**. Os cambios sen
+  aplicar consérvanse.
 
 ### 3.4. Menú contextual dunha etiqueta
 
@@ -163,7 +164,11 @@ O diálogo **Renomear Etiqueta** amosa cantos ficheiros teñen a etiqueta e
 ofrece **Conservar o nome anterior como alias**. Renomear a unha etiqueta
 que xa existe une as dúas; cando as dúas teñen información distinta,
 escolles cal conservar ou xúntalas. O cambio de nome escríbese ao aceptar o
-diálogo, sen **Aplicar**, e vólvense ler as etiquetas da lista.
+diálogo, sen **Aplicar**, e vólvense ler as etiquetas da lista; os demais
+cambios sen aplicar consérvanse. Se a etiqueta non se pode renomear nalgún
+ficheiro, un aviso indícao. Cando non se poden buscar os ficheiros coa
+etiqueta, por exemplo porque non se pode ler o índice de **Baloo**, o diálogo
+dío e a etiqueta non se pode renomear.
 
 As accións do visor que precisan a súa xanela (buscar por unha etiqueta,
 agrupar por unha etiqueta e as etiquetas rápidas) non se ofrecen en Bagheera
@@ -256,9 +261,9 @@ Os botóns da parte inferior actúan sobre os ficheiros marcados:
 * **Cancelar**, **Escape** ou pechar a xanela: péchaa sen escribir os
   cambios que non se aplicaron. Non pide confirmación.
 
-**Aplicar** está desactivado cando non hai ningún ficheiro marcado. O texto
-da esquerda indica cantos ficheiros están marcados: *5 de 7 ficheiros
-seleccionados*.
+**Aplicar** está desactivado cando non hai ningún ficheiro marcado, e
+**Aceptar** avísate se hai cambios sen aplicar. O texto da esquerda indica
+cantos ficheiros están marcados: *5 de 7 ficheiros seleccionados*.
 
 Só se escriben as etiquetas que se cambiaron: un ficheiro conserva as
 etiquetas que non tocaches, tamén as que non teñen os demais ficheiros.

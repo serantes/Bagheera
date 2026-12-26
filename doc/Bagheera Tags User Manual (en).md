@@ -132,9 +132,10 @@ A change in one branch is shown in the other one too.
 * **`+` (Create a new tag)**: asks for the name of a new tag and checks it
   for all the checked files. Use `/` to create a tag inside another one, for
   example `Nature/Beach`; when a tag is highlighted in the tree, its path is
-  already written, so you only type the new level.
+  already written, so you only type the new level. A tag cannot contain a
+  comma.
 * **Refresh (Refresh available tags from Baloo database)**: reads again the
-  tags of the **Baloo** index. It discards the changes not applied yet.
+  tags of the **Baloo** index. The changes not applied yet are kept.
 
 ### 3.4. Context Menu of a Tag
 
@@ -157,7 +158,11 @@ The **Rename Tag** dialog shows how many files have the tag and offers **Keep
 the old name as an alias**. Renaming onto a tag that already exists merges
 both tags; when both have different information, you choose which one to keep
 or join them. A rename is written as soon as you accept the dialog, without
-**Apply**, and the tags of the list are read again.
+**Apply**, and the tags of the list are read again; the other changes not
+applied yet are kept. If the tag cannot be renamed in some file, a warning
+lists it. When the files with the tag cannot be searched, for example because
+the **Baloo** index cannot be read, the dialog says so and the tag cannot be
+renamed.
 
 The actions of the viewer that need its window (searching by a tag, grouping
 by a tag and the quick tags) are not offered in Bagheera Tags.
@@ -244,8 +249,9 @@ The buttons at the bottom of the window act on the checked files:
 * **Cancel**, **Escape** or closing the window: closes it without writing the
   changes not applied yet. There is no confirmation.
 
-**Apply** is disabled when no file is checked. The text on the left says how
-many files are checked: *5 of 7 files selected*.
+**Apply** is disabled when no file is checked, and **OK** warns you if there
+are changes to apply. The text on the left says how many files are checked:
+*5 of 7 files selected*.
 
 Only the tags that were changed are written: a file keeps the tags you did
 not touch, also those that the other files do not have.
