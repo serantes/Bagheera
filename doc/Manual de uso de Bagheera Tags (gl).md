@@ -168,8 +168,9 @@ diálogo, sen **Aplicar**, e vólvense ler as etiquetas da lista; os demais
 cambios sen aplicar consérvanse. Se a etiqueta non se pode renomear nalgún
 ficheiro, un aviso indícao. Cando non se poden buscar os ficheiros coa
 etiqueta, por exemplo porque non se pode ler o índice de **Baloo**, o diálogo
-dío e a etiqueta non se pode renomear. As buscas gardadas nos marcadores e no
-historial de Bagheera Image Viewer tamén pasan a ter o nome novo.
+dío e a etiqueta non se pode renomear. As buscas gardadas nos marcadores, no
+historial e nos deseños de Bagheera Image Viewer, e as que lembra Bagheera
+Search, tamén pasan a ter o nome novo.
 
 As accións do visor que precisan a súa xanela (buscar por unha etiqueta,
 agrupar por unha etiqueta e as etiquetas rápidas) non se ofrecen en Bagheera

@@ -179,6 +179,9 @@ The buttons next to the fields:
 * **Clear**, next to **Search**: empties all the fields and the results. It does
   not delete the histories.
 
+If a tag is renamed in another application of the suite, the fields and their
+previous values get its new name.
+
 When you close the window, its fields are kept for the next time. A search opened
 from Bagheera Manager or KRunner does not use the filters of the last time, only its
 limit and its order.

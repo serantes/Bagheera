@@ -252,6 +252,12 @@ def test_rename_without_the_viewer_keeps_what_the_viewer_saved(
     history.write_text(json.dumps([{"path": "tags=Person/Yamada_Hanako"}]))
     monkeypatch.setattr(constants, "CONFIG_PATH", str(path))
     monkeypatch.setattr(widgets, "HISTORY_PATH", str(history))
+    layout = tmp_path / "beach.layout"
+    layout.write_text('{"main_window": {"search_text": "tags=Person/Yamada_Hanako"}}')
+    monkeypatch.setattr(widgets, "LAYOUTS_DIR", str(tmp_path))
+    search_settings = tmp_path / "bagheeraguirc"
+    search_settings.write_text('{"having_history": ["tags=Person/Yamada_Hanako"]}')
+    monkeypatch.setattr(widgets, "SEARCH_CONFIG_PATH", str(search_settings))
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
     monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
     monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", None)
@@ -273,6 +279,10 @@ def test_rename_without_the_viewer_keeps_what_the_viewer_saved(
         "mru_tags": ["Person/Tanaka Ringo", "Person/Hanako"]}
     assert widgets.APP_CONFIG["mru_tags"] == ["Person/Hanako"]
     assert json.loads(history.read_text()) == [{"path": "tags=Person/Hanako"}]
+    assert json.loads(layout.read_text()) == {
+        "main_window": {"search_text": "tags=Person/Hanako"}}
+    assert json.loads(search_settings.read_text()) == {
+        "having_history": ["tags=Person/Hanako"], "tag_renames": renames}
     dialog.deleteLater()
 
 

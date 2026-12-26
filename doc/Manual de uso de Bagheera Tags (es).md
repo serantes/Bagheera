@@ -173,8 +173,9 @@ la lista; los demás cambios sin aplicar se conservan. Si la etiqueta no se
 puede renombrar en algún archivo, un aviso lo indica. Cuando no se pueden
 buscar los archivos con la etiqueta, por ejemplo porque no se puede leer el
 índice de **Baloo**, el diálogo lo dice y la etiqueta no se puede renombrar.
-Las búsquedas guardadas en los marcadores y en el historial de Bagheera Image
-Viewer también pasan a tener el nombre nuevo.
+Las búsquedas guardadas en los marcadores, el historial y los diseños de Bagheera
+Image Viewer, y las que recuerda Bagheera Search, también pasan a tener el nombre
+nuevo.
 
 Las acciones del visor que necesitan su ventana (buscar por una etiqueta,
 agrupar por una etiqueta y las etiquetas rápidas) no se ofrecen en Bagheera

@@ -1,14 +1,16 @@
 """A tag renamed in another application while the viewer is open: what the
 viewer saves later must have the new name."""
 import json
+import os
 
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
+from bagheerainfo.core import tagrenames
+from bagheerasearch.core import savedsearches
 from bagheeraview.core import (
-    app, constants, filesystemwatcher, imagescanner, metadatamanager, savedsearches,
-    settings, widgets)
+    app, constants, filesystemwatcher, imagescanner, metadatamanager, settings, widgets)
 from bagheeraview.core.metadatamanager import XattrManager
 
 HANAKO = "Person/Yamada Hanako"
@@ -153,19 +155,19 @@ def test_settings_are_saved_over_a_broken_file(window, config_file):
 def test_noted_renames(monkeypatch):
     config = {"mru_tags": ["a"], "tag_renames": [
         [5, "a", "b"], "x", [6, "a"], ["7", "a", "b"], [8, "b", None]]}
-    assert constants.tag_renames(config) == [(5, "a", "b")]
-    assert constants.tag_renames(config, 5) == []
-    assert constants.last_tag_rename({"tag_renames": None}) == 0
+    assert tagrenames.tag_renames(config) == [(5, "a", "b")]
+    assert tagrenames.tag_renames(config, 5) == []
+    assert tagrenames.last_tag_rename({"tag_renames": None}) == 0
 
     # The numbers go up even if the clock is set back.
-    monkeypatch.setattr(constants.time, "time_ns", lambda: 3)
+    monkeypatch.setattr(tagrenames.time, "time_ns", lambda: 3)
     assert constants.rename_tag_in_config(config, "a", "c") == 6
     assert config == {"mru_tags": ["c"], "tag_renames": [[5, "a", "b"], [6, "a", "c"]]}
 
-    for number in range(constants.MAX_TAG_RENAMES):
+    for number in range(tagrenames.MAX_TAG_RENAMES):
         constants.rename_tag_in_config(config, "c", "c")
-    assert len(config["tag_renames"]) == constants.MAX_TAG_RENAMES
-    assert constants.last_tag_rename(config) == 6 + constants.MAX_TAG_RENAMES
+    assert len(config["tag_renames"]) == tagrenames.MAX_TAG_RENAMES
+    assert tagrenames.last_tag_rename(config) == 6 + tagrenames.MAX_TAG_RENAMES
 
 
 # --- Thumbnails grouped by a tag ---
@@ -455,3 +457,71 @@ def test_a_history_that_cannot_be_read_is_left_alone(tmp_path, monkeypatch, text
     monkeypatch.setattr(widgets, "HISTORY_PATH", str(path))
     widgets.rename_tag_in_history(HANAKO, "Person/Hanako")
     assert (path.read_text() if path.exists() else None) == text
+
+
+# --- Layouts ---
+
+@pytest.fixture
+def layouts(tmp_path, monkeypatch):
+    """Save some layouts, with the text of their search bars."""
+    folder = tmp_path / "layouts [1]"
+    folder.mkdir()
+    monkeypatch.setattr(widgets, "LAYOUTS_DIR", str(folder))
+    monkeypatch.setattr(app, "LAYOUTS_DIR", str(folder))
+
+    def save(**texts):
+        for name, text in texts.items():
+            path = folder / f"{name}.layout"
+            path.write_text(text if name.startswith("bad") else json.dumps({
+                "created_at": 5, "main_window": {"visible": True, "search_text": text},
+                "viewers": [{"path": f"/{HANAKO}.jpg"}]}))
+            os.utime(path, ns=(10**18, 10**18 + 1))
+        return folder
+    return save
+
+
+def test_the_searches_of_the_layouts_are_renamed(layouts, caplog):
+    folder = layouts(
+        hanako=f'tags="{HANAKO}/Child" beach', trips="tags=Trips",
+        folder=f"/photos/{HANAKO}", bad_text="{broken", bad_list='[{"main_window": 1}]',
+        bad_window='{"main_window": ["search_text"]}', bad_search='{"main_window": {}}')
+    before = {path.name: (path.read_bytes(), path.stat().st_ino)
+              for path in folder.iterdir()}
+
+    widgets.rename_tag_in_layouts(HANAKO, "Person/Hanako")
+
+    after = {path.name: (path.read_bytes(), path.stat().st_ino)
+             for path in folder.iterdir()}
+    assert json.loads(after.pop("hanako.layout")[0]) == {
+        "created_at": 5, "viewers": [{"path": f"/{HANAKO}.jpg"}],
+        "main_window": {"visible": True,
+                        "search_text": 'tags="Person/Hanako/Child" beach'}}
+    del before["hanako.layout"]
+    assert after == before  # The others are not even written.
+    assert [record.args[0] for record in caplog.records] == [
+        str(folder / "bad_text.layout")]
+    # Their list shows when they were saved or used.
+    assert {path.stat().st_mtime_ns for path in folder.iterdir()} == {10**18 + 1}
+
+
+def test_a_rename_in_the_viewer_renames_the_layouts_and_bagheera_search(
+        searched, layouts, tmp_path, monkeypatch):
+    folder = layouts(hanako=f'tags="{HANAKO}"')
+    settings_file = tmp_path / "bagheeraguirc"
+    settings_file.write_text(json.dumps({"query_history": [f'tags="{HANAKO}"']}))
+    monkeypatch.setattr(widgets, "SEARCH_CONFIG_PATH", str(settings_file))
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", None)
+    monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
+    dialog = widgets.TagRenameDialog(HANAKO, searched)
+    dialog.found_files = []
+    dialog.edit_path.setText("Person/Hanako")
+
+    dialog.accept_rename()
+
+    layout = json.loads((folder / "hanako.layout").read_text())
+    assert layout["main_window"]["search_text"] == 'tags="Person/Hanako"'
+    assert json.loads(settings_file.read_text()) == {
+        "query_history": ['tags="Person/Hanako"'],
+        "tag_renames": constants.APP_CONFIG["tag_renames"]}
+    dialog.deleteLater()

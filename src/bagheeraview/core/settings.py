@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QWidget, QSlider, QFileDialog, QListWidget, QListView, QAbstractItemView,
     QListWidgetItem, QProgressBar, QPlainTextEdit
 )
+from bagheerainfo.core.tagrenames import last_tag_rename, tag_renames
+
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, DEFAULT_FACE_BOX_COLOR,
     DEFAULT_PET_BOX_COLOR, DEFAULT_OBJECT_BOX_COLOR, DEFAULT_LANDMARK_BOX_COLOR,
@@ -42,7 +44,7 @@ from .constants import (
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     VIEWER_AUTO_RESIZE_WINDOW_DEFAULT, VIEWER_WHEEL_SPEED_DEFAULT,
     find_duplicate_region_root, normalize_root_tags, REGION_ROOT_TAG_KEYS,
-    follow_saved_tag_renames, last_tag_rename, rename_tag_values, tag_renames,
+    follow_saved_tag_renames, rename_tag_values,
     REGION_THUMBNAIL_MARGIN_DEFAULT, REGION_THUMBNAIL_MARGIN_MAX,
     save_app_config,
     HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,

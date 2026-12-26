@@ -8,7 +8,8 @@ from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QApplication, QDialog, QInputDialog, QLineEdit, QMenu)
 
-from bagheeraview.core import constants, widgets, xattrmanager
+from bagheerainfo.core.tagrenames import renamed_tag_value
+from bagheeraview.core import widgets, xattrmanager
 from bagheeraview.core.constants import XATTR_NAME
 from bagheeraview.core.xattrmanager import XattrManager
 
@@ -408,7 +409,7 @@ def _accept_renames(monkeypatch, new_tag, while_open=lambda: None):
 
         def exec(self):
             for path in self.tag_edit_widget.file_paths:
-                tags = {constants.renamed_tag_value(tag, self.tag_path, new_tag)
+                tags = {renamed_tag_value(tag, self.tag_path, new_tag)
                         for tag in _tags(path)}
                 os.setxattr(path, XATTR_NAME, ",".join(sorted(tags)).encode())
             while_open()
