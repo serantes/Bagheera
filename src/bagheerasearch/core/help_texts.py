@@ -76,7 +76,7 @@ def query_syntax_help(prog_name: str, prog_id: str) -> str:
         "'tags:Nihon' works but 'tags:\"Travel/Nihon/Kyoto\"' does not)\n"
         "  · userComment (Note: Quote the texts with spaces, like 'userComment:\"perfect face\"', or use "
         "underscores instead: 'userComment:perfect_face'. Single quotes work too: Bagheera sends a quoted text "
-        "with spaces as words joined by underscores, which Baloo finds as a phrase)\n"
+        "in double quotes, its words joined by underscores, which Baloo finds as a phrase)\n"
         "\n"
         "Audio\n"
         "  · Album\n"

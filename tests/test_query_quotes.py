@@ -71,7 +71,7 @@ def test_the_query_for_baloo_after_an_open_apostrophe():
     ("'Alien:Romulus' x", '"Alien:Romulus" x'),
     ("filename='a=(b)'", 'filename="a=(b)"'),
     ('"Alien:Romulus"', '"Alien:Romulus"'),
-    ("tags:'Beach'", "tags:'Beach'"),
+    ("tags:'Beach'", 'tags:"Beach"'),
 ])
 def test_quoted_operators_are_text_for_baloo(text, expected):
     assert baloo_phrases(text) == expected
@@ -107,9 +107,10 @@ def test_unknown_properties_of_a_query(query, expected):
     ("rating:high", "whole number"), ("rating=8.5", "whole number"),
     ("width>1920px", "whole number"), ("width>1,920", "whole number"),
     ("tracknumber=08", "whole number"), ("rating:", "whole number"),
-    ("Duration>='1920'", "whole number"), ('width<"high"', "whole number"),
+    ("Duration>='1920s'", "whole number"), ('width<"high"', "whole number"),
     ("photoFNumber>2,8", "number"), ("photoExposureTime:1/60", "number"),
-    ("framerate=02", "number"), ("aspectratio<wide", "number"),
+    ("framerate=2fps", "number"), ("aspectratio<wide", "number"),
+    ("photopixelxdimension>1.5", "whole number"), ("replaygaintrackgain>x", "number"),
     ("type:Imagen", "type"), ("kind=Images", "type"), ("type:image/png", "type"),
     ("type:", "type"),
     ("modified>yesterday", "date"), ("modified:2024", "date"),
@@ -130,6 +131,8 @@ def test_values_that_a_property_cannot_have(condition, expected):
     "rating:8 rating=0 rating:'8' rating:8. rating > 8", 'rating:"8" width>"1920"',
     "tracknumber>08 width>+8 width>-8", "photofnumber>.5 photofnumber<1e1",
     "photofnumber>5. photofnumber:2.8 framerate:29.9",
+    "framerate=02 photofnumber:.5 photofnumber=5.60 photogpslatitude:2.",
+    "width>'1920' type:'Image' modified<='2024-06-10'",
     "type:Image kind=audio TYPE:FOLDER type:\"Video\"",
     "modified>2024-06-10 modified:2024-02-29 mtime<=2024/06/10",
     'modified>2024_06.10 modified>2024-06-10T10 modified<"2024-06-10T10:20:30"',

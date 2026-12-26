@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import re
+import struct
 import threading
 import time
 from collections import Counter
@@ -102,6 +103,22 @@ def _as_number(value):
     return None
 
 
+def _shown_range(number: float) -> tuple:
+    """Return the least and the greatest value that are shown as a number.
+
+    Many decimals are kept in the index with the precision of the metadata
+    of the photos: an aperture of 3.3 is 3.299999952316284 there. They are
+    the number too, with every operator.
+    """
+    try:
+        single = struct.unpack("f", struct.pack("f", number))[0]
+    except OverflowError:
+        return number, number
+    if float(number).is_integer():
+        return number, number
+    return min(number, single), max(number, single)
+
+
 # The fewest characters that ":" takes in Baloo as the start of a longer word
 # or, in the properties with decimals, of a longer number.
 _FEWEST_START = 3
@@ -120,13 +137,14 @@ def _number_finder(number, text):
     """
     start = text.strip()
     is_start = len(start) >= _FEWEST_START
+    least, greatest = _shown_range(number)
 
     def finds(l_val):
         kind = type(l_val)
         if kind is int:
             return l_val == number
         if kind is float:
-            return l_val == number or \
+            return least <= l_val <= greatest or \
                 is_start and str(l_val).startswith(start)
         return l_val is not None and text in fold_text(l_val)
     return finds
@@ -139,7 +157,8 @@ def _single_comparator(op, r_val):
     '>', '<', '>=' and '<='; other values compare as texts, whatever their
     case and their accents, as Baloo does (see fold_text). '==' compares the
     exact texts, and ':' and '!:' look for a text, or for a number in the
-    properties that have one (see _number_finder).
+    properties that have one (see _number_finder). A number with decimals is
+    the one that is shown (see _shown_range).
 
     Everything that depends only on the right value (its folded and numeric
     forms) is worked out once, not once per file.
@@ -152,14 +171,27 @@ def _single_comparator(op, r_val):
             return lambda l_val: not _is_empty(l_val)
         return lambda l_val: False
 
+    r_number = _as_number(r_val)
+    least, greatest = (None, None) if r_number is None \
+        else _shown_range(r_number)
     if op == "==":
         r_text = str(r_val)
+        if least != greatest and r_text == repr(r_number):
+            return lambda l_val: str(l_val) == r_text or \
+                type(l_val) is float and least <= l_val <= greatest
         return lambda l_val: l_val is not None and str(l_val) == r_text
 
     r_text = fold_text(r_val)
-    r_number = _as_number(r_val)
     if op in _ORDER_OPERATORS or (op in ("=", "!=") and r_number is not None):
         compare = _ORDER_OPERATORS.get(op) or (eq if op == "=" else ne)
+        compare_numbers = compare
+        if least != greatest:
+            if op in ("=", "!="):
+                is_equal = op == "="
+                compare_numbers = lambda l_number, _number: (  # noqa: E731
+                    least <= l_number <= greatest) is is_equal
+            else:
+                r_number = greatest if op in (">", "<=") else least
 
         def ordered(l_val):
             if l_val is None:
@@ -167,7 +199,7 @@ def _single_comparator(op, r_val):
             if r_number is not None:
                 l_number = _as_number(l_val)
                 if l_number is not None:
-                    return compare(l_number, r_number)
+                    return compare_numbers(l_number, r_number)
             return compare(fold_text(l_val), r_text)
         return ordered
 
@@ -299,40 +331,46 @@ _OTHER_NAMES = {"kind": "type", "mtime": "modified", "tag": "tags"}
 # but not the values of a file.
 QUERY_ONLY_NAMES = _QUERY_NAMES - _PROPERTY_NAMES - _OTHER_NAMES.keys() \
     - ROLE_GROUPS.keys()
-# The properties that Baloo compares with a number or a date, never with a
-# word.
-_NOT_TEXT_NAMES = _BALOO_NUMBER_KEYS | frozenset((
-    "aspectratio", "creationdate", "framerate", "imagedatetime", "modified",
-    "mtime", "photoaperturevalue", "photodatetimeoriginal",
-    "photoexposurebiasvalue", "photoexposuretime", "photofnumber",
-    "photofocallength", "photofocallengthin35mmfilm", "photogpsaltitude",
-    "photogpslatitude", "photogpslongitude", "photopixelxdimension",
-    "photopixelydimension"))
-
-
 # The dates of the metadata, which have a time: Baloo compares them as dates
 # with ">" and "<", and as a text with ":".
 _DATE_TIME_NAMES = frozenset((
     "creationdate", "imagedatetime", "photodatetimeoriginal"))
+# The numbers with decimals, and those without them that HAVING does not leave
+# to Baloo.
+_DECIMAL_NAMES = frozenset((
+    "aspectratio", "framerate", "photoaperturevalue", "photoexposurebiasvalue",
+    "photoexposuretime", "photofnumber", "photofocallength",
+    "photofocallengthin35mmfilm", "photogpsaltitude", "photogpslatitude",
+    "photogpslongitude", "replaygainalbumgain", "replaygainalbumpeak",
+    "replaygaintrackgain", "replaygaintrackpeak"))
+_PIXEL_NAMES = frozenset(("photopixelxdimension", "photopixelydimension"))
 _DAY_NAMES = frozenset(("changed", "modified"))
+# The properties that Baloo compares with a number or a date, never with a
+# word.
+_NOT_TEXT_NAMES = _BALOO_NUMBER_KEYS | _PIXEL_NAMES | _DECIMAL_NAMES \
+    | _DATE_TIME_NAMES | {"modified", "mtime"}
+# The patterns that tell whether a property can have a value are texts: Python
+# compiles, and keeps, those that a query needs. All of them took 2 ms.
 # The numbers that Baloo reads: with ":" and "=" it looks for the word, which
 # has no zeros before it, and what is not a letter or a digit ends a word.
-_BALOO_WHOLE_ORDER = re.compile(r"[+-]?[0-9]+")
-_BALOO_WHOLE_WORD = re.compile(r"[\W_]*(?:0|[1-9][0-9]*)[\W_]*")
-_BALOO_NUMBER_ORDER = re.compile(
-    r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-_BALOO_NUMBER_WORD = re.compile(
-    r"[\W_]*(?:0|[1-9][0-9]*)(?:\.[0-9]*)?[\W_]*")
+_BALOO_WHOLE_ORDER = r"[+-]?[0-9]+"
+_BALOO_WHOLE_WORD = r"[\W_]*(?:0|[1-9][0-9]*)[\W_]*"
+_BALOO_NUMBER = r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+_BALOO_NUMBER_WORD = r"[\W_]*(?:0|[1-9][0-9]*)(?:\.[0-9]*)?[\W_]*"
+_DECIMAL_TERM = (
+    r"""(?i)(?P<quoted>"[^"]*"|(?<![^\s=!:<>(])'[^']*')|(?<![^\s(])(?P<name>"""
+    + "|".join(sorted(_DECIMAL_NAMES, key=len, reverse=True))
+    + r""")\s*(?P<op>==|>=|<=|=|:|>|<)\s*"""
+    r"""(?P<value>"[^"]*"|'[^']*'|[^\s()<>:=]+)(?![^\s()])""")
 # A date is three numbers with any separator between them.
-_BALOO_DATE = re.compile(
-    r"([0-9]{4})[\W_]([0-9]{2})[\W_]([0-9]{2})(?:T[0-9]{2}.*)?")
+_BALOO_DATE = r"([0-9]{4})[\W_]([0-9]{2})[\W_]([0-9]{2})(?:T[0-9]{2}.*)?"
 # The start of a year.
-_BALOO_YEAR = re.compile(r"[\W_]*[0-9]{3,4}[\W_]*")
+_BALOO_YEAR = r"[\W_]*[0-9]{3,4}[\W_]*"
 # HAVING compares the dates as texts: how one starts and, for ":", any part,
 # as in the numbers.
-_DATE_START = re.compile(r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2}(?:T.*)?)?)?", re.I)
-_DATE_PART = re.compile(r"[0-9T:.-]+", re.I)
-_NUMBER_PART = re.compile(r"[0-9e.+-]+", re.I)
+_DATE_START = r"(?i)[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2}(?:T.*)?)?)?"
+_DATE_PART = r"(?i)[0-9T:.-]+"
+_NUMBER_PART = r"(?i)[0-9e.+-]+"
 
 
 def _baloo_term(key, op, value):
@@ -1234,6 +1272,57 @@ def _split_slow_mime_types(query_text: str | None) -> str | None:
     return _MIME_TYPE_TERM.sub(split, query_text)
 
 
+def _split_decimals(query_text: str | None) -> str | None:
+    """Write the comparisons of a Baloo query with a number with decimals so
+    that Baloo finds the number that is shown (see _shown_range).
+
+    Baloo looks for the digits kept in the index with ":" and "=", where
+    those of 3.3 are 3.299999952316284, and its ">" and "<" find the number
+    itself too. ``photofnumber=3.3`` is ``(photofnumber>=3.299999952316284
+    AND photofnumber<=3.3)``. The index has no signs: a negative number is
+    left as it is written.
+    """
+    if not query_text:
+        return query_text
+    names = query_text.lower()
+    if not any(name in names for name in _DECIMAL_NAMES):
+        return query_text
+    # Not at the start of the module: a compiled module waits there until
+    # Baloo's library, which another thread loads, is ready (9 ms).
+    import math
+
+    def text(number):
+        return str(int(number)) if float(number).is_integer() else repr(number)
+
+    def split(match):
+        value = match["value"] or ""
+        # The two quotes of a value, not one alone.
+        if value[1:] and value[0] in "\"'" and value[-1] == value[0]:
+            value = value[1:-1].strip()
+        if not re.fullmatch(_BALOO_NUMBER, value) or value.startswith("-"):
+            return match[0]
+        name, operator, number = match["name"], match["op"], float(value)
+        if not math.isfinite(number):
+            return match[0]
+        least, greatest = _shown_range(number)
+        if operator == ">":
+            return f"{name}>={text(math.nextafter(greatest, math.inf))}"
+        if operator == "<":
+            return f"{name}<={text(math.nextafter(least, 0))}" \
+                if least else match[0]
+        if operator == ">=":
+            return f"{name}>={text(least)}"
+        if operator == "<=":
+            return f"{name}<={text(greatest)}"
+        shown = f"{name}={text(number)}" if least == greatest else \
+            f"({name}>={text(least)} AND {name}<={text(greatest)})"
+        # ":" also finds how a longer number starts.
+        return shown if operator != ":" or len(value) < _FEWEST_START \
+            else f"({name}:{value} OR {shown})"
+
+    return re.sub(_DECIMAL_TERM, split, query_text)
+
+
 # NOT as a word of its own, outside quotes (see check_baloo_query).
 _BALOO_NOT = re.compile(r"(?<![\w./\\-])NOT(?![\w./\\-])")
 
@@ -1250,17 +1339,16 @@ def baloo_phrases(query_text: str | None) -> str | None:
     and in order, and so for words joined by "_": tags:"Science Fiction"
     and tags:Science_Fiction find the same files, in every property and in
     the text of the files. Baloo does not know single quotes: in
-    tags:'Science Fiction' it looks for the words anywhere. A quoted text
-    with spaces is written in double quotes with its words joined by "_",
-    so it is a phrase whatever the quotes, and if a later step drops them.
-    One with an operator or a parenthesis is written in double quotes too, or
-    'Alien:Romulus' would compare a property. Other texts are left as written.
+    tags:'Science Fiction' it looks for the words anywhere, 'Alien:Romulus'
+    compares a property and type:'Image' finds nothing. Every quoted text is
+    written in double quotes with its words joined by "_", so it is a phrase
+    whatever the quotes, and if a later step drops them.
     """
     if not query_text or ("'" not in query_text and '"' not in query_text):
         return query_text
     result = []
     for quoted, part in split_quoted(query_text):
-        if quoted and any(char.isspace() or char in "<>:=()" for char in part):
+        if quoted:
             # Baloo has no escapes: a double quote inside single quotes is
             # one more separator.
             part = '"' + "_".join(part[1:-1].replace('"', " ").split()) + '"'
@@ -1317,7 +1405,7 @@ def unknown_query_properties(query_text: str | None) -> list:
 
 def _is_baloo_date(text: str) -> bool:
     """Whether Baloo reads a text as a date, maybe with a time."""
-    match = _BALOO_DATE.fullmatch(text)
+    match = re.fullmatch(_BALOO_DATE, text)
     if match is None:
         return False
     try:
@@ -1341,13 +1429,16 @@ def _expected_in_query(name: str, operator: str, value: str) -> str | None:
     if name in _DAY_NAMES or name in _DATE_TIME_NAMES and in_order:
         return None if _is_baloo_date(text) else "date"
     if name in _DATE_TIME_NAMES:
-        return None if operator == ":" and _BALOO_YEAR.fullmatch(text) \
+        return None if operator == ":" and re.fullmatch(_BALOO_YEAR, text) \
             else "year"
-    if name in _BALOO_NUMBER_KEYS:
+    if name not in _DECIMAL_NAMES:
         numbers = _BALOO_WHOLE_ORDER if in_order else _BALOO_WHOLE_WORD
-        return None if numbers.fullmatch(text) else "whole number"
-    numbers = _BALOO_NUMBER_ORDER if in_order else _BALOO_NUMBER_WORD
-    return None if numbers.fullmatch(text) else "number"
+        return None if re.fullmatch(numbers, text) else "whole number"
+    # See _split_decimals.
+    if re.fullmatch(_BALOO_NUMBER, text) or \
+            not in_order and re.fullmatch(_BALOO_NUMBER_WORD, text):
+        return None
+    return "number"
 
 
 def wrong_query_values(query_text: str | None) -> list:
@@ -1396,15 +1487,15 @@ def _expected_in_having(name: str, operator: str, value: str) -> str | None:
         if is_part:
             dates = _DATE_PART
         elif is_equal and name in _DAY_NAMES:
-            dates = _DATE_VALUE
+            dates = _DATE_VALUE.pattern
         else:
             dates = _DATE_START
-        if not dates.fullmatch(value.strip()):
+        if not re.fullmatch(dates, value.strip()):
             return "date"
         return "time" if is_equal and name in _DATE_TIME_NAMES \
             and "T" not in value.upper() else None
     if name in _NOT_TEXT_NAMES and _as_number(value) is None \
-            and not (is_part and _NUMBER_PART.fullmatch(value)):
+            and not (is_part and re.fullmatch(_NUMBER_PART, value)):
         return "number"
     return None
 
@@ -2114,11 +2205,12 @@ class BagheeraSearcher:
         quoted texts are phrases whatever the quotes (see baloo_phrases).
         The folder and resolution terms are written with the properties that
         Baloo knows (see expand_shortcuts), and the mime types that it finds
-        slowly, by their words (see _split_slow_mime_types).
+        slowly, by their words (see _split_slow_mime_types). The numbers with
+        decimals are those that are shown (see _split_decimals).
         """
         query_text = expand_shortcuts(query_text)
         check_baloo_query(query_text)
-        query_text = _split_slow_mime_types(query_text)
+        query_text = _split_decimals(_split_slow_mime_types(query_text))
         return baloo_phrases(self.expand_names(query_text))
 
     def _found_in(self, files, having_filter, check) -> Iterator[dict]:

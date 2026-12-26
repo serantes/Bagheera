@@ -374,6 +374,12 @@ gives a warning with what it has to be:
 | `modified` | Whole dates | `modified:2025`, `modified>2025-6-1` |
 | `imagedatetime`, `photodatetimeoriginal`, `creationdate` | A year with `:`, or whole dates with `>`, `>=`, `<` and `<=` | `imagedatetime:2025-06-10`: use `imagedatetime>=2025-06-10 imagedatetime<2025-06-11` |
 
+A number with decimals finds the files that show it, whatever digits the index keeps:
+`photofnumber=3.3` finds the photos with that aperture, which is 3.299999952316284
+there. The index of **Baloo** has no signs: in a query, `photoexposurebiasvalue=-1.5`
+also finds 1.5, and `photogpslongitude<0` does not find the west. Use `HAVING` with
+negative numbers.
+
 What only `HAVING` has (`NOT`, `!=`, `!:`, `changed`, `path` and the comparison of
 two properties) stops a query or a subquery with an error instead of finding
 nothing.
@@ -674,7 +680,7 @@ Additionally, you can use:
 
 - **Precedence**: `NOT` binds tightest, then `AND`, then `OR`, and conditions written one after another are joined with `AND`: `a OR b c` is `a OR (b AND c)`. This is not the order of **Baloo**, which goes from left to right. `AND`, `OR` and `NOT` must be uppercase, and are only values when quoted: `tags="NOT"`.
 - **Case and Accents**: Text comparisons ignore case and accents, as **Baloo** does, unless `==` is used: `author=jose` finds "José", and `author==José` only that. `<` and `>` ignore them too. The punctuation counts: `subject="Science Fiction"` does not find "Science-Fiction", while **Baloo** finds both.
-- **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. As in **Baloo**, `:` looks for the number, not for its digits: `rating:1` does not find the files rated 10. In the properties with decimals, three characters or more also find the numbers that start with them: `framerate:29.9` finds 29.97. Other values are compared as texts: `width>1920px` also finds the images 300 pixels wide, so a value that is not a number gives a warning. So do a type or a date that a file cannot have.
+- **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. As in **Baloo**, `:` looks for the number, not for its digits: `rating:1` does not find the files rated 10. In the properties with decimals, three characters or more also find the numbers that start with them: `framerate:29.9` finds 29.97. A number with decimals is the one that is shown: `photofnumber=3.3` also finds 3.299999952316284. Other values are compared as texts: `width>1920px` also finds the images 300 pixels wide, so a value that is not a number gives a warning. So do a type or a date that a file cannot have.
 - **Dates**: Dates are compared as texts, which keeps their order. `modified` and `changed` are local days (`yyyy-MM-dd`), so `=` finds a day and `:` a month or a year (`modified:2025-06`). The dates of the metadata (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) have a time too (`2024-04-02T10:30:00`): `=` and `==` with a day never match them and `<=` leaves that day out. Use `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) or `>=` and `<`.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
@@ -989,10 +995,11 @@ bagheerasearch usercomment:perfect_face
 
 **Baloo** does not know single quotes: in `usercomment:'perfect face'` it looks
 for the two words anywhere, so it finds other files, or none
-(`generator:'Adobe Photoshop'` finds nothing). **Bagheera** sends every quoted
-text with spaces, in single or double quotes, as a phrase joined with `_`, so
-both quotes work. Bagheera Image Viewer does the same with its two search
-engines.
+(`generator:'Adobe Photoshop'` finds nothing), and it finds nothing for a type,
+a number or a date (`type:'Image'`, `width>'1920'`). **Bagheera** sends every
+quoted text, in single or double quotes, in double quotes and with its words
+joined with `_`, so both quotes work with any value. Bagheera Image Viewer does
+the same with its two search engines.
 
 The shell removes the quotes before **Bagheera** sees them. In
 `bagheerasearch usercomment:"perfect face"` it gets `usercomment:perfect face`:
