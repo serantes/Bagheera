@@ -280,6 +280,11 @@ def rename_tag_values(config, old_tag, new_tag):
         if isinstance(config.get(key), str):
             config[key] = renamed_tag_value(config[key], old_tag, new_tag)
 
+    if isinstance(config.get("history"), list):  # The recent searches.
+        from .savedsearches import SearchRenamer
+        config["history"] = SearchRenamer(old_tag, new_tag).rename_all(
+            config["history"])
+
 
 def tag_renames(config, after=0):
     """Return the tag renames noted in a configuration.

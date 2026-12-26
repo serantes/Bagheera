@@ -125,8 +125,8 @@ from .widgets import (
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
     QUICK_TAGS_RECENT_COUNT, add_quick_tag_tree, menu_label, plain_quick_tags,
     NumberKeyMenu, quick_tag_sort_key, set_number_key, with_mnemonic_hint,
-    follow_tag_renames, read_available_baloo_tags, run_bookmark, tag_group_mode,
-    tag_group_mode_root, view_mode_index
+    follow_tag_renames, read_available_baloo_tags, renamed_history, run_bookmark,
+    tag_group_mode, tag_group_mode_root, view_mode_index
 )
 from .metadatamanager import (
     MetadataManager, XattrManager, change_file_tags, load_common_metadata
@@ -135,6 +135,7 @@ from .xmpmanager import XmpManager, notify_regions_saved
 from .filesystemwatcher import FileSystemWatcher
 from . import trash
 from .trash import restore_from_trash
+from .savedsearches import SearchRenamer
 from .section_scrubber import SectionScrubber, build_sections
 from ..paths import extract_dir_options
 from .imagelibrary import (
@@ -8064,11 +8065,42 @@ class MainWindow(QMainWindow):
         self.full_history = [x for x in self.full_history if x['path'] != term]
         self.full_history.insert(0, entry)
         self.save_full_history()
+        MainWindow._refresh_history_tab(self)
 
+    def _refresh_history_tab(self):
+        """Show the history in its tab, if it has been opened."""
         history = getattr(self, "_sidebar_content", {}).get(
             getattr(self, "history_tab", None))
         if history is not None:
             history.refresh_list()
+
+    def rename_tag_in_searches(self, old_tag, new_tag):
+        """Write the new name of a tag in the searches of the window.
+
+        Args:
+            old_tag (str): The tag renamed.
+            new_tag (str): Its new name.
+        """
+        searches = SearchRenamer(old_tag, new_tag)
+        self._navigation_history = [
+            searches.rename(term) for term in self._navigation_history]
+        history = renamed_history(self.full_history, old_tag, new_tag)
+        if history is not None:
+            self.full_history = history
+            self.save_full_history()
+            self._refresh_history_tab()
+
+        recent = searches.rename_all(self.history)
+        text = self.search_input.currentText()
+        new_text = searches.rename(text)
+        if recent != self.history:
+            self.history = recent
+            self.update_search_input()
+            self.search_input.setCurrentIndex(
+                self.search_input.findText(new_text))
+            self.search_input.setEditText(new_text)
+        elif new_text != text:
+            self.search_input.setEditText(new_text)
 
     def _on_application_state_changed(self, state):
         """Show the new names of the tags renamed in another application."""

@@ -162,7 +162,8 @@ or join them. A rename is written as soon as you accept the dialog, without
 applied yet are kept. If the tag cannot be renamed in some file, a warning
 lists it. When the files with the tag cannot be searched, for example because
 the **Baloo** index cannot be read, the dialog says so and the tag cannot be
-renamed.
+renamed. The searches saved in the bookmarks and the history of Bagheera Image
+Viewer get the new name too.
 
 The actions of the viewer that need its window (searching by a tag, grouping
 by a tag and the quick tags) are not offered in Bagheera Tags.

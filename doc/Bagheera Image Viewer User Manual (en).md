@@ -348,6 +348,9 @@ some of them, and those shown in blue have changes that will be saved with
   * Renaming a tag offers **Keep the old name as an alias**. Renaming onto an
     existing tag merges both tags; when both have different information, you
     choose which one to keep or join them.
+  * The searches of the bookmarks and the history that have a renamed tag get its
+    new name. One with only the end of the name (`tags=Ana` for *Person/Ana*) is
+    not changed if other tags have it too.
   * **Edit tag information** shows the aliases, separated by semicolons, and the
     real name above the text. The web and Wikipedia searches can use any of
     the names.
