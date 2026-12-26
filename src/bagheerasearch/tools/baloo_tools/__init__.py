@@ -113,9 +113,9 @@ def get_xattr_value(file_id: int):
     return _get_tools().get_xattr_value(file_id)
 
 
-def get_xattr_values(file_ids: list) -> list:
+def get_value_keys(file_ids: list, needs: dict) -> list:
     """Simplified interface for the library."""
-    return _get_tools().get_xattr_values(file_ids)
+    return _get_tools().get_value_keys(file_ids, needs)
 
 
 def get_xattr_terms(file_id: int, comments: bool = True) -> dict:

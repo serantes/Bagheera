@@ -19,7 +19,6 @@ Functions:
     harvest_baloo: Read the index.
 """
 import json
-import logging
 import os
 import time
 from array import array
@@ -31,8 +30,6 @@ from bagheerainfo.core.names import (
     YEAR_PROPERTY, name_key)
 
 from ..baloo_tools.baloo_tools import BalooTools, PROPERTY_IDS_BY_LOWER
-
-logger = logging.getLogger(__name__)
 
 # Baloo property numbers (as JSON keys) of the properties read.
 _ROLE_KEYS = {PROPERTY_IDS_BY_LOWER[role.lower()]: role for role in PERSON_ROLES}

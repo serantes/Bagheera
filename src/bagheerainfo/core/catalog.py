@@ -21,16 +21,16 @@ Classes:
     Catalog: The rows of every entity.
 """
 import json
-import logging
 import os
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field
 
 from .files import replace_file
+from .log import LazyLogger
 from .names import MUSIC_ROLES, PERSON_ROLES, name_key, variant_keys
+from .record import Record
 
-logger = logging.getLogger(__name__)
+logger = LazyLogger(__name__)
 
 HARVEST_VERSION = 3
 
@@ -39,8 +39,7 @@ HARVEST_VERSION = 3
 FILE_KINDS = ("video", "audio", "document")
 
 
-@dataclass
-class AlbumOccurrence:
+class AlbumOccurrence(Record):
     """An album as found in the files.
 
     Attributes:
@@ -54,16 +53,17 @@ class AlbumOccurrence:
         files (list[int]): Identifiers of its files.
     """
 
-    title: str
-    artist: str | None = None
-    artist_role: str | None = None
-    folder: str | None = None
-    year: str | None = None
-    files: list[int] = field(default_factory=list)
+    def __init__(self, title, artist=None, artist_role=None, folder=None,
+                 year=None, files=None):
+        self.title = title
+        self.artist = artist
+        self.artist_role = artist_role
+        self.folder = folder
+        self.year = year
+        self.files = [] if files is None else files
 
 
-@dataclass
-class Harvest:
+class Harvest(Record):
     """What a reading of the metadata index found.
 
     Attributes:
@@ -79,12 +79,14 @@ class Harvest:
         created (float): When it was read.
     """
 
-    values: dict = field(default_factory=dict)
-    albums: list = field(default_factory=list)
-    tags: dict = field(default_factory=dict)
-    kinds: dict = field(default_factory=dict)
-    index_mtime: float = 0.0
-    created: float = 0.0
+    def __init__(self, values=None, albums=None, tags=None, kinds=None,
+                 index_mtime=0.0, created=0.0):
+        self.values = {} if values is None else values
+        self.albums = [] if albums is None else albums
+        self.tags = {} if tags is None else tags
+        self.kinds = {} if kinds is None else kinds
+        self.index_mtime = index_mtime
+        self.created = created
 
     def to_json(self):
         """Return the harvest as a JSON object."""
@@ -161,8 +163,7 @@ class Harvest:
             file.write(text)
 
 
-@dataclass
-class PersonRow:
+class PersonRow(Record):
     """An entity of the person properties with its files.
 
     Attributes:
@@ -176,11 +177,13 @@ class PersonRow:
         tag_files (dict[str, set[int]]): Each linked tag to its files.
     """
 
-    entity: object
-    role_files: dict = field(default_factory=lambda: defaultdict(set))
-    spellings: dict = field(default_factory=lambda: defaultdict(set))
-    values: dict = field(default_factory=lambda: defaultdict(set))
-    tag_files: dict = field(default_factory=dict)
+    def __init__(self, entity, role_files=None, spellings=None, values=None,
+                 tag_files=None):
+        self.entity = entity
+        self.role_files = defaultdict(set) if role_files is None else role_files
+        self.spellings = defaultdict(set) if spellings is None else spellings
+        self.values = defaultdict(set) if values is None else values
+        self.tag_files = {} if tag_files is None else tag_files
 
     def files(self, roles=None):
         """Return the files crediting the entity in some properties."""
@@ -218,8 +221,7 @@ class PersonRow:
         return len(self.files().union(*self.tag_files.values()))
 
 
-@dataclass
-class AlbumRow:
+class AlbumRow(Record):
     """An album with its files.
 
     Attributes:
@@ -232,13 +234,15 @@ class AlbumRow:
         titles (dict[str, int]): Titles found, with their number of files.
     """
 
-    entity: object
-    artist: str | None = None
-    artist_role: str | None = None
-    folder: str | None = None
-    year: str | None = None
-    files: set = field(default_factory=set)
-    titles: dict = field(default_factory=lambda: defaultdict(int))
+    def __init__(self, entity, artist=None, artist_role=None, folder=None,
+                 year=None, files=None, titles=None):
+        self.entity = entity
+        self.artist = artist
+        self.artist_role = artist_role
+        self.folder = folder
+        self.year = year
+        self.files = set() if files is None else files
+        self.titles = defaultdict(int) if titles is None else titles
 
 
 class PersonLookups:

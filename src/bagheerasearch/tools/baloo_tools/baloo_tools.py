@@ -159,6 +159,82 @@ def property_keys(names) -> tuple:
     return tuple(keys)
 
 
+# A text or a list of the JSON objects of documentdatadb, which have no other
+# objects or lists inside.
+_JSON_TEXT_OR_LIST = re.compile(
+    rb'''"[^"\\]*(?:\\.[^"\\]*)*"|'''
+    rb'''\[(?:"[^"\\]*(?:\\.[^"\\]*)*"|[^"\[\]{}])*\]''', re.DOTALL)
+
+
+def _properties_part(value: bytes, needles: list) -> bytes:
+    """Return the part of a documentdatadb value with some properties, as
+    it is written there: '"26":1920,"27":1080'.
+
+    Args:
+        value: The compact JSON object of the properties of a file.
+        needles: The '"key":' of each property (see property_keys).
+    """
+    parts = []
+    for needle in needles:
+        start = value.find(needle)
+        if start < 0:
+            continue
+        position = start + len(needle)
+        if value[position:position + 1] in (b'"', b"[", b"{"):
+            match = _JSON_TEXT_OR_LIST.match(value, position)
+            end = match.end() if match else len(value)
+        else:
+            end = value.find(b",", position)
+        # The last one is followed by the end of the object.
+        parts.append(value[start:end])
+    return b",".join(parts)
+
+
+def _xattr_part(value: bytes, tags: bool, comments: bool) -> bytes:
+    """Return the part of a docxatrrterms value with the rating and maybe
+    the tags and the user comment words, which are sorted the other way
+    round (see _parse_xattr_terms)."""
+    if comments:
+        return value
+    start = _first_full_term(value, b'R')
+    if not tags:
+        return b"" if start < 0 else \
+            value[start:_full_term_end(value, start)]
+    if start < 0:
+        start = _first_full_term(value, b'TAG-')
+    return b"" if start < 0 else value[start:]
+
+
+def _days_part(value: bytes, changed: bool, modified: bool):
+    """Return the local days of a documenttimedb value: the change day, the
+    modification day or both; None when it cannot be read."""
+    if len(value) != 8:
+        return None
+    try:
+        if not changed:
+            return local_day(int.from_bytes(value[:4], 'little'))
+        day = local_day(int.from_bytes(value[4:], 'little'))
+        if not modified:
+            return day
+        return day, local_day(int.from_bytes(value[:4], 'little'))
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+# The longest value that is kept as it is to tell the files that have it.
+_LONGEST_KEY = 64
+
+
+def _short_keys(values: list) -> list:
+    """Return some values (or None) with a digest instead of the long ones:
+    the words of the comments of 36,000 different values took 35 MB."""
+    if max(map(len, filter(None, values)), default=0) <= _LONGEST_KEY:
+        return values
+    from hashlib import blake2b
+    return [value if value is None or len(value) <= _LONGEST_KEY
+            else blake2b(value, digest_size=16).digest() for value in values]
+
+
 # Files are seldom modified within the same quarter of an hour, but every
 # time zone offset and change of offset since 1972 is a multiple of 15
 # minutes: the local day of every instant of an aligned quarter is the same.
@@ -409,6 +485,23 @@ def get_kfile_metadata_types(mime_type: str) -> list[str]:
     return types
 
 
+def _mime_type_part(bstr: bytes) -> bytes:
+    """Return the document terms of a file up to those of its type (T).
+
+    Terms are sorted: the mime type words (M) come before the T terms, which
+    are together. Only that part of the (long) document terms matters, and
+    it repeats from file to file.
+    """
+    position = _first_full_term(bstr, b'T') if bstr else -1
+    if position < 0:
+        return bytes(bstr)
+    end = _full_term_end(bstr, position)
+    while bstr[end + 1:end + 2] == b'T' and \
+            (following := _full_term_end(bstr, end + 1)) >= 0:
+        end = following
+    return bytes(bstr[:end + 1])
+
+
 def get_mime_type_baloo_name(bstr: bytes) -> dict:
     """
     Parses a raw string to extract and translate its type tag.
@@ -425,17 +518,7 @@ def get_mime_type_baloo_name(bstr: bytes) -> dict:
         'types', every type name (a spreadsheet is a Document and a
         Spreadsheet), and 'mimetype', the mime type words or 'Unknown'.
     """
-    # Terms are sorted: the mime type words (M) come before the T terms,
-    # which are together. Only that part of the (long) document terms
-    # matters, and it repeats from file to file: the result is cached by it.
-    position = _first_full_term(bstr, b'T') if bstr else -1
-    if position >= 0:
-        end = _full_term_end(bstr, position)
-        while bstr[end + 1:end + 2] == b'T' and \
-                (following := _full_term_end(bstr, end + 1)) >= 0:
-            end = following
-        bstr = bstr[:end + 1]
-    types, words = _mime_type_terms(bytes(bstr))
+    types, words = _mime_type_terms(_mime_type_part(bstr))
     return {'type': types[0] if types else "Unknown",
             'types': list(types) or ["Unknown"],
             'mimetype': list(words) or "Unknown"}
@@ -1071,20 +1154,58 @@ class BalooTools:
         with none of them have None."""
         return self._read_single_value(b'docxatrrterms', file_id)
 
-    def get_xattr_values(self, file_ids: list[int]) -> list:
-        """Reads the raw xattr values of files (see get_xattr_value), in the
-        same order and in one transaction; none if the index cannot be
-        read."""
+    def get_value_keys(self, file_ids: list[int], needs: dict) -> list:
+        """Tell which files have the same values, without decoding them.
+
+        Everything is read in one transaction: one by one, reading the
+        values and making a dict with them was most of the time of a HAVING
+        expression.
+
+        Args:
+            file_ids: The integer IDs of the files.
+            needs: The values that matter, as _having_filter gives them:
+                "properties" (see property_keys), "xattr" (the rating, and
+                those of "tags" and "usercomment"), "mimetype", "changed"
+                and "modified".
+
+        Returns:
+            A hashable key per file, in the same order: two files with the
+            same key have the same values. None of them if the index cannot
+            be read.
+        """
+        needles = [needle.encode() for _name, needle in needs['properties']]
+        changed, modified = needs['changed'], needs['modified']
+        sources = []
+        if needles:
+            sources.append((b'documentdatadb',
+                            lambda value: _properties_part(value, needles)))
+        if needs['xattr']:
+            sources.append((b'docxatrrterms', lambda value: _xattr_part(
+                value, needs['tags'], needs['usercomment'])))
+        if needs['mimetype']:
+            sources.append((b'docterms', _mime_type_part))
+        if changed or modified:
+            sources.append((b'documenttimedb', lambda value: _days_part(
+                value, changed, modified)))
+        numbers = [file_id.to_bytes(8, 'little') for file_id in file_ids]
+        columns = []
         try:
-            db = self._open_db(b'docxatrrterms')
-            with self.env.begin(db=db) as txn:
+            # Before the transaction, which does not see those opened later.
+            sources = [(self._open_db(name), part) for name, part in sources]
+            with self.env.begin() as txn:
                 get = txn.get
-                return [get(file_id.to_bytes(8, 'little'))
-                        for file_id in file_ids]
+                for db, part in sources:
+                    values = [get(number, None, db) for number in numbers]
+                    columns.append(_short_keys([
+                        None if value is None else part(value)
+                        for value in values]))
         except lmdb.Error as e:
             print(f"Warning: Failed to access Baloo LMDB index: "
                   f"{e}", file=sys.stderr)
-        return []
+            return []
+        if len(columns) == 1:
+            return columns[0]
+        return list(zip(*columns)) if columns else [None] * len(numbers)
 
     def get_tags(self, file_id: int) -> dict:
         """

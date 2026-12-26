@@ -105,7 +105,7 @@ def _isolate_baloo_index(monkeypatch):
     fake index of each test gets the folder in every query. Nor are the
     folders that hold every file, the files counted whose width or height is
     in the range of a HAVING or that have a mime type, nor the tags and the
-    extended attributes read.
+    values of the files read.
     """
     import importlib
     search_module = importlib.import_module(
@@ -121,11 +121,10 @@ def _isolate_baloo_index(monkeypatch):
     # The newest results are not looked for in the last days first.
     monkeypatch.setattr(search_module, "_MOST_NEWEST", 0)
     monkeypatch.setattr(search_module, "get_newest_day", lambda files, most: None)
-    # "tags:text" is left to HAVING, and every file has its own attributes.
+    # "tags:text" is left to HAVING, which is evaluated on every file.
     monkeypatch.setattr(search_module, "list_tags", lambda: None)
-    monkeypatch.setattr(search_module, "get_xattr_value",
-                        lambda file_id: str(file_id).encode())
-    monkeypatch.setattr(search_module, "get_xattr_values", lambda file_ids: [])
+    monkeypatch.setattr(search_module, "get_value_keys",
+                        lambda file_ids, needs: [])
     # Renaming a tag in the saved searches does not know the other tags.
     monkeypatch.setattr(savedsearches, "_indexed_tags", lambda: None)
 

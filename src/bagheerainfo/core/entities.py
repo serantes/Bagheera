@@ -29,16 +29,16 @@ Functions:
     credit_db_key, credit_key: The keys the credit records are stored by.
 """
 import json
-import logging
 from collections import defaultdict
-from dataclasses import dataclass, field, replace
 
 from .aliases import tag_name
+from .log import LazyLogger
 from .names import (
     clean_name, clean_names, is_ignored_name, name_key, split_credits,
     variant_keys)
+from .record import Record
 
-logger = logging.getLogger(__name__)
+logger = LazyLogger(__name__)
 
 #: Kinds of the entities of people properties ("" is not known yet).
 PERSON_KINDS = ("person", "group", "organization")
@@ -75,8 +75,7 @@ def album_key(title, artist=None, folder=None):
     return f"{name_key(title)}\x1f{owner}"
 
 
-@dataclass
-class Entity:
+class Entity(Record):
     """An entity, implicit or stored.
 
     Attributes:
@@ -100,28 +99,31 @@ class Entity:
         description (str | None): Short description (from Wikidata).
     """
 
-    id: str
-    name: str
-    kind: str = ""
-    real: str | None = None
-    aliases: list[str] = field(default_factory=list)
-    imported: dict[str, list[str]] = field(default_factory=dict)
-    ids: dict[str, str] = field(default_factory=dict)
-    info: str | None = None
-    tags: list[str] = field(default_factory=list)
-    roles: list[str] | None = None
-    artist: str | None = None
-    folder: str | None = None
-    description: str | None = None
+    def __init__(self, id, name, kind="", real=None, aliases=None,
+                 imported=None, ids=None, info=None, tags=None, roles=None,
+                 artist=None, folder=None, description=None):
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.real = real
+        self.aliases = [] if aliases is None else aliases
+        self.imported = {} if imported is None else imported
+        self.ids = {} if ids is None else ids
+        self.info = info
+        self.tags = [] if tags is None else tags
+        self.roles = roles
+        self.artist = artist
+        self.folder = folder
+        self.description = description
 
     def copy(self):
         """Return a copy that can be modified without changing this one."""
-        return replace(
-            self, aliases=list(self.aliases),
-            imported={source: list(names)
-                      for source, names in self.imported.items()},
-            ids=dict(self.ids), tags=list(self.tags),
-            roles=None if self.roles is None else list(self.roles))
+        return Entity(
+            self.id, self.name, self.kind, self.real, list(self.aliases),
+            {source: list(names) for source, names in self.imported.items()},
+            dict(self.ids), self.info, list(self.tags),
+            None if self.roles is None else list(self.roles),
+            self.artist, self.folder, self.description)
 
     @property
     def stored(self):
