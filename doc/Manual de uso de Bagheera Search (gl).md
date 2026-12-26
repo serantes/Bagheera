@@ -488,7 +488,7 @@ As propiedades agrúpanse por tipo de ficheiro para consultalas máis facilmente
 ### Todos os ficheiros
 
 - filename
-- mimetype (Busca as súas palabras por separado: `mimetype:text mimetype:plain`. O tipo enteiro, como `mimetype:image/jpeg`, pode tardar minutos se hai moitos ficheiros dese tipo, e en `HAVING` non atopa nada)
+- mimetype (Un tipo enteiro, como `mimetype:image/jpeg`, ou unha das súas palabras, como `mimetype:jpeg`. **Baloo** tarda minutos en atopar un tipo enteiro que teñen moitos ficheiros, así que **Bagheera** busca entón as súas palabras: con miles de ficheiros, `mimetype:application/zip` pode atopar tamén os de `application/epub+zip`)
 - modified (Co formato aaaa-MM-dd. `=` atopa os ficheiros modificados ese día, a calquera hora; un mes ou un ano sós, como `modified=2025-06`, non atopan nada)
 - rating
 - tags
@@ -661,12 +661,13 @@ Ademais, podes usar:
 ### Observacións importantes
 
 - **Precedencia**: `NOT` é o que máis liga, despois `AND` e despois `OR`, e as condicións escritas unha detrás doutra únense con `AND`: `a OR b c` é `a OR (b AND c)`. Non é a orde de **Baloo**, que vai de esquerda a dereita. `AND`, `OR` e `NOT` escríbense en maiúsculas, e só son valores entre comiñas: `tags="NOT"`.
-- **Maiúsculas e minúsculas**: Todas as comparacións de texto ignoran as maiúsculas, salvo con `==`.
-- **Números**: `=`, `!=`, `>`, `<`, `>=` e `<=` comparan números cando os dous valores son números: `rating=05` atopa os ficheiros con valoración 5 e `width=1920.0` as imaxes de 1920 píxeles de largo. Os demais valores compáranse como textos.
+- **Maiúsculas e acentos**: As comparacións de texto ignoran as maiúsculas e os acentos, como **Baloo**, salvo con `==`: `author=jose` atopa "José", e `author==José` só iso. `<` e `>` tamén os ignoran.
+- **Números**: `=`, `!=`, `>`, `<`, `>=` e `<=` comparan números cando os dous valores son números: `rating=05` atopa os ficheiros con valoración 5 e `width=1920.0` as imaxes de 1920 píxeles de largo. Como en **Baloo**, `:` busca o número, non as súas cifras: `rating:1` non atopa os ficheiros con valoración 10. Nas propiedades con decimais, tres caracteres ou máis atopan tamén os números que empezan por eles: `framerate:29.9` atopa 29.97. Os demais valores compáranse como textos.
 - **Datas**: As datas compáranse como textos, o que respecta a súa orde. `modified` e `changed` son días locais (`aaaa-MM-dd`), así que `=` atopa un día e `:` un mes ou un ano (`modified:2025-06`). As datas dos metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) levan tamén a hora (`2024-04-02T10:30:00`): `=` e `==` cun día nunca coinciden con elas e `<=` deixa fóra ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) ou `>=` e `<`.
 - **Valores baleiros**: Podes comprobar se hai ou non un valor con comiñas baleiras. Por exemplo, `tags!=""` atopa calquera ficheiro con polo menos unha etiqueta, e `tags=""` os ficheiros sen etiquetas.
 - **Valores que faltan**: Un ficheiro sen unha propiedade (un ficheiro sen valorar non ten `rating`) só cumpre as comparacións `!=` e `!:` cun valor. Por exemplo, `rating<4` non atopa os ficheiros sen valorar: usa `rating=""` para atopalos, `NOT rating>0` para atopar os ficheiros sen valorar ou con valoración 0, ou `rating<4 OR rating=""` para incluílos.
 - **Niveis das etiquetas**: As comparacións fanse coa ruta completa da etiqueta e con cada unha das súas palabras. Un ficheiro etiquetado `People/María Callas` coincide con `Maria`, `María`, `Callas`, `People`, a ruta completa e a ruta completa cos espazos cambiados por guións baixos (`People/María_Callas`), pero non cunha parte da ruta de máis dunha palabra, como `María Callas`.
+- **Tipos MIME**: `mimetype=image/jpeg` compara o tipo enteiro, e `mimetype=jpeg` unha das súas palabras. Con `:` o tipo ten todas as palabras, a última quizais sen rematar: `mimetype:application/zip` atopa tamén `application/epub+zip`, e `=` non.
 - **Listas de valores**: Coas etiquetas dun ficheiro, ou con varios artistas ou autores, `=`, `:` e as demais comparacións positivas cúmprense cando coincide un dos valores; `!=` e `!:` cúmprense cando non coincide ningún. `tags!=Urxente` é o mesmo que `NOT tags=Urxente`: descarta todos os ficheiros etiquetados `Urxente`, teñan as outras etiquetas que teñan. É igual cando os dous lados son propiedades: `albumartist=artist` cúmprese cando o artista do álbum é un dos artistas.
 - **Valores e propiedades**: Un valor entre comiñas é sempre un texto: `tags="Location"` busca esa etiqueta. Un nome de propiedade sen comiñas compara as dúas propiedades (`width > height`). Un ficheiro sen a segunda propiedade non cumpre `>`, `<`, `>=` nin `<=`. Os números e as datas sen comiñas son sempre valores.
 - **Límite de caracteres**: A diferenza de **Baloo**, en `HAVING` non se aplica o mínimo de 3 caracteres para os valores de texto.
@@ -679,7 +680,8 @@ Ademais, podes usar:
 ## 10. Subconsultas
 
 A consulta principal selecciona cartafoles; cada `SUBQUERY` busca dentro deses
-cartafoles. O directorio global restrinxe a consulta principal, mentres que
+cartafoles. Sen consulta principal, buscan en todo o directorio global, ou en
+todos os ficheiros indexados. O directorio global restrinxe a consulta principal, mentres que
 `--type`, `--year`, `--month` e `--day` filtran só os resultados das
 subconsultas, non os cartafoles seleccionados pola consulta principal. A
 primeira subconsulta inicia o conxunto de resultados: un `AND`, `OR` ou

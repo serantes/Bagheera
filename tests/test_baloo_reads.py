@@ -115,6 +115,43 @@ def test_the_range_of_an_index_that_cannot_be_read_is_unknown(
     assert "Failed to access Baloo LMDB index" in capsys.readouterr().err
 
 
+def test_a_mime_type_is_slow_when_baloo_compares_many_files(index, monkeypatch):
+    """The words find the same files, unless a type has them and others."""
+    files = {"image": range(1, 101), "jpeg": range(1, 81), "png": range(81, 101),
+             "application": range(200, 260), "zip": range(200, 260),
+             "epub": range(200, 230), "+": range(200, 230), "video": [300]}
+    db = index.open_db(b"postingdb", create=True)
+    with index.begin(write=True) as txn:
+        for word, ids in files.items():
+            txn.put(f"M{word}".encode(), b"".join(
+                number.to_bytes(8, "little") for number in ids), db=db)
+        txn.put(b"N", (1).to_bytes(8, "little"), db=db)
+    slow = BalooTools().has_slow_mime_type
+    types = (["image", "jpeg"], ["image", "png"], ["application", "zip"],
+             ["application", "epub", "zip"], ["image", "missing"], ["image", "video"])
+
+    # Few files: Baloo finds them soon.
+    assert not any(map(slow, types))
+    monkeypatch.setattr(baloo_tools, "_SLOW_PAIRS", 1000)
+    assert [slow(words) for words in types] == [
+        True, True,
+        False,  # Those of application/epub+zip have the two words.
+        True, False, False]
+    # It would take minutes: the words, whatever they find.
+    monkeypatch.setattr(baloo_tools, "_TOO_MANY_PAIRS", 2000)
+    assert [slow(words) for words in types] == [True, True, True, True, False, False]
+
+
+def test_a_mime_type_is_not_slow_when_the_index_cannot_be_read(
+        index, monkeypatch, capsys):
+    def fail(self, name):
+        raise lmdb.Error("no index")
+
+    monkeypatch.setattr(BalooTools, "_open_db", fail)
+    assert BalooTools().has_slow_mime_type(["image", "jpeg"]) is False
+    assert "Failed to access Baloo LMDB index" in capsys.readouterr().err
+
+
 def test_dates_are_read_only_when_asked(index):
     _put(index, b"documenttimedb", 1,
          (86400 * 400).to_bytes(4, "little") + (86400 * 10).to_bytes(4, "little"))

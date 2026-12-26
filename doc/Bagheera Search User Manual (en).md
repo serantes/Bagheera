@@ -481,7 +481,7 @@ Properties are grouped by file type for easier reference.
 ### All Files
 
 - filename
-- mimetype (Look for its words separately: `mimetype:text mimetype:plain`. The whole type, like `mimetype:image/jpeg`, can take minutes when there are many files of that type, and in `HAVING` it finds nothing)
+- mimetype (A whole type, like `mimetype:image/jpeg`, or one of its words, like `mimetype:jpeg`. **Baloo** takes minutes to find a whole type that many files have, so **Bagheera** looks for its words then: with thousands of files, `mimetype:application/zip` may also find those of `application/epub+zip`)
 - modified (Formatted as yyyy-MM-dd. `=` finds the files modified that day, at any time; a month or a year alone, like `modified=2025-06`, finds nothing)
 - rating
 - tags
@@ -654,12 +654,13 @@ Additionally, you can use:
 ### Important Remarks
 
 - **Precedence**: `NOT` binds tightest, then `AND`, then `OR`, and conditions written one after another are joined with `AND`: `a OR b c` is `a OR (b AND c)`. This is not the order of **Baloo**, which goes from left to right. `AND`, `OR` and `NOT` must be uppercase, and are only values when quoted: `tags="NOT"`.
-- **Case Sensitivity**: All text comparisons are case-insensitive unless `==` is used.
-- **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. Other values are compared as texts.
+- **Case and Accents**: Text comparisons ignore case and accents, as **Baloo** does, unless `==` is used: `author=jose` finds "José", and `author==José` only that. `<` and `>` ignore them too.
+- **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. As in **Baloo**, `:` looks for the number, not for its digits: `rating:1` does not find the files rated 10. In the properties with decimals, three characters or more also find the numbers that start with them: `framerate:29.9` finds 29.97. Other values are compared as texts.
 - **Dates**: Dates are compared as texts, which keeps their order. `modified` and `changed` are local days (`yyyy-MM-dd`), so `=` finds a day and `:` a month or a year (`modified:2025-06`). The dates of the metadata (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) have a time too (`2024-04-02T10:30:00`): `=` and `==` with a day never match them and `<=` leaves that day out. Use `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) or `>=` and `<`.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
 - **Tag Levels**: Comparisons are performed against the full tag path and each of its words. A file tagged `People/María Callas` matches `Maria`, `María`, `Callas`, `People`, the full path, and the full path changing spaces for underscores (`People/María_Callas`), but not a part of the path with more than one word, like `María Callas`.
+- **MIME Types**: `mimetype=image/jpeg` compares the whole type, and `mimetype=jpeg` one of its words. With `:` the type has all the words, the last one maybe not finished: `mimetype:application/zip` also finds `application/epub+zip`, and `=` does not.
 - **Lists of Values**: With the tags of a file, or with several artists or authors, `=`, `:` and the other positive comparisons hold when one of the values matches; `!=` and `!:` hold when none does. `tags!=Urgent` is the same as `NOT tags=Urgent`: it drops every file tagged `Urgent`, whatever its other tags. It is the same when the two sides are properties: `albumartist=artist` holds when the album artist is one of the artists.
 - **Values and Properties**: A quoted value is always a text: `tags="Location"` looks for that tag. An unquoted name of a property compares the two properties (`width > height`). A file without the second property does not meet `>`, `<`, `>=` or `<=`. Unquoted numbers and dates are always values.
 - **Character Limit**: Unlike **Baloo**, the 3-character minimum limit for string values is not enforced in `HAVING`.
@@ -672,7 +673,8 @@ Additionally, you can use:
 ## 10. Subqueries
 
 The main query selects folders; each `SUBQUERY` searches inside those folders.
-The global directory restricts the main query, while `--type`, `--year`,
+Without a main query, they search in the whole global directory, or in every
+indexed file. The global directory restricts the main query, while `--type`, `--year`,
 `--month` and `--day` filter only the subquery results, not the folders selected
 by the main query. The first subquery starts the
 result set: a preceding `AND`, `OR` or `OR EXCLUSIVE` is ignored, but `NOT`

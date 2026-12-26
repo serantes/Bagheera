@@ -15,6 +15,66 @@ def test_basic_equality(eval_expr):
     assert func({"mimetype": "text/plain"}) is False
 
 
+# The words of the types, sorted, as the index has them.
+JPEG, SVG = ["image", "jpeg"], ["+", "image", "svg", "xml"]
+ZIP, EPUB = ["application", "zip"], ["+", "application", "epub", "zip"]
+
+
+@pytest.mark.parametrize(("expression", "accepted"), [
+    ("mimetype=image/jpeg", [JPEG]),
+    ("mimetype==image/jpeg", [JPEG]),
+    ("mimetype=IMAGE/JPEG", [JPEG]),
+    ("mimetype==IMAGE/JPEG", []),
+    # The whole type: not the ones that have more words.
+    ("mimetype=application/zip", [ZIP]),
+    ("mimetype='application/epub+zip'", [EPUB]),
+    ("mimetype=image/svg", []),
+    ("mimetype:application/zip", [ZIP, EPUB]),
+    ("mimetype:image/jp", [JPEG]),
+    ("mimetype:image/peg", []),
+    ("mimetype!=image/jpeg", [SVG, ZIP, EPUB, "Unknown", None]),
+    ("mimetype!:application/zip", [JPEG, SVG, "Unknown", None]),
+    # A single word is one of the words of the type.
+    ("mimetype=image", [JPEG, SVG]),
+    ("mimetype:jp", [JPEG]),
+    ("mimetype!=image", [ZIP, EPUB, "Unknown", None]),
+])
+def test_whole_mime_types(eval_expr, expression, accepted):
+    accepts = eval_expr.compile(expression, strict=True)
+    assert [value for value in (JPEG, SVG, ZIP, EPUB, "Unknown", None)
+            if accepts({"mimetype": value})] == accepted
+
+
+def test_a_number_is_not_found_by_its_digits(eval_expr):
+    """"rating:1" found the files rated 10 too: Baloo finds the number."""
+    for expression, accepted in (
+            ("rating:1", [1]), ("rating:10", [10]), ("rating!:1", [10, 7, None]),
+            ("rating:'1'", [1])):
+        accepts = eval_expr.compile(expression)
+        assert [value for value in (1, 10, 7, None)
+                if accepts({"rating": value})] == accepted, expression
+    # The digits of a text are still looked for.
+    assert eval_expr.compile("title:19")({"title": "1984 - 1994"})
+    assert eval_expr.compile("modified:2024")({"modified": "2024-03-01"})
+
+
+@pytest.mark.parametrize("written", ["María", "MARÍA", "maria", "Mari\u0301a", "màría"])
+def test_accents_are_ignored_as_in_baloo(eval_expr, written):
+    for stored in ("María Callas", "Mari\u0301a Callas", "Maria Callas"):
+        data = {"title": stored}
+        assert eval_expr.compile(f'title="{written} callas"')(data)
+        assert eval_expr.compile(f'title:"{written}"')(data)
+        assert not eval_expr.compile(f'title!="{written} callas"')(data)
+        assert not eval_expr.compile(f'title!:"{written}"')(data)
+        assert eval_expr.compile(f'title=="{written} Callas"')(data) is \
+            (stored == f"{written} Callas")
+
+
+def test_accents_do_not_change_the_order(eval_expr):
+    assert eval_expr.compile("title<f")({"title": "Élite"})
+    assert not eval_expr.compile("title>f")({"title": "Élite"})
+
+
 def test_not_equal(eval_expr):
     # Bagheera supports != even if Baloo doesn't do it natively
     func = eval_expr.compile("rating != 5")

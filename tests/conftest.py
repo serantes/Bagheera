@@ -102,21 +102,22 @@ def _isolate_baloo_index(monkeypatch):
     the same time for every file, the results keep the order in which the
     searches found them. Tests of the order patch get_mtimes themselves.
     The folder of --directory is not looked for in the index either: the
-    folders are found by a query to the fake index of each test, which gets
-    the folder in every query. Nor are the
-    files counted whose width or height is in the range of a HAVING, nor the
-    tags and the extended attributes read.
+    fake index of each test gets the folder in every query. Nor are the
+    folders that hold every file, the files counted whose width or height is
+    in the range of a HAVING or that have a mime type, nor the tags and the
+    extended attributes read.
     """
     import importlib
     search_module = importlib.import_module(
         "bagheerasearch.core.search_lib.search")
     monkeypatch.setattr(search_module, "get_mtimes",
                         lambda file_ids: [0] * len(file_ids))
-    monkeypatch.setattr(search_module, "folder_document_id", lambda path: 0)
+    monkeypatch.setattr(search_module, "top_folders", lambda: [])
     monkeypatch.setattr(search_module, "has_folder_id", lambda path: False)
     # Every range of numbers is looked for by Baloo.
     monkeypatch.setattr(search_module, "get_range_counts",
                         lambda name, accepts: None)
+    monkeypatch.setattr(search_module, "has_slow_mime_type", lambda words: False)
     # The newest results are not looked for in the last days first.
     monkeypatch.setattr(search_module, "_MOST_NEWEST", 0)
     monkeypatch.setattr(search_module, "get_newest_day", lambda files, most: None)

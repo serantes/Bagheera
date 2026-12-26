@@ -23,11 +23,11 @@ from ...tools.entity_tools import (
 from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
-    BalooTools, folder_document_id, get_dates, get_mime_type, get_mtimes, get_newest_day,
+    BalooTools, get_dates, get_mime_type, get_mtimes, get_newest_day,
     get_original_tags, get_properties, get_range_counts, get_xattr_terms, get_xattr_value,
-    get_xattr_values, has_folder_id, list_tags)
+    get_xattr_values, has_folder_id, has_slow_mime_type, list_tags, top_folders)
 from ...tools.baloo_tools.baloo_tools import (
-    PROPERTIES_ID_MAP, normalize_text, property_keys)
+    PROPERTIES_ID_MAP, fold_text, normalize_text, property_keys)
 from ..baloo_library import find_library
 from ..query_parser_lib import parse_date
 from ..quotes import split_quoted
@@ -101,15 +101,47 @@ def _as_number(value):
     return None
 
 
+# The fewest characters that ":" takes in Baloo as the start of a longer word
+# or, in the properties with decimals, of a longer number.
+_FEWEST_START = 3
+
+
+def _number_finder(number, text):
+    """Return a function telling whether ':' finds a number in a value.
+
+    Baloo finds a number, not its digits: "rating:1" is not 10. One with
+    decimals is also found by how it starts: "framerate:29.9" finds 29.97.
+    Other values are texts, where the digits are looked for ("title:19").
+
+    Args:
+        number: The number looked for.
+        text: The number as it was written.
+    """
+    start = text.strip()
+    is_start = len(start) >= _FEWEST_START
+
+    def finds(l_val):
+        kind = type(l_val)
+        if kind is int:
+            return l_val == number
+        if kind is float:
+            return l_val == number or \
+                is_start and str(l_val).startswith(start)
+        return l_val is not None and text in fold_text(l_val)
+    return finds
+
+
 def _single_comparator(op, r_val):
     """Return a function comparing one value with a fixed right value.
 
     Two numbers (or texts of numbers) compare as numbers with '=', '!=',
-    '>', '<', '>=' and '<='; other values compare as lowercase texts. '=='
-    compares the exact texts and ':' and '!:' look for a text.
+    '>', '<', '>=' and '<='; other values compare as texts, whatever their
+    case and their accents, as Baloo does (see fold_text). '==' compares the
+    exact texts, and ':' and '!:' look for a text, or for a number in the
+    properties that have one (see _number_finder).
 
-    Everything that depends only on the right value (its lowercase and
-    numeric forms) is worked out once, not once per file.
+    Everything that depends only on the right value (its folded and numeric
+    forms) is worked out once, not once per file.
     """
     if _is_empty_value(r_val):
         # An empty value checks whether the property has a value.
@@ -123,7 +155,7 @@ def _single_comparator(op, r_val):
         r_text = str(r_val)
         return lambda l_val: l_val is not None and str(l_val) == r_text
 
-    r_lower = str(r_val).lower()
+    r_text = fold_text(r_val)
     r_number = _as_number(r_val)
     if op in _ORDER_OPERATORS or (op in ("=", "!=") and r_number is not None):
         compare = _ORDER_OPERATORS.get(op) or (eq if op == "=" else ne)
@@ -135,20 +167,20 @@ def _single_comparator(op, r_val):
                 l_number = _as_number(l_val)
                 if l_number is not None:
                     return compare(l_number, r_number)
-            return compare(str(l_val).lower(), r_lower)
+            return compare(fold_text(l_val), r_text)
         return ordered
 
+    if op in (":", "!:") and r_number is not None:
+        finds = _number_finder(r_number, r_text)
+        return finds if op == ":" else lambda l_val: not finds(l_val)
     if op == "=":
-        return lambda l_val: l_val is not None and \
-            str(l_val).lower() == r_lower
+        return lambda l_val: l_val is not None and fold_text(l_val) == r_text
     if op == ":":
-        return lambda l_val: l_val is not None and \
-            r_lower in str(l_val).lower()
+        return lambda l_val: l_val is not None and r_text in fold_text(l_val)
     if op == "!=":
-        return lambda l_val: l_val is None or str(l_val).lower() != r_lower
+        return lambda l_val: l_val is None or fold_text(l_val) != r_text
     if op == "!:":
-        return lambda l_val: l_val is None or \
-            r_lower not in str(l_val).lower()
+        return lambda l_val: l_val is None or r_text not in fold_text(l_val)
     return lambda l_val: False
 
 
@@ -182,12 +214,50 @@ def _value_comparator(op, r_val):
     return compare
 
 
+# The words of a mime type, as Baloo keeps them ("application/epub+zip").
+_MIME_TYPE_WORD = re.compile(r"[^\W_]+")
+_MIME_TYPE_OPERATORS = frozenset(("=", "==", "!=", ":", "!:"))
+
+
+def _mime_type_words(value: str) -> list:
+    """Return the words of a whole mime type ("image/jpeg"), without
+    repeating one, or an empty list when the value is a single word."""
+    words = list(dict.fromkeys(_MIME_TYPE_WORD.findall(value)))
+    return words if len(words) > 1 else []
+
+
+def _mime_type_comparator(op, words):
+    """Return a function comparing the mime type of a file with a whole one.
+
+    The index has the words of the type of a file, sorted: '=' needs the
+    same words ("application/zip" is not "application/epub+zip"), and ':'
+    that the type has all of them, the last one maybe not finished.
+    """
+    if op != "==":
+        words = [word.lower() for word in words]
+    whole = frozenset(words)
+    first, last = whole.difference(words[-1:]), words[-1]
+
+    def holds(l_val):
+        values = l_val if isinstance(l_val, list) else \
+            _MIME_TYPE_WORD.findall(l_val or "")
+        if op in (":", "!:"):
+            return first.issubset(values) and \
+                any(value.startswith(last) for value in values)
+        # "+" is a word for Baloo.
+        return whole == {value for value in values
+                         if _MIME_TYPE_WORD.fullmatch(value)}
+    if op in _NEGATIVE_OPERATORS:
+        return lambda l_val: not holds(l_val)
+    return holds
+
+
 # HAVING conditions that Baloo can look for itself (see _baloo_term). Baloo
 # reads the same values from its index, and its terms are only used to
 # narrow the files the HAVING expression is evaluated on.
 _BALOO_NUMBER_KEYS = frozenset(("width", "height", "rating"))
 _BALOO_DATE_KEYS = frozenset(("modified",))
-_BALOO_ORDER_OPERATORS = frozenset(("=", "==", ">", "<", ">=", "<="))
+_BALOO_ORDER_OPERATORS = frozenset(("=", "==", ":", ">", "<", ">=", "<="))
 _INTEGER_VALUE = re.compile(r"\d+")
 _DATE_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # Baloo finds nothing when a number does not fit in 64 bits: one with these
@@ -216,7 +286,8 @@ def _baloo_term(key, op, value):
     if key == "tags" and op == ":":
         return key, value, None
     if op in _BALOO_ORDER_OPERATORS:
-        baloo_op = "=" if op == "==" else op
+        # ":" finds a whole number too (see _number_finder).
+        baloo_op = op if op in _ORDER_OPERATORS else "="
         if key in _BALOO_NUMBER_KEYS and _INTEGER_VALUE.fullmatch(value) \
                 and len(value.lstrip("0")) <= _MOST_DIGITS:
             # Baloo finds nothing for "rating=05": the number is written
@@ -224,16 +295,29 @@ def _baloo_term(key, op, value):
             return key, value, f"{key}{baloo_op}{int(value)}"
         if key in _BALOO_DATE_KEYS and _DATE_VALUE.fullmatch(value):
             return _baloo_date_term(key, op, value)
+    # Baloo finds these words in the types that HAVING accepts, and in others
+    # that have more.
+    if key == "mimetype" and op in ("=", "==", ":") and value.isascii():
+        words = _mime_type_words(value)
+        if words:
+            terms = [f"mimetype={word}" for word in words]
+            if op == ":":
+                terms[-1] = f"mimetype:{words[-1]}"
+                if len(words[-1]) < _FEWEST_START:
+                    del terms[-1]
+            return key, value, " ".join(terms)
     # tags=X holds when a tag, a level or a word of a tag is X: Baloo
     # indexes every word of the tags, so tags:X finds the files with a word
     # X. Only for a single word, which is how Baloo splits the tags.
-    if key == "tags" and op in ("=", "==") and _WORD_VALUE.fullmatch(value):
+    # "½" is a word that Baloo writes as "1⁄2", which is not.
+    if key == "tags" and op in ("=", "==") and _WORD_VALUE.fullmatch(value) \
+            and _WORD_VALUE.fullmatch(fold_text(value)):
         return key, value, f"tags:{value}"
     # The words of the mime type are the ones Baloo indexes. Not the one of
     # the files without a type in the index (see get_mime_type_baloo_name),
     # nor a number, which also equals other ways of writing it.
     if key == "mimetype" and op in ("=", "==") \
-            and _WORD_VALUE.fullmatch(value) \
+            and _WORD_VALUE.fullmatch(value) and value.isascii() \
             and value.lower() != "unknown" and _as_number(value) is None:
         return key, value, f"mimetype={value}"
     return None
@@ -401,13 +485,16 @@ class EvaluateExpression:
         """Creates the function of a condition, from its texts."""
         if len(t) == 1:
             # Free text: looked for in the path.
-            in_path = _value_comparator(":", str(t[0]).lower())
+            in_path = _value_comparator(":", str(t[0]))
             return lambda data: in_path(data.get('path'))
 
         l_key = t[0].lower()
         op = t[1]
         r_val = t[2] if len(t) > 2 else ""
-        literal = _value_comparator(op, r_val)
+        words = _mime_type_words(r_val) if l_key == "mimetype" \
+            and op in _MIME_TYPE_OPERATORS else ()
+        literal = _mime_type_comparator(op, words) if words \
+            else _value_comparator(op, r_val)
         if not str(r_val):
             return lambda data: literal(data.get(l_key))
         term = _baloo_term(l_key, op, r_val)
@@ -718,14 +805,13 @@ def _combine_results(terms, joins, results, universe) -> set:
     return result
 
 
-def _indexed_folder_id(path: str) -> int:
-    """Return the document id of a folder of the Baloo index, or 0 when it
-    is not one (see file_show.folder_document_id) or the index cannot be
-    read: the folders are then found by a query."""
+def _top_folders() -> list:
+    """Return the folders that hold every file of the Baloo index (see
+    file_show.top_folders), or an empty list when it cannot be read."""
     try:
-        return folder_document_id(path)
+        return top_folders()
     except (lmdb.Error, OSError):
-        return 0
+        return []
 
 
 def _is_listed_file(path: str) -> bool:
@@ -962,12 +1048,34 @@ def expand_shortcuts(query_text: str | None) -> str | None:
                 raise ValueError(
                     f"Wrong term {match[0]!r}: a resolution is a width and a "
                     "height, like resolution>=1920x1080.")
-            # In HAVING ":" looks for the digits: 1920 is in 11920.
             op = "=" if op == ":" else op
             terms = f"(width{op}{size[1]} AND height{op}{size[2]})"
         return f"(NOT {terms})" if negative else terms
 
     return _SHORTCUT_TERM.sub(expand, query_text)
+
+
+# A mimetype term, as in _SHORTCUT_TERM.
+_MIME_TYPE_TERM = re.compile(
+    r"""(?P<quoted>"[^"]*"|(?<![^\s=!:<>(])'[^']*')|"""
+    r"""(?<![^\s(])mimetype\s*(?:==|=|:)\s*"""
+    r"""(?P<value>"[^"]*"|'[^']*'|[^\s()]+)""", re.IGNORECASE)
+
+
+def _split_slow_mime_types(query_text: str | None) -> str | None:
+    """Write the whole mime types of a Baloo query that Baloo finds too
+    slowly as their words: ``mimetype:image/jpeg`` is ``(mimetype=image AND
+    mimetype=jpeg)``. See BalooTools.has_slow_mime_type."""
+    if not query_text or "mimetype" not in query_text.lower():
+        return query_text
+
+    def split(match):
+        words = _mime_type_words((match["value"] or "").lower())
+        if not words or not has_slow_mime_type(words):
+            return match[0]
+        return "(" + " AND ".join(f"mimetype={word}" for word in words) + ")"
+
+    return _MIME_TYPE_TERM.sub(split, query_text)
 
 
 # NOT as a word of its own, outside quotes (see check_baloo_query).
@@ -1188,7 +1296,7 @@ class BagheeraSearcher:
         self._alias_tags = {}
         # Names of the people linked to the tags of a file, by tags.
         self._names_by_tags = {}
-        # Words of the aliases, normalized (see _narrowed_query).
+        # Words of the aliases, folded (see _narrowed_query).
         self._alias_words = None
         self.baloo_lib = self._load_baloo_wrapper(lib_path)
 
@@ -1411,9 +1519,9 @@ class BagheeraSearcher:
             index = self.alias_index
             aliases = [alias for tag in index.tags()
                        for alias in index.aliases(tag)]
-            self._alias_words = {normalize_text(word).lower() for word in
+            self._alias_words = {fold_text(word) for word in
                                  BalooTools._expand_tags(aliases)}
-        return normalize_text(word).lower() in self._alias_words
+        return fold_text(word) in self._alias_words
 
     def _narrowed_query(self, query: str, predicate) -> str:
         """Add to a Baloo query the conditions of a HAVING expression that
@@ -1475,7 +1583,7 @@ class BagheeraSearcher:
         if tags is None:
             return None
         holds = _value_comparator(":", value)
-        text = value.lower()
+        text = fold_text(value)
         conditions = {}  # In order, without repeated ones.
         for tag in tags:
             # What HAVING compares in a file with this tag.
@@ -1490,7 +1598,7 @@ class BagheeraSearcher:
             # The condition holds for every tag with a word that has the
             # text: that word is enough, and other tags may share it.
             for word in words:
-                if text in word or text in normalize_text(word):
+                if text in fold_text(word):
                     words = [word]
                     break
             conditions[" ".join(f"tags:{word}" for word in words)] = None
@@ -1594,10 +1702,12 @@ class BagheeraSearcher:
         also look for the tags with that alias (see expand_tag_aliases), and
         quoted texts are phrases whatever the quotes (see baloo_phrases).
         The folder and resolution terms are written with the properties that
-        Baloo knows (see expand_shortcuts).
+        Baloo knows (see expand_shortcuts), and the mime types that it finds
+        slowly, by their words (see _split_slow_mime_types).
         """
         query_text = expand_shortcuts(query_text)
         check_baloo_query(query_text)
+        query_text = _split_slow_mime_types(query_text)
         return baloo_phrases(self.expand_names(query_text))
 
     def _found_in(self, files, having_filter, check) -> Iterator[dict]:
@@ -1690,17 +1800,17 @@ class BagheeraSearcher:
         typed = bool(options.get("type")) and \
             options["type"].lower() != "folder"
 
+        # An empty main query selects every folder: those of the directory
+        # come down to the directory itself. A query for them read thousands,
+        # and does not find a folder that Baloo keeps without a type, as it
+        # does with an indexed root folder: its loose files were left out.
         directory = options.get("directory")
-        # An empty main query selects every folder: with an indexed folder
-        # as the directory, that folder and every folder inside it, which
-        # come down to the folder itself. Its query read thousands.
-        folder_id = _indexed_folder_id(directory) if directory and \
-            not (query_text or "").strip() and \
-            not search_opts.get("having") else 0
-        if folder_id:
-            search_folders = [directory]
-            left_out = {format(folder_id, "x")}
-        else:
+        search_folders = []
+        everywhere = False
+        if not (query_text or "").strip() and not search_opts.get("having"):
+            search_folders = [directory] if directory else _top_folders()
+            everywhere = not directory and bool(search_folders)
+        if not search_folders:
             folder_options = {key: value for key, value in options.items()
                               if key not in ("year", "month", "day")}
             folder_options["type"] = "folder"
@@ -1718,11 +1828,9 @@ class BagheeraSearcher:
             # again.
             search_folders = _outermost_folders(
                 item["path"] for item in folders)
-            outermost = set(search_folders)
-            # Baloo finds a folder inside itself (the folders inside
-            # another selected folder are inside it, and are results).
-            left_out = {item["id"] for item in folders
-                        if item["path"] in outermost}
+        # Baloo finds a folder inside itself (the folders inside another
+        # selected folder are inside it, and are results).
+        left_out = frozenset(search_folders)
         inside = _inside_folders(search_folders)
 
         # Hexadecimal document id -> path of every item Baloo found, in the
@@ -1757,6 +1865,11 @@ class BagheeraSearcher:
         def found_items(query_options: dict) -> Iterator[dict[str, str]]:
             # What Baloo finds in the selected folders: by one query when
             # it finds every file, or else by folder.
+            if everywhere and ((query_options.get("query") or "").strip()
+                               or query_options.get("type")):
+                check()
+                yield from self._execute_query(query_options)
+                return
             single = single_query(query_options)
             if single is not None:
                 check()
@@ -1782,8 +1895,8 @@ class BagheeraSearcher:
                     filters[key[1]][0])
                 ids = searched[key] = []
                 for item in found_items(query_options):
-                    doc_id = item["id"]
-                    if doc_id not in left_out:
+                    if item["path"] not in left_out:
+                        doc_id = item["id"]
                         items.setdefault(doc_id, item["path"])
                         ids.append(doc_id)
             return ids
