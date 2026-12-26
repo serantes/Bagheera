@@ -206,6 +206,12 @@ class TagInformationStore:
     def has_info(self, tag):
         return self.get_info_key(tag) is not None
 
+    def documented_tags(self):
+        """Return the set of tags for which has_info() is true, in one read."""
+        with self._read(db=self.tags_db) as txn:
+            return {self._decode(bytes(key))
+                    for key in txn.cursor().iternext(keys=True, values=False)}
+
     def save_info(self, tag, markdown):
         tag_key = self._encode(tag)
         with self._write() as txn:
@@ -1169,76 +1175,73 @@ class TagInformationStore:
                 txn.delete(self._encode(info))
 
     def migrate_legacy(self, directory, template_path, known_tags):
-        """Import unambiguous legacy Markdown files without deleting originals."""
+        """Import unambiguous legacy Markdown files without deleting originals.
+
+        Nothing is written when there is nothing to import, the usual case:
+        every application with the tag tree calls it when it starts, and a
+        write raises the change counter, which makes Bagheera Manager forget
+        its undo history and the searches make the names table again.
+        """
         try:
-            entries = list(os.scandir(directory))
+            entries = [entry for entry in os.scandir(directory)
+                       if entry.is_file(follow_symlinks=True)]
         except FileNotFoundError:
             entries = []
 
         candidates_by_filename = {}
-        for tag in set(known_tags):
-            filename = tag.replace("/", "_") + ".md"
-            candidates_by_filename.setdefault(filename, []).append(tag)
+        if entries:
+            for tag in set(known_tags):
+                filename = tag.replace("/", "_") + ".md"
+                candidates_by_filename.setdefault(filename, []).append(tag)
 
-        imported = []
         ambiguous = []
-        with self._write() as txn:
+        # (key of the file, tag, its text or None if the tag already has one)
+        files = []
+        with self._read() as txn:
             for entry in entries:
-                if not entry.is_file(follow_symlinks=True):
-                    continue
-                migration_key = _MIGRATION_FILE_PREFIX + self._encode(
-                    entry.name
-                )
-                if txn.get(migration_key) is not None:
+                key = _MIGRATION_FILE_PREFIX + self._encode(entry.name)
+                if txn.get(key) is not None:
                     continue
                 candidates = candidates_by_filename.get(entry.name, [])
                 if len(candidates) != 1:
                     ambiguous.append(entry.path)
                     continue
-                tag = candidates[0]
-                tag_key = self._encode(tag)
-                if txn.get(tag_key, db=self.tags_db) is not None:
-                    txn.put(migration_key, b"1")
-                    continue
-                try:
-                    with open(entry.path, "r", encoding="utf-8") as file_obj:
-                        markdown = file_obj.read()
-                except (OSError, UnicodeDecodeError):
-                    logger.exception(
-                        "Could not import legacy tag information from %s",
-                        entry.path,
-                    )
-                    continue
-                info_key = self._encode(str(uuid.uuid4()))
-                txn.put(info_key, self._encode(markdown),
-                        db=self.information_db)
-                txn.put(tag_key, info_key, db=self.tags_db)
-                txn.put(migration_key, b"1")
-                imported.append(tag)
+                markdown = None
+                if txn.get(self._encode(candidates[0]), db=self.tags_db) is None:
+                    markdown = self._read_legacy(
+                        entry.path, "Could not import legacy tag information from %s")
+                    if markdown is None:
+                        continue
+                files.append((key, candidates[0], markdown))
+            template = None
+            if (txn.get(_MIGRATION_TEMPLATE_MARKER) is None
+                    and os.path.isfile(template_path)):
+                template = self._read_legacy(
+                    template_path, "Could not import legacy tag template from %s")
 
-            if (
-                txn.get(_MIGRATION_TEMPLATE_MARKER) is None
-                and os.path.isfile(template_path)
-            ):
-                template_name = os.path.splitext(
-                    os.path.basename(template_path)
-                )[0]
-                template_key = self._encode(template_name)
-                try:
-                    with open(template_path, "r", encoding="utf-8") as file_obj:
-                        content = self._encode(file_obj.read())
-                    if txn.get(template_key, db=self.templates_db) is None:
-                        txn.put(
-                            template_key,
-                            content,
-                            db=self.templates_db,
-                        )
+        imported = []
+        if files or template is not None:
+            with self._write() as txn:
+                for key, tag, markdown in files:
+                    # Another application may have done it since they were read.
+                    if txn.get(key) is not None:
+                        continue
+                    tag_key = self._encode(tag)
+                    if (markdown is not None
+                            and txn.get(tag_key, db=self.tags_db) is None):
+                        info_key = self._encode(str(uuid.uuid4()))
+                        txn.put(info_key, self._encode(markdown),
+                                db=self.information_db)
+                        txn.put(tag_key, info_key, db=self.tags_db)
+                        imported.append(tag)
+                    txn.put(key, b"1")
+                if (template is not None
+                        and txn.get(_MIGRATION_TEMPLATE_MARKER) is None):
+                    # A template with that name is kept.
+                    name = os.path.splitext(os.path.basename(template_path))[0]
+                    txn.put(self._encode(name), self._encode(template),
+                            db=self.templates_db, overwrite=False)
                     txn.put(_MIGRATION_TEMPLATE_MARKER, b"1")
-                except (OSError, UnicodeDecodeError):
-                    logger.exception(
-                        "Could not import legacy tag template from %s",
-                        template_path,
-                    )
 
         if ambiguous:
             logger.warning(
@@ -1247,6 +1250,16 @@ class TagInformationStore:
                 ", ".join(sorted(ambiguous)),
             )
         return imported, ambiguous
+
+    @staticmethod
+    def _read_legacy(path, message):
+        """Return the text of a legacy file, or None (logged) if unreadable."""
+        try:
+            with open(path, "r", encoding="utf-8") as file_obj:
+                return file_obj.read()
+        except (OSError, UnicodeDecodeError):
+            logger.exception(message, path)
+            return None
 
 
 def opened_store(path=None):

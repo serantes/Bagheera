@@ -95,6 +95,48 @@ def test_legacy_migration_does_not_restore_deleted_data(tmp_path, store):
     assert store.get_info("Travel/Tokyo") is None
 
 
+def test_legacy_migration_writes_only_what_is_new(tmp_path, store):
+    legacy = tmp_path / "legacy"
+    template = tmp_path / "tag_info_template.md"
+    tags = ["Travel/Tokyo", "Places/Tokyo", "Places_Tokyo"]
+    before = store.generation()
+    assert store.migrate_legacy(str(legacy), str(template), tags) == ([], [])
+    assert store.generation() == before
+
+    legacy.mkdir()
+    (legacy / "Travel_Tokyo.md").write_text("Tokyo", encoding="utf-8")
+    ambiguous = legacy / "Places_Tokyo.md"
+    ambiguous.write_text("Ambiguous", encoding="utf-8")
+    template.write_text("# Template", encoding="utf-8")
+    assert store.migrate_legacy(str(legacy), str(template), tags) == (
+        ["Travel/Tokyo"], [str(ambiguous)])
+    assert store.generation() == before + 1
+    # The other applications are not told of a change that there is not.
+    assert store.migrate_legacy(str(legacy), str(template), tags) == (
+        [], [str(ambiguous)])
+    assert store.generation() == before + 1
+
+
+def test_legacy_migration_keeps_the_information_a_tag_has(tmp_path, store):
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    (legacy / "Travel_Tokyo.md").write_text("Old", encoding="utf-8")
+    store.save_info("Travel/Tokyo", "New")
+    args = str(legacy), str(tmp_path / "none.md"), ["Travel/Tokyo"]
+    assert store.migrate_legacy(*args) == ([], [])
+    assert store.get_info("Travel/Tokyo") == "New"
+    assert store.delete_tag("Travel/Tokyo")
+    assert store.migrate_legacy(*args) == ([], [])  # Already seen.
+
+
+def test_documented_tags_are_those_with_information(store):
+    assert store.documented_tags() == set()
+    store.save_info("Travel/Tōkyō", "Tokyo")
+    store.save_info("Travel", "Trips")
+    assert store.documented_tags() == {"Travel/Tōkyō", "Travel"}
+    assert all(map(store.has_info, store.documented_tags()))
+
+
 def test_editor_has_two_toolbars_and_saves_tag_information(qapp, store):
     editor = TagInformationEditor("Travel/Tokyo", store)
     editor.editor.set_markdown_text("Tokyo notes")
