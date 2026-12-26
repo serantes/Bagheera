@@ -30,9 +30,11 @@ sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
 
 # Keep the tests away from the similarity vectors, the list of mount points,
-# the bookmarks and the history of the user. The other modules copy these
+# the bookmarks, the history, the layouts and the settings of Bagheera Search
+# of the user. The other modules copy these
 # paths when they are imported, so they are changed first.
-from bagheeraview.core import constants, savedsearches  # noqa: E402
+from bagheerasearch.core import savedsearches  # noqa: E402
+from bagheeraview.core import constants  # noqa: E402
 
 _USER_DATA_DIR = tempfile.TemporaryDirectory(prefix="bagheera-tests-")
 constants.FAISS_EMBEDDINGS_DB_PATH = os.path.join(
@@ -41,6 +43,8 @@ constants.MOUNT_POINTS_PATH = os.path.join(
     _USER_DATA_DIR.name, "mount_points.json")
 constants.BOOKMARKS_PATH = os.path.join(_USER_DATA_DIR.name, "favorites.json")
 constants.HISTORY_PATH = os.path.join(_USER_DATA_DIR.name, "history.json")
+constants.LAYOUTS_DIR = os.path.join(_USER_DATA_DIR.name, "layouts")
+constants.SEARCH_CONFIG_PATH = os.path.join(_USER_DATA_DIR.name, "bagheeraguirc")
 
 # Nor do they add thumbnails to those of the desktop of the user.
 from bagheeragui.gui import thumbnails  # noqa: E402
@@ -67,6 +71,17 @@ gc.disable()
 def _collect_garbage_on_main_thread():
     yield
     gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_search_settings(monkeypatch):
+    """Keep the windows of Bagheera Search from reading the user's settings.
+
+    They look there for the tags renamed in other applications.
+    """
+    gui = sys.modules.get("bagheeragui.gui.app")
+    if gui is not None:
+        monkeypatch.setattr(gui, "CONFIG_PATH", constants.SEARCH_CONFIG_PATH)
 
 
 @pytest.fixture(autouse=True)

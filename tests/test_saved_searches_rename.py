@@ -1,8 +1,8 @@
 """What names a renamed tag in the text of a search."""
 import pytest
 
-from bagheeraview.core import savedsearches
-from bagheeraview.core.savedsearches import SearchRenamer
+from bagheerasearch.core import savedsearches
+from bagheerasearch.core.savedsearches import SearchRenamer
 
 TAGS = [
     "Person/Yamada Hanako", "Person/Yamada Hanako/Child", "Person/Tanaka Ringo",

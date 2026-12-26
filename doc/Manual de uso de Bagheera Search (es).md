@@ -184,6 +184,9 @@ Los botones que hay junto a los campos:
 * **Limpiar**, junto a **Buscar**: vacía todos los campos y los resultados. No borra
   los historiales.
 
+Si se renombra una etiqueta en otra aplicación de la suite, los campos y sus valores
+anteriores pasan a tener el nombre nuevo.
+
 Al cerrar la ventana, sus campos se guardan para la próxima vez. Una búsqueda abierta
 desde Bagheera Manager o KRunner no usa los filtros de la última vez, solo su límite y
 su orden.

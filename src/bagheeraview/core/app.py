@@ -78,15 +78,17 @@ from .constants import (
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES,
-    last_tag_rename, save_app_config, set_session_value, clear_session_value,
+    save_app_config, set_session_value, clear_session_value,
     PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, NAME_SORT_ROLE, DATE_SORT_ROLE,
     deepest_region_tags, get_region_roots
 )
 from bagheerainfo.core.files import replace_file
+from bagheerainfo.core.tagrenames import last_tag_rename
 from bagheerainfo.gui.help import IMAGE_VIEWER, show_about, show_manual
 from bagheerainfo.gui.querycompleter import QueryCompleter
+from bagheerasearch.core.savedsearches import SearchRenamer
 from .i18n import current_language, i18nc, i18ncp
 from .kwin_layout_backend import KWinLayoutBackend
 from .settings import SettingsDialog
@@ -135,7 +137,6 @@ from .xmpmanager import XmpManager, notify_regions_saved
 from .filesystemwatcher import FileSystemWatcher
 from . import trash
 from .trash import restore_from_trash
-from .savedsearches import SearchRenamer
 from .section_scrubber import SectionScrubber, build_sections
 from ..paths import extract_dir_options
 from .imagelibrary import (

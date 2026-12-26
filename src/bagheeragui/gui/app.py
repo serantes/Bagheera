@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
+from bagheerainfo.core.tagrenames import note_tag_rename, unknown_tag_renames
 from bagheerainfo.gui.help import (
     SEARCH, help_shortcut, menu_button, show_about, show_manual)
 from bagheerainfo.gui.querycompleter import QueryCompleter
@@ -41,6 +42,8 @@ try:
     from bagheerasearch.core.app import (
         Subquery, date_problem, nothing_found_warnings, parse_query_clauses,
         unknown_property_warnings)
+    from bagheerasearch.core.savedsearches import (
+        SearchRenamer, rename_tag_in_settings)
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
     from bagheerasearch.tools.alias_tools import load_alias_index
     from bagheerasearch.tools.entity_tools import entity_loaders
@@ -565,6 +568,8 @@ class BagheeraSearchWindow(QMainWindow):
             self._schedule_thumbnails)
         table.viewport().installEventFilter(self)
         self._restore_state()
+        QApplication.instance().applicationStateChanged.connect(
+            self._on_application_state_changed)
 
     def _setup_ui(self):
         """Initializes and arranges the UI components."""
@@ -1461,8 +1466,40 @@ class BagheeraSearchWindow(QMainWindow):
             self.offset_spin.setValue(new_offset)
             self.perform_search()
 
+    @Slot(Qt.ApplicationState)
+    def _on_application_state_changed(self, state):
+        """Show the new names of the tags renamed in another application."""
+        if state == Qt.ApplicationActive:
+            self._follow_tag_renames()
+
+    def _follow_tag_renames(self):
+        """Apply the tags renamed meanwhile in other applications.
+
+        Their old names are still in the fields and in the settings in
+        memory, which would be saved again.
+        """
+        if not HAVE_SEARCH_LIB:
+            return
+        for number, old_tag, new_tag in unknown_tag_renames(CONFIG_PATH, self.config):
+            rename_tag_in_settings(self.config, old_tag, new_tag)
+            note_tag_rename(self.config, old_tag, new_tag, number)
+            searches = SearchRenamer(old_tag, new_tag)
+            for combo, key in (
+                    (self.query_input, "query_history"),
+                    (self.having_input, "having_history"),
+                    *((row.query_input, "subquery_history")
+                      for row in self.subquery_rows),
+                    *((row.having_input, "subquery_having_history")
+                      for row in self.subquery_rows)):
+                history = self.config.get(key, [])
+                text = searches.rename(combo.currentText())
+                shown = [combo.itemText(index) for index in range(combo.count())]
+                if history != shown or text != combo.currentText():
+                    self._set_history_items(combo, history, text)
+
     def _save_current_state(self):
         """Collects the current values of all fields and saves them to the config file."""
+        self._follow_tag_renames()
         self.config["last_state"] = {
             "query": self.query_input.currentText(),
             "directory": self.dir_input.currentText(),
@@ -1588,6 +1625,7 @@ class BagheeraSearchWindow(QMainWindow):
             return
 
         if key in self.config:
+            self._follow_tag_renames()
             self.config[key] = []
             save_app_config(self.config)
 

@@ -18,7 +18,6 @@ import os
 import shutil
 import sys
 import threading
-import time
 import types
 import warnings
 import contextlib
@@ -26,6 +25,9 @@ import contextlib
 from PySide6.QtCore import Qt
 
 from bagheerainfo.core.files import replace_file
+from bagheerainfo.core.tagrenames import (
+    change_config_file, note_tag_rename, renamed_tag_list, renamed_tag_value,
+    unknown_tag_renames)
 from bagheerainfo.gui.i18n import set_language as set_info_language
 
 from .. import paths
@@ -81,6 +83,9 @@ CONFIG_FILE = f"{PROG_ID}rc"
 # every data folder.
 CONFIG_DIR = paths.config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILE)
+
+# The settings of Bagheera Search, which also has searches with tags.
+SEARCH_CONFIG_PATH = os.path.join(CONFIG_DIR, "bagheeraguirc")
 
 APP_DATA_DIR = paths.data_dir()
 MODELS_DIR = paths.models_dir()
@@ -208,21 +213,7 @@ def change_saved_config(change):
         bool: False when the file could not be read or written (logged); it
         is as it was. Without a file there is nothing to change.
     """
-    try:
-        with open(CONFIG_PATH, "r", encoding="utf-8") as file:
-            text = file.read()
-        config = json.loads(text)
-        change(config)
-        if config != json.loads(text):
-            with replace_file(CONFIG_PATH) as file:
-                json.dump(config, file, indent=4)
-    except FileNotFoundError:
-        return True
-    except Exception:  # noqa: BLE001 - what called it goes on
-        logging.getLogger(__name__).warning(
-            "Could not change the configuration %s", CONFIG_PATH, exc_info=True)
-        return False
-    return True
+    return change_config_file(CONFIG_PATH, change)
 
 
 # Configuration keys with the names used last in each type of region, kept in
@@ -230,27 +221,6 @@ def change_saved_config(change):
 NAME_HISTORY_KEYS = (
     "face_names_history", "pet_names_history", "body_names_history",
     "object_names_history", "landmark_names_history")
-
-# The tags renamed lately, the oldest first: [number, old name, new name].
-# Each application that keeps tags in memory applies those with a number
-# higher than the last one it has applied, so that what it saves does not
-# bring back the old names.
-TAG_RENAMES_KEY = "tag_renames"
-# Enough for an application left open while many tags are renamed in another.
-MAX_TAG_RENAMES = 200
-
-
-def renamed_tag_value(tag, old_tag, new_tag):
-    """Return the name of a tag after renaming ``old_tag``."""
-    if tag == old_tag or tag.startswith(old_tag + "/"):
-        return new_tag + tag[len(old_tag):]
-    return tag
-
-
-def renamed_tag_list(tags, old_tag, new_tag):
-    """Return some tags after renaming ``old_tag``, each one only once."""
-    return list(dict.fromkeys(
-        renamed_tag_value(tag, old_tag, new_tag) for tag in tags))
 
 
 def rename_tag_values(config, old_tag, new_tag):
@@ -281,32 +251,9 @@ def rename_tag_values(config, old_tag, new_tag):
             config[key] = renamed_tag_value(config[key], old_tag, new_tag)
 
     if isinstance(config.get("history"), list):  # The recent searches.
-        from .savedsearches import SearchRenamer
+        from bagheerasearch.core.savedsearches import SearchRenamer
         config["history"] = SearchRenamer(old_tag, new_tag).rename_all(
             config["history"])
-
-
-def tag_renames(config, after=0):
-    """Return the tag renames noted in a configuration.
-
-    Args:
-        config (dict): The configuration.
-        after (int): Leave out those up to this number.
-
-    Returns:
-        list[tuple[int, str, str]]: The number, the old name and the new one
-        of each rename, the oldest first.
-    """
-    noted = config.get(TAG_RENAMES_KEY)
-    return [tuple(rename) for rename in (noted if isinstance(noted, list) else ())
-            if isinstance(rename, (list, tuple))
-            and [type(value) for value in rename] == [int, str, str]
-            and rename[0] > after]
-
-
-def last_tag_rename(config):
-    """Return the number of the last tag rename noted; 0 without any."""
-    return max((number for number, _old, _new in tag_renames(config)), default=0)
 
 
 def rename_tag_in_config(config, old_tag, new_tag, number=None):
@@ -323,13 +270,7 @@ def rename_tag_in_config(config, old_tag, new_tag, number=None):
         int: The number of the rename.
     """
     rename_tag_values(config, old_tag, new_tag)
-    # The time, so that the numbers of a configuration restored from a backup
-    # or started again are not used twice.
-    number = max(number or time.time_ns(), last_tag_rename(config) + 1)
-    renames = [list(rename) for rename in tag_renames(config)]
-    config[TAG_RENAMES_KEY] = [
-        *renames, [number, old_tag, new_tag]][-MAX_TAG_RENAMES:]
-    return number
+    return note_tag_rename(config, old_tag, new_tag, number)
 
 
 def follow_saved_tag_renames(config):
@@ -338,17 +279,7 @@ def follow_saved_tag_renames(config):
     Args:
         config (dict): The configuration in memory, changed in place.
     """
-    try:
-        with open(CONFIG_PATH, "r", encoding="utf-8") as file:
-            saved = json.load(file)
-        renames = tag_renames(saved, last_tag_rename(config))
-    except FileNotFoundError:
-        return
-    except Exception:  # noqa: BLE001 - what called it goes on
-        logging.getLogger(__name__).warning(
-            "Could not read the configuration %s", CONFIG_PATH, exc_info=True)
-        return
-    for number, old_tag, new_tag in renames:
+    for number, old_tag, new_tag in unknown_tag_renames(CONFIG_PATH, config):
         rename_tag_in_config(config, old_tag, new_tag, number)
 
 

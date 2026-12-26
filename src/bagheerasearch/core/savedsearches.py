@@ -1,5 +1,5 @@
 """
-Tags in the saved searches: bookmarks, history and recent searches.
+Tags in the saved searches: bookmarks, layouts, histories...
 
 A search is a text. When a tag is renamed, what names it in the searches has
 to be found: its path, that path with one term per level or word (as the
@@ -7,13 +7,16 @@ viewer wrote it before), or only its last levels.
 
 Classes:
     SearchRenamer: Writes the new name of a tag in the searches.
+
+Functions:
+    rename_tag_in_settings: The same in the settings of Bagheera Search.
 """
 import logging
 import re
 import unicodedata
 from functools import cached_property, lru_cache
 
-from .constants import renamed_tag_value
+from bagheerainfo.core.tagrenames import renamed_tag_value
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +234,35 @@ class SearchRenamer:
     def _is_in_others(self, levels):
         phrase = _phrase([word for level in levels for word in level])
         return any(phrase in other for other in self._other_phrases)
+
+
+# The settings of Bagheera Search with a list of searches or of HAVING
+# conditions, and the fields of its last state that hold one.
+_SETTINGS_HISTORIES = ("query_history", "having_history", "subquery_history",
+                       "subquery_having_history")
+_STATE_FIELDS = ("query", "having", "subquery", "subquery_having")
+
+
+def rename_tag_in_settings(settings, old_tag, new_tag):
+    """Rename a tag in the searches of the settings of Bagheera Search.
+
+    Args:
+        settings (dict): The settings, changed in place.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
+    searches = SearchRenamer(old_tag, new_tag)
+    for key in _SETTINGS_HISTORIES:
+        if isinstance(settings.get(key), list):
+            settings[key] = searches.rename_all(settings[key])
+    state = settings.get("last_state")
+    if not isinstance(state, dict):
+        return
+    subqueries = state.get("extra_subqueries")
+    for fields in (state, *(subqueries if isinstance(subqueries, list) else ())):
+        for key in _STATE_FIELDS:
+            if isinstance(fields, dict) and key in fields:
+                fields[key] = searches.rename(fields[key])
 
 
 def _unquoted(value):

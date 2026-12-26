@@ -42,10 +42,15 @@ from bagheerainfo.core.aliases import AliasIndex, normalize_name, tag_name
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.programs import suite_command
 from bagheerainfo.core.store import get_tag_information_store
+from bagheerainfo.core.tagrenames import (
+    change_config_file, note_tag_rename, renamed_tag_list, renamed_tag_value,
+    tag_renames)
 from bagheerainfo.gui.aliasui import (
     AliasDelegate, NormalizedFilterProxyModel, alias_brush,
     alias_display_names, alias_tooltip, ask_alias, is_real_name,
     stored_alias_index, style_alias_font)
+from bagheerasearch.core.savedsearches import (
+    SearchRenamer, rename_tag_in_settings)
 from bagheerasearch.tools.baloo_tools import get_original_tags
 from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 
@@ -55,13 +60,11 @@ from .constants import (
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, HISTORY_PATH,
     PROG_FILE_NAME, DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH,
     APP_DATA_DIR, PERSON_RECOGNITION_PATH, NAME_HISTORY_KEYS, change_saved_config,
-    follow_saved_tag_renames, rename_tag_in_config, renamed_tag_list,
-    renamed_tag_value, tag_renames,
+    SEARCH_CONFIG_PATH, follow_saved_tag_renames, rename_tag_in_config,
     ALIAS_OF_ROLE, NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
 from .imagelibrary import visible_tag_filters
 from .i18n import i18nc, i18ncp
-from .savedsearches import SearchRenamer
 from .xattrmanager import XattrManager, split_tags
 
 # Bagheera Tags opens this module each time it starts: what is only used by a
@@ -381,22 +384,26 @@ def _rename_tag_in_records(records, old_tag, new_tag):
     return changed
 
 
-def _change_saved_list(path, change):
-    """Change a list saved in a JSON file, written only if it is another one.
+def _change_saved_data(path, change, keep_date=False):
+    """Change what a JSON file has, written only if it is something else.
 
     If the file cannot be read or written (logged), it is as it was.
 
     Args:
         path (str): The file.
-        change (Callable[[list], list | None]): Gets the list and returns
-            the one to save, or None to leave the file as it is.
+        change (Callable): Gets the data and returns what to save, or None
+            to leave the file as it is.
+        keep_date (bool): Leave the file with its modification time.
     """
     try:
         with open(path, "r", encoding="utf-8") as file:
+            stat = os.fstat(file.fileno())
             changed = change(json.load(file))
         if changed is not None:
             with replace_file(path) as file:
                 json.dump(changed, file, indent=4)
+            if keep_date:
+                os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     except FileNotFoundError:
         pass
     except Exception:  # noqa: BLE001 - the tag is renamed anyway
@@ -410,7 +417,7 @@ def rename_tag_in_bookmarks(old_tag, new_tag):
         old_tag (str): The tag renamed.
         new_tag (str): Its new name.
     """
-    _change_saved_list(BOOKMARKS_PATH, lambda bookmarks: bookmarks if
+    _change_saved_data(BOOKMARKS_PATH, lambda bookmarks: bookmarks if
                        _rename_tag_in_records(bookmarks, old_tag, new_tag) else None)
 
 
@@ -454,8 +461,50 @@ def rename_tag_in_history(old_tag, new_tag):
         old_tag (str): The tag renamed.
         new_tag (str): Its new name.
     """
-    _change_saved_list(HISTORY_PATH, lambda history: renamed_history(
+    _change_saved_data(HISTORY_PATH, lambda history: renamed_history(
         history, old_tag, new_tag))
+
+
+def rename_tag_in_layouts(old_tag, new_tag):
+    """Rename a tag in the text of the search bar of the saved layouts.
+
+    Their list shows the date of each file, which is kept.
+
+    Args:
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
+    searches = SearchRenamer(old_tag, new_tag)
+
+    def rename(layout):
+        window = layout.get("main_window") if isinstance(layout, dict) else None
+        text = window.get("search_text") if isinstance(window, dict) else None
+        renamed = searches.rename(text)
+        if renamed == text:
+            return None
+        window["search_text"] = renamed
+        return layout
+
+    for path in glob.glob(os.path.join(glob.escape(LAYOUTS_DIR), "*.layout")):
+        _change_saved_data(path, rename, keep_date=True)
+
+
+def rename_tag_in_search_config(old_tag, new_tag, number=None):
+    """Rename a tag in the saved settings of Bagheera Search.
+
+    It is also noted there: if Bagheera Search is open, it follows it.
+
+    Args:
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+        number (int | None): The number of the rename in the settings of the
+            viewer.
+    """
+    def rename(settings):
+        rename_tag_in_settings(settings, old_tag, new_tag)
+        note_tag_rename(settings, old_tag, new_tag, number)
+
+    change_config_file(SEARCH_CONFIG_PATH, rename)
 
 
 def follow_tag_renames(main_win=None):
@@ -1175,8 +1224,10 @@ class TagRenameDialog(QDialog):
                     person_db.rename_tag(old_tag, new_tag)
                 # Before the rename is noted: an open viewer reads them then.
                 rename_tag_in_bookmarks(old_tag, new_tag)
+                rename_tag_in_layouts(old_tag, new_tag)
                 number = _update_config_for_tag_rename(
                     old_tag, new_tag, self.main_win)
+                rename_tag_in_search_config(old_tag, new_tag, number)
                 if self.main_win and hasattr(self.main_win, "save_config"):
                     self.main_win.save_config()
                 else:

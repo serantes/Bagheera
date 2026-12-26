@@ -180,6 +180,9 @@ Os botóns que hai a carón dos campos:
 * **Limpar**, a carón de **Buscar**: baleira todos os campos e os resultados. Non borra
   os historiais.
 
+Se se renomea unha etiqueta noutra aplicación da suite, os campos e os seus valores
+anteriores pasan a ter o nome novo.
+
 Ao pechar a xanela, os seus campos gárdanse para a próxima vez. Unha busca aberta
 desde Bagheera Manager ou KRunner non usa os filtros da última vez, só o seu límite e
 a súa orde.
