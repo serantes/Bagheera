@@ -345,7 +345,7 @@ class SearchWorker(QThread):
         try:
             # Tags and people are found by any of their names (see
             # alias_tools and entity_tools).
-            warnings = unknown_property_warnings(self.other_opts)
+            warnings = unknown_property_warnings(self.query, self.other_opts)
             alias_index = load_alias_index()
             entity_index, entity_catalog = entity_loaders(alias_index)
             searcher = BagheeraSearcher(

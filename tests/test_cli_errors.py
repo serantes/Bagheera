@@ -73,6 +73,28 @@ def test_unknown_properties_of_having_give_a_warning(run, monkeypatch):
     assert "'artits'" in err
 
 
+def test_unknown_properties_of_the_query_give_a_warning(run):
+    warning = ("Warning: The query compares '{}', which is not a property. "
+               "Quote the text to look for its words\n")
+    status, out, err, queries = run("Alien: Romulus OR Alien:3")
+    assert (status, out, err) == (0, "/a\n/b\n", warning.format("Alien"))
+    assert queries[0]["query"] == "Alien: Romulus OR Alien:3"
+    assert run("x SUBQUERY artits:y HAVING artits:z")[2] == (
+        warning.format("artits")
+        + "Warning: HAVING compares 'artits', which is not a property\n")
+    assert run("'Alien:Romulus'", "title:x")[2] == ""
+
+
+@pytest.mark.parametrize("argv", [
+    ["x tags!=y"], ["x SUBQUERY width>height"], ["foo:x changed>2024-01-01"],
+])
+def test_what_only_having_has_stops_the_query(run, argv):
+    status, out, err, queries = run(*argv)
+    assert (status, out, queries) == (1, "", [])
+    assert err.startswith("Error executing search: Baloo ") and "HAVING" in err
+    assert "Warning" not in err
+
+
 def test_options_that_find_nothing_give_a_warning(run, monkeypatch):
     asked = []
     monkeypatch.setattr(baloo_tools, "is_indexed_path",
