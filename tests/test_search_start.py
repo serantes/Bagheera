@@ -7,7 +7,9 @@ import unicodedata
 
 import pytest
 
-from bagheerainfo.core import aliases
+from bagheerainfo.core import aliases, names_table
+from bagheerainfo.core.catalog import Catalog, Harvest
+from bagheerainfo.core.entities import Entity, EntityIndex
 from bagheerainfo.core.log import LazyLogger
 from bagheerasearch.core import baloo_library
 from bagheerasearch.tools.baloo_tools.baloo_tools import (
@@ -35,6 +37,26 @@ def test_a_search_does_not_load_the_slow_modules():
          "search = sys.modules['bagheerasearch.core.search_lib.search']\n"
          "parse_date('beach')\n"
          "assert search._having_filter('width>3')[0]({'width': 4})\n"
+         f"loaded = [name for name in {SLOW_MODULES} if name in sys.modules]\n"
+         "assert not loaded, loaded\n")
+
+
+def test_a_search_for_a_person_does_not_load_the_slow_modules(tmp_path):
+    index = EntityIndex([Entity(id="1", name="Arthur C. Clarke", aliases=["ACC"])])
+    catalog = Catalog(Harvest(
+        values={"Author": {"Arthur C. Clarke": [1]}}, index_mtime=1.0), index)
+    path = str(tmp_path / "table.mdb")
+    names_table.write_table(path, ["state"], index, catalog)
+    _run("import sys\n"
+         "import bagheerasearch.core.app\n"
+         "import bagheerasearch.core.search_lib\n"
+         "from bagheerainfo.core.names_table import open_table\n"
+         "from bagheerasearch.tools.entity_tools import (\n"
+         "    catalog_is_current, expand_entity_terms)\n"
+         f"names = open_table({path!r}, ['state'])\n"
+         "query = expand_entity_terms('person:ACC', names.index, names.catalog,\n"
+         "                            catalog_is_current(names.catalog))\n"
+         "assert 'Arthur C. Clarke' in query, query\n"
          f"loaded = [name for name in {SLOW_MODULES} if name in sys.modules]\n"
          "assert not loaded, loaded\n")
 

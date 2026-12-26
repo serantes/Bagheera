@@ -1,6 +1,7 @@
 """Tests for the names, entities and entity operations of bagheerainfo."""
 import pytest
 
+from bagheerainfo.core.catalog import Harvest
 from bagheerainfo.core.entities import (
     Entity, EntityIndex, album_key, decode_entity, implicit_person)
 from bagheerainfo.core.names import (
@@ -249,3 +250,35 @@ def test_credits_and_snapshots(store):
     entities, credits = store.entity_records()
     assert entities == []
     assert credits[name_key("AA. VV.")] == ("AA. VV.", [])
+
+
+def test_entities_are_compared_by_their_values():
+    entity = Entity("a", "Ana G.", aliases=["Ana"])
+    assert entity == Entity(id="a", name="Ana G.", aliases=["Ana"])
+    assert entity != Entity("a", "Ana G.") and entity != "a"
+    assert entity != Harvest()
+    # Nothing is shared by those made without values.
+    assert Entity("a", "A").tags is not Entity("b", "B").tags
+    assert Harvest().values is not Harvest().values
+    with pytest.raises(TypeError):
+        hash(entity)
+    assert repr(Harvest(created=1.0)) == (
+        "Harvest(values={}, albums=[], tags={}, kinds={}, index_mtime=0.0,"
+        " created=1.0)")
+
+
+def test_a_copy_of_an_entity_shares_nothing_with_it():
+    entity = Entity("a", "Ana G.", "person", "Ana García", ["Ana"],
+                    {"wikidata": ["A. G."]}, {"wikidata": "Q1"}, "card",
+                    ["People/Ana"], ["Author"], "Queen", "/music", "A writer")
+    copy = entity.copy()
+    assert copy == entity and copy.to_record() == entity.to_record()
+    copy.aliases.append("x")
+    copy.imported["wikidata"].append("x")
+    copy.ids["isfdb"] = "1"
+    copy.tags.append("x")
+    copy.roles.append("Artist")
+    assert entity == Entity(
+        "a", "Ana G.", "person", "Ana García", ["Ana"],
+        {"wikidata": ["A. G."]}, {"wikidata": "Q1"}, "card", ["People/Ana"],
+        ["Author"], "Queen", "/music", "A writer")
