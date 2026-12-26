@@ -139,8 +139,8 @@ busca, e o demais escóllese cos controis.
 3. Preme **Intro** ou **Buscar**. Mentres busca, o botón pasa a ser **Cancelar**.
 
 A barra que hai baixo os resultados indica cantos se mostran e avisa do que pode
-explicalos: un nome de **Having** que non é unha propiedade ou un cartafol que non
-está no índice de Baloo. Ao cambiar a consulta ou un filtro vólvese á primeira
+explicalos: un nome da consulta ou de **Having** que non é unha propiedade ou un
+cartafol que non está no índice de Baloo. Ao cambiar a consulta ou un filtro vólvese á primeira
 páxina, e as frechas das páxinas desactívanse ata que busques de novo.
 
 | Control | Que fai |
@@ -362,6 +362,14 @@ Filtra por metadatos concretos do ficheiro coa sintaxe `propiedade <operador> va
 | `mimetype` | O tipo MIME do ficheiro (por exemplo, `jpeg`).                                    |
 
 A lista completa está en [Propiedades de busca admitidas](#8-propiedades-de-busca-admitidas).
+
+**Baloo** non atopa nada se o nome non é unha propiedade, como en `artits:Queen`
+ou `Alien: Romulus`. A busca dá un aviso, e un texto entre comiñas busca as súas
+palabras: `"Alien: Romulus"`.
+
+O que só ten `HAVING` (`NOT`, `!=`, `!:`, `changed`, `path` e a comparación de dúas
+propiedades) detén unha consulta ou subconsulta cun erro en vez de non atopar
+nada.
 
 ### Operadores de comparación
 
@@ -777,7 +785,8 @@ restada, ou para restar unha busca enteira coas súas propias condicións.
 
 ### Non hai "distinto" nin "non contén"
 
-**Baloo** tampouco ten `!=` nin `!:`. `HAVING` ten os dous:
+**Baloo** tampouco ten `!=` nin `!:`: unha consulta que os leve detense cun erro.
+`HAVING` ten os dous:
 
 ```bash
 # Imaxes cuxo título non contén "borrador".
@@ -904,8 +913,8 @@ bagheerasearch type:Image HAVING 'rating<3 OR rating=""'
 
 ### Non se poden comparar dúas propiedades
 
-**Baloo** compara unha propiedade só cun valor: `width>height` non atopa nada.
-En `HAVING`, un nome de propiedade sen comiñas á dereita é o valor desa
+**Baloo** compara unha propiedade só cun valor: unha consulta con `width>height`
+detense cun erro. En `HAVING`, un nome de propiedade sen comiñas á dereita é o valor desa
 propiedade:
 
 ```bash
@@ -919,8 +928,8 @@ bagheerasearch type:Image HAVING 'changed>modified'
 ### Non hai data de cambio
 
 **Baloo** garda a data do último cambio de cada ficheiro (`ctime`: contido,
-nome, permisos ou etiquetas), pero non busca por ela. `HAVING` ten `changed`
-(non hai data de creación: **Baloo** non a garda):
+nome, permisos ou etiquetas), pero non busca por ela: unha consulta con `changed`
+detense cun erro. `HAVING` si a ten (non hai data de creación: **Baloo** non a garda):
 
 ```bash
 # Imaxes cuxo nome, permisos, etiquetas ou contido cambiaron en 2024 ou despois.

@@ -138,8 +138,8 @@ the search bar, and the rest is chosen with the controls.
    **Cancel**.
 
 The bar under the results tells how many are shown, and warns about what may
-explain them: a name in **Having** that is not a property, or a folder that is not
-in the Baloo index. Changing the query or a filter goes back to the first page, and
+explain them: a name in the query or in **Having** that is not a property, or a
+folder that is not in the Baloo index. Changing the query or a filter goes back to the first page, and
 the arrows of the pages are disabled until you search again.
 
 | Control | What it does |
@@ -358,6 +358,14 @@ Filter by specific file metadata using the `property <operator> value` syntax. I
 | `mimetype` | The file MIME type (e.g., `jpeg`).                                   |
 
 The full list is in [Supported searchable properties](#8-supported-searchable-properties).
+
+**Baloo** finds nothing for a name that is not a property, as in `artits:Queen` or
+`Alien: Romulus`. The search gives a warning, and a quoted text looks for its
+words: `"Alien: Romulus"`.
+
+What only `HAVING` has (`NOT`, `!=`, `!:`, `changed`, `path` and the comparison of
+two properties) stops a query or a subquery with an error instead of finding
+nothing.
 
 ### Comparison Operators
 
@@ -766,7 +774,8 @@ search, or to subtract a whole search with its own conditions.
 
 ### There is no "not equal" or "does not contain"
 
-**Baloo** has no `!=` or `!:` either. `HAVING` has both:
+**Baloo** has no `!=` or `!:` either: a query with them stops with an error.
+`HAVING` has both:
 
 ```bash
 # Images whose title does not contain "draft".
@@ -890,8 +899,8 @@ bagheerasearch type:Image HAVING 'rating<3 OR rating=""'
 
 ### Two properties cannot be compared
 
-**Baloo** compares a property only with a value: `width>height` finds nothing.
-In `HAVING`, an unquoted property name on the right is the value of that
+**Baloo** compares a property only with a value: a query with `width>height`
+stops with an error. In `HAVING`, an unquoted property name on the right is the value of that
 property:
 
 ```bash
@@ -905,8 +914,8 @@ bagheerasearch type:Image HAVING 'changed>modified'
 ### There is no change date
 
 **Baloo** keeps the date of the last change of each file (`ctime`: contents,
-name, permissions or tags), but does not search by it. `HAVING` has `changed`
-(there is no creation date: **Baloo** does not keep it):
+name, permissions or tags), but does not search by it: a query with `changed`
+stops with an error. `HAVING` has it (there is no creation date: **Baloo** does not keep it):
 
 ```bash
 # Images whose name, permissions, tags or contents changed in 2024 or later.

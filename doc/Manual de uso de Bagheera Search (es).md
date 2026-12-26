@@ -143,8 +143,8 @@ texto va en la barra de búsqueda, y lo demás se elige con los controles.
 3. Pulsa **Intro** o **Buscar**. Mientras busca, el botón pasa a ser **Cancelar**.
 
 La barra que hay bajo los resultados indica cuántos se muestran y avisa de lo que
-puede explicarlos: un nombre de **Having** que no es una propiedad o una carpeta que
-no está en el índice de Baloo. Al cambiar la consulta o un filtro se vuelve a la
+puede explicarlos: un nombre de la consulta o de **Having** que no es una propiedad
+o una carpeta que no está en el índice de Baloo. Al cambiar la consulta o un filtro se vuelve a la
 primera página, y las flechas de las páginas se desactivan hasta que busques de nuevo.
 
 | Control | Qué hace |
@@ -370,6 +370,14 @@ Filtra por metadatos concretos del archivo con la sintaxis `propiedad <operador>
 | `mimetype` | El tipo MIME del archivo (por ejemplo, `jpeg`).                                     |
 
 La lista completa está en [Propiedades de búsqueda admitidas](#8-propiedades-de-búsqueda-admitidas).
+
+**Baloo** no encuentra nada si el nombre no es una propiedad, como en
+`artits:Queen` o `Alien: Romulus`. La búsqueda da un aviso, y un texto entre
+comillas busca sus palabras: `"Alien: Romulus"`.
+
+Lo que solo tiene `HAVING` (`NOT`, `!=`, `!:`, `changed`, `path` y la comparación
+de dos propiedades) detiene una consulta o subconsulta con un error en vez de no
+encontrar nada.
 
 ### Operadores de comparación
 
@@ -787,7 +795,8 @@ propias condiciones.
 
 ### No hay "distinto" ni "no contiene"
 
-**Baloo** tampoco tiene `!=` ni `!:`. `HAVING` tiene los dos:
+**Baloo** tampoco tiene `!=` ni `!:`: una consulta que los lleve se detiene con un
+error. `HAVING` tiene los dos:
 
 ```bash
 # Imágenes cuyo título no contiene "borrador".
@@ -915,8 +924,8 @@ bagheerasearch type:Image HAVING 'rating<3 OR rating=""'
 
 ### No se pueden comparar dos propiedades
 
-**Baloo** compara una propiedad solo con un valor: `width>height` no encuentra
-nada. En `HAVING`, un nombre de propiedad sin comillas a la derecha es el valor
+**Baloo** compara una propiedad solo con un valor: una consulta con
+`width>height` se detiene con un error. En `HAVING`, un nombre de propiedad sin comillas a la derecha es el valor
 de esa propiedad:
 
 ```bash
@@ -930,8 +939,8 @@ bagheerasearch type:Image HAVING 'changed>modified'
 ### No hay fecha de cambio
 
 **Baloo** guarda la fecha del último cambio de cada archivo (`ctime`: contenido,
-nombre, permisos o etiquetas), pero no busca por ella. `HAVING` tiene `changed`
-(no hay fecha de creación: **Baloo** no la guarda):
+nombre, permisos o etiquetas), pero no busca por ella: una consulta con `changed`
+se detiene con un error. `HAVING` sí la tiene (no hay fecha de creación: **Baloo** no la guarda):
 
 ```bash
 # Imágenes cuyo nombre, permisos, etiquetas o contenido cambiaron en 2024 o después.

@@ -270,22 +270,35 @@ def build_search_request(parser, args, unknown_args):
     return query_text, main_options, other_options
 
 
-def unknown_property_warnings(other_options: dict) -> list[str]:
-    """Return a warning for each name of the HAVING expressions that no file
-    has: a misspelled one compares nothing, or everything with "!=".
+def unknown_property_warnings(query_text: str, other_options: dict) -> list[str]:
+    """Return a warning for each name that the queries and the HAVING
+    expressions compare and no file has: Baloo finds nothing for it, and
+    HAVING nothing either, or everything with "!=".
 
     Raises:
-        ValueError: A HAVING expression has a syntax error.
+        ValueError: A query has a term that only HAVING knows, or a HAVING
+            expression has a syntax error.
     """
-    expressions = [other_options.get("having"), *(
-        subquery[2] for subquery in other_options.get("subqueries") or ())]
-    expressions = [expression for expression in expressions if expression]
-    if not expressions:
-        return []
-    from .search_lib import unknown_properties
-    names = [name for expression in expressions for name in unknown_properties(expression)]
-    return [i18nc("@info:shell", "Warning: HAVING compares '%1', which is not a property", name)
-            for name in dict.fromkeys(names)]
+    subqueries = other_options.get("subqueries") or ()
+    # Only a query with an operator compares something.
+    queries = [query for query in (query_text, *(item[1] for item in subqueries))
+               if query and any(char in query for char in "<>:=")]
+    expressions = [expression for expression in (
+        other_options.get("having"), *(item[2] for item in subqueries)) if expression]
+    warnings = []
+    if queries:
+        from .search_lib import unknown_query_properties
+        warnings += [
+            i18nc("@info:shell",
+                  "Warning: The query compares '%1', which is not a property. "
+                  "Quote the text to look for its words", name)
+            for query in queries for name in unknown_query_properties(query)]
+    if expressions:
+        from .search_lib import unknown_properties
+        warnings += [
+            i18nc("@info:shell", "Warning: HAVING compares '%1', which is not a property", name)
+            for expression in expressions for name in unknown_properties(expression)]
+    return list(dict.fromkeys(warnings))
 
 
 def nothing_found_warnings(main_options: dict) -> list[str]:
@@ -441,7 +454,7 @@ def run_command() -> None:
             alias_index=alias_index, entity_index=entity_index,
             entity_catalog=entity_catalog)
         files_count = 0
-        for warning in unknown_property_warnings(other_options):
+        for warning in unknown_property_warnings(query_text, other_options):
             print(warning, file=sys.stderr)
 
         # Pre-cache constant flags and formatting strings for the loop

@@ -141,6 +141,7 @@ def test_cli_reads_the_aliases_unless_disabled(tmp_path, monkeypatch, capsys):
 
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher
+    fake_module.unknown_query_properties = lambda query: []
     monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib", fake_module)
     monkeypatch.setattr(alias_package, "load_alias_index", lambda: ALIASES)
 

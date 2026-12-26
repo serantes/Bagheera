@@ -283,6 +283,26 @@ _PROPERTY_NAMES = frozenset(
        "usercomment", "changed", "modified"])
 
 
+# The names a Baloo query can compare, and those of Bagheera that are written
+# with them (see BagheeraSearcher.parse_properties).
+_QUERY_NAMES = frozenset(
+    [name.lower() for key, name in PROPERTIES_ID_MAP.items() if key != "0"]
+    + ["content", "embeddedrating", "filename", "includefolder", "kind",
+       "metadata", "mimetype", "modified", "mtime", "tag", "tags", "type",
+       "usercomment", *ROLE_GROUPS])
+# The names that only HAVING can compare.
+_HAVING_NAMES = frozenset(("changed", "path"))
+# The properties that Baloo compares with a number or a date, never with a
+# word.
+_NOT_TEXT_NAMES = _BALOO_NUMBER_KEYS | frozenset((
+    "aspectratio", "creationdate", "framerate", "imagedatetime", "modified",
+    "mtime", "photoaperturevalue", "photodatetimeoriginal",
+    "photoexposurebiasvalue", "photoexposuretime", "photofnumber",
+    "photofocallength", "photofocallengthin35mmfilm", "photogpsaltitude",
+    "photogpslatitude", "photogpslongitude", "photopixelxdimension",
+    "photopixelydimension"))
+
+
 def _baloo_term(key, op, value):
     """Return a Baloo term that finds every file where the HAVING condition
     ``key op value`` holds (and maybe others: see _is_exact), or None.
@@ -1188,13 +1208,14 @@ def baloo_phrases(query_text: str | None) -> str | None:
     tags:'Science Fiction' it looks for the words anywhere. A quoted text
     with spaces is written in double quotes with its words joined by "_",
     so it is a phrase whatever the quotes, and if a later step drops them.
-    Other texts are left as written.
+    One with an operator or a parenthesis is written in double quotes too, or
+    'Alien:Romulus' would compare a property. Other texts are left as written.
     """
     if not query_text or ("'" not in query_text and '"' not in query_text):
         return query_text
     result = []
     for quoted, part in split_quoted(query_text):
-        if quoted and any(char.isspace() for char in part):
+        if quoted and any(char.isspace() or char in "<>:=()" for char in part):
             # Baloo has no escapes: a double quote inside single quotes is
             # one more separator.
             part = '"' + "_".join(part[1:-1].replace('"', " ").split()) + '"'
@@ -1202,16 +1223,65 @@ def baloo_phrases(query_text: str | None) -> str | None:
     return "".join(result)
 
 
+# The pieces of a Baloo query outside quotes.
+_QUERY_TOKEN = re.compile(r"[()]|[<>:=]=?|[^\s()<>:=]+")
+
+
+def _comparisons(query_text: str | None) -> Iterator[tuple]:
+    """Yield the (name, operator, value) of the conditions of a Baloo query,
+    as Baloo reads them: a quoted text keeps its quotes.
+
+    For Baloo, "!" is one more character of a name: tags!=Work compares
+    "tags!" with Work.
+    """
+    if not query_text or not any(char in query_text for char in "<>:="):
+        return
+    name, operator = "", None
+    for quoted, part in split_quoted(query_text):
+        # After a double quote that is never closed, everything is a text.
+        text, unclosed, _rest = (part, "", "") if quoted \
+            else part.partition('"')
+        for token in [text] if quoted else _QUERY_TOKEN.findall(text):
+            if operator is not None:
+                yield name, operator, token
+                name, operator = token, None
+            elif not quoted and token[0] in "<>:=":
+                operator = token
+            else:
+                name = "" if token in ("(", ")", "AND", "OR") else token
+        if unclosed:
+            return
+    if operator is not None:
+        yield name, operator, ""
+
+
+def unknown_query_properties(query_text: str | None) -> list:
+    """Return the names a Baloo query compares that are no property: Baloo
+    finds nothing for them, as for the title in "Alien: Romulus".
+
+    Raises:
+        ValueError: The query has a wrong term (see check_baloo_query and
+            expand_shortcuts).
+    """
+    query_text = expand_shortcuts(parse_date(query_text)) if query_text else ""
+    check_baloo_query(query_text)
+    return list(dict.fromkeys(
+        name for name, _operator, _value in _comparisons(query_text)
+        if name and name.lower() not in _QUERY_NAMES))
+
+
 def check_baloo_query(query_text: str | None) -> None:
-    """Reject a Baloo query with the NOT operator.
+    """Reject a Baloo query with what only HAVING has: the NOT operator, a
+    negative comparison, one of two properties or a property that Baloo does
+    not know.
 
     Baloo has no NOT: it looks for the word "NOT", joined with AND to the
     rest of the query, so it finds nothing or only the files that contain
     that word, without an error. A lowercase "not" and a quoted "NOT" are
-    words.
+    words. It finds nothing for the others.
 
     Raises:
-        ValueError: The query has NOT.
+        ValueError: The query has one of them.
     """
     if query_text and "NOT" in query_text \
             and _BALOO_NOT.search(_without_quotes(query_text)):
@@ -1221,6 +1291,26 @@ def check_baloo_query(query_text: str | None) -> None:
             "HAVING to leave files out (HAVING \"NOT tags=Work\" or HAVING "
             "tags!=Work), or AND NOT SUBQUERY to subtract the results of a "
             "subquery.")
+    for name, operator, value in _comparisons(query_text):
+        term, key = f"{name}{operator}{value}", name.lower()
+        # The name of "Help!: the film" is no property (see
+        # unknown_query_properties).
+        if key.endswith("!") and (
+                operator[0] == "=" or operator == ":"
+                and key[:-1] in {"", *_QUERY_NAMES, *_HAVING_NAMES}):
+            raise ValueError(
+                f"Baloo has no !{operator} operator: it would find nothing for "
+                f"{term!r} in a query. Use HAVING to leave files out (HAVING "
+                "tags!=Work), or AND NOT SUBQUERY to subtract the results of a "
+                "subquery.")
+        if key in _HAVING_NAMES:
+            raise ValueError(
+                f"Baloo does not know the property {name!r}: it would find "
+                f"nothing for {term!r} in a query. Use HAVING (HAVING {term}).")
+        if key in _NOT_TEXT_NAMES and value.lower() in _PROPERTY_NAMES:
+            raise ValueError(
+                "Baloo does not compare two properties: it would find nothing "
+                f"for {term!r} in a query. Use HAVING (HAVING {term}).")
 
 
 # The size of the results of a query, about 80,000 of them, from which the

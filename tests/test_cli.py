@@ -119,6 +119,7 @@ def test_cli_passes_clauses_to_searcher(
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher
     fake_module.unknown_properties = lambda having: []
+    fake_module.unknown_query_properties = lambda query: []
     monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib", fake_module)
     monkeypatch.setattr(sys, "argv", ["bagheerasearch", *argv])
     main()
