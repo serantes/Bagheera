@@ -11,8 +11,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import (
-    app, filesystemwatcher, imagelibrary, imagescanner, metadatamanager, regionindex,
-    regionutils)
+    app, constants, filesystemwatcher, imagelibrary, imagescanner, metadatamanager,
+    regionindex, regionutils)
 from bagheeraview.core.constants import (
     CACHE_WRITE_REGION_CROP_MARKER, CACHE_WRITE_REGIONS_MARKER)
 from bagheeraview.core.regionutils import (
@@ -449,14 +449,14 @@ def tag_editor(window, tmp_path, monkeypatch):
 
 def _disk_tags(path):
     raw = metadatamanager.XattrManager.get_attribute(
-        path, metadatamanager.XATTR_NAME) or ""
+        path, constants.XATTR_NAME) or ""
     return sorted(tag for tag in raw.split(",") if tag)
 
 
 def _write_tags(tags):
     for path, path_tags in tags.items():
         metadatamanager.XattrManager.set_attribute(
-            path, metadatamanager.XATTR_NAME, ",".join(path_tags))
+            path, constants.XATTR_NAME, ",".join(path_tags))
 
 
 def _check_tag(editor, tag):

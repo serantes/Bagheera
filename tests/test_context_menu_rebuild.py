@@ -56,7 +56,7 @@ def tag_tree(tmp_path, monkeypatch):
     monkeypatch.setattr(widget, "_store_aliases", recorder("aliases"))
     monkeypatch.setattr(widgets, "ask_alias", lambda *_args: "New")
     monkeypatch.setattr(widgets, "select_view_mode", recorder("group"))
-    monkeypatch.setattr(widgets.subprocess, "Popen", recorder("process"))
+    monkeypatch.setattr("subprocess.Popen", recorder("process"))
 
     class Editor:
         def __init__(self, tag, *_args, **_kwargs):
@@ -71,7 +71,7 @@ def tag_tree(tmp_path, monkeypatch):
         def show(self):
             pass
 
-    monkeypatch.setattr(widgets, "TagInformationEditor", Editor)
+    monkeypatch.setattr("bagheerainfo.gui.card.TagInformationEditor", Editor)
     yield widget, calls
     widget.deleteLater()
     if store_module._STORES.pop(store.path, None) is not None:

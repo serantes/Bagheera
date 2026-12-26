@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from bagheeraview.core import app as app_module
 from bagheeraview.core.app import MainWindow
-from bagheeraview.core import metadatamanager
+from bagheeraview.core import xattrmanager
 
 
 class FakeSignal:
@@ -109,16 +109,16 @@ def test_xattr_write_marks_path_after_metadata_write_and_mtime_restore(
         real_utime(target, **kwargs)
         events.append("restore_mtime")
 
-    monkeypatch.setattr(metadatamanager.os, "setxattr", setxattr)
-    monkeypatch.setattr(metadatamanager.os, "utime", restore_mtime)
+    monkeypatch.setattr(xattrmanager.os, "setxattr", setxattr)
+    monkeypatch.setattr(xattrmanager.os, "utime", restore_mtime)
     monkeypatch.setattr(
-        metadatamanager, "mark_app_modified",
+        xattrmanager, "mark_app_modified",
         lambda _path: events.append("mark_app_modified"))
     monkeypatch.setattr(
-        metadatamanager, "warn_without_baloo",
+        xattrmanager, "warn_without_baloo",
         lambda: events.append("warn_without_baloo"))
 
-    metadatamanager.XattrManager.set_attribute(str(path), "user.test", "value")
+    xattrmanager.XattrManager.set_attribute(str(path), "user.test", "value")
 
     assert events == [
         "setxattr", "restore_mtime", "mark_app_modified", "warn_without_baloo"

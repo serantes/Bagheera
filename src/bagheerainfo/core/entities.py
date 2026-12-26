@@ -28,7 +28,6 @@ Functions:
     encode_credit, decode_credit: Credit records.
     credit_db_key, credit_key: The keys the credit records are stored by.
 """
-import hashlib
 import json
 import logging
 from collections import defaultdict
@@ -274,7 +273,8 @@ def credit_db_key(key):
     data = key.encode("utf-8")
     if len(data) <= _MOST_KEY_BYTES:
         return data
-    digest = hashlib.blake2b(data, digest_size=32).hexdigest()
+    from hashlib import blake2b  # Slow to load, as in names_table.
+    digest = blake2b(data, digest_size=32).hexdigest()
     return (_DIGEST_PREFIX + digest).encode("ascii")
 
 

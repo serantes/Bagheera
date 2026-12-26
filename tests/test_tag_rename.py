@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import constants, widgets
 from bagheeraview.core.tag_information import get_tag_information_store
+from bagheeraview.core.xmpmanager import XmpManager
 
 
 @pytest.fixture
@@ -142,9 +143,9 @@ def test_partial_tag_rename_confirms_and_updates_associated_data(
     regions = [{"type": "Face", "name": "Alice"}]
     saved_regions = []
     monkeypatch.setattr(
-        widgets.XmpManager, "load_regions", lambda _path: regions)
+        XmpManager, "load_regions", lambda _path: regions)
     monkeypatch.setattr(
-        widgets.XmpManager, "save_regions",
+        XmpManager, "save_regions",
         lambda path, updated: saved_regions.append((path, updated)))
 
     dialog.accept_rename()
@@ -249,7 +250,7 @@ def test_rename_without_the_viewer_keeps_what_the_viewer_saved(
     monkeypatch.setattr(constants, "CONFIG_PATH", str(path))
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
     monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
-    monkeypatch.setattr(widgets, "BagheeraSearcher", None)
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", None)
     dialog = widgets.TagRenameDialog("Person/Yamada Hanako")
     dialog.edit_path.setText("Person/Hanako")
 
@@ -296,7 +297,7 @@ def test_a_rename_leaves_out_the_files_with_the_words_in_other_tags(
         open(path, "w").close()
     found = [{"path": paths[number], "id": f"{number:x}"} for number in tags]
     found.append({"path": paths[5]})
-    monkeypatch.setattr(widgets, "BagheeraSearcher",
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher",
                         lambda: SimpleNamespace(search=lambda *_args: found))
     monkeypatch.setattr(widgets, "get_original_tags", tags.__getitem__)
     dialog = widgets.TagRenameDialog("Person/Ana")
@@ -393,10 +394,10 @@ def test_only_the_regions_of_the_files_with_the_tag_are_renamed(
     tagged = _photo(tmp_path, "a.jpg", "Person/Friends/Ana")
     other = _photo(tmp_path, "b.jpg", "Person/Family/Ana")
     child = _photo(tmp_path, "c.jpg", "Person/Friends/Ana/Child")
-    monkeypatch.setattr(widgets.XmpManager, "load_regions",
+    monkeypatch.setattr(XmpManager, "load_regions",
                         lambda _path: [{"type": "Face", "name": "Ana"}])
     saved = {}
-    monkeypatch.setattr(widgets.XmpManager, "save_regions", saved.__setitem__)
+    monkeypatch.setattr(XmpManager, "save_regions", saved.__setitem__)
     dialog = rename_dialog("Person/Friends/Ana", "Person/Friends/Ana García",
                            tagged, other, child)
     dialog.accept_rename()

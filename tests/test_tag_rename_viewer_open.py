@@ -237,7 +237,7 @@ def check_renamed_grouping(window, config_file, tag):
 def test_a_rename_in_the_viewer_keeps_the_grouping(
         grouped, config_file, tmp_path, monkeypatch):
     window, paths = grouped
-    monkeypatch.setattr(widgets, "BagheeraSearcher", None)
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", None)
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
     monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
     dialog = widgets.TagRenameDialog(HANAKO, window)
@@ -256,7 +256,7 @@ def test_joining_two_tags_regroups_the_files_of_the_other(
         grouped, config_file, tmp_path, monkeypatch):
     """No image shown changes, but one of them had the new name already."""
     window, _paths = grouped
-    monkeypatch.setattr(widgets, "BagheeraSearcher", None)
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", None)
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
     monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
     dialog = widgets.TagRenameDialog(HANAKO, window)

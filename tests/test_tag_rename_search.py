@@ -32,7 +32,7 @@ def test_tag_words_are_quoted_and_files_are_listed_once(tmp_path, monkeypatch):
             return [{"path": str(photo)}, {"path": f" {photo} "},
                     {"path": str(tmp_path / "missing.jpg")}]
 
-    monkeypatch.setattr(widgets, "BagheeraSearcher", Searcher)
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", Searcher)
     dialog = SimpleNamespace(
         tag_path='People/O\'Brien/Say "Hi" - x', all_files=True,
         tag_edit_widget=None, lbl_count=_Label(), progress_bar=_Progress(),
@@ -59,7 +59,7 @@ def search(tmp_path, monkeypatch):
                 raise results
             return iter(results)
 
-        monkeypatch.setattr(widgets, "BagheeraSearcher",
+        monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher",
                             lambda: SimpleNamespace(search=find))
         monkeypatch.setattr(widgets, "read_available_baloo_tags", lambda: indexed)
         dialog = widgets.TagRenameDialog("Person/Ana", all_files=all_files)

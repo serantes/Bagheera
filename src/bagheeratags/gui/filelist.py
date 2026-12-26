@@ -11,13 +11,12 @@ import queue
 import threading
 from bisect import bisect_left
 from itertools import groupby
-from urllib.parse import unquote_to_bytes
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 
 from bagheerasearch.tools.baloo_tools import indexed_tags
 from bagheeraview.core.constants import XATTR_NAME
-from bagheeraview.core.metadatamanager import XattrManager
+from bagheeraview.core.xattrmanager import XattrManager
 
 from .i18n import i18nc
 
@@ -39,6 +38,7 @@ def normalize_path(argument: str) -> str:
         The absolute, normalized path.
     """
     if argument.startswith("file://"):
+        from urllib.parse import unquote_to_bytes  # Rarely needed at start.
         # Without its host, if any. Not as the other URLs: "#" and "?" are
         # part of the name when a program does not encode them.
         _host, slash, path = argument[len("file://"):].partition("/")
