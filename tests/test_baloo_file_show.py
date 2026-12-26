@@ -15,7 +15,7 @@ from bagheerasearch.tools.baloo_tools import file_show
 from bagheerasearch.tools.baloo_tools.baloo_tools import BalooTools
 from bagheerasearch.tools.baloo_tools.file_show import (
     FileShow, devid_and_inode_to_id, file_path_to_id, folder_document_id, id_to_device,
-    id_to_inode, show_file, value_text)
+    id_to_inode, indexed_tags, show_file, value_text)
 
 
 @pytest.fixture
@@ -277,3 +277,24 @@ def test_context_menu_opens_the_baloo_information(qapp, monkeypatch, tmp_path):
     window._show_context_menu(rect.center() if rect.isValid() else QPoint(5, 5))
     assert shown == [str(path)]
     window.close()
+
+
+def test_the_tags_of_files_are_those_of_their_documents(index, tmp_path):
+    paths = {name: str(tmp_path / name) for name in (
+        "tagged.jpg", "plain.jpg", "new.jpg", "other.jpg", "link.jpg", "gone.jpg")}
+    for name in ("tagged.jpg", "plain.jpg", "new.jpg", "other.jpg"):
+        open(paths[name], "w").close()
+    os.symlink(paths["tagged.jpg"], paths["link.jpg"])
+    ids = {}
+    for name in ("tagged.jpg", "plain.jpg"):
+        _add_path(index, paths[name], file_path_to_id(paths[name]), ids)
+    # The id is that of a file of another disk that was mounted there.
+    other = file_path_to_id(paths["other.jpg"])
+    _add_path(index, "/mnt/old/other.jpg", other, ids)
+    tags = _terms("R8", "TA-lugo", "TAG-Cities/Lugo", "TAG-Family")
+    _put(index, b"docxatrrterms", file_path_to_id(paths["tagged.jpg"]), tags)
+    _put(index, b"docxatrrterms", other, tags)
+
+    assert indexed_tags(paths.values()) == {
+        paths["tagged.jpg"]: {"Cities/Lugo", "Family"}, paths["plain.jpg"]: set()}
+    assert indexed_tags([]) == {}

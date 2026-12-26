@@ -69,6 +69,12 @@ listed in the **Files Not Found** dialog. Started without files, the window
 opens empty and you can add them with **Add Files…** (see
 [Files Tab](#4-files-tab)).
 
+With many files on a slow disk, the window does not wait for all of them: it
+first shows the tags that the **Baloo** index has for each file, and corrects
+them while the files are read. The busy cursor shows that this is still going
+on. You can already work: the changes are always made to the tags that each
+file has when they are applied.
+
 The **…** button, at the right of the tabs, opens **Bagheera Tags Handbook**
 (**F1**), this manual in the language of the application, and **About Bagheera
 Tags**, which shows its version.

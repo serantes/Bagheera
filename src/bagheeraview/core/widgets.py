@@ -48,6 +48,7 @@ from bagheerainfo.gui.aliasui import (
     stored_alias_index, style_alias_font)
 from bagheerainfo.gui.card import TagInformationEditor
 from bagheerainfo.gui.querycompleter import QueryCompleter
+from bagheerasearch.tools.baloo_tools import get_original_tags
 from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 
 from .bookmarks import FOLDER_KEY, folder_path, is_folder_record
@@ -792,7 +793,7 @@ class TagRenameDialog(QDialog):
                     }
                     for item in searcher.search(search_string, main_opts, other_opts):
                         p = item.get("path")
-                        if p:
+                        if p and self._may_have_tag(item.get("id")):
                             p = p.strip()
                             if p and p not in seen and os.path.exists(os.path.expanduser(p)):
                                 seen.add(p)
@@ -830,6 +831,23 @@ class TagRenameDialog(QDialog):
         self.lbl_count.setText(i18nc("@label", "Number of elements with this tag: %1", len(self.found_files)))
         self.progress_bar.setRange(0, max(len(self.found_files), 1))
         self.progress_bar.setValue(0)
+
+    def _may_have_tag(self, file_id):
+        """Return whether a file found has the tag, or one below it.
+
+        The search finds the files with all its words, in the same tag or in
+        several: "Person/Ana" is also found in "Person/Ana María". The files
+        that have other tags in the index are left out without opening them.
+
+        Args:
+            file_id (str | None): Its id in the index, in hexadecimal.
+        """
+        if not file_id:
+            return True
+        tags = get_original_tags(int(file_id, 16))
+        return not tags or any(
+            tag == self.tag_path or tag.startswith(self.tag_path + "/")
+            for tag in tags)
 
     def _ask_information_choice(self, old_tag, new_tag):
         """Ask which information to keep when merging two documented tags.
@@ -1260,14 +1278,16 @@ class TagEditWidget(QWidget):
         """Mark again the changes kept by set_files_data.
 
         A change that the new files already have (a tag added to files that
-        all have it) is no longer a change, unless it was forced.
+        all have it) is no longer a change, unless it was forced. A tag
+        added that only some of them have is still one: it is forced.
 
         Args:
             changes (dict[str, bool]): The changes, from pending_changes().
             forced (set[str]): The tags forced with Ctrl+click.
         """
+        used = self._used_tags()
         for tag, checked in changes.items():
-            if tag in forced:
+            if tag in forced or (checked and used.get(tag)):
                 self.forced_sync_tags.add(tag)
             node = next((node for node in self.item_mapping.get(tag, ()) if node), None)
             if node is None:
