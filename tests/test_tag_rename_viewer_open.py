@@ -7,7 +7,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import (
-    app, constants, filesystemwatcher, imagescanner, metadatamanager, settings, widgets)
+    app, constants, filesystemwatcher, imagescanner, metadatamanager, savedsearches,
+    settings, widgets)
 from bagheeraview.core.metadatamanager import XattrManager
 
 HANAKO = "Person/Yamada Hanako"
@@ -39,6 +40,7 @@ def config_file(tmp_path, monkeypatch):
 @pytest.fixture
 def window(qapp, tmp_path, config_file, monkeypatch):
     monkeypatch.setattr(app, "HISTORY_PATH", str(tmp_path / "history"))
+    monkeypatch.setattr(widgets, "HISTORY_PATH", str(tmp_path / "history"))
     bookmarks = tmp_path / "bookmarks"
     bookmarks.write_text(json.dumps([
         {"comment": "Hanako", "query": f'tags="{HANAKO}"', "shortcut": "Ctrl+Alt+1",
@@ -60,6 +62,7 @@ def window(qapp, tmp_path, config_file, monkeypatch):
 def rename_elsewhere(old_tag, new_tag):
     """Rename a tag in the saved data of the viewer, as another process does."""
     widgets.rename_tag_in_bookmarks(old_tag, new_tag)
+    widgets.rename_tag_in_history(old_tag, new_tag)
     assert constants.change_saved_config(
         lambda config: constants.rename_tag_in_config(config, old_tag, new_tag))
 
@@ -308,4 +311,147 @@ def test_bookmarks_that_cannot_be_read_are_left_alone(tmp_path, monkeypatch, tex
         path.write_text(text)
     monkeypatch.setattr(widgets, "BOOKMARKS_PATH", str(path))
     widgets.rename_tag_in_bookmarks(HANAKO, "Person/Hanako")
+    assert (path.read_text() if path.exists() else None) == text
+
+
+# --- Saved searches ---
+
+def searches(window, config_file):
+    """Return the searches of the window: the history, saved and in its tab,
+    the recent ones, saved and in the search bar, and the bookmarks, saved, in
+    their tab and with a shortcut."""
+    table = window._ensure_sidebar_tab(window.history_tab).table
+    tree = window._ensure_sidebar_tab(window.bookmarks_tab).tree
+    combo = window.search_input
+    with open(widgets.HISTORY_PATH) as history, \
+            open(widgets.BOOKMARKS_PATH) as bookmarks:
+        return {
+            "history": [(entry["path"], entry["date"][-2:])
+                        for entry in json.load(history)],
+            "history tab": [table.item(row, 0).text()
+                            for row in range(table.rowCount())],
+            "recent": saved(config_file, "history")[0],
+            "search bar": [combo.itemData(index) for index in range(combo.count())],
+            "bookmarks": [bookmark.get("query") for bookmark in json.load(bookmarks)],
+            "bookmarks tab": tree.topLevelItem(0).text(1),
+            "shortcuts": [bookmark["query"] for bookmark in
+                          window.shortcut_controller._bookmark_shortcuts.values()]}
+
+
+def renamed_searches(tag, folder):
+    search = f'search:/tags="{tag}" beach'
+    return {
+        "history": [(search, "24"), ("file:/photos", "23"), ("search:/beach", "21")],
+        "history tab": [search[8:], "photos", "beach"],
+        "recent": [search, f"file:/{folder}", "search:/beach"],
+        "search bar": [search, f"file:/{folder}", "search:/beach"],
+        "bookmarks": [f'tags="{tag}"', None, "beach"],
+        "bookmarks tab": f'tags="{tag}"',
+        "shortcuts": [f'tags="{tag}"']}
+
+
+@pytest.fixture
+def searched(window, config_file, tmp_path):
+    """The window after a search for a tag and another one."""
+    # Not when it is created: it repeats the last search.
+    window.full_history = [
+        {"path": path, "date": f"2026-12-{day}"} for day, path in (
+            (24, f'search:/tags="{HANAKO}" beach'), (23, "file:/photos"),
+            (22, 'search:/tags="Person/Hanako" beach'), (21, "search:/beach"))]
+    window.save_full_history()
+    window.history = [f'search:/tags="{HANAKO}" beach', f"file:/{tmp_path}",
+                      "search:/beach"]
+    window.save_config()
+    window.update_search_input()
+    window._navigation_history = [f'search:/tags="{HANAKO}"', "search:/beach"]
+    window._navigation_states = [None, None]
+    window._navigation_index = 1
+    window._show_search_term("search:/beach")
+    before = searches(window, config_file)
+    assert before["history tab"][0] == before["search bar"][0][8:] \
+        == f'tags="{HANAKO}" beach'
+    return window
+
+
+def test_a_rename_in_the_viewer_renames_the_searches(
+        searched, config_file, tmp_path, monkeypatch):
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", None)
+    monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
+    dialog = widgets.TagRenameDialog(HANAKO, searched)
+    dialog.found_files = []
+    dialog.edit_path.setText("Person/Hanako")
+
+    dialog.accept_rename()
+
+    assert searches(searched, config_file) == renamed_searches(
+        "Person/Hanako", tmp_path)
+    assert searched._navigation_history == [
+        'search:/tags="Person/Hanako"', "search:/beach"]
+    assert searched.search_input.currentText() == "beach"
+    dialog.deleteLater()
+
+
+def test_a_rename_elsewhere_renames_the_searches(searched, config_file, tmp_path):
+    rename_elsewhere(HANAKO, "Person/Hanako")
+    QApplication.instance().applicationStateChanged.emit(Qt.ApplicationActive)
+    searched.save_config()
+    expected = renamed_searches("Person/Hanako", tmp_path)
+    assert searches(searched, config_file) == expected
+    # What the window saves later has the new name too.
+    searched.add_to_history("search:/sea")
+    after = searches(searched, config_file)
+    assert after["history"][1:] == expected["history"]
+    assert after["recent"][1:] == expected["recent"]
+
+
+def test_the_search_shown_has_the_new_name(searched):
+    searched._show_search_term(f'search:/tags="{HANAKO}" beach')
+    searched.rename_tag_in_searches(HANAKO, "Person/Hana")
+    assert searched.search_input.currentText() == 'tags="Person/Hana" beach'
+    assert searched.search_input.currentIndex() == 0
+    # Written, but not searched for yet.
+    searched.search_input.setEditText("tags=Person/Hana sea")
+    searched.rename_tag_in_searches("Person/Hana", "Person/Hanako")
+    assert searched.search_input.currentText() == "tags=Person/Hanako sea"
+    searched.history = []
+    searched.rename_tag_in_searches("Person/Hanako", "Person/Hana")
+    assert searched.search_input.currentText() == "tags=Person/Hana sea"
+
+
+def test_a_search_for_the_last_level_is_renamed(searched, config_file, monkeypatch):
+    monkeypatch.setattr(savedsearches, "_indexed_tags", lambda: [HANAKO, RINGO])
+    searched.add_to_history('search:/tags="Yamada Hanako"')
+    rename_elsewhere(HANAKO, "Person/Hana")
+    widgets.follow_tag_renames(searched)
+    searched.save_config()
+    after = searches(searched, config_file)
+    assert after["history"][0][0] == after["recent"][0] == 'search:/tags="Hana"'
+
+
+def test_the_searches_are_not_saved_if_they_do_not_change(searched, monkeypatch):
+    before = open(widgets.HISTORY_PATH).read(), open(widgets.BOOKMARKS_PATH).read()
+    monkeypatch.setattr(searched, "save_full_history", None)
+    monkeypatch.setattr(widgets, "replace_file", None)
+    rename_elsewhere(RINGO, "Person/Ringo")
+    widgets.follow_tag_renames(searched)
+    assert before == (
+        open(widgets.HISTORY_PATH).read(), open(widgets.BOOKMARKS_PATH).read())
+
+
+def test_the_newest_of_two_equal_searches_is_kept():
+    entries = [{"path": path, "date": day} for day, path in enumerate((
+        "tags=Person/Hana", "beach", "tags=Person/Yamada_Hanako", "beach"))]
+    renamed = widgets.renamed_history([*entries, "x", {}], HANAKO, "Person/Hana")
+    assert renamed == [entries[0], entries[1], entries[3], "x", {}]
+    assert widgets.renamed_history(entries, RINGO, "Person/Hana") is None
+
+
+@pytest.mark.parametrize("text", ("{broken", '{"a": 1}', '["x", 1, {}]', None))
+def test_a_history_that_cannot_be_read_is_left_alone(tmp_path, monkeypatch, text):
+    path = tmp_path / "history"
+    if text is not None:
+        path.write_text(text)
+    monkeypatch.setattr(widgets, "HISTORY_PATH", str(path))
+    widgets.rename_tag_in_history(HANAKO, "Person/Hanako")
     assert (path.read_text() if path.exists() else None) == text

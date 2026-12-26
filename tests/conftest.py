@@ -29,16 +29,18 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
 
-# Keep the tests away from the similarity vectors and the list of mount
-# points of the user. The other
-# modules copy this path when they are imported, so it is changed first.
-from bagheeraview.core import constants  # noqa: E402
+# Keep the tests away from the similarity vectors, the list of mount points,
+# the bookmarks and the history of the user. The other modules copy these
+# paths when they are imported, so they are changed first.
+from bagheeraview.core import constants, savedsearches  # noqa: E402
 
 _USER_DATA_DIR = tempfile.TemporaryDirectory(prefix="bagheera-tests-")
 constants.FAISS_EMBEDDINGS_DB_PATH = os.path.join(
     _USER_DATA_DIR.name, "faiss_embeddings.db")
 constants.MOUNT_POINTS_PATH = os.path.join(
     _USER_DATA_DIR.name, "mount_points.json")
+constants.BOOKMARKS_PATH = os.path.join(_USER_DATA_DIR.name, "favorites.json")
+constants.HISTORY_PATH = os.path.join(_USER_DATA_DIR.name, "history.json")
 
 # Nor do they add thumbnails to those of the desktop of the user.
 from bagheeragui.gui import thumbnails  # noqa: E402
@@ -108,6 +110,8 @@ def _isolate_baloo_index(monkeypatch):
     monkeypatch.setattr(search_module, "get_xattr_value",
                         lambda file_id: str(file_id).encode())
     monkeypatch.setattr(search_module, "get_xattr_values", lambda file_ids: [])
+    # Renaming a tag in the saved searches does not know the other tags.
+    monkeypatch.setattr(savedsearches, "_indexed_tags", lambda: None)
 
 
 @pytest.fixture(autouse=True)

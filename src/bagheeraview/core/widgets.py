@@ -52,15 +52,16 @@ from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 from .bookmarks import FOLDER_KEY, folder_path, is_folder_record
 from .constants import (
     LAYOUTS_DIR, RATING_XATTR_NAME, XATTR_COMMENT_NAME, XATTR_NAME,
-    FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
-    DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH, APP_DATA_DIR,
-    PERSON_RECOGNITION_PATH, NAME_HISTORY_KEYS, change_saved_config,
+    FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, HISTORY_PATH,
+    PROG_FILE_NAME, DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH,
+    APP_DATA_DIR, PERSON_RECOGNITION_PATH, NAME_HISTORY_KEYS, change_saved_config,
     follow_saved_tag_renames, rename_tag_in_config, renamed_tag_list,
     renamed_tag_value, tag_renames,
     ALIAS_OF_ROLE, NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
 from .imagelibrary import visible_tag_filters
 from .i18n import i18nc, i18ncp
+from .savedsearches import SearchRenamer
 from .xattrmanager import XattrManager, split_tags
 
 # Bagheera Tags opens this module each time it starts: what is only used by a
@@ -318,11 +319,15 @@ def _rename_tag_in_window(main_win, old_tag, new_tag):
             renamed_tag_list(main_win.mru_tags, old_tag, new_tag),
             maxlen=main_win.mru_tags.maxlen)
 
-    _rename_group_in_window(main_win, old_tag, new_tag)
+    rename_in_searches = getattr(main_win, "rename_tag_in_searches", None)
+    if callable(rename_in_searches):
+        rename_in_searches(old_tag, new_tag)
+
+    _rename_tag_in_views(main_win, old_tag, new_tag)
 
 
-def _rename_group_in_window(main_win, old_tag, new_tag):
-    """Rename a tag where the main window groups the thumbnails by it.
+def _rename_tag_in_views(main_win, old_tag, new_tag):
+    """Rename a tag in the grouping of the main window and in its bookmarks.
 
     The thumbnails are not regrouped: their files may still have the old
     name (see MainWindow._schedule_tag_regroup).
@@ -336,11 +341,10 @@ def _rename_group_in_window(main_win, old_tag, new_tag):
 
     # The views to go back to and the bookmarks with a shortcut.
     shortcuts = getattr(main_win, "shortcut_controller", None)
-    for state in (*getattr(main_win, "_navigation_states", ()),
-                  *getattr(shortcuts, "_bookmark_shortcuts", {}).values()):
-        if state and state.get("group"):
-            state["group"] = renamed_group_mode(
-                state["group"], old_tag, new_tag)
+    _rename_tag_in_records(
+        (*getattr(main_win, "_navigation_states", ()),
+         *getattr(shortcuts, "_bookmark_shortcuts", {}).values()),
+        old_tag, new_tag)
 
     # The file of bookmarks already has the new name.
     bookmarks = getattr(main_win, "_sidebar_content", {}).get(
@@ -349,34 +353,109 @@ def _rename_group_in_window(main_win, old_tag, new_tag):
         bookmarks.rename_tag(old_tag, new_tag)
 
 
-def rename_tag_in_bookmarks(old_tag, new_tag):
-    """Rename a tag in the groupings of the saved bookmarks.
+def _rename_tag_in_records(records, old_tag, new_tag):
+    """Rename a tag in the searches and groupings of some bookmarks.
 
-    Their searches are not changed. If the file cannot be read or written
-    (logged), it is as it was.
+    Args:
+        records (Iterable[dict]): The bookmarks, changed in place, or other
+            records with a "query" or a "group". What is not a record is
+            left out.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+
+    Returns:
+        bool: Whether any of them has changed.
+    """
+    searches = SearchRenamer(old_tag, new_tag)
+    changed = False
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        renamed = {
+            "query": searches.rename(record.get("query")),
+            "group": renamed_group_mode(record.get("group"), old_tag, new_tag)}
+        for key, value in renamed.items():
+            if value != record.get(key):
+                record[key] = value
+                changed = True
+    return changed
+
+
+def _change_saved_list(path, change):
+    """Change a list saved in a JSON file, written only if it is another one.
+
+    If the file cannot be read or written (logged), it is as it was.
+
+    Args:
+        path (str): The file.
+        change (Callable[[list], list | None]): Gets the list and returns
+            the one to save, or None to leave the file as it is.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as file:
+            changed = change(json.load(file))
+        if changed is not None:
+            with replace_file(path) as file:
+                json.dump(changed, file, indent=4)
+    except FileNotFoundError:
+        pass
+    except Exception:  # noqa: BLE001 - the tag is renamed anyway
+        logger.warning("Could not rename a tag in %s", path, exc_info=True)
+
+
+def rename_tag_in_bookmarks(old_tag, new_tag):
+    """Rename a tag in the searches and groupings of the saved bookmarks.
 
     Args:
         old_tag (str): The tag renamed.
         new_tag (str): Its new name.
     """
-    try:
-        with open(BOOKMARKS_PATH, "r", encoding="utf-8") as file:
-            bookmarks = json.load(file)
-        changed = False
-        for bookmark in bookmarks:
-            mode = bookmark.get("group") if isinstance(bookmark, dict) else None
-            renamed = renamed_group_mode(mode, old_tag, new_tag)
-            if renamed != mode:
-                bookmark["group"] = renamed
-                changed = True
-        if changed:
-            with replace_file(BOOKMARKS_PATH) as file:
-                json.dump(bookmarks, file, indent=4)
-    except FileNotFoundError:
-        pass
-    except Exception:  # noqa: BLE001 - the tag is renamed anyway
-        logger.warning("Could not rename a tag in the bookmarks %s",
-                       BOOKMARKS_PATH, exc_info=True)
+    _change_saved_list(BOOKMARKS_PATH, lambda bookmarks: bookmarks if
+                       _rename_tag_in_records(bookmarks, old_tag, new_tag) else None)
+
+
+def renamed_history(history, old_tag, new_tag):
+    """Return the history after renaming a tag, or None if nothing changes.
+
+    Two searches that become the same one are left once, with the date of
+    the last one.
+
+    Args:
+        history (list[dict]): The entries, the newest first.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
+    searches = SearchRenamer(old_tag, new_tag)
+    entries = []
+    changed = set()
+    for entry in history:
+        term = entry.get("path") if isinstance(entry, dict) else None
+        renamed = searches.rename(term)
+        if renamed != term:
+            entry = {**entry, "path": renamed}
+            changed.add(renamed)
+        entries.append(entry)
+    if not changed:
+        return None
+    kept = []
+    seen = set()
+    for entry in entries:
+        term = entry.get("path") if isinstance(entry, dict) else None
+        if term not in changed or term not in seen:
+            kept.append(entry)
+        seen.add(term)
+    return kept
+
+
+def rename_tag_in_history(old_tag, new_tag):
+    """Rename a tag in the searches of the saved history.
+
+    Args:
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
+    _change_saved_list(HISTORY_PATH, lambda history: renamed_history(
+        history, old_tag, new_tag))
 
 
 def follow_tag_renames(main_win=None):
@@ -1101,6 +1180,7 @@ class TagRenameDialog(QDialog):
                 if self.main_win and hasattr(self.main_win, "save_config"):
                     self.main_win.save_config()
                 else:
+                    rename_tag_in_history(old_tag, new_tag)
                     # Only the tags: the viewer may be open and have saved
                     # its settings since APP_CONFIG was read. It follows the
                     # rename noted there (see follow_tag_renames).
@@ -3154,9 +3234,13 @@ class BookmarksWidget(QWidget):
         item.setData(column, Qt.UserRole, value)
 
     def rename_tag(self, old_tag, new_tag):
-        """Show the new name of a tag in the groupings, saved with it."""
+        """Show the new name of a tag, already saved in the bookmarks."""
         combo = self.main_win.view_mode_combo
+        searches = SearchRenamer(old_tag, new_tag)
         for item, _path in self._walk():
+            query = searches.rename(item.text(1))
+            if query != item.text(1):
+                self._set_text(item, 1, query)
             mode = item.data(3, Qt.UserRole)
             renamed = renamed_group_mode(mode, old_tag, new_tag)
             if renamed != mode:
