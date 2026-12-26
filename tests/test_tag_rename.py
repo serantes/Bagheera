@@ -1,4 +1,6 @@
+import errno
 import json
+import os
 from collections import deque
 from types import SimpleNamespace
 
@@ -132,7 +134,7 @@ def test_partial_tag_rename_confirms_and_updates_associated_data(
 
     updated_xattrs = []
     monkeypatch.setattr(
-        widgets.XattrManager, "get_attribute",
+        widgets.XattrManager, "read_attribute",
         lambda *args: "People/Alice")
     monkeypatch.setattr(
         widgets.XattrManager, "set_attribute",
@@ -301,3 +303,131 @@ def test_a_rename_leaves_out_the_files_with_the_words_in_other_tags(
     # The files whose tags are not known are read, as always.
     assert dialog.found_files == [paths[number] for number in (1, 3, 4, 5)]
     dialog.deleteLater()
+
+
+@pytest.fixture
+def rename_dialog(qapp, tmp_path, monkeypatch):
+    """Create dialogs that rename a tag in some files, without a viewer."""
+    config = {"person_tags": "Person"}
+    monkeypatch.setattr(widgets, "APP_CONFIG", config)
+    monkeypatch.setattr(constants, "CONFIG_PATH", str(tmp_path / "bagheeraviewrc"))
+    monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
+    created = []
+
+    def create(tag, new_tag, *paths):
+        dialog = widgets.TagRenameDialog(tag, all_files=False)
+        dialog.found_files = list(paths)
+        dialog.edit_path.setText(new_tag)
+        dialog.shown = []
+        created.append(dialog)
+        return dialog
+
+    monkeypatch.setattr(widgets.QMessageBox, "warning",
+                        lambda parent, _title, text: parent.shown.append(text))
+    yield create
+    for dialog in created:
+        dialog.deleteLater()
+
+
+def _photo(tmp_path, name, tags):
+    path = str(tmp_path / name)
+    open(path, "w").close()
+    os.setxattr(path, constants.XATTR_NAME, tags.encode())
+    return path
+
+
+def _tags(path):
+    return os.getxattr(path, constants.XATTR_NAME).decode()
+
+
+def test_the_files_that_could_not_be_renamed_are_told(
+        rename_dialog, tmp_path, monkeypatch):
+    good = _photo(tmp_path, "a.jpg", "Person/Ana,Trips")
+    unread = _photo(tmp_path, "b.jpg", "Person/Ana")
+    unwritten = _photo(tmp_path, "c.jpg", "Person/Ana/Child")
+    read, write = (widgets.XattrManager.read_attribute,
+                   widgets.XattrManager.set_attribute)
+
+    def read_attribute(path, name):
+        if path == unread:
+            raise OSError(errno.EIO, "Input/output error", path)
+        return read(path, name)
+
+    def set_attribute(path, name, value):
+        if path == unwritten:
+            raise IOError("Read-only file system")
+        write(path, name, value)
+
+    monkeypatch.setattr(widgets.XattrManager, "read_attribute",
+                        staticmethod(read_attribute))
+    monkeypatch.setattr(widgets.XattrManager, "set_attribute",
+                        staticmethod(set_attribute))
+    dialog = rename_dialog("Person/Ana", "Person/Ana García",
+                           unread, good, unwritten)
+    dialog.accept_rename()
+
+    assert _tags(good) == "Person/Ana García,Trips"
+    assert dialog.shown == [
+        f"The tag could not be renamed in 2 files:\n{unread}\n{unwritten}"]
+    assert dialog.result() == dialog.DialogCode.Accepted
+
+
+def test_the_files_that_cannot_have_tags_are_not_a_failure(
+        rename_dialog, tmp_path, monkeypatch):
+    path = _photo(tmp_path, "a.jpg", "Trips")
+
+    def read_attribute(path, _name):
+        raise OSError(errno.ENOTSUP, "Operation not supported", path)
+
+    monkeypatch.setattr(widgets.XattrManager, "read_attribute",
+                        staticmethod(read_attribute))
+    dialog = rename_dialog("Person/Ana", "Person/Ana García", path)
+    dialog.accept_rename()
+    assert dialog.shown == []
+
+
+def test_only_the_regions_of_the_files_with_the_tag_are_renamed(
+        rename_dialog, tmp_path, monkeypatch):
+    """A region only has the name, that two people can share."""
+    tagged = _photo(tmp_path, "a.jpg", "Person/Friends/Ana")
+    other = _photo(tmp_path, "b.jpg", "Person/Family/Ana")
+    child = _photo(tmp_path, "c.jpg", "Person/Friends/Ana/Child")
+    monkeypatch.setattr(widgets.XmpManager, "load_regions",
+                        lambda _path: [{"type": "Face", "name": "Ana"}])
+    saved = {}
+    monkeypatch.setattr(widgets.XmpManager, "save_regions", saved.__setitem__)
+    dialog = rename_dialog("Person/Friends/Ana", "Person/Friends/Ana García",
+                           tagged, other, child)
+    dialog.accept_rename()
+
+    assert saved == {tagged: [{"type": "Face", "name": "Ana García"}]}
+    assert _tags(other) == "Person/Family/Ana"
+    assert _tags(child) == "Person/Friends/Ana García/Child"
+    assert dialog.shown == []
+
+
+def test_a_new_name_has_no_empty_levels(rename_dialog, tmp_path):
+    path = _photo(tmp_path, "a.jpg", "Person/Ana,Person/Ana/Child")
+    dialog = rename_dialog("Person/Ana", " Person// Ana García/ ", path)
+    dialog.accept_rename()
+    assert _tags(path) == "Person/Ana García,Person/Ana García/Child"
+    # The editor reads there the name that was written.
+    assert dialog.edit_path.text() == "Person/Ana García"
+
+
+def test_a_new_name_cannot_have_a_comma(rename_dialog, tmp_path):
+    path = _photo(tmp_path, "a.jpg", "Person/Ana")
+    dialog = rename_dialog("Person/Ana", "Person/García, Ana", path)
+    dialog.show()
+    dialog.accept_rename()
+    assert dialog.shown == ["A tag cannot contain a comma."]
+    assert dialog.isVisible() and dialog.btn_accept.isEnabled()
+    assert _tags(path) == "Person/Ana"
+
+
+def test_a_name_with_empty_levels_can_be_corrected(rename_dialog, tmp_path):
+    path = _photo(tmp_path, "a.jpg", "Person//Ana")
+    dialog = rename_dialog("Person//Ana", "Person/Ana", path)
+    dialog.accept_rename()
+    assert _tags(path) == "Person/Ana"

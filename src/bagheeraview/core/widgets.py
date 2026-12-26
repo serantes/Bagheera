@@ -9,6 +9,7 @@ including:
 - LayoutsWidget: A widget to manage, save, and load window layouts.
 - HistoryWidget: A widget to display and manage search/view history.
 """
+import errno
 import os
 import glob
 import shutil
@@ -89,6 +90,26 @@ def _load_available_baloo_tags(widget):
     if set(tags) != set(widget.available_tags):
         widget._load_all = True
     widget.available_tags = tags
+
+
+def clean_tag(text):
+    """Return a tag as written by the user without empty levels.
+
+    Args:
+        text (str): The tag; "Person//Ana/ " gives "Person/Ana".
+
+    Returns:
+        str: The tag, or "" if nothing is left. It can have a comma, which no
+        tag can have: it separates the tags in the files.
+    """
+    levels = (level.strip() for level in text.split("/"))
+    return "/".join(level for level in levels if level)
+
+
+def warn_tag_with_comma(parent, title):
+    """Tell that a tag cannot have a comma."""
+    QMessageBox.warning(parent, title, i18nc(
+        "@info", "A tag cannot contain a comma."))
 
 
 class MiddleElidedLabel(QLabel):
@@ -557,7 +578,8 @@ class TagTreeView(QTreeView):
             event (QMouseEvent): The mouse press event.
         """
         index = self.indexAt(event.position().toPoint())
-        if index.isValid() and event.modifiers() == Qt.ControlModifier:
+        if (index.isValid() and event.button() == Qt.LeftButton
+                and event.modifiers() == Qt.ControlModifier):
             # When Ctrl is pressed, we manually toggle the check state
             # of the item. This allows forcing a "changed" state even if
             # the tag is already applied to all/no files.
@@ -654,6 +676,7 @@ class TagTreeView(QTreeView):
                     self.menu_extender(menu, index)
 
                 action = menu.exec(event.globalPos())
+                menu.deleteLater()  # The view, its parent, lives on.
                 if action is None:
                     return
                 if action == add_alias_action:
@@ -748,6 +771,7 @@ class TagTreeView(QTreeView):
         if manager_action is not None:
             signals[manager_action] = self.manager_requested
         action = menu.exec(event.globalPos())
+        menu.deleteLater()  # The view, its parent, lives on.
         if action in signals:
             signals[action].emit(tag, alias)
 
@@ -839,6 +863,7 @@ class TagRenameDialog(QDialog):
 
         files = []
         seen = set()
+        searched = not self.all_files
         if self.all_files:
             if BagheeraSearcher and search_string:
                 try:
@@ -850,13 +875,18 @@ class TagRenameDialog(QDialog):
                         "sort": None, "verbose": False
                     }
                     for item in searcher.search(search_string, main_opts, other_opts):
+                        searched = True
                         p = item.get("path")
                         if p and self._may_have_tag(item.get("id")):
                             p = p.strip()
                             if p and p not in seen and os.path.exists(os.path.expanduser(p)):
                                 seen.add(p)
                                 files.append(p)
+                    # Without a result the search may have failed: it does
+                    # not tell when the index cannot be read.
+                    searched = searched or not self._is_tag_indexed()
                 except Exception as e:
+                    searched = False
                     logger.error(f"Error searching files with BagheeraSearcher: {e}")
 
         elif self.main_win is not None:
@@ -889,6 +919,23 @@ class TagRenameDialog(QDialog):
         self.lbl_count.setText(i18nc("@label", "Number of elements with this tag: %1", len(self.found_files)))
         self.progress_bar.setRange(0, max(len(self.found_files), 1))
         self.progress_bar.setValue(0)
+        if not searched:
+            # The aliases and the settings would change, but not the files.
+            self.lbl_count.setWordWrap(True)
+            self.lbl_count.setText(i18nc(
+                "@info", "The files with this tag could not be searched, so it cannot be renamed in all of them."))
+            self.btn_accept.setEnabled(False)
+
+    def _is_tag_indexed(self):
+        """Return whether some file has the tag in the index, or one below it.
+
+        Returns:
+            bool: Also True when the index cannot be read.
+        """
+        tags = read_available_baloo_tags()
+        return tags is None or any(
+            tag == self.tag_path or tag.startswith(self.tag_path + "/")
+            for tag in tags)
 
     def _may_have_tag(self, file_id):
         """Return whether a file found has the tag, or one below it.
@@ -906,6 +953,16 @@ class TagRenameDialog(QDialog):
         return not tags or any(
             tag == self.tag_path or tag.startswith(self.tag_path + "/")
             for tag in tags)
+
+    @staticmethod
+    def _read_tags(path):
+        """Return the tags of a file; raise an error if they cannot be read."""
+        try:
+            return split_tags(XattrManager.read_attribute(path, XATTR_NAME))
+        except OSError as error:
+            if error.errno == errno.ENOTSUP:
+                return set()  # Its file system has no tags.
+            raise
 
     def _ask_information_choice(self, old_tag, new_tag):
         """Ask which information to keep when merging two documented tags.
@@ -962,8 +1019,15 @@ class TagRenameDialog(QDialog):
 
     def accept_rename(self):
         """Performs the tag and region renaming process across all matching files."""
-        new_tag = self.edit_path.text().strip()
         old_tag = self.tag_path
+        new_tag = self.edit_path.text().strip()
+        if new_tag != old_tag:  # An old tag may have a name not tidied.
+            new_tag = clean_tag(new_tag)
+            self.edit_path.setText(new_tag)  # The one that is written.
+
+        if "," in new_tag:
+            warn_tag_with_comma(self, self.windowTitle())
+            return
 
         if not new_tag:
             QMessageBox.warning(self, i18nc("@title:window", "Warning"),
@@ -1052,37 +1116,23 @@ class TagRenameDialog(QDialog):
                 return
 
             changed_paths = []
+            failed = []
             for idx, file_path in enumerate(self.found_files):
                 self.progress_bar.setValue(idx)
                 QApplication.processEvents()
 
                 try:
-                    raw_tags = XattrManager.get_attribute(file_path, XATTR_NAME)
-                    if raw_tags:
-                        file_tags = [t.strip() for t in raw_tags.split(',') if t.strip()]
-                    else:
-                        file_tags = []
-
-                    updated_tags = []
-                    tag_changed = False
-                    for t in file_tags:
-                        if t == old_tag:
-                            updated_tags.append(new_tag)
-                            tag_changed = True
-                        elif t.startswith(old_tag + "/"):
-                            new_child_tag = new_tag + t[len(old_tag):]
-                            updated_tags.append(new_child_tag)
-                            tag_changed = True
-                        else:
-                            updated_tags.append(t)
-
-                    if tag_changed:
-                        final_tags = sorted(list(set(updated_tags)))
-                        tags_str = ",".join(final_tags) if final_tags else None
-                        XattrManager.set_attribute(file_path, XATTR_NAME, tags_str)
+                    file_tags = self._read_tags(file_path)
+                    updated_tags = set(renamed_tag_list(file_tags, old_tag, new_tag))
+                    if updated_tags != file_tags:
+                        XattrManager.set_attribute(
+                            file_path, XATTR_NAME, ",".join(sorted(updated_tags)))
                         changed_paths.append(file_path)
 
-                    if matched_region_types and old_last_term != new_last_term:
+                    # A region only has the last level of its tag: without
+                    # the tag, the name is that of somebody else.
+                    if (old_tag in file_tags and matched_region_types
+                            and old_last_term != new_last_term):
                         faces = XmpManager.load_regions(file_path)
                         if faces:
                             region_changed = False
@@ -1094,7 +1144,8 @@ class TagRenameDialog(QDialog):
                             if region_changed:
                                 XmpManager.save_regions(file_path, faces)
                 except Exception as e:
-                    logger.error(f"Error updating file {file_path} during tag rename: {e}")
+                    logger.error("Error updating file %r during tag rename: %s", file_path, e)
+                    failed.append(file_path)
 
             self.progress_bar.setValue(total_files)
             QApplication.processEvents()
@@ -1117,6 +1168,12 @@ class TagRenameDialog(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
 
+        if failed:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Error"),
+                i18ncp("@info", "The tag could not be renamed in %1 file:\n%2",
+                       "The tag could not be renamed in %1 files:\n%2",
+                       len(failed), "\n".join(failed[:20])))
         self.accept()
 
 
@@ -1129,8 +1186,9 @@ class TagEditWidget(QWidget):
     (tag_activated) instead of a dialog.
 
     Signals:
-        tags_updated(dict): The changes were saved; maps each edited file
-            to its sorted list of tags.
+        tags_updated(object): The changes were saved; a dict that maps each
+            edited file to its sorted list of tags. (As a dict, Qt would
+            change the paths that are not UTF-8.)
         tags_renamed(str, str): A tag was renamed, possibly in files that
             are not being edited: its old name and the new one.
         current_tag_changed(str): The current tag of the tree changed (the
@@ -1138,7 +1196,7 @@ class TagEditWidget(QWidget):
         tag_activated(str): The information of a tag was asked for, in
             browse mode.
     """
-    tags_updated = Signal(dict)
+    tags_updated = Signal(object)
     tags_renamed = Signal(str, str)
     current_tag_changed = Signal(str)
     tag_activated = Signal(str)
@@ -1169,6 +1227,9 @@ class TagEditWidget(QWidget):
         self.original_tags_per_file = {}
         self.manually_changed = set()
         self.forced_sync_tags = set()
+        # The tags to be removed while there are no files, which do not show
+        # that they had them.
+        self._pending_removals = set()
         # The nodes of each tag under ALL TAGS and under USED TAGS (None if
         # it is not there), also of the tags that are only the parent of
         # others: they can be checked and saved like any other.
@@ -1308,8 +1369,11 @@ class TagEditWidget(QWidget):
             files_data (dict): A dictionary mapping file paths to a list of
                                their current tags.
             keep_pending (bool): Keep the changes not applied yet, so they
-                apply to the new files.
+                apply to the new files. They are always kept if the files are
+                the same: the viewer sets them again when a scan ends.
         """
+        if self.file_paths and set(files_data) == set(self.file_paths):
+            keep_pending = True
         pending = self.pending_changes() if keep_pending else {}
         forced = set(self.forced_sync_tags) if keep_pending else set()
         self.file_paths = list(files_data.keys())
@@ -1319,8 +1383,7 @@ class TagEditWidget(QWidget):
             for path, tags in files_data.items()
         }
         self.refresh_ui()
-        if pending:
-            self._restore_pending_changes(pending, forced)
+        self._restore_pending_changes(pending, forced)
 
     def pending_changes(self):
         """Return the tag changes not applied yet.
@@ -1329,7 +1392,7 @@ class TagEditWidget(QWidget):
             dict[str, bool]: Whether each changed tag is to be added (True)
             or removed (False).
         """
-        changes = {}
+        changes = dict.fromkeys(self._pending_removals, False)
         for tag in self.manually_changed:
             node = next((node for node in self.item_mapping.get(tag, ()) if node), None)
             if node is not None:
@@ -1337,7 +1400,7 @@ class TagEditWidget(QWidget):
         return changes
 
     def _restore_pending_changes(self, changes, forced):
-        """Mark again the changes kept by set_files_data.
+        """Mark again the changes kept when the tree is shown anew.
 
         A change that the new files already have (a tag added to files that
         all have it) is no longer a change, unless it was forced. A tag
@@ -1347,6 +1410,10 @@ class TagEditWidget(QWidget):
             changes (dict[str, bool]): The changes, from pending_changes().
             forced (set[str]): The tags forced with Ctrl+click.
         """
+        self._pending_removals = set() if self.file_paths else {
+            tag for tag, checked in changes.items() if not checked}
+        if not changes:
+            return
         used = self._used_tags()
         for tag, checked in changes.items():
             if tag in forced or (checked and used.get(tag)):
@@ -1394,8 +1461,18 @@ class TagEditWidget(QWidget):
     def refresh_available_tags(self):
         """Manual refresh of available tags from Baloo.
 
-        In browse mode the search and the expanded tags are kept: the tags
-        are also read when nobody asked for it.
+        The changes not applied yet are kept. In browse mode the search and
+        the expanded tags are kept too: the tags are also read when nobody
+        asked for it.
+        """
+        self._read_tags_again(self.pending_changes(), set(self.forced_sync_tags))
+
+    def _read_tags_again(self, changes, forced):
+        """Read the tags of Baloo and show them with some pending changes.
+
+        Args:
+            changes (dict[str, bool]): The changes, from pending_changes().
+            forced (set[str]): The tags forced with Ctrl+click.
         """
         search = self.search_bar.text() if self.browse else ""
         expanded = self._expanded_tags() if self.browse and not search else ()
@@ -1407,6 +1484,7 @@ class TagEditWidget(QWidget):
         self._migrate_legacy_tag_information()
         self._load_all = True
         self.init_data()
+        self._restore_pending_changes(changes, forced)
         self._expand_tags(expanded)
         if search:
             self.search_bar.setText(search)
@@ -1439,16 +1517,19 @@ class TagEditWidget(QWidget):
         if config == self._visible_tag_filter_config:
             return False
 
-        self._visible_tag_whitelist = [
-            re.compile(pattern)
-            for pattern in whitelist
-            if pattern.strip()
-        ]
-        self._visible_tag_blacklist = [
-            re.compile(pattern)
-            for pattern in blacklist
-            if pattern.strip()
-        ]
+        def compiled(patterns):
+            result = []
+            for pattern in filter(str.strip, patterns):
+                try:
+                    result.append(re.compile(pattern))
+                except re.error as error:
+                    # Written by hand: the settings dialog checks them.
+                    logger.warning(
+                        "Ignored the visible tag filter %r: %s", pattern, error)
+            return result
+
+        self._visible_tag_whitelist = compiled(whitelist)
+        self._visible_tag_blacklist = compiled(blacklist)
         self._visible_tag_filter_config = config
         self._visible_tags = {}
         return True
@@ -1924,9 +2005,13 @@ class TagEditWidget(QWidget):
         """
         if self.before_rename is not None and not self.before_rename():
             return
+        # The viewer shows the files again before the dialog is closed.
+        pending, forced = self.pending_changes(), set(self.forced_sync_tags)
         dialog = TagRenameDialog(full_path, self.main_win, tag_edit_widget=self, parent=self, all_files=all_files,
                                  new_tag=new_tag, keep_old_name=keep_old_name, title=title)
-        if dialog.exec() == QDialog.Accepted:
+        accepted = dialog.exec() == QDialog.Accepted
+        dialog.deleteLater()  # The editor, its parent, lives on.
+        if accepted:
             new_tag = dialog.edit_path.text().strip()
             old_tag = full_path
 
@@ -1952,8 +2037,14 @@ class TagEditWidget(QWidget):
                 else:
                     self.original_tags_per_file[path] = set()
 
-            # 3. Refresh available tags and rebuild TagTreeView
-            self.refresh_available_tags()
+            # 3. Refresh available tags and rebuild TagTreeView. If the tag
+            # is joined with one that is to be added, it is added.
+            changes = {}
+            for tag, checked in pending.items():
+                tag = renamed_tag_value(tag, old_tag, new_tag)
+                changes[tag] = checked or changes.get(tag, False)
+            self._read_tags_again(
+                changes, set(renamed_tag_list(forced, old_tag, new_tag)))
             self.tags_renamed.emit(old_tag, new_tag)
 
             # 4. Notify main window components if available
@@ -2225,16 +2316,25 @@ class TagEditWidget(QWidget):
                 selected_tag = self.reconstruct_path(item)
 
         prefix = f"{selected_tag}/" if selected_tag else ""
-        dialog = QInputDialog(self)
-        dialog.setWindowTitle(i18nc("@title:window", "New Tag"))
-        dialog.setLabelText(i18nc("@label", "Enter tag name (use / for hierarchy):"))
-        dialog.setInputMode(QInputDialog.TextInput)
-        dialog.setTextValue(prefix)
-        dialog.findChild(QLineEdit).setCursorPosition(len(prefix))
-        ok = dialog.exec() == QDialog.DialogCode.Accepted
-        new_tag = dialog.textValue()
-        if ok and new_tag.strip():
-            tag_path = new_tag.strip()
+        title = i18nc("@title:window", "New Tag")
+        text = prefix
+        while True:  # Until the tag is valid or the user cancels.
+            dialog = QInputDialog(self)
+            dialog.setWindowTitle(title)
+            dialog.setLabelText(i18nc("@label", "Enter tag name (use / for hierarchy):"))
+            dialog.setInputMode(QInputDialog.TextInput)
+            dialog.setTextValue(text)
+            dialog.findChild(QLineEdit).setCursorPosition(len(text))
+            ok = dialog.exec() == QDialog.DialogCode.Accepted
+            text = dialog.textValue()
+            dialog.deleteLater()
+            if not ok or text.strip() == prefix:  # Nothing was added to it.
+                return
+            tag_path = clean_tag(text)
+            if "," not in tag_path:
+                break
+            warn_tag_with_comma(self, title)
+        if tag_path:
             # Mark it as a forced, manual change to ensure it gets saved
             self.forced_sync_tags.add(tag_path)
             self.manually_changed.add(tag_path)

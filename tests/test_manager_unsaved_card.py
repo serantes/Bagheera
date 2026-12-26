@@ -250,6 +250,9 @@ def test_renaming_a_tag_asks_for_its_card(manager, monkeypatch, answers):  # noq
         def exec(self):
             return 0
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(widgets, "TagRenameDialog", Dialog)
     manager.left_tabs.setCurrentWidget(manager.tag_section)
     assert manager.tag_section.select_tag("Places/Madrid")

@@ -140,10 +140,10 @@ Un cambio en una rama se ve también en la otra.
   la marca para todos los archivos marcados. Usa `/` para crear una etiqueta
   dentro de otra, por ejemplo `Nature/Beach`; si hay una etiqueta resaltada en
   el árbol, su ruta ya aparece escrita y solo tienes que añadir el nuevo
-  nivel.
+  nivel. Una etiqueta no puede contener una coma.
 * **Refrescar (Refrescar etiquetas disponibles desde el base de datos de
-  Baloo)**: vuelve a leer las etiquetas del índice de **Baloo**. Descarta los
-  cambios que no se han aplicado.
+  Baloo)**: vuelve a leer las etiquetas del índice de **Baloo**. Los cambios
+  sin aplicar se conservan.
 
 ### 3.4. Menú contextual de una etiqueta
 
@@ -169,7 +169,10 @@ y ofrece **Conservar el nombre anterior como alias**. Renombrar a una
 etiqueta que ya existe une las dos; cuando las dos tienen información
 distinta, eliges cuál conservar o las juntas. El cambio de nombre se escribe
 al aceptar el diálogo, sin **Aplicar**, y se vuelven a leer las etiquetas de
-la lista.
+la lista; los demás cambios sin aplicar se conservan. Si la etiqueta no se
+puede renombrar en algún archivo, un aviso lo indica. Cuando no se pueden
+buscar los archivos con la etiqueta, por ejemplo porque no se puede leer el
+índice de **Baloo**, el diálogo lo dice y la etiqueta no se puede renombrar.
 
 Las acciones del visor que necesitan su ventana (buscar por una etiqueta,
 agrupar por una etiqueta y las etiquetas rápidas) no se ofrecen en Bagheera
@@ -262,9 +265,9 @@ Los botones de la parte inferior actúan sobre los archivos marcados:
 * **Cancelar**, **Escape** o cerrar la ventana: la cierra sin escribir los
   cambios que no se han aplicado. No pide confirmación.
 
-**Aplicar** está desactivado cuando no hay ningún archivo marcado. El texto de
-la izquierda indica cuántos archivos están marcados: *5 de 7 archivos
-seleccionados*.
+**Aplicar** está desactivado cuando no hay ningún archivo marcado, y
+**Aceptar** te avisa si hay cambios sin aplicar. El texto de la izquierda
+indica cuántos archivos están marcados: *5 de 7 archivos seleccionados*.
 
 Solo se escriben las etiquetas que se han cambiado: un archivo conserva las
 etiquetas que no has tocado, también las que no tienen los demás archivos.
