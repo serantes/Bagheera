@@ -367,3 +367,29 @@ def test_number_words_outside_expressions_are_kept_in_every_language(parser):
     result = parser.parse_date("Uno MODIFICADO HACE DOS DÍAS once tags=Sete")
     assert result.startswith("Uno (modified>=")
     assert result.endswith(") once tags=Sete")
+
+
+# === Dates that Baloo does not keep ===
+
+@pytest.mark.parametrize("expression", [
+    "LAST 1500 YEARS", "LAST 3000 YEARS", "LAST 30000 MONTHS", "LAST 999999 WEEKS",
+    "LAST 99999999999 DAYS", "LAST " + "9" * 5000 + " DAYS", "LAST 200 YEARS",
+])
+def test_last_units_before_the_first_date(parser, expression):
+    tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    assert parser.parse_date(f"MODIFIED {expression}") == \
+        f"(modified>=1969-12-31 AND modified<{tomorrow})"
+
+
+@pytest.mark.parametrize("expression", [
+    "MODIFIED 1500 YEARS AGO", "MODIFIED 3000 YEARS AGO", "MODIFIED 30000 MONTHS AGO",
+    "MODIFIED 999999 WEEKS AGO", "MODIFIED 99999999999 DAYS AGO", "MODIFICADO HACE 3000 AÑOS",
+])
+def test_units_ago_before_the_first_date_find_nothing(parser, expression):
+    assert parser.parse_date(f"beach {expression}") == \
+        "beach (modified>=1969-12-31 AND modified<1969-12-31)"
+
+
+def test_zeros_before_a_number_are_not_digits(parser):
+    assert parser.parse_date("MODIFIED LAST 0000000003 DAYS") == \
+        parser.parse_date("MODIFIED LAST 3 DAYS")

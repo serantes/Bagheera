@@ -15,6 +15,13 @@ from . import KEYWORDS
 from ..quotes import split_quoted
 
 
+# Baloo keeps no older date: the first day of 1970 in UTC is still the day
+# before in some places.
+_FIRST_DAY = datetime(1969, 12, 31)
+# More units than that ago is always before.
+_MOST_UNITS = 10 ** 6
+
+
 def _without_accents(text: str) -> str:
     """Uppercase text without accents or tildes ("AÑO" is "ANO")."""
     return "".join(c for c in unicodedata.normalize("NFD", text.upper())
@@ -102,7 +109,8 @@ class BagheeraQueryParser:
         """Return the value of the number of an expression: digits or a
         number word from one to twenty, in any case and language."""
         if text.isdigit():
-            return int(text)
+            digits = text.lstrip("0") or "0"
+            return int(digits) if len(digits) < 7 else _MOST_UNITS
         return self._NUMBERS[_without_accents(text)]
 
     def _unit(self, text: str) -> str:
@@ -163,14 +171,18 @@ class BagheeraQueryParser:
         return dt
 
     def _subtract_units(self, dt: datetime, unit: str, n: int) -> datetime:
-        if unit == 'YEAR':
-            return self._safe_replace_date(dt, year=dt.year - n)
-        if unit == 'MONTH':
-            return self._add_months(dt, -n)
-        if unit == 'WEEK':
-            return dt - timedelta(weeks=n)
-        if unit == 'DAY':
-            return dt - timedelta(days=n)
+        """Return the date some units before another one, or the first one
+        that Baloo keeps."""
+        try:
+            if unit == 'YEAR':
+                date = self._safe_replace_date(dt, year=dt.year - n)
+            elif unit == 'MONTH':
+                date = self._add_months(dt, -n)
+            else:
+                date = dt - timedelta(days=n * 7 if unit == 'WEEK' else n)
+        except (ValueError, OverflowError):  # Before the year 1.
+            return _FIRST_DAY
+        return max(date, _FIRST_DAY)
 
     def parse_date(self, query):
         """Return a query with its date expressions written as Baloo date
@@ -227,18 +239,12 @@ class BagheeraQueryParser:
             n_val = self._number(n)
 
             # Rolling window: Now minus N units TO Now (exclusive of tomorrow)
-            if unit == 'DAY':
-                start = (self.today -
-                         timedelta(days=max(0, n_val - 1))).strftime(
-                             '%Y-%m-%d')
-            elif unit == 'WEEK':
-                start = (self.today -
-                         timedelta(days=max(0, (n_val * 7) - 1))).strftime(
-                             '%Y-%m-%d')
-
-            else:
-                start = self._subtract_units(
-                    self.today, unit, n_val).strftime('%Y-%m-%d')
+            if unit in ('DAY', 'WEEK'):
+                # Today is one of the days.
+                days = n_val * 7 if unit == 'WEEK' else n_val
+                unit, n_val = 'DAY', max(0, days - 1)
+            start = self._subtract_units(
+                self.today, unit, n_val).strftime('%Y-%m-%d')
 
             end = (self.today + timedelta(days=1)).strftime('%Y-%m-%d')
             return f"(modified>={start} AND modified<{end})"
