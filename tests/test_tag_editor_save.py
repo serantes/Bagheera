@@ -8,9 +8,9 @@ from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QApplication, QDialog, QInputDialog, QLineEdit, QMenu)
 
-from bagheeraview.core import constants, metadatamanager, widgets
+from bagheeraview.core import constants, widgets, xattrmanager
 from bagheeraview.core.constants import XATTR_NAME
-from bagheeraview.core.metadatamanager import XattrManager
+from bagheeraview.core.xattrmanager import XattrManager
 
 PARTY = "Events/Party"
 
@@ -25,7 +25,7 @@ def make_editor(tmp_path, monkeypatch):
                         "_migrate_legacy_tag_information", lambda self: None)
     monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH",
                         str(tmp_path / "tag-info-db"))
-    monkeypatch.setattr(metadatamanager, "warn_without_baloo", lambda: None)
+    monkeypatch.setattr(xattrmanager, "warn_without_baloo", lambda: None)
     created = []
 
     def make(standalone=True):

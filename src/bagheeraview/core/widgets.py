@@ -17,7 +17,6 @@ import json
 import lmdb
 import logging
 import re
-import subprocess
 import time
 from datetime import datetime
 from collections import Counter, deque
@@ -47,18 +46,10 @@ from bagheerainfo.gui.aliasui import (
     AliasDelegate, NormalizedFilterProxyModel, alias_brush,
     alias_display_names, alias_tooltip, ask_alias, is_real_name,
     stored_alias_index, style_alias_font)
-from bagheerainfo.gui.card import TagInformationEditor
-from bagheerainfo.gui.querycompleter import QueryCompleter
 from bagheerasearch.tools.baloo_tools import get_original_tags
 from bagheerasearch.tools.baloo_tools import list_tags as list_baloo_tags
 
 from .bookmarks import FOLDER_KEY, folder_path, is_folder_record
-from .metadatamanager import XattrManager, split_tags
-from .xmpmanager import XmpManager
-try:
-    from bagheerasearch.core.search_lib.search import BagheeraSearcher
-except ImportError:
-    BagheeraSearcher = None
 from .constants import (
     LAYOUTS_DIR, RATING_XATTR_NAME, XATTR_COMMENT_NAME, XATTR_NAME,
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
@@ -70,7 +61,11 @@ from .constants import (
 )
 from .imagelibrary import visible_tag_filters
 from .i18n import i18nc, i18ncp
+from .xattrmanager import XattrManager, split_tags
 
+# Bagheera Tags opens this module each time it starts: what is only used by a
+# function and is slow to load (the information editor, the search engine,
+# exiv2...) is imported there. See tests/test_bagheeratags_start.py.
 
 logger = logging.getLogger(__name__)
 
@@ -865,6 +860,10 @@ class TagRenameDialog(QDialog):
         seen = set()
         searched = not self.all_files
         if self.all_files:
+            try:
+                from bagheerasearch.core.search_lib import BagheeraSearcher
+            except ImportError:
+                BagheeraSearcher = None
             if BagheeraSearcher and search_string:
                 try:
                     searcher = BagheeraSearcher()
@@ -1133,6 +1132,7 @@ class TagRenameDialog(QDialog):
                     # the tag, the name is that of somebody else.
                     if (old_tag in file_tags and matched_region_types
                             and old_last_term != new_last_term):
+                        from .xmpmanager import XmpManager
                         faces = XmpManager.load_regions(file_path)
                         if faces:
                             region_changed = False
@@ -1953,6 +1953,7 @@ class TagEditWidget(QWidget):
         search_string = self._get_tag_search_string(tag)
 
         if search_string:
+            import subprocess
             subprocess.Popen([PROG_FILE_NAME, f"search:/{search_string}"])
 
     @Slot(str)
@@ -2154,6 +2155,7 @@ class TagEditWidget(QWidget):
             self.tag_activated.emit(tag)
             return
 
+        from bagheerainfo.gui.card import TagInformationEditor
         dialog = TagInformationEditor(
             tag, self.tag_info_store, parent=self
         )
@@ -3353,6 +3355,7 @@ class BookmarksWidget(QWidget):
         form = QFormLayout(dialog)
         comment_edit = QLineEdit(item.text(0), dialog)
         query_edit = QLineEdit(item.text(1), dialog)
+        from bagheerainfo.gui.querycompleter import QueryCompleter
         # Here: imagescanner imports this module.
         from .imagescanner import uses_bagheera_engine
         QueryCompleter(query_edit, clauses=True, engine=uses_bagheera_engine)

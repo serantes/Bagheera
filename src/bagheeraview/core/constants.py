@@ -53,13 +53,13 @@ CACHE_MAX_SIZE = 10000
 
 # Dynamic RAM limit for thumbnails to avoid swapping on low-end systems.
 try:
-    import psutil
-    _total_ram_bytes = psutil.virtual_memory().total
+    # Not with psutil: importing it delays the start of every application.
+    _total_ram_bytes = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     # Use 10% of system RAM, clamped between 128MB and 512MB
     CACHE_MAX_RAM_BYTES = int(max(128 * 1024 * 1024,
                                   min(512 * 1024 * 1024, _total_ram_bytes * 0.10)))
-except (ImportError, Exception):
-    # Fallback to a safe 256MB if psutil is missing or fails
+except (OSError, ValueError):
+    # Fallback to a safe 256MB if the system does not tell it
     CACHE_MAX_RAM_BYTES = 256 * 1024 * 1024
 
 # QPixmapCache limit for painted thumbnails, in KILOBYTES (the unit of
@@ -620,12 +620,9 @@ KWINOUTPUTCONFIG_PATH = os.path.join(os.path.expanduser("~"),
 
 # --- EXTERNAL TOOLS ---
 # Command definitions for external search tools.
-try:
-    import bagheerasearch.core.search_lib.search  # noqa: F401
-    HAVE_BAGHEERASEARCH_LIB = True
-except ImportError:
-    HAVE_BAGHEERASEARCH_LIB = False
-    pass
+# Looked for, but not loaded: Bagheera Tags does not need it to start.
+HAVE_BAGHEERASEARCH_LIB = (
+    importlib.util.find_spec("bagheerasearch.core.search_lib") is not None)
 
 BALOOSEARCH_EXEC = shutil.which("baloosearch") or shutil.which("baloosearch6")
 SEARCH_CMD = [BALOOSEARCH_EXEC, "--type", "image"] \
