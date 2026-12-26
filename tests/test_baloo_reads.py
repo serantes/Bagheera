@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import random
 import time
 
 import lmdb
@@ -193,3 +194,99 @@ def test_property_comparisons_keep_the_type_of_the_value():
     # A list (not hashable) is compared as before, without the cache.
     assert greater({"width": 3, "height": [1, 2]}) is \
         _value_comparator(">", [1, 2])(3)
+
+
+def _write_random_files(env, rng):
+    """Write 300 files with few different values; return their numbers."""
+    texts = ['say "26":1 "27": x\\', "Título", "a,b", "]", "[x", "", "é" * 90]
+    numbers = [1, 1.0, 10, 1080, -3, 1e-7]
+    written = {name: [] for name in (
+        b"documentdatadb", b"docxatrrterms", b"docterms", b"documenttimedb")}
+    for file_id in range(1, 301):
+        if rng.random() < 0.9:
+            data = {key: rng.choice(values) for key, values in {
+                "26": numbers, "27": numbers, "17": texts, "15": texts,
+                "9": [["Ana", "Luis"], ["Ana"], ["a]", 'b"', "\\"], "Ana", [1, 2]],
+                "70": [True, False, None]}.items() if rng.random() < 0.6}
+            written[b"documentdatadb"].append((file_id, json.dumps(
+                data, separators=(",", ":"), ensure_ascii=False).encode()))
+        if rng.random() < 0.9:
+            terms = [b"Cnice", b"Csea"][:rng.randint(0, 2)]
+            terms += [b"R%d" % rng.randint(1, 10)] * rng.randint(0, 1)
+            tags = [b"Birds", b"Sea/Fish", b"T"][:rng.randint(0, 3)]
+            terms += [b"TA" + tag.lower() for tag in tags]
+            terms += [b"TAG-" + tag for tag in tags]
+            if terms:
+                written[b"docxatrrterms"].append(
+                    (file_id, b"\0".join(terms) + b"\0"))
+        if rng.random() < 0.9:
+            terms = [b"12", b"Mimage", b"Mjpeg", b"T4", b"T5", b"word%d" % file_id]
+            written[b"docterms"].append((file_id, b"\0".join(
+                sorted(rng.sample(terms, rng.randint(1, 6)))) + b"\0"))
+        if rng.random() < 0.9:
+            written[b"documenttimedb"].append((file_id, b"".join(
+                (rng.randint(1, 3) * 86400 * 30).to_bytes(4, "little")
+                for _ in range(2)) if rng.random() < 0.9 else b"short"))
+    for name, values in written.items():
+        db = env.open_db(name, create=True)
+        with env.begin(write=True) as txn:
+            for file_id, value in values:
+                txn.put(file_id.to_bytes(8, "little"), value, db=db)
+    return list(range(1, 303))  # Two of them are not in the index.
+
+
+def test_files_with_the_same_key_have_the_same_values(index):
+    rng = random.Random(1226)
+    file_ids = _write_random_files(index, rng)
+    tools = BalooTools()
+    names = ["width", "height", "generator", "title", "artist", "compilation", "84"]
+    shared = 0
+    for _ in range(150):
+        needs = {name: rng.random() < 0.4 for name in (
+            "xattr", "tags", "usercomment", "mimetype", "changed", "modified")}
+        needs["properties"] = keys = property_keys(
+            rng.sample(names, rng.choice((0, 1, 1, 2, 3))))
+        told = tools.get_value_keys(file_ids, needs)
+        assert len(told) == len(file_ids)
+        values = {}
+        for file_id, key in zip(file_ids, told):
+            value = [tools.get_properties(file_id, keys)]
+            if needs["xattr"]:
+                terms = tools.get_xattr_terms(file_id, needs["usercomment"])
+                if not needs["tags"] and not needs["usercomment"]:
+                    terms.pop("tags", None)
+                value.append(terms)
+            if needs["mimetype"]:
+                value.append(tools.get_mime_type(file_id))
+            if needs["changed"] or needs["modified"]:
+                value.append(tools.get_dates(
+                    file_id, needs["changed"], needs["modified"]))
+            # The repr tells 1 from 1.0 and from True, as HAVING does.
+            assert values.setdefault(key, repr(value)) == repr(value)
+        shared += len(values) < len(file_ids) / 2
+    # Most of the keys tell several files together.
+    assert shared > 50
+
+
+def test_values_that_are_not_compact_are_told_whole(index):
+    # Baloo writes no objects or lists inside others.
+    needs = {"properties": property_keys({"width"}), "xattr": False,
+             "mimetype": False, "changed": False, "modified": False}
+    values = [b'{"26":[[1],2]}', b'{"26":[[1],3]}', b'{"26":{"a":1,"b":2}}',
+              b'{"26":{"a":1,"b":3}}', b'{"26":"not closed', b'{"26":',
+              b'{"26":7}', b'{"26":7,"27":1}', b'{"27":1,"26":7}']
+    for file_id, value in enumerate(values, 1):
+        _put(index, b"documentdatadb", file_id, value)
+    told = BalooTools().get_value_keys(range(1, 10), needs)
+    assert len(set(told[:7])) == 7
+    assert told[7] == told[6] == told[8]
+
+
+def test_no_file_is_told_when_the_index_cannot_be_read(index, monkeypatch, capsys):
+    def fail(self, name):
+        raise lmdb.Error("no index")
+    monkeypatch.setattr(BalooTools, "_open_db", fail)
+    needs = {"properties": (), "xattr": True, "tags": True, "usercomment": False,
+             "mimetype": False, "changed": False, "modified": False}
+    assert BalooTools().get_value_keys([1, 2], needs) == []
+    assert "no index" in capsys.readouterr().err

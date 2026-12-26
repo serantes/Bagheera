@@ -5,12 +5,13 @@ A Python interface for the Baloo search wrapper.
 
 import ctypes
 import datetime
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 import itertools
 import json
 import os
 import re
 import threading
+import time
 from collections import Counter
 from operator import eq, ge, gt, le, lt, ne
 from os import stat as stat_path
@@ -24,8 +25,8 @@ from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.names import ROLE_GROUPS
 from ...tools.baloo_tools import (
     BalooTools, get_dates, get_mime_type, get_mtimes, get_newest_day,
-    get_original_tags, get_properties, get_range_counts, get_xattr_terms, get_xattr_value,
-    get_xattr_values, has_folder_id, has_slow_mime_type, list_tags, top_folders)
+    get_original_tags, get_properties, get_range_counts, get_value_keys,
+    get_xattr_terms, has_folder_id, has_slow_mime_type, list_tags, top_folders)
 from ...tools.baloo_tools.baloo_tools import (
     FILE_TYPES, PROPERTIES_ID_MAP, fold_text, normalize_text, property_keys)
 from ..baloo_library import find_library
@@ -509,6 +510,8 @@ def _with_baloo_terms(func, terms, exact=False):
 
 # The names that depend only on the extended attributes of a file.
 _XATTR_NAMES = frozenset(("tags", "rating", "usercomment"))
+# Those that each file has its own.
+_PATH_NAMES = frozenset(("path", "filename"))
 
 
 def _with_names(func, names):
@@ -1112,6 +1115,7 @@ def _having_filter(having):
         'property': bool(properties),
         'properties': properties,
         'xattr': not names.isdisjoint(_XATTR_NAMES),
+        'tags': not names.isdisjoint(("tags", "person")),
         # Splitting the user comment words is most of the cost of reading
         # the xattr terms.
         'usercomment': 'usercomment' in names,
@@ -1399,12 +1403,17 @@ def search_folder(folder: str) -> str | None:
 class _FileFilter:
     """Tells whether a HAVING filter accepts each file of a search.
 
-    An expression that only reads the extended attributes of the files is
-    evaluated once for each different value of them: 490,000 images had
-    36,000. Those results are kept in the object, which is for one search.
+    An expression that does not read the path of the files is evaluated once
+    for each different value of what it reads: 490,000 images had 22,000
+    sizes, 7,000 days and 6,000 sets of tags and rating. Those results are
+    kept in the object, which is for one search.
     """
 
     _FILES_AT_ONCE = 500
+    _FIRST_FILES = 100
+    # Seconds that reading some files may take, for the search to be cancelled
+    # soon when the index is not in memory.
+    _LONGEST_READ = 0.02
     _MOST_VERDICTS = 65536
 
     def __init__(self, searcher: "BagheeraSearcher", having_filter) -> None:
@@ -1412,47 +1421,58 @@ class _FileFilter:
             searcher: It reads the files.
             having_filter: The (predicate, needs) pair of _having_filter.
         """
-        self._predicate, self._needs = having_filter
+        self._predicate, needs = having_filter
         self._read = searcher._get_item_info
+        self._needs = needs
         names = _names(self._predicate)
-        self._by_value = bool(names) and names <= _XATTR_NAMES
-        if self._by_value:
-            from hashlib import blake2b
-            self._digest = blake2b
+        self._by_value = bool(names) and names.isdisjoint(_PATH_NAMES)
+        if self._by_value and needs["tagged"] and not needs["xattr"]:
+            # The people linked to the tags.
+            needs = dict(needs, xattr=True)
+        self._key_needs = needs
         self._verdicts = {}
-        self._values = {}  # Those read ahead, by file.
+        self._keys = {}  # Those read ahead, by file.
+        self._files = 0  # Those read ahead.
+        self._evaluated = 0
 
     def __call__(self, item: dict, file_id: int) -> bool:
         """Whether a file is accepted, from its item and its number."""
-        if not self._by_value:
+        if file_id not in self._keys:
             return bool(self._predicate(self._read(item, file_id, self._needs)))
-        try:
-            key = self._values[file_id]
-        except KeyError:
-            key = get_xattr_value(file_id)
-        if key is not None and len(key) > 64:
-            # The words of the comments made the values take 35 MB.
-            key = self._digest(key, digest_size=16).digest()
+        key = self._keys[file_id]
         verdict = self._verdicts.get(key)
         if verdict is None:
+            self._evaluated += 1
             if len(self._verdicts) >= self._MOST_VERDICTS:
                 self._verdicts.clear()
             verdict = self._verdicts[key] = bool(
                 self._predicate(self._read(item, file_id, self._needs)))
         return verdict
 
-    def reading_ahead(self, files: Sequence) -> Iterator[dict]:
-        """Yield the results of a query, reading at once what several of
-        them need: one by one it took four times longer."""
-        if not self._by_value:
-            yield from files
-            return
-        for start in range(0, len(files), self._FILES_AT_ONCE):
-            items = files[start:start + self._FILES_AT_ONCE]
+    def reading_ahead(self, files: Iterable) -> Iterator[dict]:
+        """Yield the results of a query, reading at once what tells the
+        values of several of them: one by one it took four times longer."""
+        files = iter(files)
+        size = self._FIRST_FILES
+        while self._by_value and (
+                items := list(itertools.islice(files, size))):
+            start = time.monotonic()
             file_ids = [int(item["id"], 16) for item in items]
-            self._values = dict(zip(file_ids, get_xattr_values(file_ids)))
+            self._keys = dict(zip(
+                file_ids, get_value_keys(file_ids, self._key_needs)))
+            if time.monotonic() - start > self._LONGEST_READ:
+                size = max(size // 4, 1)
+            else:
+                size = min(size * 2, self._FILES_AT_ONCE)
             yield from items
-        self._values = {}
+            self._files += len(items)
+            # Nearly every file has its own title: telling the values costs
+            # a quarter of evaluating the expression.
+            if self._files >= self._FILES_AT_ONCE and \
+                    self._evaluated > self._files * 3 // 4:
+                self._by_value = False
+        self._keys = {}
+        yield from files
 
 
 class BagheeraSearcher:
@@ -2152,20 +2172,27 @@ class BagheeraSearcher:
                         ids.append(doc_id)
             return ids
 
-        def accepts(having: str, doc_id: str) -> bool:
+        def accepted(having: str, doc_ids: Iterable[str]) -> set:
             known = verdicts.get(having)
-            if known is not None and doc_id in known:
-                return known[doc_id]
-            check()
+            found = set()
+            if known is not None:
+                doc_ids = list(doc_ids)
+                found.update(doc_id for doc_id in doc_ids if known.get(doc_id))
+                doc_ids = (doc_id for doc_id in doc_ids if doc_id not in known)
             file_filter = file_filters.get(having)
             if file_filter is None:
                 file_filter = file_filters[having] = _FileFilter(
                     self, filters[having])
-            verdict = file_filter(
-                {"path": items[doc_id], "id": doc_id}, int(doc_id, 16))
-            if known is not None:
-                known[doc_id] = verdict
-            return verdict
+            for item in file_filter.reading_ahead(
+                    {"path": items[doc_id], "id": doc_id} for doc_id in doc_ids):
+                check()
+                doc_id = item["id"]
+                verdict = file_filter(item, int(doc_id, 16))
+                if known is not None:
+                    known[doc_id] = verdict
+                if verdict:
+                    found.add(doc_id)
+            return found
 
         def results(key: tuple, candidates: set | None) -> set:
             # See _combine_results: the HAVING expression is evaluated only
@@ -2178,11 +2205,10 @@ class BagheeraSearcher:
             if pending[key][0] is None:
                 found = complete[key] = set(search(key))
             elif candidates is None:
-                found = complete[key] = {doc_id for doc_id in search(key)
-                                         if accepts(having, doc_id)}
+                found = complete[key] = accepted(having, search(key))
             else:
-                found = {doc_id for doc_id in search(key)
-                         if doc_id in candidates and accepts(having, doc_id)}
+                found = accepted(having, (doc_id for doc_id in search(key)
+                                          if doc_id in candidates))
             return found
 
         # Baloo searches in the order of the subqueries, whatever files

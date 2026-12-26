@@ -37,10 +37,8 @@ def searcher(monkeypatch, having_is_evaluated):
                 ("changed", "modified"), DATES[file_id], (changed, modified)) if read})
     monkeypatch.setattr(search_module, "get_xattr_terms",
                         lambda file_id, _comments: dict(XATTRS[file_id]))
-    monkeypatch.setattr(search_module, "get_xattr_value",
-                        lambda file_id: str(file_id).encode())
-    monkeypatch.setattr(search_module, "get_xattr_values",
-                        lambda file_ids: [str(file_id).encode() for file_id in file_ids])
+    monkeypatch.setattr(search_module, "get_value_keys",
+                        lambda file_ids, needs: list(file_ids))
     monkeypatch.setattr(search_module, "get_mime_type", lambda file_id: {
         "mimetype": "Unknown", "types": [TYPES[file_id]]})
     return BagheeraSearcher()

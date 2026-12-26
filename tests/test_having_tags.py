@@ -142,28 +142,29 @@ def test_tags_with_never_leaves_out_a_file(searcher, op):
 
 # --- One evaluation for each value ----------------------------------------
 
-@pytest.mark.parametrize(("expression", "xattr_only"), [
+@pytest.mark.parametrize(("expression", "by_value"), [
     ("tags=AI", True), ("NOT rating>=1", True), ("tags!=Person", True),
     ("tags=", True), ("tags='path'", True), ("rating>=3 OR NOT tags:x", True),
     ("usercomment:x (tags=a OR tags=b)", True),
-    # They also read the path, the properties, the dates or the type.
+    ("rating>=3 OR width>7", True), ("tags=a NOT modified>2024-01-01", True),
+    ("tags=a type=image", True), ("tags=artist", True), ("width>height", True),
+    ("person:clarke", True), ("notaproperty=3", True),
+    # They also read the path, which each file has its own.
     ("tags=AI holiday", False), ("tags=filename", False), ("tags!=PATH", False),
-    ("rating>=3 OR width>7", False), ("tags=a NOT modified>2024-01-01", False),
-    ("tags=a type=image", False), ("NOT holiday", False),
-    ("tags=artist", False),
+    ("NOT holiday", False), ("width>height filename:a", False),
 ])
 def test_expressions_evaluated_once_for_each_value(
-        searcher, expression, xattr_only):
+        searcher, expression, by_value):
     having_filter = _having_filter(expression)
     assert search_module._FileFilter(searcher, having_filter)._by_value \
-        is xattr_only
+        is by_value
 
 
 @pytest.mark.parametrize("sort", ["auto", "filename"])
 def test_files_with_the_same_value_are_evaluated_once(
         searcher, monkeypatch, sort):
-    # 1200 files with five values, one of them long, and some with none.
-    values = [None, b"R4", b"R5", b"R6", b"R7" + b"x" * 100]
+    # 1200 files with five values.
+    values = [None, b"R4", b"R5", b"R6", b"R7"]
     ratings = [None, 4, 5, 6, 7]
     read, ahead = [], []
 
@@ -173,12 +174,14 @@ def test_files_with_the_same_value_are_evaluated_once(
         return {"path": item["path"]} | (
             {} if rating is None else {"rating": rating})
 
-    def get_xattr_values(file_ids):
+    def get_value_keys(file_ids, needs):
+        assert needs["xattr"] and not needs["tags"] and not needs["mimetype"]
         ahead.append(len(file_ids))
         return [values[file_id % 5] for file_id in file_ids]
 
     monkeypatch.setattr(BagheeraSearcher, "_get_item_info", info)
-    monkeypatch.setattr(search_module, "get_xattr_values", get_xattr_values)
+    monkeypatch.setattr(search_module, "get_value_keys", get_value_keys)
+    monkeypatch.setattr(search_module._FileFilter, "_LONGEST_READ", 60)
     monkeypatch.setattr(BagheeraSearcher, "_execute_query", lambda self, options: [
         {"id": format(number, "x"), "path": f"/{number:04}"}
         for number in range(1200)])
@@ -186,13 +189,77 @@ def test_files_with_the_same_value_are_evaluated_once(
     assert [int(item["id"], 16) for item in results] == [
         number for number in range(1200) if number % 5 < 3]
     assert read == [0, 1, 2, 3, 4]
-    assert ahead == [500, 500, 200]
+    assert ahead == [100, 200, 400, 500]
 
 
-def test_the_values_are_read_one_by_one_when_not_read_ahead(
+@pytest.mark.parametrize("repeated", [False, True])
+def test_values_that_are_not_repeated_are_no_longer_told(
+        searcher, monkeypatch, repeated):
+    told, read = [], []
+
+    def info(self, item, file_id, needs):
+        read.append(file_id)
+        return {"title": f"song {file_id}"}
+
+    def get_value_keys(file_ids, needs):
+        told.extend(file_ids)
+        return [file_id // 2 if repeated else file_id for file_id in file_ids]
+
+    monkeypatch.setattr(BagheeraSearcher, "_get_item_info", info)
+    monkeypatch.setattr(search_module, "get_value_keys", get_value_keys)
+    monkeypatch.setattr(search_module._FileFilter, "_LONGEST_READ", 60)
+    monkeypatch.setattr(BagheeraSearcher, "_execute_query", lambda self, options: [
+        {"id": format(number, "x"), "path": f"/{number}"}
+        for number in range(3000)])
+    results = list(searcher.search("q", {}, {"having": "NOT title:love"}))
+    assert [int(item["id"], 16) for item in results] == list(range(3000))
+    assert told == list(range(3000 if repeated else 700))
+    assert read == list(range(0, 3000, 2) if repeated else range(3000))
+
+
+def test_fewer_files_are_read_at_once_when_the_index_is_slow(
         searcher, monkeypatch):
-    monkeypatch.setattr(search_module, "get_xattr_value",
-                        lambda file_id: b"R5" if file_id < 3 else b"R1")
+    # The search can be cancelled between them.
+    ahead = []
+
+    def get_value_keys(file_ids, needs):
+        ahead.append(len(file_ids))
+        return [None] * len(file_ids)
+
+    monkeypatch.setattr(search_module, "get_value_keys", get_value_keys)
+    monkeypatch.setattr(search_module._FileFilter, "_LONGEST_READ", -1)
+    accepts = search_module._FileFilter(searcher, _having_filter("NOT rating>1"))
+    files = [{"id": format(number, "x"), "path": "/a"} for number in range(140)]
+    assert list(accepts.reading_ahead(files)) == files
+    assert ahead == [100, 25, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+
+
+def test_a_combined_search_reads_ahead_only_the_files_it_evaluates(
+        searcher, monkeypatch):
+    found = {"a": range(1, 400), "b": range(300, 900), "folder": [1000]}
+    ahead = []
+
+    def get_value_keys(file_ids, needs):
+        ahead.extend(file_ids)
+        return [file_id % 3 for file_id in file_ids]
+
+    monkeypatch.setattr(search_module, "get_value_keys", get_value_keys)
+    monkeypatch.setattr(
+        BagheeraSearcher, "_get_item_info",
+        lambda self, item, file_id, needs: {"rating": file_id % 3})
+    monkeypatch.setattr(BagheeraSearcher, "_execute_query", lambda self, options: [
+        {"id": format(number, "x"),
+         "path": "/photos" if number == 1000 else f"/photos/{number}"}
+        for number in found[options["query"]]])
+    results = searcher.search("folder", {}, {"subqueries": [
+        ("AND", "a", ""), ("AND", "b", "NOT rating=1")]})
+    assert sorted(int(item["id"], 16) for item in results) == [
+        number for number in range(300, 400) if number % 3 != 1]
+    assert sorted(ahead) == list(range(300, 400))
+
+
+def test_the_files_are_evaluated_one_by_one_when_not_read_ahead(
+        searcher, monkeypatch):
     monkeypatch.setattr(
         BagheeraSearcher, "_get_item_info",
         lambda self, item, file_id, needs: {"rating": 5 if file_id < 3 else 1})
