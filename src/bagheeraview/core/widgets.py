@@ -19,7 +19,8 @@ import re
 import subprocess
 import time
 from datetime import datetime
-from collections import deque
+from collections import Counter, deque
+from itertools import chain
 
 from PySide6.QtWidgets import (
     QApplication, QWidget,  QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
@@ -61,7 +62,7 @@ from .constants import (
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
     DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH, APP_DATA_DIR,
     PERSON_RECOGNITION_PATH, REGION_ROOT_TAG_KEYS, normalize_root_tags,
-    remove_duplicate_region_roots, save_app_config, ALIAS_OF_ROLE,
+    remove_duplicate_region_roots, change_saved_config, ALIAS_OF_ROLE,
     NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
 from .imagelibrary import visible_tag_filters
@@ -294,38 +295,51 @@ def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
     fill(menu, root)
 
 
-def _update_config_for_tag_rename(old_tag, new_tag, main_win):
-    """Keep tag-valued configuration and in-memory quick tags in sync."""
+# Configuration keys with the names used last in each type of region, kept in
+# the attribute of the same name of the main window.
+_NAME_HISTORY_KEYS = (
+    "face_names_history", "pet_names_history", "body_names_history",
+    "object_names_history", "landmark_names_history")
+
+
+def _rename_tag_in_config(config, old_tag, new_tag):
+    """Rename a tag in the values of a configuration that hold tags.
+
+    Args:
+        config (dict): The configuration, changed in place.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
     # Region settings only hold root tags: a root renamed into a hierarchy
     # (e.g. "Person" -> "Family/Person") is kept as its new first level.
     for key in REGION_ROOT_TAG_KEYS:
-        value = APP_CONFIG.get(key)
+        value = config.get(key)
         if isinstance(value, str) and value:
-            APP_CONFIG[key] = normalize_root_tags(", ".join(
+            config[key] = normalize_root_tags(", ".join(
                 _renamed_tag_value(tag.strip(), old_tag, new_tag)
                 for tag in value.split(",")))
-    remove_duplicate_region_roots(APP_CONFIG)
+    remove_duplicate_region_roots(config)
 
-    history_attrs = (
-        ("face_names_history", "face_names_history"),
-        ("pet_names_history", "pet_names_history"),
-        ("body_names_history", "body_names_history"),
-        ("object_names_history", "object_names_history"),
-        ("landmark_names_history", "landmark_names_history"),
-    )
-    for config_key, attribute in history_attrs:
-        values = getattr(main_win, attribute, APP_CONFIG.get(config_key, []))
-        if isinstance(values, list):
-            renamed = _renamed_tag_list(values, old_tag, new_tag)
-            if hasattr(main_win, attribute):
-                setattr(main_win, attribute, renamed)
-            else:
-                APP_CONFIG[config_key] = renamed
+    for key in (*_NAME_HISTORY_KEYS, "mru_tags"):
+        if isinstance(config.get(key), list):
+            config[key] = _renamed_tag_list(config[key], old_tag, new_tag)
 
-    last_region_name = APP_CONFIG.get("last_region_name")
+    last_region_name = config.get("last_region_name")
     if isinstance(last_region_name, str):
-        APP_CONFIG["last_region_name"] = _renamed_tag_value(
+        config["last_region_name"] = _renamed_tag_value(
             last_region_name, old_tag, new_tag)
+
+
+def _update_config_for_tag_rename(old_tag, new_tag, main_win):
+    """Keep tag-valued configuration and in-memory quick tags in sync."""
+    _rename_tag_in_config(APP_CONFIG, old_tag, new_tag)
+
+    # The main window keeps its own copy of some values.
+    for attribute in _NAME_HISTORY_KEYS:
+        values = getattr(main_win, attribute, None)
+        if isinstance(values, list):
+            setattr(main_win, attribute,
+                    _renamed_tag_list(values, old_tag, new_tag))
 
     session_tags = getattr(main_win, "session_tags", None)
     if isinstance(session_tags, set) and session_tags:
@@ -334,14 +348,10 @@ def _update_config_for_tag_rename(old_tag, new_tag, main_win):
         session_tags.clear()
         session_tags.update(renamed_session_tags)
 
-    quick_tags = getattr(main_win, "mru_tags", APP_CONFIG.get("mru_tags", []))
-    renamed_quick_tags = _renamed_tag_list(
-        list(quick_tags), old_tag, new_tag)
     if hasattr(main_win, "mru_tags"):
         main_win.mru_tags = deque(
-            renamed_quick_tags, maxlen=main_win.mru_tags.maxlen)
-    else:
-        APP_CONFIG["mru_tags"] = renamed_quick_tags
+            _renamed_tag_list(list(main_win.mru_tags), old_tag, new_tag),
+            maxlen=main_win.mru_tags.maxlen)
 
 
 # Grouping combo values that group by the tags below one chosen tag, which
@@ -950,7 +960,10 @@ class TagRenameDialog(QDialog):
                 if self.main_win and hasattr(self.main_win, "save_config"):
                     self.main_win.save_config()
                 else:
-                    save_app_config()
+                    # Only the tags: the viewer may be open and have saved
+                    # its settings since APP_CONFIG was read.
+                    change_saved_config(lambda config: _rename_tag_in_config(
+                        config, old_tag, new_tag))
             except Exception as e:
                 logger.exception("Error updating data during tag rename")
                 QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
@@ -1076,11 +1089,16 @@ class TagEditWidget(QWidget):
         self.original_tags_per_file = {}
         self.manually_changed = set()
         self.forced_sync_tags = set()
+        # The nodes of each tag under ALL TAGS and under USED TAGS (None if
+        # it is not there), also of the tags that are only the parent of
+        # others: they can be checked and saved like any other.
         self.item_mapping = {}
-        # The nodes of ALL TAGS and of USED TAGS by their path, those that
-        # are only the parent of a tag included: looking for each one among
-        # its siblings took over a second with 2,000 tags.
+        # The same nodes by branch: looking for each one among its siblings
+        # took over a second with 2,000 tags.
         self._branch_nodes = ({}, {})
+        # The tags whose node under ALL TAGS may be checked, in italics or
+        # colored: the only ones to clear when other files are selected.
+        self._marked_tags = set()
         self.available_tags = []
         self._is_updating = False
         self.root_favs = None
@@ -1089,6 +1107,8 @@ class TagEditWidget(QWidget):
         self._visible_tag_whitelist = []
         self._visible_tag_blacklist = []
         self._visible_tag_filter_config = None
+        # Whether each tag passes those filters, once it is known.
+        self._visible_tags = {}
         self.tag_info_store = get_tag_information_store(TAG_INFO_DB_PATH)
         # Tag aliases, shown as children of their tags (see aliasui).
         self.alias_index = AliasIndex()
@@ -1348,21 +1368,22 @@ class TagEditWidget(QWidget):
             if pattern.strip()
         ]
         self._visible_tag_filter_config = config
+        self._visible_tags = {}
         return True
 
     def _is_tag_visible_in_all(self, full_path):
         """Checks the tag and every ancestor against the configured filters."""
-        parts = full_path.split('/')
-        for end in range(1, len(parts) + 1):
-            path = "/".join(parts[:end])
-            if (self._visible_tag_whitelist
-                    and not any(pattern.search(path)
-                                for pattern in self._visible_tag_whitelist)):
-                return False
-            if any(pattern.search(path)
-                   for pattern in self._visible_tag_blacklist):
-                return False
-        return True
+        visible = self._visible_tags.get(full_path)
+        if visible is None:
+            parent, slash, _name = full_path.rpartition("/")
+            visible = self._visible_tags[full_path] = (
+                (not slash or self._is_tag_visible_in_all(parent))
+                and (not self._visible_tag_whitelist
+                     or any(pattern.search(full_path)
+                            for pattern in self._visible_tag_whitelist))
+                and not any(pattern.search(full_path)
+                            for pattern in self._visible_tag_blacklist))
+        return visible
 
     def refresh_visible_tag_filters(self):
         """Rebuilds ALL TAGS with current filters without dropping pending edits."""
@@ -1383,142 +1404,111 @@ class TagEditWidget(QWidget):
             for nodes in self.item_mapping.values():
                 nodes[0] = None
 
-            tag_counts = {}
-            for path in self.file_paths:
-                for tag in self.original_tags_per_file.get(path, set()):
-                    tag_counts[tag] = tag_counts.get(tag, 0) + 1
-
-            master = sorted(set(self.available_tags) | set(tag_counts))
-            total = len(self.file_paths) if self.file_paths else 1
-            for tag in master:
-                if not self._is_tag_visible_in_all(tag):
-                    continue
-                count = tag_counts.get(tag, 0)
-                is_italic = (0 < count < total and len(self.file_paths) > 1)
-                checked = current_states.get(
-                    tag, self.initial_states.get(tag, count > 0))
-                self.get_or_create_node(tag, self.root_all, checked, is_italic)
+            used = self._used_tags()
+            documented = self.tag_info_store.documented_tags()
+            for tag in sorted({*self.available_tags, *used, *self.manually_changed}):
+                if self._is_tag_visible_in_all(tag):
+                    self._put_tag(tag, 0, current_states.get(tag, tag in used),
+                                  used.get(tag, False), documented)
 
             self.reset_expansion()
         finally:
             self._is_updating = False
             self.tree_view.setUpdatesEnabled(True)
+
+    def _used_tags(self):
+        """Return the tags of the edited files, sorted.
+
+        Returns:
+            dict[str, bool]: Whether each tag is only in some of the files.
+        """
+        counts = Counter(chain.from_iterable(
+            self.original_tags_per_file.get(path, ()) for path in self.file_paths))
+        total = len(self.file_paths)
+        return {tag: counts[tag] < total for tag in sorted(counts)}
 
     def init_data(self):
         """Initializes or updates the tag tree model based on current files."""
         self.tree_view.setUpdatesEnabled(False)
         self._is_updating = True
         try:
-            if self._load_all:
-                # First time loading: build the full tree structure
-                self.alias_index = self.tag_info_store.alias_index()
-                self.source_model.clear()
-                self.item_mapping = {}
-                self._branch_nodes = ({}, {})
-                self.root_favs = QStandardItem(i18nc("@label", "⭐ USED TAGS"))
-                self.root_all = QStandardItem(i18nc("@label", "📂 ALL TAGS"))
-
-                self.root_favs.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                self.root_all.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-
-                # self.source_model.insertRow(self.root_favs, 0)
-                if not self.browse:
-                    # Without files no tag is used: the branch is kept out
-                    # of the tree.
-                    self.source_model.appendRow(self.root_favs)
-                self.source_model.appendRow(self.root_all)
-
-                tag_counts = {}
-                for path in self.file_paths:
-                    tags = self.original_tags_per_file.get(path, set())
-                    for t in tags:
-                        tag_counts[t] = tag_counts.get(t, 0) + 1
-                # Combine tags from files and all available tags from Baloo
-                master = sorted(
-                    list(set(self.available_tags) | set(tag_counts.keys())))
-                total = len(self.file_paths) if self.file_paths else 1
-
-                for t_path in master:
-                    count = tag_counts.get(t_path, 0)
-                    is_checked = count > 0
-                    # Italicize if the tag is applied to some but not all files
-                    is_italic = (0 < count < total and len(self.file_paths) > 1)
-                    self.initial_states[t_path] = is_checked
-
-                    if self._is_tag_visible_in_all(t_path):
-                        self.get_or_create_node(t_path, self.root_all, is_checked,
-                                                is_italic)
-                    if is_checked:
-                        self.get_or_create_node(t_path, self.root_favs, True,
-                                                is_italic)
-
-                # Update internal list for external consumers (e.g. FaceNameInputWidget)
-                self.available_tags = master
-                self._load_all = False
-
+            # Recovery: a full load too if the roots are missing or ALL TAGS
+            # was never populated.
+            if self._load_all or not self.root_all or (
+                    self.root_all.rowCount() == 0
+                    and any(self._is_tag_visible_in_all(tag)
+                            for tag in self.available_tags)):
+                self._build_tree()
             else:
-                # Recovery: if roots are missing or ALL TAGS was never populated,
-                # force a full load.
-                if not self.root_all or (
-                        self.root_all.rowCount() == 0
-                        and any(self._is_tag_visible_in_all(tag)
-                                for tag in self.available_tags)):
-                    self._load_all = True
-                    self.init_data()
-                    return
-
-                # Subsequent loads: update existing tree
-                tag_counts = {}
-                for path in self.file_paths:
-                    tags = self.original_tags_per_file.get(path, set())
-                    for t in tags:
-                        tag_counts[t] = tag_counts.get(t, 0) + 1
-                total = len(self.file_paths) if self.file_paths else 1
-
-                if self.root_favs.hasChildren():
-                    self.root_favs.removeRows(0, self.root_favs.rowCount())
-                    self._branch_nodes[1].clear()
-                    # Clear references to deleted items in the 'Used Tags' section
-                    for key in self.item_mapping:
-                        self.item_mapping[key][1] = None
-
-                # Optimization: Reset known nodes via map instead of recursive traversal
-                for t_path, nodes in self.item_mapping.items():
-                    self.initial_states[t_path] = False
-                    node_all = nodes[0]
-                    if node_all:
-                        if node_all.checkState() != Qt.Unchecked:
-                            node_all.setCheckState(Qt.Unchecked)
-                            self._set_alias_children_state(node_all, Qt.Unchecked)
-                        font = node_all.font()
-                        if font.italic():
-                            font.setItalic(False)
-                            node_all.setFont(font)
-                        self._set_changed_color(node_all, False)
-
-                # Iterate only active tags to check/italicize.
-                # Also ensure discovered tags are in available_tags for autocomplete.
-                new_discovery = False
-                for t_path, count in tag_counts.items():
-                    if count > 0:
-                        is_italic = (0 < count < total and len(self.file_paths) > 1)
-                        self.initial_states[t_path] = True
-
-                        self.get_or_create_node(t_path, self.root_favs, True, is_italic)
-                        if self._is_tag_visible_in_all(t_path):
-                            self.get_or_create_node(
-                                t_path, self.root_all, True, is_italic)
-                        if t_path not in self.available_tags:
-                            self.available_tags.append(t_path)
-                            new_discovery = True
-
-                if new_discovery:
-                    self.available_tags.sort()
-
+                self._update_tree()
             self.reset_expansion()
         finally:
             self._is_updating = False
             self.tree_view.setUpdatesEnabled(True)
+
+    def _build_tree(self):
+        """Build the whole tree: the tags of the files and those of Baloo."""
+        self.alias_index = self.tag_info_store.alias_index()
+        self.source_model.clear()
+        self.item_mapping = {}
+        self._branch_nodes = ({}, {})
+        self._marked_tags = set()
+        self.root_favs = QStandardItem(i18nc("@label", "⭐ USED TAGS"))
+        self.root_all = QStandardItem(i18nc("@label", "📂 ALL TAGS"))
+        for root in (self.root_favs, self.root_all):
+            root.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            root.setData(normalize_name(root.text()), NORMALIZED_TEXT_ROLE)
+
+        used = self._used_tags()
+        self.initial_states = dict.fromkeys(used, True)
+        documented = self.tag_info_store.documented_tags()
+        # Update internal list for external consumers (e.g. FaceNameInputWidget)
+        self.available_tags = sorted({*self.available_tags, *used})
+        for tag in self.available_tags:
+            if self._is_tag_visible_in_all(tag):
+                self._put_tag(tag, 0, tag in used, used.get(tag, False), documented)
+        for tag, partial in used.items():
+            self._put_tag(tag, 1, True, partial, documented)
+
+        # Last: the model and the views would be told of each node.
+        if not self.browse:
+            # Without files no tag is used: the branch is kept out of the tree.
+            self.source_model.appendRow([self.root_favs])
+        self.source_model.appendRow([self.root_all])
+        self._load_all = False
+
+    def _update_tree(self):
+        """Show the tags of other files in the tree already built.
+
+        Only the nodes that change are visited: the viewer does it for each
+        image selected.
+        """
+        used = self._used_tags()
+        self.initial_states = dict.fromkeys(used, True)
+        documented = self.tag_info_store.documented_tags()
+
+        if self.root_favs.hasChildren():
+            self.root_favs.removeRows(0, self.root_favs.rowCount())
+        for tag in self._branch_nodes[1]:
+            self.item_mapping[tag][1] = None  # Deleted with its row.
+        self._branch_nodes[1].clear()
+
+        marked, self._marked_tags = self._marked_tags, set()
+        for tag in marked:
+            node = self._branch_nodes[0].get(tag)
+            if node is not None and tag not in used:
+                self._mark_node(node, tag, False, False, documented)
+        for tag, partial in used.items():
+            self._put_tag(tag, 1, True, partial, documented)
+            if self._is_tag_visible_in_all(tag):
+                self._put_tag(tag, 0, True, partial, documented)
+
+        # Discovered tags are also available for autocompletion.
+        known = set(self.available_tags)
+        discovered = [tag for tag in used if tag not in known]
+        if discovered:
+            self.available_tags.extend(discovered)
+            self.available_tags.sort()
 
     def get_or_create_node(self, full_path, root, checked, italic):
         """Finds or creates a hierarchical node in the tree for a given tag path.
@@ -1529,42 +1519,75 @@ class TagEditWidget(QWidget):
             checked (bool): The initial check state of the final node.
             italic (bool): Whether the node font should be italic.
         """
-        parts, curr = full_path.split('/'), root
-        branch = 0 if root == self.root_all else 1
+        self._put_tag(full_path, 0 if root is self.root_all else 1,
+                      checked, italic)
+
+    def _put_tag(self, tag, branch, checked, italic, documented=None):
+        """Show a tag in a branch, creating its node and those above it.
+
+        Args:
+            tag (str): The full tag.
+            branch (int): 0 for ALL TAGS and 1 for USED TAGS.
+            checked (bool): Whether the tag is checked.
+            italic (bool): Whether only some of the files have it.
+            documented (set[str] | None): The tags with information, when
+                many tags are shown; they are looked up if not given.
+        """
         nodes = self._branch_nodes[branch]
-        for i, part in enumerate(parts):
-            c_path = "/".join(parts[:i+1])
-            found = nodes.get(c_path)
-            if found is None:
-                # Create new node if it doesn't exist
-                node = QStandardItem(part)
-                node.setData(normalize_name(part), NORMALIZED_TEXT_ROLE)
-                # All nodes are checkable, but only the final node's state is
-                # relevant; none is in browse mode.
-                node.setCheckable(not self.browse)
-                if c_path == full_path:
-                    # This is the final node in the path, make it checkable.
-                    # A check state alone already shows a check box.
-                    if not self.browse:
-                        node.setCheckState(Qt.Checked if checked else Qt.Unchecked)
-                    self._style_node(node, full_path, checked, italic)
-                    if full_path not in self.item_mapping:
-                        self.item_mapping[full_path] = [None, None]
-                    # Store reference to the node under 'all' or 'used' root
-                    self.item_mapping[full_path][branch] = node
-                curr.appendRow(node)
-                nodes[c_path] = node
-                if c_path == full_path:
-                    self._update_alias_children(node, full_path)
-                curr = node
+        node = nodes.get(tag)
+        if node is not None:
+            self._mark_node(node, tag, checked, italic, documented)
+            return
+        # Up to the deepest level that is already in the branch.
+        parent = self.root_all if branch == 0 else self.root_favs
+        missing = [tag]
+        path, slash, _name = tag.rpartition("/")
+        while slash:
+            if path in nodes:
+                parent = nodes[path]
+                break
+            missing.append(path)
+            path, slash, _name = path.rpartition("/")
+        # The new nodes enter the tree together and finished, so the model
+        # does not tell each change.
+        first = node = None
+        for path in reversed(missing):
+            child = self._new_node(path, branch, documented)
+            if first is None:
+                first = child
             else:
-                # Node already exists, update it
-                curr = found
-                if c_path == full_path:
-                    if not self.browse:
-                        curr.setCheckState(Qt.Checked if checked else Qt.Unchecked)
-                    self._style_node(curr, full_path, checked, italic)
-                    self._set_alias_children_state(curr, curr.checkState())
+                node.appendRow([child])
+            node = child
+        if checked or italic or tag in self.manually_changed:
+            self._mark_node(node, tag, checked, italic, documented)
+        parent.appendRow([first])
+
+    def _new_node(self, path, branch, documented=None):
+        """Return a new node, not checked and still out of the tree."""
+        name = tag_name(path)
+        node = QStandardItem(name)
+        node.setData(normalize_name(name), NORMALIZED_TEXT_ROLE)
+        node.setCheckable(not self.browse)
+        if (self.tag_info_store.has_info(path) if documented is None
+                else path in documented):
+            font = node.font()
+            font.setUnderline(True)
+            node.setFont(font)
+        if self.alias_index.aliases(path) or self.alias_index.real_name(path):
+            self._update_alias_children(node, path)
+        self.item_mapping.setdefault(path, [None, None])[branch] = node
+        self._branch_nodes[branch][path] = node
+        return node
+
+    def _mark_node(self, node, tag, checked, italic, documented=None):
+        """Show whether a tag is checked, partial or changed in its node."""
+        if not self.browse:
+            state = Qt.Checked if checked else Qt.Unchecked
+            node.setCheckState(state)
+            self._set_alias_children_state(node, state)
+        self._style_node(node, tag, checked, italic, documented)
+        if checked or italic or tag in self.manually_changed:
+            self._marked_tags.add(tag)
 
     def _update_alias_children(self, node, tag):
         """Show the aliases of a tag as children of its node.
@@ -1608,8 +1631,9 @@ class TagEditWidget(QWidget):
         try:
             for row in range(node.rowCount()):
                 child = node.child(row, 0)
-                if child.data(ALIAS_OF_ROLE) is not None and \
-                        child.checkState() != state:
+                if child.data(ALIAS_OF_ROLE) is None:
+                    break  # The aliases go before the sub-tags.
+                if child.checkState() != state:
                     child.setCheckState(state)
         finally:
             self._is_updating = was_updating
@@ -1634,13 +1658,17 @@ class TagEditWidget(QWidget):
                     except RuntimeError:
                         pass  # The node was deleted with its tree.
 
-    def _style_node(self, node, path, current_checked, italic):
+    def _style_node(self, node, path, current_checked, italic, documented=None):
         """Applies visual styling (font, color) to a tag node."""
         font = node.font()
         # Use italic for partially applied tags, unless forced
-        font.setItalic(italic if path not in self.forced_sync_tags else False)
-        font.setUnderline(self.tag_info_store.has_info(path))
-        node.setFont(font)
+        italic = italic and path not in self.forced_sync_tags
+        underline = self.tag_info_store.has_info(path) if documented is None \
+            else path in documented
+        if font.italic() != italic or font.underline() != underline:
+            font.setItalic(italic)
+            font.setUnderline(underline)
+            node.setFont(font)
         self._set_changed_color(node, path in self.manually_changed)
 
     @staticmethod
@@ -1681,6 +1709,7 @@ class TagEditWidget(QWidget):
         path = self.reconstruct_path(item)
         if not path or path not in self.item_mapping:
             return
+        self._marked_tags.add(path)
 
         new_state = (item.checkState() == Qt.Checked)
         if new_state:  # and self.item_mapping[path][1] is None:
@@ -2041,8 +2070,10 @@ class TagEditWidget(QWidget):
 
         The files that cannot be saved are left out of tags_updated and
         logged; in the viewer they are also listed in a message (Bagheera
-        Tags shows its own).
+        Tags shows its own). The changes are then kept as not applied, so
+        saving again tries them again.
         """
+        changes = self.pending_changes()
         QApplication.setOverrideCursor(Qt.WaitCursor)
         all_newly_added_tags = set()
         updated_files_tags = {}
@@ -2055,12 +2086,8 @@ class TagEditWidget(QWidget):
 
                     original_file_tags = set(file_tags)
 
-                    for t in self.manually_changed:
-                        nodes = self.item_mapping.get(t)
-                        if not nodes:
-                            continue
-                        node = nodes[0] or nodes[1]
-                        if node.checkState() == Qt.Checked:
+                    for t, checked in changes.items():
+                        if checked:
                             file_tags.add(t)
                         else:
                             file_tags.discard(t)
@@ -2090,6 +2117,9 @@ class TagEditWidget(QWidget):
             self.load_available_tags()
             self._load_all = False
             self.refresh_ui()
+            if failed:
+                # Forced: the files that were saved have them already.
+                self._restore_pending_changes(changes, set(changes))
             self.tags_updated.emit(updated_files_tags)
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))

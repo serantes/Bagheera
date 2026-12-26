@@ -1,10 +1,11 @@
+import json
 from collections import deque
 from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core import widgets
+from bagheeraview.core import constants, widgets
 from bagheeraview.core.tag_information import get_tag_information_store
 
 
@@ -230,3 +231,48 @@ def test_tag_rename_updates_session_tags(qapp, monkeypatch):
     widgets._update_config_for_tag_rename("Root/Old", "Root/New", main_win)
 
     assert main_win.session_tags == {"Root/New", "Root/New/Child", "Other"}
+
+
+def test_rename_without_the_viewer_keeps_what_the_viewer_saved(
+        qapp, tmp_path, monkeypatch):
+    path = tmp_path / "bagheeraviewrc"
+    # Read when Bagheera Tags started...
+    monkeypatch.setattr(widgets, "APP_CONFIG", {
+        "thumb_size": 128, "mru_tags": ["Person/Yamada Hanako"]})
+    # ...and what the viewer has saved since then.
+    path.write_text(json.dumps({
+        "thumb_size": 256, "person_tags": "Person",
+        "face_names_history": ["Person/Yamada Hanako"],
+        "mru_tags": ["Person/Tanaka Ringo", "Person/Yamada Hanako"]}))
+    monkeypatch.setattr(constants, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
+    monkeypatch.setattr(widgets, "BagheeraSearcher", None)
+    dialog = widgets.TagRenameDialog("Person/Yamada Hanako")
+    dialog.edit_path.setText("Person/Hanako")
+
+    dialog.accept_rename()
+
+    assert json.loads(path.read_text()) == {
+        "thumb_size": 256, "person_tags": "Person",
+        "face_names_history": ["Person/Hanako"],
+        "mru_tags": ["Person/Tanaka Ringo", "Person/Hanako"]}
+    assert widgets.APP_CONFIG["mru_tags"] == ["Person/Hanako"]
+    dialog.deleteLater()
+
+
+def test_a_saved_configuration_that_cannot_be_read_is_left_alone(
+        tmp_path, monkeypatch):
+    path = tmp_path / "bagheeraviewrc"
+    monkeypatch.setattr(constants, "CONFIG_PATH", str(path))
+    assert constants.change_saved_config(lambda config: config.update(a=1))
+    assert not path.exists()  # There is nothing to change.
+
+    path.write_text("{broken")
+    assert not constants.change_saved_config(lambda config: config.update(a=1))
+    assert path.read_text() == "{broken"
+
+    path.write_text('{"a": 1}')
+    inode = path.stat().st_ino
+    assert constants.change_saved_config(lambda config: config.update(a=1))
+    assert path.stat().st_ino == inode  # Not written: it had it already.

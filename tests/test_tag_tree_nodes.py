@@ -51,9 +51,8 @@ def test_nodes_are_not_repeated(tag_widget):
     assert _tree(tag_widget.root_favs) == [("People", [("Clarke", [])])]
     # Other files, a new tag, everything again and the filters.
     tag_widget.set_files_data({"/2": ["People/Lem/Stanislaw", "People/New"]})
-    (name, used), = _tree(tag_widget.root_favs)  # In no order.
-    assert name == "People"
-    assert sorted(used) == [("Lem", [("Stanislaw", [])]), ("New", [])]
+    assert _tree(tag_widget.root_favs) == [
+        ("People", [("Lem", [("Stanislaw", [])]), ("New", [])])]
     assert _tree(tag_widget.root_all)[1] == (
         "People", [("Clarke", []), ("Lem", [("Stanislaw", [])]), ("New", [])])
     tag_widget.refresh_available_tags()
@@ -83,3 +82,92 @@ def test_an_alias_is_not_taken_for_a_tag(tag_widget):
     assert names == ["=New", "Clarke", "Lem", "New"]
     node = tag_widget.item_mapping["People/New"][0]
     assert node.data(ALIAS_OF_ROLE) is None and node.checkState() == Qt.Checked
+
+
+def _states(tag_widget, tag):
+    """The check state of a tag under ALL TAGS and USED TAGS."""
+    return [None if node is None else node.checkState() == Qt.Checked
+            for node in tag_widget.item_mapping[tag]]
+
+
+def test_a_tag_that_is_only_a_parent_can_be_checked(tag_widget):
+    tag_widget.set_files_data({"/1": []})
+    tag_widget.item_mapping["Places"][0].setCheckState(Qt.Checked)
+    assert tag_widget.pending_changes() == {"Places": True}
+    assert _states(tag_widget, "Places") == [True, True]
+    # It does not stay checked for other files.
+    tag_widget.set_files_data({"/2": []})
+    assert tag_widget.pending_changes() == {}
+    assert _states(tag_widget, "Places") == [False, None]
+
+
+@pytest.mark.parametrize("tags", [
+    ["Trips", "Trips/Lugo", "Trips/Lugo/Port"],
+    ["Trips/Lugo/Port", "Trips/Lugo", "Trips"]])
+def test_a_tag_and_its_parents_are_unchecked_in_any_order(tag_widget, tags):
+    # None of them is in the index. The tree is already built.
+    tag_widget.set_files_data({"/1": []})
+    tag_widget.set_files_data({"/2": tags})
+    for tag in sorted(tags):
+        assert _states(tag_widget, tag) == [True, True]
+        tag_widget.item_mapping[tag][1].setCheckState(Qt.Unchecked)
+        assert _states(tag_widget, tag) == [False, False]
+    assert tag_widget.pending_changes() == dict.fromkeys(tags, False)
+
+
+def test_used_tags_are_sorted_for_every_selection(tag_widget):
+    names = ["Zoo", "Beta", "Sea", "Alfa", "House", "Light", "Moon"]
+    for number in range(3):
+        tag_widget.set_files_data({f"/{number}": names})
+        assert [name for name, _ in _tree(tag_widget.root_favs)] == sorted(names)
+
+
+def test_other_files_leave_no_marks_of_the_previous_ones(tag_widget):
+    def look(tag):
+        node = tag_widget.item_mapping[tag][0]
+        return (node.checkState() == Qt.Checked, node.font().italic(),
+                node.data(Qt.ForegroundRole) is not None,
+                [node.child(row, 0).checkState() == Qt.Checked
+                 for row in range(node.rowCount())
+                 if node.child(row, 0).data(ALIAS_OF_ROLE)])
+
+    tag_widget.tag_info_store.set_aliases("People/Clarke", ["Sir Clarke"])
+    tag_widget.set_files_data({"/1": ["People/Clarke"], "/2": ["Places/Madrid"]})
+    assert look("People/Clarke") == (True, True, False, [True])
+    tag_widget.item_mapping["People"][0].setCheckState(Qt.Checked)
+    assert look("People") == (True, False, True, [])
+
+    tag_widget.set_files_data({"/2": ["Places/Madrid"]})
+    assert look("People/Clarke") == (False, False, False, [False])
+    assert look("People") == (False, False, False, [])
+    assert look("Places/Madrid") == (True, False, False, [])
+    assert tag_widget.initial_states == {"Places/Madrid": True}
+
+
+def test_only_the_nodes_that_change_are_visited(tag_widget, monkeypatch):
+    tag_widget.set_files_data({"/1": ["People/Clarke"]})
+    marked = []
+    mark = tag_widget._mark_node
+    monkeypatch.setattr(tag_widget, "_mark_node", lambda node, tag, *args: (
+        marked.append(tag), mark(node, tag, *args)))
+    tag_widget.set_files_data({"/2": ["Places/Madrid"]})
+    assert set(marked) == {"People/Clarke", "Places/Madrid"}
+
+
+def test_the_filter_finds_roots_tags_and_aliases(tag_widget):
+    def rows(parent=None):
+        model = tag_widget.proxy_model
+        parent = parent or tag_widget.tree_view.rootIndex()
+        return [(model.index(row, 0, parent).data(),
+                 rows(model.index(row, 0, parent)))
+                for row in range(model.rowCount(parent))]
+
+    tag_widget.tag_info_store.set_aliases("Places/Madrid", ["Vílla (y corte)"])
+    tag_widget.set_files_data({"/1": []})
+    tag_widget.search_bar.setText("villa (Y")
+    assert rows() == [("📂 ALL TAGS", [
+        ("Places", [("Madrid", [("Vílla (y corte)", [])])])])]
+    tag_widget.search_bar.setText("used tags")
+    assert rows() == [("⭐ USED TAGS", [])]
+    tag_widget.search_bar.setText("")
+    assert len(rows()[1][1]) == len(ALL)

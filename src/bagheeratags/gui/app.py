@@ -359,12 +359,12 @@ class TagManagerWindow(QMainWindow):
         """Write the changes to the checked files.
 
         Returns:
-            True when every file was written.
+            True when every file was written, or there was nothing to write.
         """
         if self._refresh_timer.isActive():
             self.refresh_tags()
         checked = self.files_model.checked_paths()
-        if not checked:
+        if not checked or not self.tag_widget.manually_changed:
             return True
         self._saved_files = None
         self.tag_widget.save_changes()

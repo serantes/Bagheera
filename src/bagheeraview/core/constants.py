@@ -188,6 +188,39 @@ def save_app_config():
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")
 
 
+def change_saved_config(change):
+    """Change the configuration file, starting from what it has now.
+
+    For the applications that share the configuration of the viewer:
+    APP_CONFIG is what the file had when they started, and saving it whole
+    would undo what the viewer has saved meanwhile. APP_CONFIG is not
+    changed.
+
+    Args:
+        change (Callable[[dict], None]): Receives the configuration of the
+            file and changes it in place.
+
+    Returns:
+        bool: False when the file could not be read or written (logged); it
+        is as it was. Without a file there is nothing to change.
+    """
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as file:
+            text = file.read()
+        config = json.loads(text)
+        change(config)
+        if config != json.loads(text):
+            with replace_file(CONFIG_PATH) as file:
+                json.dump(config, file, indent=4)
+    except FileNotFoundError:
+        return True
+    except Exception:  # noqa: BLE001 - what called it goes on
+        logging.getLogger(__name__).warning(
+            "Could not change the configuration %s", CONFIG_PATH, exc_info=True)
+        return False
+    return True
+
+
 # Configuration keys holding the root tags of each region type, with the
 # root used when the setting is empty. The order sets the priority applied
 # when a root is repeated in several types (the first type keeps it).
