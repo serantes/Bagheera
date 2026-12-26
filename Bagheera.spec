@@ -63,7 +63,6 @@ Requires:       python313-lmdb
 Requires:       python313-numpy
 Requires:       python313-Pillow
 Requires:       python313-psutil
-Requires:       python313-pyparsing
 Requires:       python313-pyside6
 Requires:       python313-dbus-python
 Requires:       python313-gobject
