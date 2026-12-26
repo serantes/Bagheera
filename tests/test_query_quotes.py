@@ -5,7 +5,8 @@ from bagheerasearch.core.app import parse_query_clauses
 from bagheerasearch.core.query_parser_lib import parse_date
 from bagheerasearch.core.quotes import split_quoted
 from bagheerasearch.core.search_lib.search import (
-    baloo_phrases, check_baloo_query, unknown_query_properties)
+    baloo_phrases, check_baloo_query, unknown_query_properties,
+    wrong_query_values)
 
 
 @pytest.mark.parametrize(("text", "quoted"), [
@@ -99,6 +100,48 @@ def test_quoted_operators_are_text_for_baloo(text, expected):
 ])
 def test_unknown_properties_of_a_query(query, expected):
     assert unknown_query_properties(query) == expected
+
+
+@pytest.mark.parametrize(("condition", "expected"), [
+    # What the real Baloo finds nothing for.
+    ("rating:high", "whole number"), ("rating=8.5", "whole number"),
+    ("width>1920px", "whole number"), ("width>1,920", "whole number"),
+    ("tracknumber=08", "whole number"), ("rating:", "whole number"),
+    ("Duration>='1920'", "whole number"), ('width<"high"', "whole number"),
+    ("photoFNumber>2,8", "number"), ("photoExposureTime:1/60", "number"),
+    ("framerate=02", "number"), ("aspectratio<wide", "number"),
+    ("type:Imagen", "type"), ("kind=Images", "type"), ("type:image/png", "type"),
+    ("type:", "type"),
+    ("modified>yesterday", "date"), ("modified:2024", "date"),
+    ("mtime>=2024-06", "date"), ("modified<2024-6-1", "date"),
+    ("modified=2023-02-29", "date"), ("modified>10/06/2024", "date"),
+    ("imagedatetime>2024", "date"), ("creationdate<=2024-06", "date"),
+    ("imagedatetime:2024-06-10", "year"), ("creationdate=2024", "year"),
+    ("photodatetimeoriginal:june", "year"),
+])
+def test_values_that_a_property_cannot_have(condition, expected):
+    found = wrong_query_values(f"beach OR (sea) {condition}")
+    assert [("".join(item[:3]), item[3]) for item in found] == [
+        (condition, expected)]
+
+
+@pytest.mark.parametrize("query", [
+    # What the real Baloo finds files for.
+    "rating:8 rating=0 rating:'8' rating:8. rating > 8", 'rating:"8" width>"1920"',
+    "tracknumber>08 width>+8 width>-8", "photofnumber>.5 photofnumber<1e1",
+    "photofnumber>5. photofnumber:2.8 framerate:29.9",
+    "type:Image kind=audio TYPE:FOLDER type:\"Video\"",
+    "modified>2024-06-10 modified:2024-02-29 mtime<=2024/06/10",
+    'modified>2024_06.10 modified>2024-06-10T10 modified<"2024-06-10T10:20:30"',
+    "imagedatetime:2024 creationdate:'202' imagedatetime:2011.",
+    "imagedatetime>=2011-10-14 imagedatetime<2011-10-15",
+    # Texts, whatever they say.
+    "title:high artist=2,8 tags:Imagen comment:1920px mimetype:image/png",
+    "beach 'rating:high' \"type:Imagen\"", "foo:bar",
+    "resolution>=1920x1080 folder:x MODIFIED LAST 3 DAYS", "", None,
+])
+def test_values_that_a_property_can_have(query):
+    assert wrong_query_values(query) == []
 
 
 @pytest.mark.parametrize(("query", "message"), [

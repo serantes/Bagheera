@@ -11,7 +11,7 @@ import re
 import sys
 import time
 from collections import namedtuple
-from datetime import date
+from datetime import date, timedelta
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.paths import config_dir
 from .baloo_library import load_ahead
@@ -270,10 +270,54 @@ def build_search_request(parser, args, unknown_args):
     return query_text, main_options, other_options
 
 
-def unknown_property_warnings(query_text: str, other_options: dict) -> list[str]:
-    """Return a warning for each name that the queries and the HAVING
-    expressions compare and no file has: Baloo finds nothing for it, and
-    HAVING nothing either, or everything with "!=".
+def _expected_value(name: str, operator: str, value: str, expected: str) -> str:
+    """Return the text that says what the value of a condition has to be.
+
+    Args:
+        name: The property.
+        operator: The operator.
+        value: The value it is compared with.
+        expected: What it has to be (see search_lib.wrong_query_values and
+            search_lib.wrong_having_values).
+    """
+    if expected == "type":
+        from ..tools.baloo_tools import FILE_TYPES
+        return i18nc("@info:shell what a value has to be", "it must be one of: %1",
+                     ", ".join(file_type.capitalize() for file_type in FILE_TYPES))
+    if expected == "date":
+        return i18nc("@info:shell what a value has to be",
+                     "it must be a date, like %1", "2026-01-31")
+    if expected == "time":
+        return i18nc("@info:shell what a value has to be",
+                     "the date has a time too, so use '%1'",
+                     f"{name}{'!:' if operator == '!=' else ':'}{value}")
+    if expected == "year":
+        # The day that was asked for, or any of that year.
+        year = re.search(r"[12][0-9]{3}", value)
+        day = re.search(r"[12][0-9]{3}-[0-9]{2}-[0-9]{2}", value)
+        try:
+            day = date.fromisoformat(day[0] if day else "")
+        except ValueError:
+            day = date(int(year[0]) if year else 2026, 1, 31)
+        return i18nc("@info:shell what a value has to be",
+                     "it must be a year, like %1, or a range for a day, like %2",
+                     f"{name}:{day.year}",
+                     f"{name}>={day} {name}<{day + timedelta(1)}")
+    number = re.search(r"[0-9]{1,18}", value)
+    if expected == "whole number":
+        return i18nc("@info:shell what a value has to be",
+                     "it must be a whole number, like %1",
+                     int(number[0]) if number else 8)
+    number = re.search(r"[0-9]+(?:[.,][0-9]+)?", value)
+    return i18nc("@info:shell what a value has to be", "it must be a number, like %1",
+                 number[0].replace(",", ".") if number else 8)
+
+
+def condition_warnings(query_text: str, other_options: dict) -> list[str]:
+    """Return a warning for each condition of the queries and the HAVING
+    expressions that cannot find what it says: those with a name that no file
+    has or a value that the property cannot have. Baloo finds nothing for
+    them, and HAVING nothing, everything or the wrong files.
 
     Raises:
         ValueError: A query has a term that only HAVING knows, or a HAVING
@@ -287,14 +331,21 @@ def unknown_property_warnings(query_text: str, other_options: dict) -> list[str]
         other_options.get("having"), *(item[2] for item in subqueries)) if expression]
     warnings = []
     if queries:
-        from .search_lib import unknown_query_properties
+        from .search_lib import unknown_query_properties, wrong_query_values
         warnings += [
             i18nc("@info:shell",
                   "Warning: The query compares '%1', which is not a property. "
                   "Quote the text to look for its words", name)
             for query in queries for name in unknown_query_properties(query)]
+        warnings += [
+            i18nc("@info:shell %2 is what the value has to be",
+                  "Warning: The query finds nothing for '%1': %2",
+                  f"{name}{operator}{value}",
+                  _expected_value(name, operator, value, expected))
+            for query in queries
+            for name, operator, value, expected in wrong_query_values(query)]
     if expressions:
-        from .search_lib import unknown_properties
+        from .search_lib import unknown_properties, wrong_having_values
         for expression in expressions:
             for name in unknown_properties(expression):
                 from .search_lib import QUERY_ONLY_NAMES
@@ -305,6 +356,12 @@ def unknown_property_warnings(query_text: str, other_options: dict) -> list[str]
                     if name in QUERY_ONLY_NAMES else
                     i18nc("@info:shell",
                           "Warning: HAVING compares '%1', which is not a property", name))
+            warnings += [
+                i18nc("@info:shell %2 is what the value has to be",
+                      "Warning: HAVING has a wrong value in '%1': %2",
+                      f"{name}{operator}{value}",
+                      _expected_value(name, operator, value, expected))
+                for name, operator, value, expected in wrong_having_values(expression)]
     return list(dict.fromkeys(warnings))
 
 
@@ -461,7 +518,7 @@ def run_command() -> None:
             alias_index=alias_index, entity_index=entity_index,
             entity_catalog=entity_catalog)
         files_count = 0
-        for warning in unknown_property_warnings(query_text, other_options):
+        for warning in condition_warnings(query_text, other_options):
             print(warning, file=sys.stderr)
 
         # Pre-cache constant flags and formatting strings for the loop

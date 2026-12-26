@@ -213,6 +213,46 @@ msgctxt "@info:shell"
 msgid "Warning: HAVING compares '%1', which is not a property"
 msgstr "Advertencia: HAVING compara '%1', que non é unha propiedade"
 
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell what a value has to be"
+msgid "it must be one of: %1"
+msgstr "ten que ser un destes: %1"
+
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell what a value has to be"
+msgid "it must be a date, like %1"
+msgstr "ten que ser unha data, como %1"
+
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell what a value has to be"
+msgid "the date has a time too, so use '%1'"
+msgstr "a data leva tamén a hora, así que use '%1'"
+
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell what a value has to be"
+msgid "it must be a year, like %1, or a range for a day, like %2"
+msgstr "ten que ser un ano, como %1, ou un intervalo para un día, como %2"
+
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell what a value has to be"
+msgid "it must be a whole number, like %1"
+msgstr "ten que ser un número enteiro, como %1"
+
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell what a value has to be"
+msgid "it must be a number, like %1"
+msgstr "ten que ser un número, como %1"
+
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell %2 is what the value has to be"
+msgid "Warning: The query finds nothing for '%1': %2"
+msgstr "Advertencia: A consulta non atopa nada con '%1': %2"
+
+#: src/bagheerasearch/core/app.py
+msgctxt "@info:shell %2 is what the value has to be"
+msgid "Warning: HAVING has a wrong value in '%1': %2"
+msgstr "Advertencia: HAVING ten un valor incorrecto en '%1': %2"
+
 #: src/bagheerasearch/core/app.py:278
 msgctxt "@info:shell"
 msgid "Warning: Unknown type '%1'; use one of: %2"
@@ -389,9 +429,10 @@ msgid ""
 "\n"
 "The following comparison operators are supported. A name that is not a "
 "property ('Alien: Romulus') finds nothing and gives a warning: quote the "
-"text to look for its words. What only HAVING has ('!=', '!:', 'changed', "
-"'path' and comparing two properties, like 'width > height') stops the query "
-"with an error.\n"
+"text to look for its words. So does a value that the property cannot have "
+"('rating:high', 'width>1920px', 'type:Picture', 'modified:2025'). What only "
+"HAVING has ('!=', '!:', 'changed', 'path' and comparing two properties, like "
+"'width > height') stops the query with an error.\n"
 "  · :   - contains (only for text comparison) or begin with (for tags)\n"
 "  · =   - equal\n"
 "  · ==  - equal, the same as '='\n"
@@ -701,9 +742,11 @@ msgstr ""
 "\n"
 "Admítense os seguintes operadores de comparación. Un nome que non é unha "
 "propiedade ('Alien: Romulus') non atopa nada e dá un aviso: poña o texto "
-"entre comiñas para buscar as súas palabras. O que só ten HAVING ('!=', '!:', "
-"'changed', 'path' e comparar dúas propiedades, como 'width > height') detén "
-"a consulta cun erro.\n"
+"entre comiñas para buscar as súas palabras. Tamén o dá un valor que a "
+"propiedade non pode ter ('rating:alta', 'width>1920px', 'type:Imaxe', "
+"'modified:2025'). O que só ten HAVING ('!=', '!:', 'changed', 'path' e "
+"comparar dúas propiedades, como 'width > height') detén a consulta cun "
+"erro.\n"
 "  · :   - contén (só para comparación de texto) ou empeza con (para "
 "etiquetas)\n"
 "  · =   - igual\n"

@@ -310,6 +310,31 @@ _NOT_TEXT_NAMES = _BALOO_NUMBER_KEYS | frozenset((
     "photopixelydimension"))
 
 
+# The dates of the metadata, which have a time: Baloo compares them as dates
+# with ">" and "<", and as a text with ":".
+_DATE_TIME_NAMES = frozenset((
+    "creationdate", "imagedatetime", "photodatetimeoriginal"))
+_DAY_NAMES = frozenset(("changed", "modified"))
+# The numbers that Baloo reads: with ":" and "=" it looks for the word, which
+# has no zeros before it, and what is not a letter or a digit ends a word.
+_BALOO_WHOLE_ORDER = re.compile(r"[+-]?[0-9]+")
+_BALOO_WHOLE_WORD = re.compile(r"[\W_]*(?:0|[1-9][0-9]*)[\W_]*")
+_BALOO_NUMBER_ORDER = re.compile(
+    r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_BALOO_NUMBER_WORD = re.compile(
+    r"[\W_]*(?:0|[1-9][0-9]*)(?:\.[0-9]*)?[\W_]*")
+# A date is three numbers with any separator between them.
+_BALOO_DATE = re.compile(
+    r"([0-9]{4})[\W_]([0-9]{2})[\W_]([0-9]{2})(?:T[0-9]{2}.*)?")
+# The start of a year.
+_BALOO_YEAR = re.compile(r"[\W_]*[0-9]{3,4}[\W_]*")
+# HAVING compares the dates as texts: how one starts and, for ":", any part,
+# as in the numbers.
+_DATE_START = re.compile(r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2}(?:T.*)?)?)?", re.I)
+_DATE_PART = re.compile(r"[0-9T:.-]+", re.I)
+_NUMBER_PART = re.compile(r"[0-9e.+-]+", re.I)
+
+
 def _baloo_term(key, op, value):
     """Return a Baloo term that finds every file where the HAVING condition
     ``key op value`` holds (and maybe others: see _is_exact), or None.
@@ -1288,6 +1313,122 @@ def unknown_query_properties(query_text: str | None) -> list:
     return list(dict.fromkeys(
         name for name, _operator, _value in _comparisons(query_text)
         if name and name.lower() not in _QUERY_NAMES))
+
+
+def _is_baloo_date(text: str) -> bool:
+    """Whether Baloo reads a text as a date, maybe with a time."""
+    match = _BALOO_DATE.fullmatch(text)
+    if match is None:
+        return False
+    try:
+        datetime.date(*map(int, match.groups()))
+    except ValueError:  # 2023-02-29
+        return False
+    return True
+
+
+def _expected_in_query(name: str, operator: str, value: str) -> str | None:
+    """Return what the value of a condition of a Baloo query has to be (see
+    wrong_query_values), or None when Baloo may find it."""
+    name = _OTHER_NAMES.get(name, name)
+    if name != "type" and name not in _NOT_TEXT_NAMES:
+        return None
+    value = baloo_phrases(value)
+    text = value.strip('"').strip()
+    in_order = operator[0] in "<>"
+    if name == "type":
+        return None if text.lower() in FILE_TYPES else "type"
+    if name in _DAY_NAMES or name in _DATE_TIME_NAMES and in_order:
+        return None if _is_baloo_date(text) else "date"
+    if name in _DATE_TIME_NAMES:
+        return None if operator == ":" and _BALOO_YEAR.fullmatch(text) \
+            else "year"
+    if name in _BALOO_NUMBER_KEYS:
+        numbers = _BALOO_WHOLE_ORDER if in_order else _BALOO_WHOLE_WORD
+        return None if numbers.fullmatch(text) else "whole number"
+    numbers = _BALOO_NUMBER_ORDER if in_order else _BALOO_NUMBER_WORD
+    return None if numbers.fullmatch(text) else "number"
+
+
+def wrong_query_values(query_text: str | None) -> list:
+    """Return the conditions of a Baloo query whose value the property cannot
+    have, like "rating:high" or "width>1920px": Baloo finds nothing for them,
+    without an error.
+
+    Returns:
+        list: (name, operator, value, expected) tuples. What was expected is
+        a "whole number", a "number", a "date" (a whole one), a "type" (one
+        of FILE_TYPES) or a "year": the only value that ":" finds in a date
+        with a time, where "=" finds none.
+
+    Raises:
+        ValueError: The query has a wrong term (see check_baloo_query and
+            expand_shortcuts).
+    """
+    query_text = expand_shortcuts(parse_date(query_text)) if query_text else ""
+    check_baloo_query(query_text)
+    return [(name, operator, value, expected)
+            for name, operator, value in dict.fromkeys(_comparisons(query_text))
+            if (expected := _expected_in_query(name.lower(), operator, value))]
+
+
+def _expected_in_having(name: str, operator: str, value: str) -> str | None:
+    """Return what the value of a HAVING condition has to be (see
+    wrong_having_values), or None when a file may have it."""
+    name = _OTHER_NAMES.get(name, name)
+    if _is_empty_value(value) or not isinstance(value, Quoted) \
+            and value.lower() in _PROPERTY_NAMES:
+        return None
+    if name == "type":
+        types = [*FILE_TYPES, "unknown"]
+        text = fold_text(value)
+        if operator == "==":
+            # The exact text: Image, not image.
+            known = value.lower() in types and value == value.capitalize()
+        elif operator in (":", "!:"):
+            known = any(text in file_type for file_type in types)
+        else:
+            known = operator in _ORDER_OPERATORS or text in types
+        return None if known else "type"
+    is_part = operator in (":", "!:")
+    if name in _DAY_NAMES or name in _DATE_TIME_NAMES:
+        is_equal = not is_part and operator not in _ORDER_OPERATORS
+        if is_part:
+            dates = _DATE_PART
+        elif is_equal and name in _DAY_NAMES:
+            dates = _DATE_VALUE
+        else:
+            dates = _DATE_START
+        if not dates.fullmatch(value.strip()):
+            return "date"
+        return "time" if is_equal and name in _DATE_TIME_NAMES \
+            and "T" not in value.upper() else None
+    if name in _NOT_TEXT_NAMES and _as_number(value) is None \
+            and not (is_part and _NUMBER_PART.fullmatch(value)):
+        return "number"
+    return None
+
+
+def wrong_having_values(having: str | None) -> list:
+    """Return the conditions of a HAVING expression whose value the property
+    cannot have, as wrong_query_values does. HAVING compares them as texts:
+    "width>1920px" found 275,000 images, those over 1920 and many others.
+
+    What was expected may also be a "time": a date with a time is not equal
+    to a day.
+
+    Raises:
+        ValueError: The expression has a syntax error or a wrong term.
+    """
+    if not having:
+        return []
+    conditions = []
+    parse_having(expand_shortcuts(parse_date(having)), conditions.append,
+                 lambda value: None, lambda combine, values: None)
+    return [(*condition, expected) for condition in
+            dict.fromkeys(tuple(item) for item in conditions if len(item) == 3)
+            if (expected := _expected_in_having(
+                condition[0].lower(), *condition[1:]))]
 
 
 def check_baloo_query(query_text: str | None) -> None:
