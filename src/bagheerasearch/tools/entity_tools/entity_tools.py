@@ -76,11 +76,12 @@ _PROPERTY_NAMES = sorted(
 
 # A person or album term ("author:Clarke", person="Arthur C. Clarke").
 # Quoted texts are matched first, so a term inside another term's value is
-# skipped (as in alias_tools).
+# skipped (as in alias_tools). An apostrophe only opens one where a value starts
+# ("author:O'Brien", see quotes.starts_quote).
 _TERM_PATTERN = re.compile(
-    r"\"[^\"]*\"|'[^']*'|"
+    r"\"[^\"]*\"|(?<![^\s=!:<>(])'[^']*'|"
     r"\b(?P<prop>" + "|".join(_PROPERTY_NAMES) + r")[ \t]*(?P<op>==|=|:)"
-    r"[ \t]*(?P<value>\"[^\"]*\"|'[^']*'|[^\s()\"']+)",
+    r"[ \t]*(?P<value>\"[^\"]*\"|'[^']*'|[^\s()\"]+)",
     re.IGNORECASE)
 
 # A word as Baloo splits a text: letters and digits, with the apostrophes
