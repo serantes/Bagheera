@@ -73,6 +73,12 @@ diálogo **Archivos no encontrados**. Si se abre sin archivos, la ventana
 aparece vacía y puedes añadirlos con **Añadir archivos…** (ver
 [Pestaña Archivos](#4-pestaña-archivos)).
 
+Con muchos archivos en un disco lento, la ventana no los espera a todos:
+muestra primero las etiquetas que tiene de cada archivo el índice de
+**Baloo**, y las corrige mientras se leen los archivos. El cursor lo indica
+mientras tanto. Ya puedes trabajar: los cambios se hacen siempre sobre las
+etiquetas que tiene cada archivo al aplicarlos.
+
 El botón **…**, a la derecha de las pestañas, abre **Manual de Bagheera Tags**
 (**F1**), este manual en el idioma de la aplicación, y **Acerca de Bagheera
 Tags**, que muestra su versión.

@@ -276,3 +276,22 @@ def test_a_saved_configuration_that_cannot_be_read_is_left_alone(
     inode = path.stat().st_ino
     assert constants.change_saved_config(lambda config: config.update(a=1))
     assert path.stat().st_ino == inode  # Not written: it had it already.
+
+
+def test_a_rename_leaves_out_the_files_with_the_words_in_other_tags(
+        qapp, tmp_path, monkeypatch):
+    tags = {  # By document id, as the index has them.
+        1: ("Person/Ana",), 2: ("Person/Ana García", "Trips"),
+        3: ("Person/Ana/Child",), 4: ()}
+    paths = {number: str(tmp_path / f"{number}.jpg") for number in (*tags, 5)}
+    for path in paths.values():
+        open(path, "w").close()
+    found = [{"path": paths[number], "id": f"{number:x}"} for number in tags]
+    found.append({"path": paths[5]})
+    monkeypatch.setattr(widgets, "BagheeraSearcher",
+                        lambda: SimpleNamespace(search=lambda *_args: found))
+    monkeypatch.setattr(widgets, "get_original_tags", tags.__getitem__)
+    dialog = widgets.TagRenameDialog("Person/Ana")
+    # The files whose tags are not known are read, as always.
+    assert dialog.found_files == [paths[number] for number in (1, 3, 4, 5)]
+    dialog.deleteLater()

@@ -32,7 +32,8 @@ def test_tag_words_are_quoted_and_files_are_listed_once(tmp_path, monkeypatch):
     monkeypatch.setattr(widgets, "BagheeraSearcher", Searcher)
     dialog = SimpleNamespace(
         tag_path='People/O\'Brien/Say "Hi" - x', all_files=True,
-        tag_edit_widget=None, lbl_count=_Label(), progress_bar=_Progress())
+        tag_edit_widget=None, lbl_count=_Label(), progress_bar=_Progress(),
+        _may_have_tag=lambda _file_id: True)
     widgets.TagRenameDialog.load_matching_files(dialog)
 
     assert queries == [

@@ -21,7 +21,8 @@ from bagheeraview.paths import config_dir
 
 from .. import __version__
 from .filelist import (
-    CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, read_tags)
+    CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, TagReading,
+    read_index_tags)
 from .i18n import current_language, i18nc, i18ncp
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,11 @@ PROG_NAME = "Bagheera Tags"
 # Delay before the tag editor follows the checked files, so that several
 # quick clicks rebuild the tag tree only once.
 REFRESH_DELAY_MS = 150
+# Time given to read the tags of new files before showing them with those of
+# the Baloo index. It is enough for thousands of files that are in memory.
+READ_WAIT_SECONDS = 0.05
+# How often the tags read after that are shown.
+READ_INTERVAL_MS = 300
 
 
 def settings_path() -> str:
@@ -252,6 +258,16 @@ class TagManagerWindow(QMainWindow):
         self._refresh_timer.timeout.connect(self.refresh_tags)
         self._saved_files = None
 
+        # Files shown with the tags of the index, or without them, until
+        # their own are read.
+        self._unread = set()
+        self._readings = []
+        self._reading_timer = QTimer(self)
+        self._reading_timer.setInterval(READ_INTERVAL_MS)
+        self._reading_timer.timeout.connect(self._show_read_tags)
+        # A rename looks for the tag in the files of the list.
+        self.tag_widget.before_rename = self.finish_reading
+
         self.btn_ok.clicked.connect(self.accept)
         self.btn_apply.clicked.connect(self.apply)
         self.btn_cancel.clicked.connect(self.close)
@@ -307,6 +323,10 @@ class TagManagerWindow(QMainWindow):
     def add_files(self, paths) -> int:
         """Add files to the list, checked, and read their tags.
 
+        The files whose tags take long to read are shown meanwhile with
+        those of the Baloo index. Nothing is written from them: saving reads
+        each file again.
+
         Args:
             paths (Iterable[str]): Absolute paths.
 
@@ -319,7 +339,17 @@ class TagManagerWindow(QMainWindow):
             return 0
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            files = {path: read_tags(path) for path in new}
+            reading = TagReading(new)
+            finished = reading.wait(READ_WAIT_SECONDS)
+            files = reading.take()
+            if not finished:
+                late = [path for path in new if path not in files]
+                files.update(dict.fromkeys(late, set()))
+                files.update(read_index_tags(late))
+                self._unread.update(late)
+                self._readings.append(reading)
+                self._reading_timer.start()
+                self.setCursor(Qt.BusyCursor)
         finally:
             QApplication.restoreOverrideCursor()
         added = self.files_model.add_files(files)
@@ -328,6 +358,52 @@ class TagManagerWindow(QMainWindow):
             self._refresh_timer.stop()
             self.refresh_tags()
         return added
+
+    @Slot()
+    def _show_read_tags(self):
+        """Show the tags read since the last time that were not the ones shown."""
+        changed = {}
+        for reading in list(self._readings):
+            finished = reading.is_finished()  # Before taking the last ones.
+            for path, tags in reading.take().items():
+                # Not those of a file saved, renamed or removed meanwhile.
+                if path in self._unread:
+                    self._unread.discard(path)
+                    if tags != self.files_model.tags(path):
+                        changed[path] = tags
+            if finished:
+                self._readings.remove(reading)
+        if not self._readings:
+            self._stop_reading()
+        if changed:
+            self.files_model.set_tags(changed)
+            if any(map(self.files_model.is_checked, changed)):
+                self.refresh_tags()
+
+    def _stop_reading(self):
+        """Forget the files that are still being read."""
+        for reading in self._readings:
+            reading.stop()
+        self._readings.clear()
+        self._unread.clear()
+        self._reading_timer.stop()
+        self.unsetCursor()
+
+    def finish_reading(self) -> bool:
+        """Wait until the tags shown are those of the files.
+
+        Returns:
+            True, what the tag editor needs to go on with a rename.
+        """
+        if self._readings:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                for reading in self._readings:
+                    reading.wait()
+                self._show_read_tags()
+            finally:
+                QApplication.restoreOverrideCursor()
+        return True
 
     @Slot()
     def ask_files(self):
@@ -388,11 +464,13 @@ class TagManagerWindow(QMainWindow):
     @Slot(dict)
     def _on_tags_updated(self, files):
         self._saved_files = files
+        self._unread.difference_update(files)
         self.files_model.set_tags(files)
 
     @Slot()
     def _on_tags_renamed(self):
         # A rename can change files that are not checked.
+        self._stop_reading()
         self.files_model.reload_tags()
         files = {path: self.files_model.tags(path)
                  for path in self.files_model.checked_paths()}
@@ -417,6 +495,7 @@ class TagManagerWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Keep the size of the window; changes not applied are lost."""
+        self._stop_reading()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.sync()
         super().closeEvent(event)

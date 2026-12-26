@@ -86,6 +86,13 @@ def get_tags(file_id: int) -> dict:
     return _get_tools().get_tags(file_id)
 
 
+def indexed_tags(paths) -> dict:
+    """Return ``{path: tags}`` of the files that are in the index (see
+    file_show.indexed_tags)."""
+    from .file_show import indexed_tags as read_indexed_tags
+    return read_indexed_tags(paths, _get_tools())
+
+
 def get_original_tags(file_id: int) -> tuple:
     """Simplified interface for the library."""
     return _get_tools().get_original_tags(file_id)

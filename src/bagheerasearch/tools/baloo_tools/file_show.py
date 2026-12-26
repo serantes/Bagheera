@@ -14,7 +14,7 @@ import lmdb
 
 from .baloo_tools import (  # noqa: F401 - some are re-exported
     MAX_DEPTH, BalooTools, devid_and_inode_to_id, file_path_to_id,
-    iter_baloo_terms)
+    _parse_xattr_terms, iter_baloo_terms)
 
 # The databases of the index that balooshow reads.
 _ID_TREE_DB = b"idtree"
@@ -357,6 +357,46 @@ def is_indexed_path(path: str, tools: BalooTools | None = None) -> bool:
         reader.txn = txn
         return bool(file_id and reader.document_url(file_id) == path
                     or reader.document_id(path))
+
+
+def indexed_tags(paths, tools: BalooTools | None = None) -> dict:
+    """Return the tags that the index has of some files.
+
+    The files are not opened: only their ids are read, which the system
+    usually has at hand after listing their folder. The tags are those of
+    the last time Baloo indexed each file.
+
+    Args:
+        paths (Iterable[str]): Absolute paths.
+        tools: The reader of the index; a new one by default.
+
+    Returns:
+        dict[str, set[str]]: The tags of each file that is in the index with
+        that same path, without the others (links included): an id alone may
+        be that of another file, when a file system is mounted again.
+
+    Raises:
+        lmdb.Error: The index cannot be opened.
+    """
+    tools = tools or BalooTools()
+    reader = _Reader(tools)
+    folders = {}
+    tags = {}
+    with tools.env.begin() as txn:
+        reader.txn = txn
+        for path in paths:
+            file_id = file_path_to_id(path)
+            entry = reader.file_path(file_id) if file_id else None
+            if entry is None:
+                continue
+            parent, name = entry
+            if parent not in folders:
+                folders[parent] = reader.document_url(parent) if parent else ""
+            if f"{folders[parent]}/{os.fsdecode(name)}" != path:
+                continue
+            value = reader.get(_XATTR_TERMS_DB, file_id)
+            tags[path] = set(_parse_xattr_terms(value, False)[0]) if value else set()
+    return tags
 
 
 def show_file(path: str, tools: BalooTools | None = None) -> FileShow:

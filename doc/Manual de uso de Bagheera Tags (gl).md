@@ -73,6 +73,12 @@ diálogo **Ficheiros non atopados**. Se se abre sen ficheiros, a xanela
 aparece baleira e podes engadilos con **Engadir ficheiros…** (ver
 [Lapela Ficheiros](#4-lapela-ficheiros)).
 
+Con moitos ficheiros nun disco lento, a xanela non os agarda a todos: amosa
+primeiro as etiquetas que ten de cada ficheiro o índice de **Baloo**, e
+corríxeas mentres se len os ficheiros. O cursor indícao mentres tanto. Xa
+podes traballar: os cambios fanse sempre sobre as etiquetas que ten cada
+ficheiro ao aplicalos.
+
 O botón **…**, á dereita das lapelas, abre **Manual de Bagheera Tags** (**F1**),
 este manual no idioma da aplicación, e **Acerca de Bagheera Tags**, que amosa
 a súa versión.

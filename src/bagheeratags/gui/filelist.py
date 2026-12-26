@@ -7,12 +7,15 @@ checked files.
 """
 import logging
 import os
+import queue
+import threading
 from bisect import bisect_left
 from itertools import groupby
 from urllib.parse import unquote, urlparse
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 
+from bagheerasearch.tools.baloo_tools import indexed_tags
 from bagheeraview.core.constants import XATTR_NAME
 from bagheeraview.core.metadatamanager import XattrManager
 
@@ -69,6 +72,75 @@ def read_tags(path: str) -> set[str]:
         logger.warning("Cannot read the tags of %s", path, exc_info=True)
         return set()
     return {tag.strip() for tag in (raw or "").split(",") if tag.strip()}
+
+
+def read_index_tags(paths) -> dict[str, set[str]]:
+    """Return the tags of the files that are in the Baloo index.
+
+    Args:
+        paths (Iterable[str]): Absolute paths.
+
+    Returns:
+        dict[str, set[str]]: The tags of each file found; empty when the
+        index cannot be read.
+    """
+    try:
+        return indexed_tags(paths)
+    except Exception:  # noqa: BLE001 - the files are read anyway
+        logger.warning("Cannot read the tags of the Baloo index", exc_info=True)
+        return {}
+
+
+class TagReading:
+    """The tags of some files, read from the files in a daemon thread.
+
+    An extended attribute that is not in memory waits for the disk: from 3
+    to 10 ms for each file in a hard disk, in any order and with any number
+    of threads. A thread that waits for a slow mount cannot be interrupted,
+    so nothing waits for its end; what it has read is asked for with take().
+    """
+
+    def __init__(self, paths):
+        """Start reading.
+
+        Args:
+            paths (Iterable[str]): Absolute paths.
+        """
+        self._results = queue.SimpleQueue()
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(
+            target=self._read, args=(list(paths),), daemon=True,
+            name="bagheeratags-read")
+        self._thread.start()
+
+    def _read(self, paths):
+        for path in paths:
+            if self._stopped.is_set():
+                break
+            self._results.put((path, read_tags(path)))
+
+    def wait(self, seconds: float | None = None) -> bool:
+        """Wait for the last file; return whether every file has been read."""
+        self._thread.join(seconds)
+        return self.is_finished()
+
+    def is_finished(self) -> bool:
+        """Return whether there is nothing more to read."""
+        return not self._thread.is_alive()
+
+    def take(self) -> dict[str, set[str]]:
+        """Return the tags of the files read since the last call."""
+        tags = {}
+        while True:
+            try:
+                path, file_tags = self._results.get_nowait()
+            except queue.Empty:
+                return tags
+            tags[path] = file_tags
+
+    def stop(self) -> None:
+        """Read no more files after the current one."""
+        self._stopped.set()
 
 
 def _sort_key(path: str) -> tuple[str, str]:
