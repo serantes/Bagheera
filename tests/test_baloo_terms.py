@@ -1,5 +1,8 @@
 """Decoding of the Baloo term lists (DocTermsCodec)."""
-from bagheerasearch.tools.baloo_tools.baloo_tools import get_mime_type_baloo_name
+import pytest
+
+from bagheerasearch.tools.baloo_tools.baloo_tools import (
+    fold_text, get_mime_type_baloo_name)
 from bagheerasearch.tools.baloo_tools import baloo_tools as bt
 
 # A real docxatrrterms value, shortened: comment words, the rating and the
@@ -78,3 +81,21 @@ def test_mime_type_gives_every_type_of_the_file():
         "type": "Image", "types": ["Image"], "mimetype": ["image", "jpeg"]}
     assert get_mime_type_baloo_name(b"") == {
         "type": "Unknown", "types": ["Unknown"], "mimetype": "Unknown"}
+
+
+@pytest.mark.parametrize(("text", "folded"), [
+    ("Plain Text", "plain text"),
+    ("Música", "musica"),
+    ("Mu\u0301sica", "musica"),
+    ("ÉLITE/Año/Ñandú.JPG", "elite/ano/nandu.jpg"),
+    ("/plain/Ñandú", "/plain/nandu"),
+    ("/Año/plain", "/ano/plain"),
+    # The voiced marks of the kana are accents too, for Baloo.
+    ("ガギ", "カキ"),
+    ("각/ﬁn", "각/fin"),
+    ("ＡＢＣ", "abc"),
+    (1920, "1920"),
+    ("", ""),
+])
+def test_a_text_is_folded_as_baloo_compares_it(text, folded):
+    assert fold_text(text) == folded

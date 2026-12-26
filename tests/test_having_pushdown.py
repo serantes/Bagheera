@@ -35,6 +35,14 @@ def terms_of(expression):
     ("tags=AI AND (width>2000 rating>4)", ["tags:AI", "width>2000", "rating>4"]),
     ("mimetype=png", ["mimetype=png"]),
     ("mimetype=='JPEG' width>9", ["mimetype=JPEG", "width>9"]),
+    ("mimetype=image/jpeg", ["mimetype=image mimetype=jpeg"]),
+    ("mimetype='application/epub+zip'",
+     ["mimetype=application mimetype=epub mimetype=zip"]),
+    # Baloo finds the start of a word with three letters.
+    ("mimetype:image/jpe", ["mimetype=image mimetype:jpe"]),
+    ("mimetype:image/jp", ["mimetype=image"]),
+    ("rating:5", ["rating=5"]),
+    ("width:01920", ["width=1920"]),
 ])
 def test_conditions_baloo_can_look_for(expression, expected):
     assert terms_of(expression) == expected
@@ -53,7 +61,9 @@ def test_conditions_baloo_can_look_for(expression, expected):
     # Not a number or a date.
     "rating>=3.5", "modified>=yesterday", "width!=100", "modified>2024-13-45",
     # Other properties, OR and NOT.
-    "changed>=2025-01-01", "mimetype=image/jpeg", "filename:holiday",
+    "changed>=2025-01-01", "mimetype!=image/jpeg", "filename:holiday",
+    # Baloo writes this word as three characters, and one is not a letter.
+    "tags=½",
     # The type of the files without one in the index, a part of a word, a
     # number (which also equals 007) and the name of a property.
     "mimetype=Unknown", "mimetype:jp", "mimetype!=png", "mimetype=7",

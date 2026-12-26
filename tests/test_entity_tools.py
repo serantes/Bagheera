@@ -54,6 +54,22 @@ def test_expansion_uses_the_spellings_found_in_each_property():
     assert expand_entity_terms('artist:Queen', None, catalog) == 'artist:Queen'
 
 
+@pytest.mark.parametrize(("query", "expected"), [
+    ("author:O'Brien", "author:O'Brien"),
+    ("musician:O'Brien", """(artist:"O'Brien" OR composer:"O'Brien")"""),
+    # Two loose apostrophes do not hide what is between them.
+    ("don't musician:Queen can't", """don't (artist:"Queen" OR composer:"Queen") can't"""),
+    ("musician:'Queen'", '(artist:"Queen" OR composer:"Queen")'),
+    ("title:'musician:Queen'", "title:'musician:Queen'"),
+    # One that is never closed is part of the name.
+    ("musician:'Queen", """(artist:"'Queen" OR composer:"'Queen")"""),
+])
+def test_an_apostrophe_is_part_of_a_name(monkeypatch, query, expected):
+    """A name was cut at its apostrophe, and nothing was found."""
+    monkeypatch.setitem(entity_tools.ROLE_GROUPS, "musician", ("Artist", "Composer"))
+    assert expand_entity_terms(query, None) == expected
+
+
 def test_person_and_musician_look_in_several_properties():
     catalog = Catalog(_harvest(), EntityIndex([_clarke()]))
     assert expand_entity_terms('musician:"Freddie Mercury"', None, catalog) == (

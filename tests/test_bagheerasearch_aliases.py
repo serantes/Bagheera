@@ -19,6 +19,7 @@ ALIASES = AliasIndex({
     "Person/Rosa Vidal": (["Abuela"], None),
     # Aliases are not only for people.
     "Places/Japan/Kyoto/Kinkaku-ji": (["Rokuon-ji", "金閣寺"], "Rokuon-ji"),
+    "Person/Sean Kelly": (["O'Kelly"], None),
     "Travel": (["Viaxes"], None),
     "Travel/Xapón": (["Nihon", "日本"], None),
 })
@@ -40,6 +41,10 @@ ALIASES = AliasIndex({
     ("Anita", "Anita"),
     ('filename:"tags:Anita"', 'filename:"tags:Anita"'),
     ("mytags:Anita", "mytags:Anita"),
+    # An apostrophe only opens a quoted text where a value starts.
+    ("tags:O'Kelly", """(tags:O'Kelly OR tags="Person/Sean Kelly")"""),
+    ("don't tags:Anita can't", """don't (tags:Anita OR tags="Person/Ana García") can't"""),
+    ("title:'tags:Anita'", "title:'tags:Anita'"),
 ])
 def test_expand_tag_aliases(query, expected):
     assert expand_tag_aliases(query, ALIASES) == expected

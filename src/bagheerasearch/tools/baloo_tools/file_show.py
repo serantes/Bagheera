@@ -25,9 +25,6 @@ _TERMS_DB = b"docterms"
 _FILENAME_TERMS_DB = b"docfilenameterms"
 _XATTR_TERMS_DB = b"docxatrrterms"
 
-# The term of the type Folder (KFileMetaData::Type::Folder, see MIME_TYPE_MAP).
-_FOLDER_TYPE = "T9"
-
 
 # The names of the KFileMetaData properties, by number (PropertyInfo::name).
 PROPERTY_NAMES = {
@@ -307,22 +304,11 @@ def _read_property_words(show: FileShow) -> None:
     show.property_words = dict(sorted(show.property_words.items()))
 
 
-def folder_document_id(path: str, tools: BalooTools | None = None) -> int:
-    """Return the document id of a folder of the index, or 0.
-
-    A folder is a document when Baloo indexed it, with the type Folder: a
-    search with --type Folder finds it. A folder that Baloo does not index
-    but that holds indexed ones is in the index too (it keeps their paths),
-    without a type, and so may be an indexed root folder.
-
-    The id is the one Baloo gives to the folder (an lstat, as Baloo does
-    to search inside it) when the index has the folder by that id. Else
-    the path is looked for by its names in the index, which reads every
-    folder at each level until the one of that name: 12 ms in a folder of
-    4,700, against 0.06 ms by the id. A path through a link is not found.
+def top_folders(tools: BalooTools | None = None) -> list:
+    """Return the paths of the folders of the index that are in no other one
+    ("/home"), which hold every file of the index.
 
     Args:
-        path: The absolute path of the folder, without a final "/".
         tools: The reader of the index; a new one by default.
 
     Raises:
@@ -330,14 +316,12 @@ def folder_document_id(path: str, tools: BalooTools | None = None) -> int:
     """
     tools = tools or BalooTools()
     reader = _Reader(tools)
-    file_id = file_path_to_id(path)
     with tools.env.begin() as txn:
         reader.txn = txn
-        if not file_id or reader.document_url(file_id) != path:
-            file_id = reader.document_id(path)
-        if file_id and _FOLDER_TYPE in reader.terms(_TERMS_DB, file_id):
-            return file_id
-    return 0
+        children = reader.get(_ID_TREE_DB, 0) or b""
+        entries = [reader.file_path(int.from_bytes(children[start:start + 8], "little"))
+                   for start in range(0, len(children) - len(children) % 8, 8)]
+    return ["/" + os.fsdecode(entry[1]) for entry in entries if entry is not None]
 
 
 def is_indexed_path(path: str, tools: BalooTools | None = None) -> bool:

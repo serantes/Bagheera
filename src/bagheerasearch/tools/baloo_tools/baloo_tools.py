@@ -193,6 +193,12 @@ _thread_state = threading.local()
 _MAP_SIZE = (256 if sys.maxsize > 2**32 else 1) * 1024**3
 
 
+# How many pairs of files Baloo compares to find a whole mime type (see
+# BalooTools.has_slow_mime_type): about 0.4 ns each, 40 ms and 2 s.
+_SLOW_PAIRS = 10**8
+_TOO_MANY_PAIRS = 5 * 10**9
+
+
 def iter_baloo_terms(raw):
     """
     Yields the terms of a Baloo term list (docterms, docxatrrterms...).
@@ -464,6 +470,31 @@ def normalize_text(text):
     text = "".join(c for c in text if unicodedata.category(c) != 'Mn')
     # return text.lower().strip()
     return text.strip()
+
+
+def fold_text(value) -> str:
+    """Return the text of a value as Baloo compares it: in lowercase, without
+    accents, and with the other ways to write a character ("ﬁ", "Ａ") as the
+    plain one (see TermGenerator::termList)."""
+    text = str(value)
+    if text.isascii():
+        return text.lower()
+    # The files of a folder share most of their paths: folding the whole path
+    # of each one took as long as reading them.
+    folder, slash, name = text.rpartition("/")
+    if slash:
+        return _folded(folder) + slash + fold_text(name)
+    return _folded(text)
+
+
+@functools.lru_cache(maxsize=4096)
+def _folded(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text)
+    if not text.isascii():
+        text = "".join([char for char in text
+                        if unicodedata.category(char)[0] != "M"])
+    # In this order: some symbols have an uppercase plain form.
+    return unicodedata.normalize("NFKC", text.lower())
 
 
 _TAG_WORD_SEPARATORS = re.compile(r'[ /\n\t]+')
@@ -861,6 +892,54 @@ class BalooTools:
                   f"{e}", file=sys.stderr)
             return None
         return values, files, every
+
+    def has_slow_mime_type(self, words: list) -> bool:
+        """
+        Whether a whole mime type is better looked for by its words.
+
+        Baloo compares each file with a word of the type with each file that
+        has all of them: "image/jpeg" takes minutes with 460,000 images, and
+        no other search of the process runs meanwhile. The words alone take
+        a second at most, but they also find the types that have more:
+        "application/epub+zip" has those of "application/zip".
+
+        Args:
+            words: The words of the type, in lowercase.
+
+        Returns:
+            True when Baloo would take too long, or takes a while and no
+            file of the index has those words and others.
+        """
+        try:
+            db = self._open_db(b'postingdb')
+            with self.env.begin(db=db, buffers=True) as txn:
+                # A document id of 8 bytes for each file.
+                files = [txn.get(f"M{word}".encode()) for word in words]
+                if None in files:
+                    return False
+                files = sorted((value.cast("Q") for value in files), key=len)
+                pairs = sum(map(len, files)) * len(files[0])
+                if not _SLOW_PAIRS < pairs < _TOO_MANY_PAIRS:
+                    return pairs >= _TOO_MANY_PAIRS
+                found = set(files[0])
+                for value in files[1:]:
+                    found.intersection_update(value)
+                known = {f"M{word}".encode() for word in words} | {b"M+"}
+                cursor = txn.cursor()
+                more = cursor.set_range(b"M")
+                while more:
+                    key = bytes(cursor.key())
+                    if not key.startswith(b"M"):
+                        break
+                    if key not in known and \
+                            not found.isdisjoint(cursor.value().cast("Q")):
+                        return False
+                    more = cursor.next()
+        except (lmdb.Error, TypeError) as e:
+            print(f"Warning: Failed to access Baloo LMDB index: "
+                  f"{e}", file=sys.stderr)
+            return False
+        return True
 
     def get_docterms(self, file_id: int) -> bytes:
         """

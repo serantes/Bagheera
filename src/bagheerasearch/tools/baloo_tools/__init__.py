@@ -24,11 +24,11 @@ def is_indexed_path(path: str) -> bool:
         return True
 
 
-def folder_document_id(path: str) -> int:
-    """Return the document id of an indexed folder, or 0 (see
-    file_show.folder_document_id)."""
-    from .file_show import folder_document_id as document_id
-    return document_id(path, _get_tools())
+def top_folders() -> list:
+    """Return the folders that hold every file of the index (see
+    file_show.top_folders)."""
+    from .file_show import top_folders as read_top_folders
+    return read_top_folders(_get_tools())
 
 
 def has_folder_id(path: str) -> bool:
@@ -54,6 +54,11 @@ def get_newest_day(files: int, most: int) -> str | None:
 def get_range_counts(name: str, accepts):
     """Simplified interface for the library."""
     return _get_tools().get_range_counts(name, accepts)
+
+
+def has_slow_mime_type(words: list) -> bool:
+    """Simplified interface for the library."""
+    return _get_tools().has_slow_mime_type(words)
 
 
 def get_docterms(file_id: int) -> str:

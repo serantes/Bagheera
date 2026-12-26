@@ -30,11 +30,13 @@ DEFAULT_TAG_INFO_PATH = tag_info_path()
 
 
 # A tags term of a Baloo query ("tags:Anita", tags="Ana García"...). Quoted
-# texts are matched first, so a term inside another term's value is skipped.
+# texts are matched first, so a term inside another term's value is skipped. An
+# apostrophe only opens one where a value starts ("tags:O'Brien", see
+# quotes.starts_quote).
 _TAG_TERM_PATTERN = re.compile(
-    r"\"[^\"]*\"|'[^']*'|"
+    r"\"[^\"]*\"|(?<![^\s=!:<>(])'[^']*'|"
     r"\b(?P<prop>tags?)[ \t]*(?P<op>==|=|:)[ \t]*"
-    r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s()\"']+)",
+    r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s()\"]+)",
     re.IGNORECASE)
 
 
