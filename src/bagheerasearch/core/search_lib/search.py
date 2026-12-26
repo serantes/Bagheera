@@ -292,6 +292,12 @@ _QUERY_NAMES = frozenset(
        "usercomment", *ROLE_GROUPS])
 # The names that only HAVING can compare.
 _HAVING_NAMES = frozenset(("changed", "path"))
+# The other names that Baloo gives to some properties.
+_OTHER_NAMES = {"kind": "type", "mtime": "modified", "tag": "tags"}
+# The names that only a Baloo query can compare: the index has their words,
+# but not the values of a file.
+QUERY_ONLY_NAMES = _QUERY_NAMES - _PROPERTY_NAMES - _OTHER_NAMES.keys() \
+    - ROLE_GROUPS.keys()
 # The properties that Baloo compares with a number or a date, never with a
 # word.
 _NOT_TEXT_NAMES = _BALOO_NUMBER_KEYS | frozenset((
@@ -572,7 +578,12 @@ class EvaluateExpression:
         if len(t) == 1:
             names = ["path"]
         else:
-            names = [t[0].lower()]
+            name = t[0].lower()
+            t = [_OTHER_NAMES.get(name, name), *t[1:]]
+            if len(t) > 2 and t[2].lower() == "mtime" \
+                    and not isinstance(t[2], Quoted):
+                t[2] = "modified"
+            names = [t[0]]
             # An unquoted value may be the name of another property.
             if len(t) > 2 and not isinstance(t[2], Quoted) \
                     and t[2].lower() in _PROPERTY_NAMES:
@@ -586,8 +597,7 @@ class EvaluateExpression:
             in_path = _value_comparator(":", str(t[0]))
             return lambda data: in_path(data.get('path'))
 
-        l_key = t[0].lower()
-        op = t[1]
+        l_key, op = t[:2]
         r_val = t[2] if len(t) > 2 else ""
         words = _mime_type_words(r_val) if l_key == "mimetype" \
             and op in _MIME_TYPE_OPERATORS else ()
@@ -618,10 +628,15 @@ class EvaluateExpression:
         # A file without that property is not compared with its name in order
         # ("width<height"), but tags=title still finds the tag "title".
         no_order = op in _ORDER_OPERATORS and r_key in _PROPERTY_NAMES
+        # tags=model finds the tag "model" too, whatever the camera is.
+        every = op in _NEGATIVE_OPERATORS
+        is_tag = l_key == "tags" and op not in _ORDER_OPERATORS
 
         def condition(data):
             if r_key not in data:
                 return not no_order and literal(data.get(l_key))
+            if is_tag and literal(data.get(l_key)) is not every:
+                return not every
             r_data = data[r_key]
             key = (type(r_data), r_data)
             try:
@@ -1059,7 +1074,8 @@ def _compile_having(having):
 
 def unknown_properties(having: str | None) -> list:
     """Return the names a HAVING expression compares that are no property,
-    in lowercase: no file has a value for them.
+    in lowercase: no file has a value for them. Those of QUERY_ONLY_NAMES are
+    a property for Baloo.
 
     Raises:
         ValueError: The expression has a syntax error or a wrong term.

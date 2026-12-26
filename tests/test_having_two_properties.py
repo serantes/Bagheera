@@ -83,6 +83,40 @@ def test_a_file_without_the_property_is_not_compared_with_its_name(searcher, hav
     assert _having_filter("tags=title")[0]({"tags": ["Title"]})
 
 
+@pytest.mark.parametrize(("having", "tags", "genre", "expected"), [
+    # The tag called as the property, or the value of the property.
+    ("tags=Genre", ["Genre"], "Rock", True), ("tags=Genre", ["Rock"], "Rock", True),
+    ("tags=Genre", ["Jazz"], "Rock", False), ("tags:gen", ["Genre"], "Rock", True),
+    ("tags==genre", ["Genre"], "Rock", False), ("tags==Genre", ["Genre"], "Rock", True),
+    ("tags:Genre", ["My genre"], "Rock", True), ("tag=Genre", ["Genre"], "Rock", True),
+    ("tags!=Genre", ["Genre"], "Rock", False), ("tags!=Genre", ["Rock"], "Rock", False),
+    ("tags!=Genre", ["Jazz"], "Rock", True), ("tags!:Genre", ["My genre"], "x", False),
+    ("NOT tags=Genre", ["Genre"], "Rock", False), ("tags!=Genre", [], "Rock", True),
+    ("tags=Genre", ["Genre"], None, True), ("tags!=Genre", ["Genre"], None, False),
+    # The other properties only compare the two.
+    ("title=Genre", ["Genre"], "Rock", False),
+])
+def test_a_tag_called_as_a_property(having, tags, genre, expected):
+    info = {"tags": tags, "title": "Genre"}
+    if genre:
+        info["genre"] = genre
+    assert _having_filter(having)[0](info) is expected
+
+
+@pytest.mark.parametrize(("having", "same"), [
+    ("tag=Rock", "tags=Rock"), ("KIND=audio", "type=audio"),
+    ("mtime>=2021-01-01", "modified>=2021-01-01"),
+    ("changed>mtime", "changed>modified"), ("mtime>releaseyear", "modified>releaseyear"),
+])
+def test_the_other_names_of_baloo(searcher, having, same):
+    assert found(searcher, having) == found(searcher, same) != []
+    assert searcher._narrowed_query("", _having_filter(having)[0]) == \
+        searcher._narrowed_query("", _having_filter(same)[0])
+    # Only as names: a word and a quoted text are texts.
+    assert not _having_filter("title=tag")[0]({"title": "x", "tags": ["x"]})
+    assert not _having_filter("title='mtime'")[0]({"title": "x", "modified": "x"})
+
+
 def test_only_the_classes_named_are_read():
     def read(having):
         needs = _having_filter(having)[1]
@@ -100,8 +134,10 @@ def test_only_the_classes_named_are_read():
 
 
 @pytest.mark.parametrize(("having", "expected"), [
-    ("artits:a", ["artits"]), ("tracknumbr!=1 OR (Hieght>3 NOT tag=x)",
-                               ["hieght", "tag", "tracknumbr"]),
+    ("artits:a", ["artits"]), ("tracknumbr!=1 OR (Hieght>3 NOT tagz=x)",
+                               ["hieght", "tagz", "tracknumbr"]),
+    ("tag=x Kind=Image mtime>2024-01-01", []),
+    ("content:x includeFolder=/f", ["content", "includefolder"]),
     ("ARTIST:a person:b musician:c width>height", []),
     ("holiday changed>2024-01-01 tags=Whatever 84=3", []),
     ("folder:Photos resolution>=10x10 MODIFIED TODAY", []),

@@ -20,13 +20,19 @@ class Quoted(str):
     __slots__ = ()
 
 
-# A word has the letters and digits of any script. A logical operator is a
-# whole word: "ORANGE" and "NOT-x" are texts.
+# A word has the letters and digits of any script and most symbols: "AT&T",
+# "O'Brien", "C#". Those that separate, choose or open a quote elsewhere are
+# an error, or "tags=a,b", "*.jpg" and "“a b”" would find nothing without
+# telling why. A logical operator is a whole word: "ORANGE" and "NOT-x" are
+# texts.
 _TOKEN = re.compile(
-    r"""[ \t\r\n]*(?:"""
+    r"""\s*(?:"""
     r"""'(?P<single>[^'\r\n]*)'|"(?P<double>[^"\r\n]*)"|"""
     r"""(?P<symbol>==|>=|<=|!=|!:|[=><:()])|"""
-    r"""(?P<word>[\w./\\-]+)|(?P<end>\Z))""")
+    r"""(?P<word>(?!['‘’!])(?:[^\s()<>=:!"“”„«»,;|*?]|!(?![=:]))+)|"""
+    r"""(?P<end>\Z))""")
+# A word of symbols alone, as "&&", is no text to look for.
+_SYMBOLS = re.compile(r"[!#-,:-@\[\]^`{-~]+")
 _LOGICAL = frozenset(("AND", "OR", "NOT"))
 _PARENTHESES = frozenset("()")
 
@@ -42,11 +48,13 @@ def _tokens(expression: str) -> list:
     while True:
         match = _TOKEN.match(expression, position)
         if match is None:
-            rest = expression[position:].lstrip(" \t\r\n")
-            raise _unexpected(rest[0], len(expression) - len(rest))
+            rest = expression[position:].lstrip()
+            raise _wrong_symbol(rest[0], len(expression) - len(rest))
         kind = match.lastgroup
         text = match[kind]
         start = match.start(kind)
+        if kind == "word" and _SYMBOLS.fullmatch(text):
+            raise _wrong_symbol(text[0], start)
         position = match.end()
         if kind == "word" and text not in _LOGICAL:
             tokens.append((_TEXT, text, start))
@@ -64,6 +72,11 @@ def _unexpected(text: str, position: int) -> ValueError:
     if not text:
         return ValueError("the expression is not complete")
     return ValueError(f"unexpected {text!r} at character {position + 1}")
+
+
+def _wrong_symbol(symbol: str, position: int) -> ValueError:
+    return ValueError(f"unexpected {symbol!r} at character {position + 1}; "
+                      "a text with that symbol goes in quotes")
 
 
 def parse_having(expression: str, condition, negate, join):

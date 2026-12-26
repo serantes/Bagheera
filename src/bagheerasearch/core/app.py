@@ -295,9 +295,16 @@ def unknown_property_warnings(query_text: str, other_options: dict) -> list[str]
             for query in queries for name in unknown_query_properties(query)]
     if expressions:
         from .search_lib import unknown_properties
-        warnings += [
-            i18nc("@info:shell", "Warning: HAVING compares '%1', which is not a property", name)
-            for expression in expressions for name in unknown_properties(expression)]
+        for expression in expressions:
+            for name in unknown_properties(expression):
+                from .search_lib import QUERY_ONLY_NAMES
+                warnings.append(
+                    i18nc("@info:shell",
+                          "Warning: HAVING cannot compare '%1': write it in the "
+                          "query, before HAVING", name)
+                    if name in QUERY_ONLY_NAMES else
+                    i18nc("@info:shell",
+                          "Warning: HAVING compares '%1', which is not a property", name))
     return list(dict.fromkeys(warnings))
 
 

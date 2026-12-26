@@ -167,7 +167,10 @@ def test_quoted_values_are_literal(eval_expr):
     data = {"tags": ["Location"], "location": "Vigo", "width": 3, "height": 2}
     assert eval_expr.compile('tags="Location"')(data) is True
     assert eval_expr.compile("tags='Location'")(data) is True
-    assert eval_expr.compile("tags=Location")(data) is False  # tags=Vigo
+    # A tag may be called as a property: the two are looked for.
+    assert eval_expr.compile("tags=Location")(data) is True
+    assert eval_expr.compile("tags=Location")({**data, "tags": ["Vigo"]}) is True
+    assert eval_expr.compile("tags='Location'")({**data, "tags": ["Vigo"]}) is False
     assert eval_expr.compile("width > height")(data) is True
     assert eval_expr.compile('width > "height"')(data) is False
 
