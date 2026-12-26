@@ -136,6 +136,9 @@ def test_cli_reads_the_aliases_unless_disabled(tmp_path, monkeypatch, capsys):
         def search(self, *_args):
             return iter(())
 
+        def search_paths(self, *_args):
+            return None
+
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher
     monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib", fake_module)
@@ -163,6 +166,9 @@ def test_cli_searches_with_only_a_year(monkeypatch, capsys):
         def search(self, query, main_options, _other_options):
             searches.append((query, main_options))
             return iter(())
+
+        def search_paths(self, *_args):
+            return None
 
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher

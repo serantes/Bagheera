@@ -654,7 +654,7 @@ Additionally, you can use:
 ### Important Remarks
 
 - **Precedence**: `NOT` binds tightest, then `AND`, then `OR`, and conditions written one after another are joined with `AND`: `a OR b c` is `a OR (b AND c)`. This is not the order of **Baloo**, which goes from left to right. `AND`, `OR` and `NOT` must be uppercase, and are only values when quoted: `tags="NOT"`.
-- **Case and Accents**: Text comparisons ignore case and accents, as **Baloo** does, unless `==` is used: `author=jose` finds "José", and `author==José` only that. `<` and `>` ignore them too.
+- **Case and Accents**: Text comparisons ignore case and accents, as **Baloo** does, unless `==` is used: `author=jose` finds "José", and `author==José` only that. `<` and `>` ignore them too. The punctuation counts: `subject="Science Fiction"` does not find "Science-Fiction", while **Baloo** finds both.
 - **Numbers**: `=`, `!=`, `>`, `<`, `>=` and `<=` compare numbers when both values are numbers: `rating=05` finds the files rated 5 and `width=1920.0` the images 1920 pixels wide. As in **Baloo**, `:` looks for the number, not for its digits: `rating:1` does not find the files rated 10. In the properties with decimals, three characters or more also find the numbers that start with them: `framerate:29.9` finds 29.97. Other values are compared as texts.
 - **Dates**: Dates are compared as texts, which keeps their order. `modified` and `changed` are local days (`yyyy-MM-dd`), so `=` finds a day and `:` a month or a year (`modified:2025-06`). The dates of the metadata (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) have a time too (`2024-04-02T10:30:00`): `=` and `==` with a day never match them and `<=` leaves that day out. Use `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) or `>=` and `<`.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
@@ -666,7 +666,7 @@ Additionally, you can use:
 - **Character Limit**: Unlike **Baloo**, the 3-character minimum limit for string values is not enforced in `HAVING`.
 - **Quotes**: Values with spaces or with symbols other than `.`, `/` and `-` must be quoted: `HAVING 'tags="Science Fiction"'`. Letters of any script need no quotes: `HAVING 'tags=マリア tags=María'`.
 - **Syntax Errors**: A `HAVING` clause with a syntax error stops the search with an error message. A misspelled property (`artits:Queen`) does not stop it, but gives a warning.
-- **Speed**: Conditions that **Baloo** can look for itself (a single tag word with `=`, and `rating`, `width`, `height` or `modified` compared with a number or a date, joined with `AND`) are also sent to **Baloo**, so the expression is evaluated on far fewer files. The results are the same.
+- **Speed**: Conditions that **Baloo** can look for itself are also sent to **Baloo**, so the expression is evaluated on far fewer files, or on none when **Baloo** finds just the files of the whole expression, as with `width>=1920 height>=1080`. The results are the same. They are listed in the [summary](#summary) of the limitations of **Baloo**.
 
 ---
 
@@ -1078,12 +1078,22 @@ outer quotes: `NOT tags=Work`.
 
 `HAVING` reads the index of every file **Baloo** returns, so it is slower than
 a **Baloo** term: give **Baloo** a query that narrows the search. **Bagheera**
-already sends **Baloo** the `HAVING` conditions it can look for itself (a word
-of a tag or of the MIME type, such as `mimetype=png`, a part of a tag, such as
-`tags:paris`, and `rating`, `width`, `height` or `modified` against a number or
-a date), so `HAVING 'rating>=4'` is as fast as the **Baloo** term. They can be
-joined by `AND`, and by `OR` when **Baloo** can look for every condition of the
-`OR`; those with `NOT` are not sent.
+already sends **Baloo** the `HAVING` conditions it can look for itself, so
+`HAVING 'rating>=4'` is as fast as the **Baloo** term. They are:
+
+- Numbers: `rating`, `width`, `height`, `duration`, `releaseYear`,
+  `trackNumber` and the like against a number, except with `!=`.
+- Dates: `modified` against a date, except with `!=`.
+- Tags: a word of a tag (`tags=paris`) or a part of a tag (`tags:paris`).
+- Types: `type=Image`, and the MIME type or a word of it (`mimetype=png`).
+- Texts: `title`, `album`, `genre`, `model`, `subject` and the like, and the
+  whole name of the file, with `=` or `==` (`model="NIKON D90"`,
+  `filename=beach.jpg`). Not with `:`, which finds any part of the text, nor
+  the names of people (`artist`, `author`...), which `HAVING` finds by their
+  other names too.
+
+They can be joined by `AND`, and by `OR` when **Baloo** can look for every
+condition of the `OR`; those with `NOT` are not sent.
 
 ---
 

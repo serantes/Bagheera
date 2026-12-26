@@ -142,6 +142,35 @@ def test_add_entity_names_for_having():
     assert set(info["person"]) == set(info["author"]) | {"Queen"}
 
 
+def test_the_names_of_a_value_are_looked_for_once(monkeypatch):
+    index = EntityIndex([_clarke()])
+    author = "Arthur C. Clarke"
+    expected = {"author": author, "artist": [author, "Queen"]}
+    add_entity_names(expected, index)
+    resolve, asked = index.resolve_value, []
+    monkeypatch.setattr(index, "resolve_value", lambda value, role:
+                        asked.append(value) or resolve(value, role))
+    known = {}
+    for _ in range(3):
+        info = {"author": author, "artist": [author, "Queen"]}
+        add_entity_names(info, index, (), known)
+        assert info == expected
+        # Each file has its own lists.
+        info["author"].append("Someone else")
+        info["person"].clear()
+    assert asked == [author, author, "Queen"] or asked == [author, "Queen", author]
+
+
+def test_the_names_kept_have_a_limit(monkeypatch):
+    monkeypatch.setattr(entity_tools, "_MOST_VALUES", 3)
+    known = {}
+    for number in range(10):
+        info = {"author": f"Author {number}"}
+        add_entity_names(info, None, (), known)
+        assert info["author"] == [f"Author {number}"]
+        assert len(known) <= 3
+
+
 def test_having_filter_reads_the_properties_of_person():
     predicate, needs = _having_filter('person="Arthur Clarke"')
     assert needs["entities"]

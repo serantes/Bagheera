@@ -100,7 +100,8 @@ def test_other_errors_are_propagated(service):
         instance.Match("test")
 
 
-def test_having_limit_is_applied_after_real_library_filter(monkeypatch, tmp_path):
+def test_having_limit_is_applied_after_real_library_filter(
+        monkeypatch, tmp_path, having_is_evaluated):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     monkeypatch.setattr(runner, "load_alias_index", lambda: None)

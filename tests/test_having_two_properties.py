@@ -23,7 +23,7 @@ TYPES = {1: "Audio", 2: "Audio", 3: "Image"}
 
 
 @pytest.fixture
-def searcher(monkeypatch):
+def searcher(monkeypatch, having_is_evaluated):
     monkeypatch.setattr(BagheeraSearcher, "_load_baloo_wrapper", lambda self, path: None)
     monkeypatch.setattr(BagheeraSearcher, "_execute_query", lambda self, options: [
         {"id": str(file_id), "path": f"/music/{file_id}"} for file_id in FILES])

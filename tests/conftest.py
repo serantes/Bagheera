@@ -130,6 +130,19 @@ def _isolate_baloo_index(monkeypatch):
     monkeypatch.setattr(savedsearches, "_indexed_tags", lambda: None)
 
 
+@pytest.fixture
+def having_is_evaluated(monkeypatch):
+    """Evaluate the HAVING expressions that Baloo resolves by itself too.
+
+    A fake Baloo that does not look at the terms of its queries gives files
+    that they leave out, which the search takes for good.
+    """
+    import importlib
+    search_module = importlib.import_module(
+        "bagheerasearch.core.search_lib.search")
+    monkeypatch.setattr(search_module, "_baloo_exact", lambda func: False)
+
+
 @pytest.fixture(autouse=True)
 def _do_not_load_the_wrapper_ahead(monkeypatch):
     """Keep main() from loading the wrapper, and with it the Qt of the

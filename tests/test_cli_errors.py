@@ -93,30 +93,81 @@ def test_a_cancelled_search_is_not_a_success(run, monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(BagheeraSearcher, "search", search)
-    status, out, err, _queries = run("x")
-    assert (status, out) == (130, "/a\n")
+    status, out, err, _queries = run("x", "-i")
+    assert (status, out) == (130, "/a [ID: 1]\n")
     assert "Search canceled" in err
 
 
-@pytest.mark.parametrize("argv", [["x"], ["--help-query"], ["--version"], ["--help"]])
-def test_a_closed_pipe_gives_no_trace(argv):
+def test_a_search_cancelled_while_baloo_looks_is_not_a_success(run, monkeypatch):
+    def execute(self, options):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(BagheeraSearcher, "_execute_folder_query", execute)
+    status, out, err, _queries = run("x")
+    assert (status, out) == (130, "")
+    assert "Search canceled" in err
+
+
+def run_process(argv, stdout, files=1, entry="run"):
+    """Run the command in a process of its own, with a Baloo that finds
+    some files."""
     code = ("import sys\n"
             "from bagheerasearch.core import app\n"
             "from bagheerasearch.core.search_lib.search import BagheeraSearcher\n"
             "BagheeraSearcher._load_baloo_wrapper = lambda self, path: None\n"
             "BagheeraSearcher._execute_query = lambda self, options: [\n"
-            "    {'id': '1', 'path': '/a'}]\n"
+            "    {'id': format(number, 'x'), 'path': f'/{number}'}\n"
+            f"    for number in range({files})]\n"
             f"sys.argv = ['bagheerasearch', '--no-aliases', *{argv!r}]\n"
-            "app.main()\n")
+            f"app.{entry}()\n"
+            "print('still running')\n")
+    return subprocess.run(
+        [sys.executable, "-c", code], stdout=stdout, stderr=subprocess.PIPE,
+        env=dict(os.environ, PYTHONPATH=SRC, BAGHEERA_LANG="en"), timeout=60)
+
+
+@pytest.mark.parametrize(("argv", "entry"), [
+    (["x"], "main"), (["x"], "run"), (["x", "-i"], "run"), (["x", "-0"], "run"),
+    (["--help-query"], "run"), (["--version"], "main"), (["--version"], "run"),
+    (["--help"], "run")])
+def test_a_closed_pipe_gives_no_trace(argv, entry):
     reader, writer = os.pipe()
     os.close(reader)
     try:
-        result = subprocess.run(
-            [sys.executable, "-c", code], stdout=writer, stderr=subprocess.PIPE,
-            env=dict(os.environ, PYTHONPATH=SRC, BAGHEERA_LANG="en"), timeout=60)
+        result = run_process(argv, writer, entry=entry)
     finally:
         os.close(writer)
     assert (result.returncode, result.stderr) == (1, b"")
+
+
+@pytest.mark.parametrize("option", ["-v", "-0", "-i"])
+def test_the_command_writes_everything_before_ending_at_once(option):
+    # More than a pipe holds.
+    result = run_process(["x", option], subprocess.PIPE, files=30000)
+    assert (result.returncode, result.stderr) == (0, b"")
+    out = result.stdout.decode()
+    if option == "-0":
+        assert out == "".join(f"/{number}\0" for number in range(30000))
+        return
+    lines = out.splitlines()
+    if option == "-v":
+        # The paths do not go before the lines written as text.
+        assert lines[0] == "Query: 'x'"
+        assert lines.pop().startswith("Total: 30000 files found in ")
+    ends = [f" [ID: {number:x}]" if option == "-i" else ""
+            for number in range(30000)]
+    assert lines[-30000:] == [f"/{number}{end}" for number, end in enumerate(ends)]
+
+
+@pytest.mark.parametrize(("argv", "status", "error"), [
+    (["x", "--month", "13", "--year", "2023"], 2, b"The date does not exist"),
+    (["x", "--no-such-option"], 2, b"--no-such-option"),
+    (["x HAVING (rating=5"], 1, b"Error executing search"),
+])
+def test_the_command_keeps_the_exit_status(argv, status, error):
+    result = run_process(argv, subprocess.PIPE)
+    assert (result.returncode, result.stdout) == (status, b"")
+    assert error in result.stderr
 
 
 def test_a_number_too_large_for_the_wrapper(monkeypatch):
