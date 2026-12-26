@@ -298,3 +298,40 @@ def test_only_changed_tags_have_a_color_of_their_own(editor, tmp_path):
     _check(editor, PARTY)
     _edit(editor, _file(tmp_path, "b.jpg"))
     assert colors(PARTY) == [None]
+
+
+def test_a_new_tag_that_is_the_parent_of_another_is_saved(
+        editor, tmp_path, monkeypatch):
+    path = _file(tmp_path, "a.jpg", PARTY)
+    _edit(editor, path)
+    dialog = widgets.QInputDialog
+
+    class NewTag(dialog):
+        def exec(self):
+            self.setTextValue("Events")
+            return widgets.QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(widgets, "QInputDialog", NewTag)
+    editor.create_new_tag()
+    editor.save_changes()
+
+    assert _tags(path) == {"Events", PARTY}
+
+
+def test_the_changes_are_kept_when_a_file_cannot_be_saved(
+        editor, tmp_path, monkeypatch):
+    saved = _file(tmp_path, "a.jpg", "Old")
+    failing = _file(tmp_path, "b.jpg", "Old")
+    _edit(editor, saved, failing)
+    with monkeypatch.context() as patch:
+        _fail_to_write(patch, failing)
+        _check(editor, PARTY)
+        editor.item_mapping["Old"][0].setCheckState(Qt.Unchecked)
+        editor.save_changes()
+        assert editor.pending_changes() == {PARTY: True, "Old": False}
+    assert (_tags(saved), _tags(failing)) == ({PARTY}, {"Old"})
+
+    written = _record_writes(monkeypatch)
+    editor.save_changes()
+    assert written == [failing]
+    assert editor.pending_changes() == {}

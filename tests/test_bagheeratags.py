@@ -257,6 +257,42 @@ def test_apply_keeps_the_window_open(window, files, xattrs):
     assert win.tag_widget.manually_changed == set()
 
 
+def test_ok_does_not_close_while_a_file_cannot_be_saved(
+        window, files, xattrs, monkeypatch):
+    win = window()
+    win.show()
+    shown = []
+    monkeypatch.setattr(tags_app.QMessageBox, "warning",
+                        lambda _parent, _title, text: shown.append(text))
+    write = XattrManager.set_attribute
+
+    def fail(path, name, value):
+        if path == files["c.jpg"]:
+            raise OSError("Read-only file system")
+        write(path, name, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(XattrManager, "set_attribute", staticmethod(fail))
+        _check(win.tag_widget, PARTY)
+        for tries in (1, 2):
+            win.btn_ok.click()
+            assert win.isVisible() and len(shown) == tries
+            assert files["c.jpg"] in shown[-1]
+    assert PARTY in _tags(xattrs, files["A.jpg"])
+    win.btn_ok.click()
+    assert not win.isVisible()
+    assert _tags(xattrs, files["c.jpg"]) == {PARTY}
+
+
+def test_ok_without_changes_does_not_touch_the_files(window, monkeypatch):
+    win = window()
+    win.show()
+    monkeypatch.setattr(win.tag_widget, "save_changes",
+                        lambda: pytest.fail("Nothing to save"))
+    win.btn_ok.click()
+    assert not win.isVisible()
+
+
 def test_added_files_are_checked_and_shown(window, files, tmp_path, xattrs):
     win = window([files["A.jpg"]])
     assert win.files_model.paths() == [files["A.jpg"]]
