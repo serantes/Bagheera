@@ -3,7 +3,8 @@ import importlib
 
 import pytest
 
-from bagheerasearch.core.search_lib import unknown_properties
+from bagheerasearch.core.search_lib import (
+    unknown_properties, wrong_having_values)
 from bagheerasearch.core.search_lib.search import BagheeraSearcher, _having_filter
 
 # The package exports a function called search too.
@@ -143,3 +144,38 @@ def test_only_the_classes_named_are_read():
 ])
 def test_unknown_properties(having, expected):
     assert unknown_properties(having) == expected
+
+
+@pytest.mark.parametrize(("condition", "expected"), [
+    ("width>1920px", "number"), ("rating:high", "number"), ("duration!=300s", "number"),
+    ("photofnumber>'2,8'", "number"), ("rating>person", "number"),
+    ("type=Imagen", "type"), ("type!:imagen", "type"), ("kind!=Images", "type"),
+    ("type==image", "type"),
+    ("modified>10/06/2024", "date"), ("changed<yesterday", "date"),
+    ("modified=2024-06", "date"), ("mtime>=2024-6-1", "date"),
+    ("imagedatetime:june", "date"), ("creationdate>'june 2024'", "date"),
+    ("imagedatetime=2024-06-10", "time"), ("creationdate!=2024", "time"),
+])
+def test_values_that_a_property_cannot_have(condition, expected):
+    found = wrong_having_values(f"holiday OR NOT ({condition} tags=a)")
+    assert [("".join(item[:3]), item[3]) for item in found] == [
+        (condition.replace("'", ""), expected)]
+
+
+@pytest.mark.parametrize("having", [
+    "rating=05 width>=1920.0 rating>'8' framerate:29.9 photogpslongitude:'-'",
+    # The other property, or whether it has a value.
+    "width>height rating<tracknumber modified!=changed", "rating= OR type!=''",
+    "type=image type:ima type==Image kind!=AUDIO type:'Íma'",
+    "modified:2024-06 changed:06-10 modified>2024 modified=2024-06-10",
+    "imagedatetime:2024-06-10 imagedatetime>=2024-06 "
+    "creationdate='2024-06-10T10:20:30.000'",
+    "title>high tags=Imagen artist='2,8' holiday", "foo=bar",
+    "resolution>=1920x1080 MODIFIED LAST 3 DAYS", "", None,
+])
+def test_values_that_a_property_can_have(having):
+    assert wrong_having_values(having) == []
+
+
+def test_a_wrong_value_is_said_once():
+    assert len(wrong_having_values("width>9px OR (width>9px NOT width>9px)")) == 1

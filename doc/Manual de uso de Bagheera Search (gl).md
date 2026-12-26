@@ -139,8 +139,8 @@ busca, e o demais escóllese cos controis.
 3. Preme **Intro** ou **Buscar**. Mentres busca, o botón pasa a ser **Cancelar**.
 
 A barra que hai baixo os resultados indica cantos se mostran e avisa do que pode
-explicalos: un nome da consulta ou de **Having** que non é unha propiedade ou un
-cartafol que non está no índice de Baloo. Ao cambiar a consulta ou un filtro vólvese á primeira
+explicalos: un nome da consulta ou de **Having** que non é unha propiedade, un
+valor que a propiedade non pode ter ou un cartafol que non está no índice de Baloo. Ao cambiar a consulta ou un filtro vólvese á primeira
 páxina, e as frechas das páxinas desactívanse ata que busques de novo.
 
 | Control | Que fai |
@@ -366,6 +366,17 @@ A lista completa está en [Propiedades de busca admitidas](#8-propiedades-de-bus
 **Baloo** non atopa nada se o nome non é unha propiedade, como en `artits:Queen`
 ou `Alien: Romulus`. A busca dá un aviso, e un texto entre comiñas busca as súas
 palabras: `"Alien: Romulus"`.
+
+Tampouco atopa nada cun valor que a propiedade non pode ter. A busca dá un aviso co
+que ten que ser:
+
+| Propiedades | Valores | Estes non |
+| --- | --- | --- |
+| `rating`, `width`, `duration`... | Números enteiros | `rating:alta`, `width>1920px`, `tracknumber=08` |
+| `photofnumber`, `framerate`... | Números, con punto | `photofnumber>2,8` |
+| `type` | Un dos [tipos admitidos](#7-tipos-admitidos) | `type:Imaxe`, `type:jpeg` (iso é `mimetype:jpeg`) |
+| `modified` | Datas completas | `modified:2025`, `modified>2025-6-1` |
+| `imagedatetime`, `photodatetimeoriginal`, `creationdate` | Un ano con `:`, ou datas completas con `>`, `>=`, `<` e `<=` | `imagedatetime:2025-06-10`: usa `imagedatetime>=2025-06-10 imagedatetime<2025-06-11` |
 
 O que só ten `HAVING` (`NOT`, `!=`, `!:`, `changed`, `path` e a comparación de dúas
 propiedades) detén unha consulta ou subconsulta cun erro en vez de non atopar
@@ -670,7 +681,7 @@ Ademais, podes usar:
 
 - **Precedencia**: `NOT` é o que máis liga, despois `AND` e despois `OR`, e as condicións escritas unha detrás doutra únense con `AND`: `a OR b c` é `a OR (b AND c)`. Non é a orde de **Baloo**, que vai de esquerda a dereita. `AND`, `OR` e `NOT` escríbense en maiúsculas, e só son valores entre comiñas: `tags="NOT"`.
 - **Maiúsculas e acentos**: As comparacións de texto ignoran as maiúsculas e os acentos, como **Baloo**, salvo con `==`: `author=jose` atopa "José", e `author==José` só iso. `<` e `>` tamén os ignoran. A puntuación conta: `subject="Ciencia Ficción"` non atopa "Ciencia-Ficción", mentres que **Baloo** atopa as dúas.
-- **Números**: `=`, `!=`, `>`, `<`, `>=` e `<=` comparan números cando os dous valores son números: `rating=05` atopa os ficheiros con valoración 5 e `width=1920.0` as imaxes de 1920 píxeles de largo. Como en **Baloo**, `:` busca o número, non as súas cifras: `rating:1` non atopa os ficheiros con valoración 10. Nas propiedades con decimais, tres caracteres ou máis atopan tamén os números que empezan por eles: `framerate:29.9` atopa 29.97. Os demais valores compáranse como textos.
+- **Números**: `=`, `!=`, `>`, `<`, `>=` e `<=` comparan números cando os dous valores son números: `rating=05` atopa os ficheiros con valoración 5 e `width=1920.0` as imaxes de 1920 píxeles de largo. Como en **Baloo**, `:` busca o número, non as súas cifras: `rating:1` non atopa os ficheiros con valoración 10. Nas propiedades con decimais, tres caracteres ou máis atopan tamén os números que empezan por eles: `framerate:29.9` atopa 29.97. Os demais valores compáranse como textos: `width>1920px` atopa tamén as imaxes de 300 píxeles de largo, así que un valor que non é un número dá un aviso. Tamén o dan un tipo ou unha data que ningún ficheiro pode ter.
 - **Datas**: As datas compáranse como textos, o que respecta a súa orde. `modified` e `changed` son días locais (`aaaa-MM-dd`), así que `=` atopa un día e `:` un mes ou un ano (`modified:2025-06`). As datas dos metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) levan tamén a hora (`2024-04-02T10:30:00`): `=` e `==` cun día nunca coinciden con elas e `<=` deixa fóra ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) ou `>=` e `<`.
 - **Valores baleiros**: Podes comprobar se hai ou non un valor con comiñas baleiras. Por exemplo, `tags!=""` atopa calquera ficheiro con polo menos unha etiqueta, e `tags=""` os ficheiros sen etiquetas.
 - **Valores que faltan**: Un ficheiro sen unha propiedade (un ficheiro sen valorar non ten `rating`) só cumpre as comparacións `!=` e `!:` cun valor. Por exemplo, `rating<4` non atopa os ficheiros sen valorar: usa `rating=""` para atopalos, `NOT rating>0` para atopar os ficheiros sen valorar ou con valoración 0, ou `rating<4 OR rating=""` para incluílos.

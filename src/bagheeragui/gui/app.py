@@ -40,8 +40,8 @@ from .thumbnails import load_thumbnail
 
 try:
     from bagheerasearch.core.app import (
-        Subquery, date_problem, nothing_found_warnings, parse_query_clauses,
-        unknown_property_warnings)
+        Subquery, condition_warnings, date_problem, nothing_found_warnings,
+        parse_query_clauses)
     from bagheerasearch.core.savedsearches import (
         SearchRenamer, rename_tag_in_settings)
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
@@ -345,7 +345,7 @@ class SearchWorker(QThread):
         try:
             # Tags and people are found by any of their names (see
             # alias_tools and entity_tools).
-            warnings = unknown_property_warnings(self.query, self.other_opts)
+            warnings = condition_warnings(self.query, self.other_opts)
             alias_index = load_alias_index()
             entity_index, entity_catalog = entity_loaders(alias_index)
             searcher = BagheeraSearcher(

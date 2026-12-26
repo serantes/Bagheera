@@ -87,6 +87,39 @@ def test_unknown_properties_of_the_query_give_a_warning(run):
     assert run("'Alien:Romulus'", "title:x")[2] == ""
 
 
+@pytest.mark.parametrize(("condition", "expected"), [
+    ("rating:high", "it must be a whole number, like 8"),
+    ("width>01920px", "it must be a whole number, like 1920"),
+    ("photofnumber>2,8", "it must be a number, like 2.8"),
+    ("modified>yesterday", "it must be a date, like 2026-01-31"),
+    ("type:Imagen", "it must be one of: Archive, Folder, Audio, Video, Image, "
+                    "Document, Spreadsheet, Presentation, Text"),
+    ("imagedatetime:2011-12-31",
+     "it must be a year, like imagedatetime:2011, or a range for a day, like "
+     "imagedatetime>=2011-12-31 imagedatetime<2012-01-01"),
+    ("imagedatetime=2011-02",
+     "it must be a year, like imagedatetime:2011, or a range for a day, like "
+     "imagedatetime>=2011-01-31 imagedatetime<2011-02-01"),
+])
+def test_values_that_find_nothing_give_a_warning(run, condition, expected):
+    warning = f"Warning: The query finds nothing for '{condition}': {expected}\n"
+    assert run(f"x OR {condition}")[:3] == (0, "/a\n/b\n", warning)
+    assert run(f"x SUBQUERY y {condition}")[2] == warning
+
+
+def test_wrong_values_of_having_give_a_warning(run, monkeypatch):
+    monkeypatch.setattr(BagheeraSearcher, "_get_item_info",
+                        lambda self, item, file_id, needs: {"width": 3000})
+    warning = "Warning: HAVING has a wrong value in '{}': {}\n"
+    assert run("x HAVING width>1920px")[1:3] == (
+        "/a\n/b\n", warning.format("width>1920px", "it must be a number, like 1920"))
+    assert run("x HAVING imagedatetime!=2011-10-14 OR creationdate=2011")[2] == (
+        warning.format("imagedatetime!=2011-10-14",
+                       "the date has a time too, so use 'imagedatetime!:2011-10-14'")
+        + warning.format("creationdate=2011",
+                         "the date has a time too, so use 'creationdate:2011'"))
+
+
 @pytest.mark.parametrize("argv", [
     ["x tags!=y"], ["x SUBQUERY width>height"], ["foo:x changed>2024-01-01"],
 ])
