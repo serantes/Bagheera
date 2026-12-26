@@ -17,9 +17,10 @@ from bagheerasearch.tools.baloo_tools.baloo_tools import (
 
 
 # Each of them takes from one to ninety milliseconds of a search that takes
-# seventy.
-SLOW_MODULES = ("dataclasses", "hashlib", "inspect", "logging", "pathlib",
-                "pyparsing", "tempfile", "typing", "bagheerainfo.core.store",
+# seventy. "math" is a compiled module: it waits until the thread that loads
+# Baloo's library ends.
+SLOW_MODULES = ("dataclasses", "hashlib", "inspect", "logging", "math",
+                "pathlib", "pyparsing", "tempfile", "typing", "bagheerainfo.core.store",
                 "bagheerasearch.core.help_texts",
                 "bagheerasearch.core.query_parser_lib.query_parser")
 

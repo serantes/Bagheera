@@ -182,7 +182,7 @@ _QUOTED_TEXT = re.compile(r"""("[^"]*"|(?<![^=!:<>(])'[^']*')""")
 
 def _phrase(match):
     words = match.group(0)[1:-1].replace('"', " ").split()
-    if len(words) < 2:
+    if not words:
         return match.group(0)
     return '"' + "_".join(words) + '"'
 
@@ -193,9 +193,9 @@ def baloo_search_arguments(query):
     Baloo finds a text in double quotes as a phrase, and words joined by
     "_" too, but knows no single quotes, and baloosearch joins its
     arguments with spaces: 'tags:"Science Fiction"' split as a shell does
-    would reach it as tags:Science Fiction, two words anywhere. A quoted
-    text with spaces is passed in double quotes with its words joined by
-    "_", as bagheerasearch's baloo_phrases does.
+    would reach it as tags:Science Fiction, two words anywhere, and
+    type:'Image' finds nothing. A quoted text is passed in double quotes with
+    its words joined by "_", as bagheerasearch's baloo_phrases does.
     """
     arguments = []
     expects_value = False

@@ -386,6 +386,12 @@ un aviso con lo que tiene que ser:
 | `modified` | Fechas completas | `modified:2025`, `modified>2025-6-1` |
 | `imagedatetime`, `photodatetimeoriginal`, `creationdate` | Un año con `:`, o fechas completas con `>`, `>=`, `<` y `<=` | `imagedatetime:2025-06-10`: usa `imagedatetime>=2025-06-10 imagedatetime<2025-06-11` |
 
+Un número con decimales encuentra los archivos que lo muestran, tenga las cifras que
+tenga en el índice: `photofnumber=3.3` encuentra las fotos con esa apertura, que allí es
+3.299999952316284. El índice de **Baloo** no guarda el signo: en una consulta,
+`photoexposurebiasvalue=-1.5` encuentra también 1.5, y `photogpslongitude<0` no encuentra
+el oeste. Usa `HAVING` con los números negativos.
+
 Lo que solo tiene `HAVING` (`NOT`, `!=`, `!:`, `changed`, `path` y la comparación
 de dos propiedades) detiene una consulta o subconsulta con un error en vez de no
 encontrar nada.
@@ -689,7 +695,7 @@ Además, puedes usar:
 
 - **Precedencia**: `NOT` es el que más liga, después `AND` y después `OR`, y las condiciones escritas una detrás de otra se unen con `AND`: `a OR b c` es `a OR (b AND c)`. No es el orden de **Baloo**, que va de izquierda a derecha. `AND`, `OR` y `NOT` se escriben en mayúsculas, y solo son valores entre comillas: `tags="NOT"`.
 - **Mayúsculas y acentos**: Las comparaciones de texto ignoran las mayúsculas y los acentos, como **Baloo**, salvo con `==`: `author=jose` encuentra "José", y `author==José` solo eso. `<` y `>` también los ignoran. La puntuación cuenta: `subject="Ciencia Ficción"` no encuentra "Ciencia-Ficción", mientras que **Baloo** encuentra las dos.
-- **Números**: `=`, `!=`, `>`, `<`, `>=` y `<=` comparan números cuando los dos valores son números: `rating=05` encuentra los archivos con valoración 5 y `width=1920.0` las imágenes de 1920 píxeles de ancho. Como en **Baloo**, `:` busca el número, no sus cifras: `rating:1` no encuentra los archivos con valoración 10. En las propiedades con decimales, tres caracteres o más encuentran también los números que empiezan por ellos: `framerate:29.9` encuentra 29.97. Los demás valores se comparan como textos: `width>1920px` encuentra también las imágenes de 300 píxeles de ancho, así que un valor que no es un número da un aviso. También lo dan un tipo o una fecha que ningún archivo puede tener.
+- **Números**: `=`, `!=`, `>`, `<`, `>=` y `<=` comparan números cuando los dos valores son números: `rating=05` encuentra los archivos con valoración 5 y `width=1920.0` las imágenes de 1920 píxeles de ancho. Como en **Baloo**, `:` busca el número, no sus cifras: `rating:1` no encuentra los archivos con valoración 10. En las propiedades con decimales, tres caracteres o más encuentran también los números que empiezan por ellos: `framerate:29.9` encuentra 29.97. Un número con decimales es el que se muestra: `photofnumber=3.3` encuentra también 3.299999952316284. Los demás valores se comparan como textos: `width>1920px` encuentra también las imágenes de 300 píxeles de ancho, así que un valor que no es un número da un aviso. También lo dan un tipo o una fecha que ningún archivo puede tener.
 - **Fechas**: Las fechas se comparan como textos, lo que respeta su orden. `modified` y `changed` son días locales (`aaaa-MM-dd`), así que `=` encuentra un día y `:` un mes o un año (`modified:2025-06`). Las fechas de los metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) llevan también la hora (`2024-04-02T10:30:00`): `=` y `==` con un día nunca coinciden con ellas y `<=` deja fuera ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) o `>=` y `<`.
 - **Valores vacíos**: Puedes comprobar si hay o no un valor con comillas vacías. Por ejemplo, `tags!=""` encuentra cualquier archivo con al menos una etiqueta, y `tags=""` los archivos sin etiquetas.
 - **Valores que faltan**: Un archivo sin una propiedad (un archivo sin valorar no tiene `rating`) solo cumple las comparaciones `!=` y `!:` con un valor. Por ejemplo, `rating<4` no encuentra los archivos sin valorar: usa `rating=""` para encontrarlos, `NOT rating>0` para encontrar los archivos sin valorar o con valoración 0, o `rating<4 OR rating=""` para incluirlos.
@@ -1017,10 +1023,12 @@ bagheerasearch usercomment:perfect_face
 
 **Baloo** no conoce las comillas simples: en `usercomment:'perfect face'` busca
 las dos palabras en cualquier sitio, así que encuentra otros archivos, o
-ninguno (`generator:'Adobe Photoshop'` no encuentra nada). **Bagheera** envía
-cualquier texto con espacios entre comillas, simples o dobles, como una frase
-unida con `_`, así que funcionan las dos comillas. Bagheera Image Viewer hace
-lo mismo con sus dos motores de búsqueda.
+ninguno (`generator:'Adobe Photoshop'` no encuentra nada), y no encuentra nada
+con un tipo, un número o una fecha (`type:'Image'`, `width>'1920'`).
+**Bagheera** envía cualquier texto entre comillas, simples o dobles, con
+comillas dobles y sus palabras unidas con `_`, así que las dos comillas
+funcionan con cualquier valor. Bagheera Image Viewer hace lo mismo con sus dos
+motores de búsqueda.
 
 La shell quita las comillas antes de que **Bagheera** las vea. En
 `bagheerasearch usercomment:"perfect face"` recibe `usercomment:perfect face`:
