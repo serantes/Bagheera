@@ -307,6 +307,27 @@ def nothing_found_warnings(main_options: dict) -> list[str]:
     return warnings
 
 
+def run() -> None:
+    """The bagheerasearch command: main(), ending the process at once.
+
+    Python takes a tenth of the time of a search to free, one by one, what
+    the system frees with the process.
+    """
+    status = 0
+    try:
+        main()
+    except SystemExit as error:
+        if error.code is not None and not isinstance(error.code, int):
+            raise
+        status = error.code or 0
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        sys.exit(status)
+    os._exit(status & 0xFF)
+
+
 def main() -> None:
     """Main entry point for the CLI tool."""
     try:
@@ -433,8 +454,19 @@ def run_command() -> None:
         flush = other_options["null"]
         write = sys.stdout.write
 
+        # What Baloo gives at once is written at once.
+        paths = None
+        if not (show_id or use_konsole):
+            paths = searcher.search_paths(query_text, main_options, other_options)
+        if paths:
+            sys.stdout.flush()
+            separator = end.encode()
+            sys.stdout.buffer.write(separator.join(paths) + separator)
+            files_count = len(paths)
+
         # Consume the library generator
-        for item in searcher.search(query_text, main_options, other_options):
+        for item in searcher.search(query_text, main_options, other_options) \
+                if paths is None else ():
             path = item["path"]
             output = f"file:/'{path}'" if use_konsole else path
             if show_id:

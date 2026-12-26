@@ -12,7 +12,7 @@ FILES = 400
 
 
 @pytest.fixture
-def searcher(monkeypatch):
+def searcher(monkeypatch, having_is_evaluated):
     """A searcher of 400 files; the rating of each one is its number."""
     queries = []
 

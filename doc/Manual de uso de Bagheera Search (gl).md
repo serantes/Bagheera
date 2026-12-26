@@ -661,7 +661,7 @@ Ademais, podes usar:
 ### Observacións importantes
 
 - **Precedencia**: `NOT` é o que máis liga, despois `AND` e despois `OR`, e as condicións escritas unha detrás doutra únense con `AND`: `a OR b c` é `a OR (b AND c)`. Non é a orde de **Baloo**, que vai de esquerda a dereita. `AND`, `OR` e `NOT` escríbense en maiúsculas, e só son valores entre comiñas: `tags="NOT"`.
-- **Maiúsculas e acentos**: As comparacións de texto ignoran as maiúsculas e os acentos, como **Baloo**, salvo con `==`: `author=jose` atopa "José", e `author==José` só iso. `<` e `>` tamén os ignoran.
+- **Maiúsculas e acentos**: As comparacións de texto ignoran as maiúsculas e os acentos, como **Baloo**, salvo con `==`: `author=jose` atopa "José", e `author==José` só iso. `<` e `>` tamén os ignoran. A puntuación conta: `subject="Ciencia Ficción"` non atopa "Ciencia-Ficción", mentres que **Baloo** atopa as dúas.
 - **Números**: `=`, `!=`, `>`, `<`, `>=` e `<=` comparan números cando os dous valores son números: `rating=05` atopa os ficheiros con valoración 5 e `width=1920.0` as imaxes de 1920 píxeles de largo. Como en **Baloo**, `:` busca o número, non as súas cifras: `rating:1` non atopa os ficheiros con valoración 10. Nas propiedades con decimais, tres caracteres ou máis atopan tamén os números que empezan por eles: `framerate:29.9` atopa 29.97. Os demais valores compáranse como textos.
 - **Datas**: As datas compáranse como textos, o que respecta a súa orde. `modified` e `changed` son días locais (`aaaa-MM-dd`), así que `=` atopa un día e `:` un mes ou un ano (`modified:2025-06`). As datas dos metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) levan tamén a hora (`2024-04-02T10:30:00`): `=` e `==` cun día nunca coinciden con elas e `<=` deixa fóra ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) ou `>=` e `<`.
 - **Valores baleiros**: Podes comprobar se hai ou non un valor con comiñas baleiras. Por exemplo, `tags!=""` atopa calquera ficheiro con polo menos unha etiqueta, e `tags=""` os ficheiros sen etiquetas.
@@ -673,7 +673,7 @@ Ademais, podes usar:
 - **Límite de caracteres**: A diferenza de **Baloo**, en `HAVING` non se aplica o mínimo de 3 caracteres para os valores de texto.
 - **Comiñas**: Os valores con espazos ou con símbolos distintos de `.`, `/` e `-` deben ir entre comiñas: `HAVING 'tags="Ciencia ficción"'`. As letras de calquera alfabeto non precisan comiñas: `HAVING 'tags=マリア tags=María'`.
 - **Erros de sintaxe**: Unha cláusula `HAVING` cun erro de sintaxe detén a busca cunha mensaxe de erro. Unha propiedade mal escrita (`artits:Queen`) non a detén, pero dá un aviso.
-- **Velocidade**: As condicións que **Baloo** pode buscar por si mesmo (unha soa palabra de etiqueta con `=`, e `rating`, `width`, `height` ou `modified` comparados cun número ou unha data, unidas con `AND`) envíanse tamén a **Baloo**, así que a expresión avalíase sobre moitos menos ficheiros. Os resultados son os mesmos.
+- **Velocidade**: As condicións que **Baloo** pode buscar por si mesmo envíanse tamén a **Baloo**, así que a expresión avalíase sobre moitos menos ficheiros, ou sobre ningún cando **Baloo** atopa xusto os ficheiros de toda a expresión, como con `width>=1920 height>=1080`. Os resultados son os mesmos. Están enumeradas no [resumo](#resumo) das limitacións de **Baloo**.
 
 ---
 
@@ -1099,12 +1099,23 @@ expresión sen comiñas exteriores: `NOT tags=Traballo`.
 `HAVING` le o índice de cada ficheiro que devolve **Baloo**, así que é máis
 lento ca un termo de **Baloo**: dálle a **Baloo** unha consulta que acoute a
 busca. **Bagheera** xa lle envía a **Baloo** as condicións de `HAVING` que pode
-buscar por si mesmo (unha palabra de etiqueta ou do tipo MIME, como
-`mimetype=png`, unha parte dunha etiqueta, como `tags:paris`, e `rating`,
-`width`, `height` ou `modified` fronte a un número ou unha data), así que
-`HAVING 'rating>=4'` é tan rápido coma o termo de **Baloo**. Poden ir unidas
-con `AND`, e con `OR` se **Baloo** pode buscar todas as condicións do `OR`; as
-que levan `NOT` non se envían.
+buscar por si mesmo, así que `HAVING 'rating>=4'` é tan rápido coma o termo de
+**Baloo**. Son estas:
+
+- Números: `rating`, `width`, `height`, `duration`, `releaseYear`,
+  `trackNumber` e similares fronte a un número, agás con `!=`.
+- Datas: `modified` fronte a unha data, agás con `!=`.
+- Etiquetas: unha palabra dunha etiqueta (`tags=paris`) ou unha parte dunha
+  etiqueta (`tags:paris`).
+- Tipos: `type=Image`, e o tipo MIME ou unha palabra súa (`mimetype=png`).
+- Textos: `title`, `album`, `genre`, `model`, `subject` e similares, e o nome
+  completo do ficheiro, con `=` ou `==` (`model="NIKON D90"`,
+  `filename=praia.jpg`). Non con `:`, que atopa calquera parte do texto, nin
+  os nomes de persoas (`artist`, `author`...), que `HAVING` atopa tamén polos
+  seus outros nomes.
+
+Poden ir unidas con `AND`, e con `OR` se **Baloo** pode buscar todas as
+condicións do `OR`; as que levan `NOT` non se envían.
 
 ---
 

@@ -412,7 +412,22 @@ def names_of_tags(tags, index):
     return list(names)
 
 
-def add_entity_names(info, index, tag_names=()):
+def _value_names(values, index, role):
+    """Return the values of a property and the names of their entities."""
+    names = [str(value) for value in values]
+    for value in values if index is not None else ():
+        for name, entity in index.resolve_value(value, role):
+            for item in (name, *index.person_names(entity)):
+                if item not in names:
+                    names.append(item)
+    return names
+
+
+# The most values whose names are kept (see add_entity_names).
+_MOST_VALUES = 8192
+
+
+def add_entity_names(info, index, tag_names=(), known=None):
     """Add to the properties of a file the names of their entities.
 
     HAVING compares the properties of each file: a value crediting an
@@ -427,20 +442,25 @@ def add_entity_names(info, index, tag_names=()):
             the virtual properties are added.
         tag_names (Iterable[str]): The names of the people linked to the
             tags of the file (see names_of_tags).
+        known (dict | None): The names of the values already seen with that
+            index, which are kept there: the files of an album have the same
+            ones, and looking for them took longer than reading the files.
     """
+    known = {} if known is None else known
     groups = {name: [] for name in ROLE_GROUPS}
     for lower, role in ROLE_BY_LOWER.items():
         if lower not in info:
             continue
         raw = info[lower]
         values = raw if isinstance(raw, list) else [raw]
-        names = [str(value) for value in values]
-        for value in values if index is not None else ():
-            for name, entity in index.resolve_value(value, role):
-                for item in (name, *index.person_names(entity)):
-                    if item not in names:
-                        names.append(item)
-        info[lower] = names
+        key = (role, *values)
+        names = known.get(key)
+        if names is None:
+            names = _value_names(values, index, role)
+            if len(known) >= _MOST_VALUES:
+                known.clear()
+            known[key] = names
+        info[lower] = names = list(names)
         groups["person"].extend(names)
         if role in MUSIC_ROLES:
             groups["musician"].extend(names)

@@ -31,7 +31,7 @@ BY_SIZE = ["/f/b/abeto.jpg", "/f/a/img_9.jpg", "/f/a/Ábaco.jpg",
 
 
 @pytest.fixture
-def searcher(monkeypatch):
+def searcher(monkeypatch, having_is_evaluated):
     queries = []
 
     def execute(self, options):

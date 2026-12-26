@@ -89,7 +89,7 @@ dependencies = ["lmdb"]
 requires = ["info"]
 packages = ["bagheerasearch"]
 dependencies = ["lmdb"]
-scripts = { bagheerasearch = "bagheerasearch.core.app:main" }
+scripts = { bagheerasearch = "bagheerasearch.core.app:run" }
 
 [tool.bagheera.components.gui]
 requires = ["search"]

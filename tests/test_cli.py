@@ -113,6 +113,9 @@ def test_cli_passes_clauses_to_searcher(
             calls.append((query, main_options, other_options))
             return iter(())
 
+        def search_paths(self, *_args):
+            return None
+
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher
     fake_module.unknown_properties = lambda having: []
@@ -197,7 +200,8 @@ def test_cli_combines_subqueries_in_selected_folders(
         assert len(queries) == 1
 
 
-def test_combined_having_and_final_pagination(monkeypatch, capsys, indexed_files_are_regular):
+def test_combined_having_and_final_pagination(
+        monkeypatch, capsys, indexed_files_are_regular, having_is_evaluated):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     queries = []
@@ -233,7 +237,8 @@ def test_combined_having_and_final_pagination(monkeypatch, capsys, indexed_files
     assert all("limit" not in query and "offset" not in query for query in queries)
 
 
-def test_empty_subquery_having_deduplicates_overlapping_folders(monkeypatch, capsys, indexed_files_are_regular):
+def test_empty_subquery_having_deduplicates_overlapping_folders(
+        monkeypatch, capsys, indexed_files_are_regular, having_is_evaluated):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     calls = []
@@ -351,7 +356,8 @@ def test_combined_zero_limit_returns_no_results(monkeypatch, capsys, indexed_fil
     assert capsys.readouterr().out == ""
 
 
-def test_or_not_uses_unfiltered_universe_with_global_options(monkeypatch, capsys, indexed_files_are_regular):
+def test_or_not_uses_unfiltered_universe_with_global_options(
+        monkeypatch, capsys, indexed_files_are_regular, having_is_evaluated):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     queries = []
@@ -646,6 +652,11 @@ def fake_searcher_module(results=(), error=None):
             if error:
                 raise error
             return iter({"path": path, "id": 1} for path in results)
+
+        def search_paths(self, *_args):
+            if error:
+                raise error
+            return [path.encode() for path in results]
 
     module = ModuleType("bagheerasearch.core.search_lib")
     module.BagheeraSearcher = FakeSearcher

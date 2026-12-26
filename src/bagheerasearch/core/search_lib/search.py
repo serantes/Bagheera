@@ -27,7 +27,7 @@ from ...tools.baloo_tools import (
     get_original_tags, get_properties, get_range_counts, get_xattr_terms, get_xattr_value,
     get_xattr_values, has_folder_id, has_slow_mime_type, list_tags, top_folders)
 from ...tools.baloo_tools.baloo_tools import (
-    PROPERTIES_ID_MAP, fold_text, normalize_text, property_keys)
+    FILE_TYPES, PROPERTIES_ID_MAP, fold_text, normalize_text, property_keys)
 from ..baloo_library import find_library
 from ..query_parser_lib import parse_date
 from ..quotes import split_quoted
@@ -255,7 +255,17 @@ def _mime_type_comparator(op, words):
 # HAVING conditions that Baloo can look for itself (see _baloo_term). Baloo
 # reads the same values from its index, and its terms are only used to
 # narrow the files the HAVING expression is evaluated on.
-_BALOO_NUMBER_KEYS = frozenset(("width", "height", "rating"))
+# The properties with integers, which Baloo compares as HAVING does.
+_BALOO_NUMBER_KEYS = frozenset((
+    "bitrate", "channels", "discnumber", "duration", "height", "imageorientation",
+    "linecount", "pagecount", "photoisospeedratings", "rating", "releaseyear",
+    "samplerate", "tracknumber", "width", "wordcount"))
+# The properties with texts. Not those of people: HAVING sees other names in
+# them (see add_entity_names).
+_BALOO_TEXT_KEYS = frozenset((
+    "album", "audiocodec", "colorspace", "comment", "copyright", "description",
+    "generator", "genre", "label", "language", "manufacturer", "model",
+    "pixelformat", "publisher", "subject", "title", "videocodec"))
 _BALOO_DATE_KEYS = frozenset(("modified",))
 _BALOO_ORDER_OPERATORS = frozenset(("=", "==", ":", ">", "<", ">=", "<="))
 _INTEGER_VALUE = re.compile(r"\d+")
@@ -275,7 +285,7 @@ _PROPERTY_NAMES = frozenset(
 
 def _baloo_term(key, op, value):
     """Return a Baloo term that finds every file where the HAVING condition
-    ``key op value`` holds (and maybe others), or None.
+    ``key op value`` holds (and maybe others: see _is_exact), or None.
 
     Returns:
         tuple | None: (key, value, Baloo term). The term is None for
@@ -313,6 +323,20 @@ def _baloo_term(key, op, value):
     if key == "tags" and op in ("=", "==") and _WORD_VALUE.fullmatch(value) \
             and _WORD_VALUE.fullmatch(fold_text(value)):
         return key, value, f"tags:{value}"
+    # A text has the words of the value, one by one: Baloo may miss a phrase
+    # in a property with several values, and it splits the words of some
+    # scripts, as the Japanese ones, into one. The name of a file is one value.
+    if key in _BALOO_TEXT_KEYS and op in ("=", "==") and _as_number(value) is None:
+        words = [word for word in dict.fromkeys(_tag_words(value))
+                 if fold_text(word).isascii()]
+        if words:
+            return key, value, " ".join(f"{key}={word}" for word in words)
+    if key == "filename" and op in ("=", "==") and '"' not in value \
+            and any(map(str.isalnum, value)):
+        return key, value, f'filename="{value}"'
+    # Every type has a different name, and none is in another one.
+    if key == "type" and op in ("=", "==", ":") and value.lower() in FILE_TYPES:
+        return key, value, f"type:{value}"
     # The words of the mime type are the ones Baloo indexes. Not the one of
     # the files without a type in the index (see get_mime_type_baloo_name),
     # nor a number, which also equals other ways of writing it.
@@ -321,6 +345,17 @@ def _baloo_term(key, op, value):
             and value.lower() != "unknown" and _as_number(value) is None:
         return key, value, f"mimetype={value}"
     return None
+
+
+def _is_exact(key, op, value) -> bool:
+    """Whether the term of _baloo_term finds only the files where the HAVING
+    condition holds: with only such conditions, there is nothing to evaluate."""
+    if key in _BALOO_NUMBER_KEYS:
+        # "rating==05" compares the texts.
+        return op != "==" or value == str(int(value))
+    if key == "mimetype":
+        return op == "=" and _WORD_VALUE.fullmatch(value) is not None
+    return key == "type" and op != "=="
 
 
 def _baloo_date_term(key, op, value):
@@ -355,8 +390,8 @@ _LONGEST_WORD = 25
 
 
 def _tag_words(tag: str) -> list:
-    """Return words of a tag, in lowercase, that Baloo surely indexes as they
-    are: maybe not all of them ("O'Brien" is left out)."""
+    """Return words of a tag or another text, in lowercase, that Baloo surely
+    indexes as they are: maybe not all of them ("O'Brien" is left out)."""
     return [word for word in _TAG_SEPARATORS.split(tag.lower())
             if _WORD_VALUE.fullmatch(word)
             and len(word.encode()) <= _LONGEST_WORD
@@ -365,11 +400,48 @@ def _tag_words(tag: str) -> list:
 
 # A term that looks for a range of numbers (see _narrows). Not of ratings,
 # which have ten values.
-_RANGE_TERM = re.compile(r"(width|height)(>=|<=|>|<)(\d+)")
+_RANGE_TERM = re.compile(
+    "(" + "|".join(sorted(_BALOO_NUMBER_KEYS - {"rating"})) + r")(>=|<=|>|<)(\d+)")
 # To find a range of numbers, Baloo goes through every value of the range for
 # each file it finds: about 3.5 ns for each value and file. Each file left out
 # saves about 10 us, the time to read its path and evaluate the expression.
 _VALUES_PER_FILE_LEFT_OUT = 2500
+# When Baloo leaves nothing to evaluate, each file saves that time whether it
+# is left out or not. A Baloo that goes through the range only once takes far
+# less, but it cannot be known.
+_VALUES_PER_FILE = 3000
+
+
+def _range_counts(term: str) -> tuple | None:
+    """Return get_range_counts of the range that a Baloo term looks for, or
+    None when it looks for no range or the index cannot be read."""
+    match = _RANGE_TERM.fullmatch(term)
+    if match is None:
+        return None
+    compare, number = _ORDER_OPERATORS[match[2]], int(match[3])
+    return get_range_counts(match[1], lambda value: compare(value, number))
+
+
+def _range_terms(terms) -> Iterator[str]:
+    """Yield the texts of the Baloo terms of an expression (see _baloo_terms),
+    those of the conditions joined by OR too."""
+    for term in terms:
+        if isinstance(term, _AnyOf):
+            for branch in term:
+                yield from _range_terms(branch)
+        else:
+            yield term[2]
+
+
+def _is_resolved_sooner(terms) -> bool:
+    """Whether Baloo finds the files of some terms (see _baloo_terms) in less
+    time than the HAVING expression takes to be evaluated on every file."""
+    work = 0
+    for counts in map(_range_counts, _range_terms(terms)):
+        if counts is not None:
+            values, files, every = counts
+            work += values * files / max(every, 1)
+    return work <= _VALUES_PER_FILE
 
 
 def _narrows(term: str, alternatives: int = 1) -> bool:
@@ -385,11 +457,7 @@ def _narrows(term: str, alternatives: int = 1) -> bool:
             Their times and their files add up, so each one may only take
             its share: if all of them do, the whole OR is worth looking for.
     """
-    match = _RANGE_TERM.fullmatch(term)
-    if match is None:
-        return True
-    name, op, number = match[1], _ORDER_OPERATORS[match[2]], int(match[3])
-    counts = get_range_counts(name, lambda value: op(value, number))
+    counts = _range_counts(term)
     if counts is None:
         return True
     values, files, every = counts
@@ -402,10 +470,12 @@ class _AnyOf(tuple):
     terms as _baloo_terms returns them, never empty."""
 
 
-def _with_baloo_terms(func, terms):
+def _with_baloo_terms(func, terms, exact=False):
     """Attach to a compiled HAVING function the Baloo terms that hold for
-    every file it accepts (see BagheeraSearcher._narrowed_query)."""
+    every file it accepts, and whether they hold only for those (see
+    BagheeraSearcher._baloo_query)."""
     func.baloo_terms = tuple(terms)
+    func.baloo_exact = exact and bool(func.baloo_terms)
     return func
 
 
@@ -429,6 +499,12 @@ def _baloo_terms(func):
     """Return the Baloo terms of a compiled HAVING function, which hold
     together: each one as _baloo_term returns it, or an _AnyOf."""
     return getattr(func, "baloo_terms", ())
+
+
+def _baloo_exact(func) -> bool:
+    """Whether the Baloo terms of a compiled HAVING function find only the
+    files it accepts."""
+    return getattr(func, "baloo_exact", False)
 
 
 class EvaluateExpression:
@@ -499,19 +575,20 @@ class EvaluateExpression:
             return lambda data: literal(data.get(l_key))
         term = _baloo_term(l_key, op, r_val)
         terms = (term,) if term else ()
+        exact = term is not None and _is_exact(l_key, op, r_val)
         if isinstance(r_val, Quoted) or _INTEGER_VALUE.fullmatch(r_val) \
                 or _DATE_VALUE.fullmatch(r_val):
             # Numbers and dates are literal too: get_info keeps the number
             # of a property it does not know as its name.
             return _with_baloo_terms(
-                lambda data: literal(data.get(l_key)), terms)
+                lambda data: literal(data.get(l_key)), terms, exact)
         # An unquoted value may name another property of the file, but not
         # a virtual one: tags=Person is a tag, whatever the expression
         # compares elsewhere (see add_entity_names).
         r_key = str(r_val).lower()
         if r_key in ROLE_GROUPS:
             return _with_baloo_terms(
-                lambda data: literal(data.get(l_key)), terms)
+                lambda data: literal(data.get(l_key)), terms, exact)
         # Comparators by the value of that property ('width>height' would
         # build one per file). By type too: 1 and 1.0 are the same key, but
         # not the same text.
@@ -538,7 +615,7 @@ class EvaluateExpression:
             # tags=word compares with the property called word if the file
             # has one: Baloo cannot look for that.
             terms = ()
-        return _with_baloo_terms(condition, terms)
+        return _with_baloo_terms(condition, terms, exact)
 
     @staticmethod
     def _negate(func):
@@ -553,12 +630,14 @@ class EvaluateExpression:
         func = _with_names(lambda data: combine(f(data) for f in items),
                            frozenset().union(*map(_names, items)))
         terms = [_baloo_terms(f) for f in items]
+        exact = all(map(_baloo_exact, items))
         if combine is all:  # Every term of every item holds.
             return _with_baloo_terms(
-                func, itertools.chain.from_iterable(terms))
+                func, itertools.chain.from_iterable(terms), exact)
         # An OR with a condition Baloo cannot look for, or a NOT, gives it
         # nothing to look for.
-        return _with_baloo_terms(func, [_AnyOf(terms)] if all(terms) else ())
+        return _with_baloo_terms(
+            func, [_AnyOf(terms)] if all(terms) else (), exact)
 
     def compile(self, expression, strict=False):
         """Compiles a query string into a callable function.
@@ -714,9 +793,19 @@ _MOST_FIRST_RESULTS = 100000
 _MOST_RESULTS = 2**31 - 1
 
 
+# What a Baloo query with no condition is made of.
+_NO_CONDITION = re.compile(r"[()\s]|\b(?:AND|OR)\b")
+
+
 def _can_be_joined(query: str) -> bool:
     """Whether a Baloo query means the same in parentheses, joined to another
-    condition: "a) OR (b" does not."""
+    condition.
+
+    "a) OR (b" does not, nor a query with no condition such as "()" or "OR":
+    Baloo finds nothing for it alone, and leaves it out of another one.
+    """
+    if query.strip() and not _NO_CONDITION.sub("", query):
+        return False
     depth = 0
     for char in _without_quotes(query):
         if char == "(":
@@ -1169,6 +1258,11 @@ class _QueryResults(Sequence):
     def __len__(self) -> int:
         return len(self._paths)
 
+    @property
+    def paths(self) -> list[bytes]:
+        """The paths of the results, in UTF-8."""
+        return self._paths
+
     def __getitem__(self, index):
         if isinstance(index, slice):
             return [{"path": path.decode(), "id": file_id.decode()}
@@ -1294,8 +1388,10 @@ class BagheeraSearcher:
         self.entity_catalog = entity_catalog
         # Tags of a file with the alias terms (see with_alias_tags), by tags.
         self._alias_tags = {}
-        # Names of the people linked to the tags of a file, by tags.
+        # Names of the people linked to the tags of a file, by tags, and
+        # those of the values of a property (see add_entity_names).
         self._names_by_tags = {}
+        self._names_by_value = {}
         # Words of the aliases, folded (see _narrowed_query).
         self._alias_words = None
         self.baloo_lib = self._load_baloo_wrapper(lib_path)
@@ -1311,6 +1407,7 @@ class BagheeraSearcher:
     def entity_index(self, index) -> None:
         self._entity_index = index
         self._names_by_tags = {}
+        self._names_by_value = {}
 
     def _load_baloo_wrapper(self, custom_path: str | os.PathLike | None) \
             -> ctypes.CDLL:
@@ -1528,22 +1625,51 @@ class BagheeraSearcher:
         Baloo can look for itself (see _baloo_term).
 
         Baloo finds every file the expression accepts, and maybe others:
-        the expression is still evaluated, on far fewer files.
+        the expression is still evaluated, on far fewer files (but see
+        _baloo_query).
         """
-        terms = self._useful_terms(_baloo_terms(predicate))
+        # A quote that is never closed would take the terms into its text.
+        if not _baloo_terms(predicate) or not _can_be_joined(query or ""):
+            return query
+        return self._joined_terms(
+            query, self._useful_terms(_baloo_terms(predicate)))
+
+    @staticmethod
+    def _joined_terms(query: str, terms: list) -> str:
         if not terms:
             return query
         if query and query.strip():
-            terms.insert(0, f"({query})")
+            terms = [f"({query})", *terms]
         return " ".join(terms)
 
-    def _useful_terms(self, terms, alternatives: int = 1) -> list:
+    def _baloo_query(self, query: str, having_filter: tuple) -> tuple:
+        """Return the query for Baloo of a search with a HAVING filter, and
+        the filter that its results still need.
+
+        When Baloo finds just the files the expression accepts, as with
+        "width>=1920 height>=1080", there is nothing left to evaluate, which
+        is most of the time of a search with many files.
+
+        Args:
+            query: The Baloo query.
+            having_filter: The (predicate, needs) pair of _having_filter.
+        """
+        predicate = having_filter[0]
+        terms = _baloo_terms(predicate)
+        if _baloo_exact(predicate) and _can_be_joined(query or "") \
+                and _is_resolved_sooner(terms):
+            return self._joined_terms(
+                query, self._useful_terms(terms, None)), (None, {})
+        return self._narrowed_query(query, predicate), having_filter
+
+    def _useful_terms(self, terms, alternatives: int | None = 1) -> list:
         """Write, as texts of a Baloo query, the terms of a HAVING expression
         (see _baloo_terms) that Baloo finds whole and in less time.
 
         Args:
             terms: The terms, which hold together: any can be left out.
-            alternatives: How many conditions joined by OR they are one of.
+            alternatives: How many conditions joined by OR they are one of,
+                or None to write them all, whatever time they take.
         """
         texts = []
         for term in terms:
@@ -1551,7 +1677,8 @@ class BagheeraSearcher:
                 # Without one of the conditions, the others would leave out
                 # files that the expression accepts.
                 branches = [
-                    self._useful_terms(branch, alternatives * len(term))
+                    self._useful_terms(
+                        branch, alternatives and alternatives * len(term))
                     for branch in term]
                 if all(branches):
                     texts.append("(" + " OR ".join(
@@ -1563,7 +1690,7 @@ class BagheeraSearcher:
                 if text is not None:
                     texts.append(text)
             elif (key != "tags" or not self._is_alias_word(value)) \
-                    and _narrows(text, alternatives):
+                    and (alternatives is None or _narrows(text, alternatives)):
                 texts.append(text)
         return texts
 
@@ -1665,7 +1792,8 @@ class BagheeraSearcher:
         if needs.get('entities'):
             add_entity_names(
                 info, self.entity_index,
-                self._tagged_names(file_id) if needs.get('tagged') else ())
+                self._tagged_names(file_id) if needs.get('tagged') else (),
+                self._names_by_value)
         return info
 
     def _entity_catalog(self):
@@ -1814,9 +1942,8 @@ class BagheeraSearcher:
             folder_options = {key: value for key, value in options.items()
                               if key not in ("year", "month", "day")}
             folder_options["type"] = "folder"
-            folder_options["query"] = self._narrowed_query(
-                self.parse_properties(parse_date(query_text)),
-                folder_filter[0])
+            folder_options["query"], folder_filter = self._baloo_query(
+                self.parse_properties(parse_date(query_text)), folder_filter)
             check()
             folders = list(self._found_in(
                 self._execute_folder_query(folder_options), folder_filter,
@@ -1840,6 +1967,8 @@ class BagheeraSearcher:
         # and, once every one was evaluated, those that pass the HAVING.
         searched: dict[tuple, list] = {}
         complete: dict[tuple, set] = {}
+        # What is left of the HAVING expression of each subquery.
+        pending: dict[tuple, tuple] = {}
         # Whether a file passes a HAVING expression that several subqueries
         # share ("SUBQUERY a HAVING x OR SUBQUERY b HAVING x").
         havings = [having or None for _operator, _query, having in subqueries]
@@ -1890,9 +2019,9 @@ class BagheeraSearcher:
             ids = searched.get(key)
             if ids is None:
                 query_options = dict(options)
-                query_options["query"] = self._narrowed_query(
+                query_options["query"], pending[key] = self._baloo_query(
                     self.parse_properties(parse_date(key[0])),
-                    filters[key[1]][0])
+                    filters[key[1]])
                 ids = searched[key] = []
                 for item in found_items(query_options):
                     if item["path"] not in left_out:
@@ -1923,7 +2052,8 @@ class BagheeraSearcher:
             if found is not None:
                 return found
             having = key[1]
-            if filters[having][0] is None:
+            search(key)
+            if pending[key][0] is None:
                 found = complete[key] = set(search(key))
             elif candidates is None:
                 found = complete[key] = {doc_id for doc_id in search(key)
@@ -1938,9 +2068,10 @@ class BagheeraSearcher:
         # HAVING, or with fewer files, a subquery costs less.
         keys = [(query or "", having or None)
                 for _operator, query, having in subqueries]
-        terms = [(complemented,
-                  (filters[key[1]][0] is not None, len(search(key))), key)
-                 for (_join, complemented), key in zip(operators, keys)]
+        counts = [len(search(key)) for key in keys]
+        terms = [(complemented, (pending[key][0] is not None, count), key)
+                 for (_join, complemented), key, count in
+                 zip(operators, keys, counts)]
         joins = [join for join, _complemented in operators[1:]]
         # An empty subquery without HAVING is the universe already.
         combined = _combine_results(terms, joins, results, ("", None))
@@ -1994,8 +2125,8 @@ class BagheeraSearcher:
         options["sort"] = "none"
         limit = options.pop("limit", None)
         offset = options.pop("offset", None) or 0
-        options["query"] = self._narrowed_query(
-            self.parse_properties(parse_date(query_text)), having_filter[0])
+        options["query"], having_filter = self._baloo_query(
+            self.parse_properties(parse_date(query_text)), having_filter)
 
         processed = self.ids_processed
         check()
@@ -2012,6 +2143,68 @@ class BagheeraSearcher:
             if page.accept():
                 processed.add(doc_id)
                 yield {"path": paths[doc_id], "id": doc_id}
+
+    def _checked_options(self, query_text: str, main_options: dict,
+                         search_opts: dict) -> dict:
+        """Return the options of a search with its folder as Baloo finds it
+        (see search_folder).
+
+        Raises:
+            ValueError: A query has a NOT or a wrong term, which is an error
+                whatever the index holds.
+        """
+        directory = main_options.get("directory")
+        if directory:
+            directory = search_folder(directory)
+            if directory:
+                main_options = dict(main_options, directory=directory)
+            else:
+                main_options = {key: value for key, value in main_options.items()
+                                if key != "directory"}
+        check_baloo_query(expand_shortcuts(query_text))
+        for subquery in search_opts.get("subqueries") or ():
+            check_baloo_query(expand_shortcuts(subquery[1]))
+        return main_options
+
+    def search_paths(self, query_text: str, main_options: dict,
+                     search_opts: dict) -> list[bytes] | None:
+        """Return the paths of a search at once, when Baloo alone gives them.
+
+        One by one (see search), the results of a search with hundreds of
+        thousands took as long as Baloo itself. The files already seen (see
+        ids_processed) are neither left out nor added.
+
+        Returns:
+            The paths, as Baloo writes them, or None when the search needs
+            something else: subqueries, an order that Baloo does not know or
+            a HAVING expression that has to be evaluated.
+        """
+        if search_opts.get("subqueries") or main_options.get("sort") in _SORTS:
+            return None
+        options = dict(self._checked_options(
+            query_text, main_options, search_opts))
+        having_filter = _having_filter(search_opts.get("having"))
+        if having_filter[0] is not None:
+            # The query of an expression to evaluate is written only once.
+            if not _baloo_exact(having_filter[0]):
+                return None
+            options["query"], having_filter = self._baloo_query(
+                self.parse_properties(parse_date(query_text)), having_filter)
+            if having_filter[0] is not None:
+                return None
+        else:
+            options["query"] = self.parse_properties(parse_date(query_text))
+        limit = search_opts.get("limit")
+        if limit is not None and limit <= 0:
+            return []
+        start = max(0, search_opts.get("offset") or 0)
+        stop = None if limit is None else start + limit
+        if stop is not None and stop < _MOST_RESULTS and "limit" not in options:
+            options["limit"] = stop
+        files = self._execute_folder_query(options)
+        paths = files.paths if isinstance(files, _QueryResults) else \
+            [item["path"].encode() for item in files]
+        return paths[start:stop]
 
     def search(
         self,
@@ -2033,20 +2226,8 @@ class BagheeraSearcher:
         can stop reading them, but a search with HAVING or SUBQUERY may
         read many files before the first one.
         """
-        directory = main_options.get("directory")
-        if directory:
-            directory = search_folder(directory)
-            if directory:
-                main_options = dict(main_options, directory=directory)
-            else:
-                main_options = {key: value for key, value in main_options.items()
-                                if key != "directory"}
-
-        # Every query Baloo will be sent, before searching: a NOT or a wrong
-        # term is an error whatever the index holds.
-        check_baloo_query(expand_shortcuts(query_text))
-        for subquery in search_opts.get("subqueries") or ():
-            check_baloo_query(expand_shortcuts(subquery[1]))
+        main_options = self._checked_options(
+            query_text, main_options, search_opts)
 
         if search_opts.get("subqueries"):
             yield from self.search_combined(query_text, main_options, search_opts)
@@ -2060,16 +2241,15 @@ class BagheeraSearcher:
                 pass
             return
 
-        having_filter = _having_filter(search_opts.get('having'))
-        having_evaluator = having_filter[0]
-        accepts = None
-        if having_evaluator is not None:
-            accepts = _FileFilter(self, having_filter)
-
         # Make a copy to avoid mutating the caller's dict
         options = dict(main_options)
-        options["query"] = self._narrowed_query(
-            self.parse_properties(parse_date(query_text)), having_evaluator)
+        options["query"], having_filter = self._baloo_query(
+            self.parse_properties(parse_date(query_text)),
+            _having_filter(search_opts.get('having')))
+        accepts = None
+        if having_filter[0] is not None:
+            accepts = _FileFilter(self, having_filter)
+
         # limit/offset are applied here (after HAVING) when the caller kept
         # them out of the Baloo query options.
         page = _Pagination(search_opts)

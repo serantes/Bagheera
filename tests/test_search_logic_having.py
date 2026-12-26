@@ -414,6 +414,8 @@ def baloo_term_holds(term, data):
     if key in ("modified", "changed"):
         return {">=": left >= value, "<": left < value, "=": left == value,
                 ">": left > value, "<=": left <= value}[op]
+    if key == "title":
+        return op == "=" and value.lower() in left.lower().split()
     if not re.fullmatch(r"0|[1-9]\d*", value):
         return False  # Baloo finds nothing for "rating=05".
     value = int(value)
