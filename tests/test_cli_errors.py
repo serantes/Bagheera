@@ -71,6 +71,8 @@ def test_unknown_properties_of_having_give_a_warning(run, monkeypatch):
     assert err == "Warning: HAVING compares 'tracknumbr', which is not a property\n"
     err = run("x SUBQUERY y HAVING artits:z")[2]
     assert "'artits'" in err
+    assert run("x HAVING content:y")[2] == (
+        "Warning: HAVING cannot compare 'content': write it in the query, before HAVING\n")
 
 
 def test_unknown_properties_of_the_query_give_a_warning(run):

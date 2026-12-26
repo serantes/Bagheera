@@ -34,6 +34,15 @@ def tree(expression):
     # Only whole words in uppercase are operators.
     ("ORANGE or NOT-x", ("all", ("ORANGE",), ("or",), ("NOT-x",))),
     ("a='AND'", ("a", "=", "AND")),
+    # Most symbols, letters with marks and the spaces of any script.
+    ("a=AT&T b=O'Brien", ("all", ("a", "=", "AT&T"), ("b", "=", "O'Brien"))),
+    ("a=C# b=C++", ("all", ("a", "=", "C#"), ("b", "=", "C++"))),
+    ("a=P!nk", ("a", "=", "P!nk")),
+    ("a=Yahoo! b!=c", ("all", ("a", "=", "Yahoo!"), ("b", "!=", "c"))),
+    ("a=O’Brien", ("a", "=", "O’Brien")), ("a=「b」★", ("a", "=", "「b」★")),
+    ("a=हिन्दी", ("a", "=", "हिन्दी")), ("a=cafe\u0301", ("a", "=", "cafe\u0301")),
+    ("a=b\u3000c\u00a0d", ("all", ("a", "=", "b"), ("c",), ("d",))),
+    ("a='x'b", ("all", ("a", "=", "x"), ("b",))), ("a - b", ("all", ("a",), ("-",), ("b",))),
 ])
 def test_syntax(expression, expected):
     assert tree(expression) == expected
@@ -51,7 +60,13 @@ def test_syntax(expression, expected):
     ("a==>b", "unexpected '>' at character 4"),
     ("=b", "unexpected '=' at character 1"),
     ("a='b", "unexpected \"'\" at character 3"),
-    ("a  & b", "unexpected '&' at character 4"),
+    ("a  & b", "unexpected '&' at character 4; a text with that symbol goes in quotes"),
+    ("a && b", "unexpected '&' at character 3"), ("a + b", r"unexpected '\+' at character 3"),
+    # They separate, choose or quote elsewhere.
+    ("a=b,c", "unexpected ',' at character 4"), ("a=b; c", "unexpected ';' at character 4"),
+    ("a=b|c", r"unexpected '\|' at character 4"), ("a:*.b", r"unexpected '\*' at character 3"),
+    ("a=b?", r"unexpected '\?' at character 4"), ("a=“b c”", "unexpected '“' at character 3"),
+    ("a=‘b c’", "unexpected '‘' at character 3"), ("!a", "unexpected '!' at character 1"),
 ])
 def test_syntax_errors(expression, message):
     with pytest.raises(ValueError, match=message):
