@@ -191,9 +191,11 @@ def test_other_modified_queries_are_ordinary_searches(service, tmp_path, query):
     assert matches[0][0].startswith(runner.DOLPHIN)
 
 
-def test_date_out_of_range_is_an_error_result(service):
-    (match,) = service[0].Match("modified last 99999 years")
-    assert match[0] == ""
+def test_date_out_of_range_is_searched(service):
+    # It was an error: from the first date that Baloo keeps.
+    instance, searcher, _ = service
+    assert instance.Match("modified last 99999 years") == []
+    assert searcher.search.call_args.args[0] == "MODIFIED LAST 99999 YEARS"
 
 
 def test_shortcuts_ignore_case(service):
