@@ -275,10 +275,10 @@ def rename_tag_values(config, old_tag, new_tag):
         if isinstance(config.get(key), list):
             config[key] = renamed_tag_list(config[key], old_tag, new_tag)
 
-    last_region_name = config.get("last_region_name")
-    if isinstance(last_region_name, str):
-        config["last_region_name"] = renamed_tag_value(
-            last_region_name, old_tag, new_tag)
+    # The second one is the tag that the thumbnails are grouped by.
+    for key in ("last_region_name", "view_mode_tag"):
+        if isinstance(config.get(key), str):
+            config[key] = renamed_tag_value(config[key], old_tag, new_tag)
 
 
 def tag_renames(config, after=0):

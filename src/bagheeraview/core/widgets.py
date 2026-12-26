@@ -63,7 +63,8 @@ from .constants import (
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
     DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH, APP_DATA_DIR,
     PERSON_RECOGNITION_PATH, NAME_HISTORY_KEYS, change_saved_config,
-    follow_saved_tag_renames, rename_tag_in_config, renamed_tag_list, tag_renames,
+    follow_saved_tag_renames, rename_tag_in_config, renamed_tag_list,
+    renamed_tag_value, tag_renames,
     ALIAS_OF_ROLE, NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
 from .imagelibrary import visible_tag_filters
@@ -301,6 +302,66 @@ def _rename_tag_in_window(main_win, old_tag, new_tag):
             renamed_tag_list(main_win.mru_tags, old_tag, new_tag),
             maxlen=main_win.mru_tags.maxlen)
 
+    _rename_group_in_window(main_win, old_tag, new_tag)
+
+
+def _rename_group_in_window(main_win, old_tag, new_tag):
+    """Rename a tag where the main window groups the thumbnails by it.
+
+    The thumbnails are not regrouped: their files may still have the old
+    name (see MainWindow._schedule_tag_regroup).
+    """
+    combo = getattr(main_win, "view_mode_combo", None)
+    for index in range(combo.count() if combo is not None else 0):
+        mode = combo.itemData(index)
+        renamed = renamed_group_mode(mode, old_tag, new_tag)
+        if renamed != mode:
+            view_mode_index(combo, renamed)  # In the same entry.
+
+    # The views to go back to and the bookmarks with a shortcut.
+    shortcuts = getattr(main_win, "shortcut_controller", None)
+    for state in (*getattr(main_win, "_navigation_states", ()),
+                  *getattr(shortcuts, "_bookmark_shortcuts", {}).values()):
+        if state and state.get("group"):
+            state["group"] = renamed_group_mode(
+                state["group"], old_tag, new_tag)
+
+    # The file of bookmarks already has the new name.
+    bookmarks = getattr(main_win, "_sidebar_content", {}).get(
+        getattr(main_win, "bookmarks_tab", None))
+    if bookmarks is not None:
+        bookmarks.rename_tag(old_tag, new_tag)
+
+
+def rename_tag_in_bookmarks(old_tag, new_tag):
+    """Rename a tag in the groupings of the saved bookmarks.
+
+    Their searches are not changed. If the file cannot be read or written
+    (logged), it is as it was.
+
+    Args:
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
+    try:
+        with open(BOOKMARKS_PATH, "r", encoding="utf-8") as file:
+            bookmarks = json.load(file)
+        changed = False
+        for bookmark in bookmarks:
+            mode = bookmark.get("group") if isinstance(bookmark, dict) else None
+            renamed = renamed_group_mode(mode, old_tag, new_tag)
+            if renamed != mode:
+                bookmark["group"] = renamed
+                changed = True
+        if changed:
+            with replace_file(BOOKMARKS_PATH) as file:
+                json.dump(bookmarks, file, indent=4)
+    except FileNotFoundError:
+        pass
+    except Exception:  # noqa: BLE001 - the tag is renamed anyway
+        logger.warning("Could not rename a tag in the bookmarks %s",
+                       BOOKMARKS_PATH, exc_info=True)
+
 
 def follow_tag_renames(main_win=None):
     """Apply the tags renamed meanwhile in other applications.
@@ -315,10 +376,19 @@ def follow_tag_renames(main_win=None):
     follow_saved_tag_renames(APP_CONFIG)
     if main_win is None:
         return
-    known = getattr(main_win, "last_tag_rename", 0)
-    for number, old_tag, new_tag in tag_renames(APP_CONFIG, known):
+    renames = tag_renames(APP_CONFIG, getattr(main_win, "last_tag_rename", 0))
+    for number, old_tag, new_tag in renames:
         _rename_tag_in_window(main_win, old_tag, new_tag)
         main_win.last_tag_rename = number
+    if renames:
+        _regroup_by_tags(main_win)
+
+
+def _regroup_by_tags(main_win):
+    """Group the thumbnails again if they are grouped by tags."""
+    regroup = getattr(main_win, "_schedule_tag_regroup", None)
+    if callable(regroup):
+        regroup()
 
 
 def _update_config_for_tag_rename(old_tag, new_tag, main_win):
@@ -350,6 +420,14 @@ def tag_group_mode_root(mode):
     if isinstance(mode, str) and mode.startswith(TAG_GROUP_MODE_PREFIX):
         return mode[len(TAG_GROUP_MODE_PREFIX):] or None
     return None
+
+
+def renamed_group_mode(mode, old_tag, new_tag):
+    """Return a grouping combo value after renaming ``old_tag``."""
+    root = tag_group_mode_root(mode)
+    if root is None:
+        return mode
+    return tag_group_mode(renamed_tag_value(root, old_tag, new_tag))
 
 
 def tag_group_mode_text(tag):
@@ -953,6 +1031,8 @@ class TagRenameDialog(QDialog):
                     information=information)
                 if person_db is not None and matching_person_records:
                     person_db.rename_tag(old_tag, new_tag)
+                # Before the rename is noted: an open viewer reads them then.
+                rename_tag_in_bookmarks(old_tag, new_tag)
                 number = _update_config_for_tag_rename(
                     old_tag, new_tag, self.main_win)
                 if self.main_win and hasattr(self.main_win, "save_config"):
@@ -1033,6 +1113,7 @@ class TagRenameDialog(QDialog):
                         refresh()
                 except Exception:
                     logger.exception("Error refreshing renamed tags")
+            _regroup_by_tags(self.main_win)
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -2969,6 +3050,15 @@ class BookmarksWidget(QWidget):
             text = str(value or "")
         self._set_text(item, column, text)
         item.setData(column, Qt.UserRole, value)
+
+    def rename_tag(self, old_tag, new_tag):
+        """Show the new name of a tag in the groupings, saved with it."""
+        combo = self.main_win.view_mode_combo
+        for item, _path in self._walk():
+            mode = item.data(3, Qt.UserRole)
+            renamed = renamed_group_mode(mode, old_tag, new_tag)
+            if renamed != mode:
+                self._set_option(item, 3, renamed, combo)
 
     def _bookmark_of(self, item):
         bookmark = {
