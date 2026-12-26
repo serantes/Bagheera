@@ -41,7 +41,8 @@ from .constants import (
     THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT, THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT,
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     VIEWER_AUTO_RESIZE_WINDOW_DEFAULT, VIEWER_WHEEL_SPEED_DEFAULT,
-    find_duplicate_region_root, normalize_root_tags,
+    find_duplicate_region_root, normalize_root_tags, REGION_ROOT_TAG_KEYS,
+    follow_saved_tag_renames, last_tag_rename, rename_tag_values, tag_renames,
     REGION_THUMBNAIL_MARGIN_DEFAULT, REGION_THUMBNAIL_MARGIN_MAX,
     save_app_config,
     HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,
@@ -1418,6 +1419,8 @@ class SettingsDialog(QDialog):
         # theme = APP_CONFIG.get("theme", "System")
         # self.theme_combo.setCurrentText(theme)
 
+        # The number of the last tag rename that the tags shown have.
+        self._last_tag_rename = last_tag_rename(APP_CONFIG)
         scan_max_level = APP_CONFIG.get(
             "scan_max_level", SCANNER_SETTINGS_DEFAULTS["scan_max_level"])
         scan_batch_size = APP_CONFIG.get(
@@ -1963,6 +1966,8 @@ class SettingsDialog(QDialog):
         if not self._validate_region_root_tags():
             return
 
+        # Before the tags of the dialog replace those of the configuration.
+        follow_saved_tag_renames(APP_CONFIG)
         APP_CONFIG["scan_max_level"] = self.scan_max_level_spin.value()
         APP_CONFIG["scan_hidden_dirs"] = self.scan_hidden_dirs_checkbox.isChecked()
         APP_CONFIG["scan_hidden_files"] = self.scan_hidden_files_checkbox.isChecked()
@@ -2082,6 +2087,15 @@ class SettingsDialog(QDialog):
         }
         selected_text = self.filmstrip_pos_combo.currentText()
         APP_CONFIG["filmstrip_position"] = pos_map_inv.get(selected_text, 'bottom')
+
+        # The tags shown do not have the renames made in another application
+        # while the dialog was open.
+        shown_tags = {key: APP_CONFIG[key]
+                      for key in (*REGION_ROOT_TAG_KEYS, "mru_tags")}
+        for _number, old_tag, new_tag in tag_renames(
+                APP_CONFIG, self._last_tag_rename):
+            rename_tag_values(shown_tags, old_tag, new_tag)
+        APP_CONFIG.update(shown_tags)
 
         save_app_config()
 

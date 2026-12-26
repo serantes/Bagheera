@@ -253,7 +253,13 @@ def test_rename_without_the_viewer_keeps_what_the_viewer_saved(
 
     dialog.accept_rename()
 
-    assert json.loads(path.read_text()) == {
+    saved = json.loads(path.read_text())
+    # Noted for a viewer that is open, with the same number as in memory.
+    renames = saved.pop("tag_renames")
+    assert [names for _number, *names in renames] == [
+        ["Person/Yamada Hanako", "Person/Hanako"]]
+    assert widgets.APP_CONFIG["tag_renames"] == renames
+    assert saved == {
         "thumb_size": 256, "person_tags": "Person",
         "face_names_history": ["Person/Hanako"],
         "mru_tags": ["Person/Tanaka Ringo", "Person/Hanako"]}

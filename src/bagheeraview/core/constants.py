@@ -18,6 +18,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import types
 import warnings
 import contextlib
@@ -170,6 +171,9 @@ def rename_session_value(key, old, new):
 
 def save_app_config():
     """Saves the main application configuration to the JSON file."""
+    # What is saved replaces the whole file, with the tags that another
+    # application has renamed in it meanwhile.
+    follow_saved_tag_renames(APP_CONFIG)
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
         config_to_save = APP_CONFIG.copy()
@@ -219,6 +223,128 @@ def change_saved_config(change):
             "Could not change the configuration %s", CONFIG_PATH, exc_info=True)
         return False
     return True
+
+
+# Configuration keys with the names used last in each type of region, kept in
+# the attribute of the same name of the main window.
+NAME_HISTORY_KEYS = (
+    "face_names_history", "pet_names_history", "body_names_history",
+    "object_names_history", "landmark_names_history")
+
+# The tags renamed lately, the oldest first: [number, old name, new name].
+# Each application that keeps tags in memory applies those with a number
+# higher than the last one it has applied, so that what it saves does not
+# bring back the old names.
+TAG_RENAMES_KEY = "tag_renames"
+# Enough for an application left open while many tags are renamed in another.
+MAX_TAG_RENAMES = 200
+
+
+def renamed_tag_value(tag, old_tag, new_tag):
+    """Return the name of a tag after renaming ``old_tag``."""
+    if tag == old_tag or tag.startswith(old_tag + "/"):
+        return new_tag + tag[len(old_tag):]
+    return tag
+
+
+def renamed_tag_list(tags, old_tag, new_tag):
+    """Return some tags after renaming ``old_tag``, each one only once."""
+    return list(dict.fromkeys(
+        renamed_tag_value(tag, old_tag, new_tag) for tag in tags))
+
+
+def rename_tag_values(config, old_tag, new_tag):
+    """Rename a tag in the values of a configuration that hold tags.
+
+    Args:
+        config (dict): The configuration, or a part of it, changed in place.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
+    # Region settings only hold root tags: a root renamed into a hierarchy
+    # (e.g. "Person" -> "Family/Person") is kept as its new first level.
+    for key in REGION_ROOT_TAG_KEYS:
+        value = config.get(key)
+        if isinstance(value, str) and value:
+            config[key] = normalize_root_tags(", ".join(
+                renamed_tag_value(tag.strip(), old_tag, new_tag)
+                for tag in value.split(",")))
+    remove_duplicate_region_roots(config)
+
+    for key in (*NAME_HISTORY_KEYS, "mru_tags"):
+        if isinstance(config.get(key), list):
+            config[key] = renamed_tag_list(config[key], old_tag, new_tag)
+
+    last_region_name = config.get("last_region_name")
+    if isinstance(last_region_name, str):
+        config["last_region_name"] = renamed_tag_value(
+            last_region_name, old_tag, new_tag)
+
+
+def tag_renames(config, after=0):
+    """Return the tag renames noted in a configuration.
+
+    Args:
+        config (dict): The configuration.
+        after (int): Leave out those up to this number.
+
+    Returns:
+        list[tuple[int, str, str]]: The number, the old name and the new one
+        of each rename, the oldest first.
+    """
+    noted = config.get(TAG_RENAMES_KEY)
+    return [tuple(rename) for rename in (noted if isinstance(noted, list) else ())
+            if isinstance(rename, (list, tuple))
+            and [type(value) for value in rename] == [int, str, str]
+            and rename[0] > after]
+
+
+def last_tag_rename(config):
+    """Return the number of the last tag rename noted; 0 without any."""
+    return max((number for number, _old, _new in tag_renames(config)), default=0)
+
+
+def rename_tag_in_config(config, old_tag, new_tag, number=None):
+    """Rename a tag in a configuration and note it down there.
+
+    Args:
+        config (dict): The configuration, changed in place.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+        number (int | None): The number of the rename in another
+            configuration; a new one by default.
+
+    Returns:
+        int: The number of the rename.
+    """
+    rename_tag_values(config, old_tag, new_tag)
+    # The time, so that the numbers of a configuration restored from a backup
+    # or started again are not used twice.
+    number = max(number or time.time_ns(), last_tag_rename(config) + 1)
+    renames = [list(rename) for rename in tag_renames(config)]
+    config[TAG_RENAMES_KEY] = [
+        *renames, [number, old_tag, new_tag]][-MAX_TAG_RENAMES:]
+    return number
+
+
+def follow_saved_tag_renames(config):
+    """Apply the tag renames that other applications have noted in the file.
+
+    Args:
+        config (dict): The configuration in memory, changed in place.
+    """
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as file:
+            saved = json.load(file)
+        renames = tag_renames(saved, last_tag_rename(config))
+    except FileNotFoundError:
+        return
+    except Exception:  # noqa: BLE001 - what called it goes on
+        logging.getLogger(__name__).warning(
+            "Could not read the configuration %s", CONFIG_PATH, exc_info=True)
+        return
+    for number, old_tag, new_tag in renames:
+        rename_tag_in_config(config, old_tag, new_tag, number)
 
 
 # Configuration keys holding the root tags of each region type, with the

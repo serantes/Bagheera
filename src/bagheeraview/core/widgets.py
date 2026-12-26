@@ -62,9 +62,9 @@ from .constants import (
     LAYOUTS_DIR, RATING_XATTR_NAME, XATTR_COMMENT_NAME, XATTR_NAME,
     FACES_MENU_MAX_ITEMS_DEFAULT, APP_CONFIG, BOOKMARKS_PATH, PROG_FILE_NAME,
     DIRECTORY_TAG_INFO, TAG_INFO_TEMPLATE, TAG_INFO_DB_PATH, APP_DATA_DIR,
-    PERSON_RECOGNITION_PATH, REGION_ROOT_TAG_KEYS, normalize_root_tags,
-    remove_duplicate_region_roots, change_saved_config, ALIAS_OF_ROLE,
-    NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
+    PERSON_RECOGNITION_PATH, NAME_HISTORY_KEYS, change_saved_config,
+    follow_saved_tag_renames, rename_tag_in_config, renamed_tag_list, tag_renames,
+    ALIAS_OF_ROLE, NORMALIZED_TEXT_ROLE, REAL_NAME_ROLE
 )
 from .imagelibrary import visible_tag_filters
 from .i18n import i18nc, i18ncp
@@ -121,21 +121,6 @@ class MiddleElidedLabel(QLabel):
         if (event.type() in (QEvent.FontChange, QEvent.StyleChange)
                 and hasattr(self, "_full_text")):
             self._update_elision()
-
-
-def _renamed_tag_value(tag, old_tag, new_tag):
-    if tag == old_tag or tag.startswith(old_tag + "/"):
-        return new_tag + tag[len(old_tag):]
-    return tag
-
-
-def _renamed_tag_list(tags, old_tag, new_tag):
-    renamed = []
-    for tag in tags:
-        updated = _renamed_tag_value(tag, old_tag, new_tag)
-        if updated not in renamed:
-            renamed.append(updated)
-    return renamed
 
 
 def _rename_tag_info_entries(old_tag, new_tag, store=None, keep_old_name=False,
@@ -296,63 +281,58 @@ def add_quick_tag_tree(menu, tags, add_tag_action, add_submenu=None):
     fill(menu, root)
 
 
-# Configuration keys with the names used last in each type of region, kept in
-# the attribute of the same name of the main window.
-_NAME_HISTORY_KEYS = (
-    "face_names_history", "pet_names_history", "body_names_history",
-    "object_names_history", "landmark_names_history")
-
-
-def _rename_tag_in_config(config, old_tag, new_tag):
-    """Rename a tag in the values of a configuration that hold tags.
-
-    Args:
-        config (dict): The configuration, changed in place.
-        old_tag (str): The tag renamed.
-        new_tag (str): Its new name.
-    """
-    # Region settings only hold root tags: a root renamed into a hierarchy
-    # (e.g. "Person" -> "Family/Person") is kept as its new first level.
-    for key in REGION_ROOT_TAG_KEYS:
-        value = config.get(key)
-        if isinstance(value, str) and value:
-            config[key] = normalize_root_tags(", ".join(
-                _renamed_tag_value(tag.strip(), old_tag, new_tag)
-                for tag in value.split(",")))
-    remove_duplicate_region_roots(config)
-
-    for key in (*_NAME_HISTORY_KEYS, "mru_tags"):
-        if isinstance(config.get(key), list):
-            config[key] = _renamed_tag_list(config[key], old_tag, new_tag)
-
-    last_region_name = config.get("last_region_name")
-    if isinstance(last_region_name, str):
-        config["last_region_name"] = _renamed_tag_value(
-            last_region_name, old_tag, new_tag)
-
-
-def _update_config_for_tag_rename(old_tag, new_tag, main_win):
-    """Keep tag-valued configuration and in-memory quick tags in sync."""
-    _rename_tag_in_config(APP_CONFIG, old_tag, new_tag)
-
-    # The main window keeps its own copy of some values.
-    for attribute in _NAME_HISTORY_KEYS:
+def _rename_tag_in_window(main_win, old_tag, new_tag):
+    """Rename a tag in the values that the main window keeps of its own."""
+    for attribute in NAME_HISTORY_KEYS:
         values = getattr(main_win, attribute, None)
         if isinstance(values, list):
             setattr(main_win, attribute,
-                    _renamed_tag_list(values, old_tag, new_tag))
+                    renamed_tag_list(values, old_tag, new_tag))
 
     session_tags = getattr(main_win, "session_tags", None)
     if isinstance(session_tags, set) and session_tags:
-        renamed_session_tags = set(_renamed_tag_list(
-            list(session_tags), old_tag, new_tag))
+        renamed_session_tags = set(renamed_tag_list(
+            session_tags, old_tag, new_tag))
         session_tags.clear()
         session_tags.update(renamed_session_tags)
 
     if hasattr(main_win, "mru_tags"):
         main_win.mru_tags = deque(
-            _renamed_tag_list(list(main_win.mru_tags), old_tag, new_tag),
+            renamed_tag_list(main_win.mru_tags, old_tag, new_tag),
             maxlen=main_win.mru_tags.maxlen)
+
+
+def follow_tag_renames(main_win=None):
+    """Apply the tags renamed meanwhile in other applications.
+
+    Their old names are still in the configuration in memory and in the
+    main window, which would save them again.
+
+    Args:
+        main_win (MainWindow | None): The main window of the viewer. Its
+            ``last_tag_rename`` is the number of the last one it knows.
+    """
+    follow_saved_tag_renames(APP_CONFIG)
+    if main_win is None:
+        return
+    known = getattr(main_win, "last_tag_rename", 0)
+    for number, old_tag, new_tag in tag_renames(APP_CONFIG, known):
+        _rename_tag_in_window(main_win, old_tag, new_tag)
+        main_win.last_tag_rename = number
+
+
+def _update_config_for_tag_rename(old_tag, new_tag, main_win):
+    """Keep tag-valued configuration and in-memory quick tags in sync.
+
+    Returns:
+        int: The number of the rename in the configuration.
+    """
+    follow_tag_renames(main_win)  # In the order in which they were made.
+    number = rename_tag_in_config(APP_CONFIG, old_tag, new_tag)
+    if main_win is not None:
+        _rename_tag_in_window(main_win, old_tag, new_tag)
+        main_win.last_tag_rename = number
+    return number
 
 
 # Grouping combo values that group by the tags below one chosen tag, which
@@ -973,15 +953,16 @@ class TagRenameDialog(QDialog):
                     information=information)
                 if person_db is not None and matching_person_records:
                     person_db.rename_tag(old_tag, new_tag)
-                _update_config_for_tag_rename(
+                number = _update_config_for_tag_rename(
                     old_tag, new_tag, self.main_win)
                 if self.main_win and hasattr(self.main_win, "save_config"):
                     self.main_win.save_config()
                 else:
                     # Only the tags: the viewer may be open and have saved
-                    # its settings since APP_CONFIG was read.
-                    change_saved_config(lambda config: _rename_tag_in_config(
-                        config, old_tag, new_tag))
+                    # its settings since APP_CONFIG was read. It follows the
+                    # rename noted there (see follow_tag_renames).
+                    change_saved_config(lambda config: rename_tag_in_config(
+                        config, old_tag, new_tag, number))
             except Exception as e:
                 logger.exception("Error updating data during tag rename")
                 QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
