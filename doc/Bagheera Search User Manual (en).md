@@ -659,7 +659,7 @@ Additionally, you can use:
 - **Dates**: Dates are compared as texts, which keeps their order. `modified` and `changed` are local days (`yyyy-MM-dd`), so `=` finds a day and `:` a month or a year (`modified:2025-06`). The dates of the metadata (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) have a time too (`2024-04-02T10:30:00`): `=` and `==` with a day never match them and `<=` leaves that day out. Use `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) or `>=` and `<`.
 - **Empty Values**: You can check for the presence or absence of values using empty quotes. For example, `tags!=""` matches any file with at least one tag, while `tags=""` matches files with no tags.
 - **Missing Values**: A file without a property (an unrated file has no `rating`) only matches `!=` and `!:` comparisons with a value. For example, `rating<4` does not match unrated files: use `rating=""` to find them, `NOT rating>0` to find the files unrated or rated 0, or `rating<4 OR rating=""` to include them.
-- **Tag Levels**: Comparisons are performed against the full tag path and each of its words. A file tagged `People/María Callas` matches `Maria`, `María`, `Callas`, `People`, the full path, and the full path changing spaces for underscores (`People/María_Callas`), but not a part of the path with more than one word, like `María Callas`.
+- **Tag Levels**: Comparisons are performed against the full tag path, each of its levels and each of its words. A file tagged `People/María Callas` matches `People`, `María Callas`, `Maria`, `María`, `Callas` and the full path, also changing spaces for underscores (`María_Callas`, `People/María_Callas`). A path does not match its subtags: `tags=Travel/Japan` does not find `Travel/Japan/Kyoto`, but `tags:Travel/Japan` does.
 - **MIME Types**: `mimetype=image/jpeg` compares the whole type, and `mimetype=jpeg` one of its words. With `:` the type has all the words, the last one maybe not finished: `mimetype:application/zip` also finds `application/epub+zip`, and `=` does not.
 - **Lists of Values**: With the tags of a file, or with several artists or authors, `=`, `:` and the other positive comparisons hold when one of the values matches; `!=` and `!:` hold when none does. `tags!=Urgent` is the same as `NOT tags=Urgent`: it drops every file tagged `Urgent`, whatever its other tags. It is the same when the two sides are properties: `albumartist=artist` holds when the album artist is one of the artists.
 - **Values and Properties**: A quoted value is always a text: `tags="Location"` looks for that tag. An unquoted name of a property compares the two properties (`width > height`). A file without the second property does not meet `>`, `<`, `>=` or `<=`. Unquoted numbers and dates are always values.
@@ -756,7 +756,9 @@ bagheerasearch --directory ~/Pictures SUBQUERY type:Image AND NOT SUBQUERY tags:
 
 `HAVING` compares the tags of each file exactly: `tags!=Work` leaves out the
 files with the tag `Work`, a level `Work` (`Projects/Work`) or a word `Work`
-(`Work Trips`), but keeps `Workshop`. `AND NOT SUBQUERY tags:Work` subtracts
+(`Work Trips`), but keeps `Workshop`. With several words, the tag or one of its
+levels must be the whole value: `tags!="Julia Roberts"` leaves out
+`People/Julia Roberts`. `AND NOT SUBQUERY tags:Work` subtracts
 what **Baloo** finds for `tags:Work`, and **Baloo** also finds words that begin
 with `Work`, so it leaves `Workshop` out too. Use `HAVING` when you need the
 exact rule and `SUBQUERY` when you want the **Baloo** meaning of the subtracted
@@ -1084,7 +1086,8 @@ already sends **Baloo** the `HAVING` conditions it can look for itself, so
 - Numbers: `rating`, `width`, `height`, `duration`, `releaseYear`,
   `trackNumber` and the like against a number, except with `!=`.
 - Dates: `modified` against a date, except with `!=`.
-- Tags: a word of a tag (`tags=paris`) or a part of a tag (`tags:paris`).
+- Tags: a word, a level or the whole tag (`tags=paris`,
+  `tags="Julia Roberts"`) or a part of a tag (`tags:paris`).
 - Types: `type=Image`, and the MIME type or a word of it (`mimetype=png`).
 - Texts: `title`, `album`, `genre`, `model`, `subject` and the like, and the
   whole name of the file, with `=` or `==` (`model="NIKON D90"`,

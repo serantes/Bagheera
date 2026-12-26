@@ -674,7 +674,7 @@ Además, puedes usar:
 - **Fechas**: Las fechas se comparan como textos, lo que respeta su orden. `modified` y `changed` son días locales (`aaaa-MM-dd`), así que `=` encuentra un día y `:` un mes o un año (`modified:2025-06`). Las fechas de los metadatos (ImageDateTime, PhotoDateTimeOriginal, CreationDate...) llevan también la hora (`2024-04-02T10:30:00`): `=` y `==` con un día nunca coinciden con ellas y `<=` deja fuera ese día. Usa `:` (`imagedatetime:2024-04-02`, `imagedatetime:2024-04`) o `>=` y `<`.
 - **Valores vacíos**: Puedes comprobar si hay o no un valor con comillas vacías. Por ejemplo, `tags!=""` encuentra cualquier archivo con al menos una etiqueta, y `tags=""` los archivos sin etiquetas.
 - **Valores que faltan**: Un archivo sin una propiedad (un archivo sin valorar no tiene `rating`) solo cumple las comparaciones `!=` y `!:` con un valor. Por ejemplo, `rating<4` no encuentra los archivos sin valorar: usa `rating=""` para encontrarlos, `NOT rating>0` para encontrar los archivos sin valorar o con valoración 0, o `rating<4 OR rating=""` para incluirlos.
-- **Niveles de las etiquetas**: Las comparaciones se hacen con la ruta completa de la etiqueta y con cada una de sus palabras. Un archivo etiquetado `People/María Callas` coincide con `Maria`, `María`, `Callas`, `People`, la ruta completa y la ruta completa con los espacios cambiados por guiones bajos (`People/María_Callas`), pero no con una parte de la ruta de más de una palabra, como `María Callas`.
+- **Niveles de las etiquetas**: Las comparaciones se hacen con la ruta completa de la etiqueta, con cada uno de sus niveles y con cada una de sus palabras. Un archivo etiquetado `People/María Callas` coincide con `People`, `María Callas`, `Maria`, `María`, `Callas` y la ruta completa, también con los espacios cambiados por guiones bajos (`María_Callas`, `People/María_Callas`). Una ruta no coincide con sus subetiquetas: `tags=Travel/Japan` no encuentra `Travel/Japan/Kyoto`, pero `tags:Travel/Japan` sí.
 - **Tipos MIME**: `mimetype=image/jpeg` compara el tipo entero, y `mimetype=jpeg` una de sus palabras. Con `:` el tipo tiene todas las palabras, la última quizá sin terminar: `mimetype:application/zip` encuentra también `application/epub+zip`, y `=` no.
 - **Listas de valores**: Con las etiquetas de un archivo, o con varios artistas o autores, `=`, `:` y las demás comparaciones positivas se cumplen cuando coincide uno de los valores; `!=` y `!:` se cumplen cuando no coincide ninguno. `tags!=Urgente` es lo mismo que `NOT tags=Urgente`: descarta todos los archivos etiquetados `Urgente`, tengan las demás etiquetas que tengan. Es igual cuando los dos lados son propiedades: `albumartist=artist` se cumple cuando el artista del álbum es uno de los artistas.
 - **Valores y propiedades**: Un valor entre comillas es siempre un texto: `tags="Location"` busca esa etiqueta. Un nombre de propiedad sin comillas compara las dos propiedades (`width > height`). Un archivo sin la segunda propiedad no cumple `>`, `<`, `>=` ni `<=`. Los números y las fechas sin comillas son siempre valores.
@@ -776,7 +776,9 @@ bagheerasearch --directory ~/Imágenes SUBQUERY type:Image AND NOT SUBQUERY tags
 `HAVING` compara exactamente las etiquetas de cada archivo: `tags!=Trabajo`
 deja fuera los archivos con la etiqueta `Trabajo`, un nivel `Trabajo`
 (`Proyectos/Trabajo`) o una palabra `Trabajo` (`Trabajo Final`), pero conserva
-`Trabajos`. `AND NOT SUBQUERY tags:Trabajo` resta lo que **Baloo** encuentra
+`Trabajos`. Con varias palabras, la etiqueta o uno de sus niveles tiene que ser
+el valor completo: `tags!="Julia Roberts"` deja fuera `People/Julia Roberts`.
+`AND NOT SUBQUERY tags:Trabajo` resta lo que **Baloo** encuentra
 para `tags:Trabajo`, y **Baloo** encuentra también las palabras que empiezan
 por `Trabajo`, así que deja fuera también `Trabajos`. Usa `HAVING` cuando
 necesites la regla exacta y `SUBQUERY` cuando quieras el significado de
@@ -1118,8 +1120,8 @@ término de **Baloo**. Son estas:
 - Números: `rating`, `width`, `height`, `duration`, `releaseYear`,
   `trackNumber` y similares frente a un número, salvo con `!=`.
 - Fechas: `modified` frente a una fecha, salvo con `!=`.
-- Etiquetas: una palabra de una etiqueta (`tags=paris`) o una parte de una
-  etiqueta (`tags:paris`).
+- Etiquetas: una palabra, un nivel o la etiqueta completa (`tags=paris`,
+  `tags="Julia Roberts"`) o una parte de una etiqueta (`tags:paris`).
 - Tipos: `type=Image`, y el tipo MIME o una palabra suya (`mimetype=png`).
 - Textos: `title`, `album`, `genre`, `model`, `subject` y similares, y el
   nombre completo del archivo, con `=` o `==` (`model="NIKON D90"`,

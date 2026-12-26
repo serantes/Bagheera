@@ -504,13 +504,15 @@ _TAG_WORD_SEPARATORS = re.compile(r'[ /\n\t]+')
 def _tag_terms(tag: str) -> frozenset:
     """Return the terms a tag is compared by in HAVING clauses.
 
-    The full tag, the full tag with underscores instead of spaces (as
-    written in Baloo queries: 'tags:Science_Fiction'), and each of its
-    words with and without accents.
+    The full tag and each of its levels, both also with underscores instead
+    of spaces (as written in Baloo queries: 'tags:Science_Fiction'), and each
+    of its words with and without accents.
     """
-    terms = {tag}
-    if " " in tag:
-        terms.add(tag.replace(" ", "_"))
+    terms = {tag, tag.replace(" ", "_")}
+    # A level of one word is one of the words.
+    for level in map(str.strip, tag.split("/")):
+        if " " in level:
+            terms.update((level, level.replace(" ", "_")))
     for part in _TAG_WORD_SEPARATORS.split(tag):
         if part:
             terms.add(part)
