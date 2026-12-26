@@ -506,7 +506,13 @@ def searcher(monkeypatch):
 @pytest.mark.parametrize("having, expected", [
     ("tags=Maria", True), ("tags=maría", True), ("tags=Callas", True),
     ("tags=Person", True), ("tags='Person/María Callas'", True),
-    ("tags=Person/María_Callas", True), ("tags='María Callas'", False),
+    ("tags=Person/María_Callas", True), ("tags='María Callas'", True),
+    ("tags='maria callas'", True), ("tags=María_Callas", True),
+    ("tags=='María Callas'", True), ("tags=='maría callas'", False),
+    ("tags!='María Callas'", False), ("NOT tags='María Callas'", False),
+    # Neither a part of a level nor of the path is one.
+    ("tags='Callas María'", False), ("tags='María'", True),
+    ("tags='Person/María'", False), ("tags!='María C'", True),
     ("tags=Mar", False), ("tags:Mar", True), ("tags!=Callas", False),
     ("tags!=Opera", True), ("tags=Kyoto", True), ("tags=Xapon", True),
     ("tags='Travel/Xapón'", False), ("tags:Travel/Xap", True),

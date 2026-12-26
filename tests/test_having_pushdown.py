@@ -64,8 +64,6 @@ def test_conditions_baloo_can_look_for(expression, expected):
     # Baloo does not find the files without a tag (nor parts of words: see
     # test_tags_with for "tags:AI").
     "tags!=AI", "tags!:AI", "tags=",
-    # Several words or other characters: not how Baloo splits the tags.
-    "tags='Mayor issues'", "tags=AI/AIg", "tags=Mayor_issues", "tags=Sci-Fi",
     # An unquoted name of a property compares the two properties.
     "tags=width", "width > height",
     # Baloo finds nothing for a number that does not fit in 64 bits.
@@ -80,8 +78,6 @@ def test_conditions_baloo_can_look_for(expression, expected):
     "filename='...'", "filename='a\"b'", "artist='María Pérez'",
     # Not one of the types.
     "type=Imag", "type:ima", "type!=Image",
-    # Baloo writes this word as three characters, and one is not a letter.
-    "tags=½",
     # The type of the files without one in the index, a part of a word, a
     # number (which also equals 007) and the name of a property.
     "mimetype=Unknown", "mimetype:jp", "mimetype!=png", "mimetype=7",
@@ -92,6 +88,18 @@ def test_conditions_baloo_can_look_for(expression, expected):
 ])
 def test_conditions_left_to_the_having_filter(expression):
     assert terms_of(expression) == []
+
+
+@pytest.mark.parametrize("expression", [
+    "tags:AI", "tags='Mayor issues'", "tags==AI/AIg", "tags=Mayor_issues",
+    "tags=Sci-Fi",
+    # Baloo writes this word as three characters, and one is not a letter.
+    "tags=½",
+])
+def test_conditions_on_the_tags_of_the_index(expression):
+    # Several words, a part of one or other characters: not how Baloo splits
+    # the tags (see test_tags_with).
+    assert terms_of(expression) == [None]
 
 
 def test_numbers_are_never_property_names():

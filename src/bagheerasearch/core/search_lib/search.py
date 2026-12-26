@@ -288,13 +288,13 @@ def _baloo_term(key, op, value):
     ``key op value`` holds (and maybe others: see _is_exact), or None.
 
     Returns:
-        tuple | None: (key, value, Baloo term). The term is None for
-        ``tags:value``, as it depends on the tags in the index (see
-        BagheeraSearcher._tags_with).
+        tuple | None: (key, value, Baloo term). For ``tags:value`` and for a
+        tag of several words, the term is None and the value is (op, value):
+        it depends on the tags in the index (see BagheeraSearcher._tags_with).
     """
     value = str(value)
     if key == "tags" and op == ":":
-        return key, value, None
+        return key, (op, value), None
     if op in _BALOO_ORDER_OPERATORS:
         # ":" finds a whole number too (see _number_finder).
         baloo_op = op if op in _ORDER_OPERATORS else "="
@@ -323,6 +323,8 @@ def _baloo_term(key, op, value):
     if key == "tags" and op in ("=", "==") and _WORD_VALUE.fullmatch(value) \
             and _WORD_VALUE.fullmatch(fold_text(value)):
         return key, value, f"tags:{value}"
+    if key == "tags" and op in ("=", "=="):
+        return key, (op, value), None
     # A text has the words of the value, one by one: Baloo may miss a phrase
     # in a property with several values, and it splits the words of some
     # scripts, as the Japanese ones, into one. The name of a file is one value.
@@ -1686,21 +1688,28 @@ class BagheeraSearcher:
                 continue
             key, value, text = term
             if text is None:
-                text = self._tags_with(value)
-                if text is not None:
-                    texts.append(text)
-            elif (key != "tags" or not self._is_alias_word(value)) \
-                    and (alternatives is None or _narrows(text, alternatives)):
+                text = self._tags_with(*value)
+            elif key == "tags" and self._is_alias_word(value):
+                # Baloo does not know the aliases.
+                text = self._tags_with("=", value)
+            elif alternatives is not None and not _narrows(text, alternatives):
+                continue
+            if text is not None:
                 texts.append(text)
         return texts
 
-    def _tags_with(self, value: str) -> str | None:
+    def _tags_with(self, op: str, value: str) -> str | None:
         """Return the text of a Baloo query that finds every file where the
-        HAVING condition ``tags:value`` holds, or None.
+        HAVING condition ``tags op value`` holds, or None.
 
-        Baloo finds words and how they start, not any part of a tag: the
-        condition is evaluated on each tag of the index, far fewer than the
-        files, and Baloo looks for the words of the tags where it holds.
+        Baloo finds words and how they start, not any part of a tag nor a
+        whole level: the condition is evaluated on each tag of the index, far
+        fewer than the files, and Baloo looks for the words of the tags where
+        it holds.
+
+        Args:
+            op: ":", "=" or "==".
+            value: The value of the condition.
         """
         try:
             tags = list_tags()
@@ -1709,8 +1718,12 @@ class BagheeraSearcher:
             return None
         if tags is None:
             return None
-        holds = _value_comparator(":", value)
+        holds = _value_comparator(op, value)
         text = fold_text(value)
+        # The words of the value are enough for "=", and all the tags with
+        # that level share them.
+        value_words = {fold_text(word) for word in _tag_words(value)} \
+            if op != ":" else ()
         conditions = {}  # In order, without repeated ones.
         for tag in tags:
             # What HAVING compares in a file with this tag.
@@ -1728,6 +1741,9 @@ class BagheeraSearcher:
                 if text in fold_text(word):
                     words = [word]
                     break
+            else:
+                words = [word for word in words
+                         if fold_text(word) in value_words] or words
             conditions[" ".join(f"tags:{word}" for word in words)] = None
             if len(conditions) > _MOST_TAG_CONDITIONS:
                 return None

@@ -48,8 +48,17 @@ def narrowed(searcher, expression):
     ("rating>=3 tags:kyo", "rating>=3 ((tags:kyoto))"),
     ("tags:a NOT tags:kyo", "((tags:travel) OR (tags:maría) OR (tags:ai) OR "
                             "(tags:pat) OR (tags:comparison))"),
+    # A whole tag or level: its words are enough, whatever the others are.
+    ("tags='maria callas'", "((tags:maría tags:callas))"),
+    ("tags=='María Callas'", "((tags:maría tags:callas))"),
+    ("tags=='maría callas'", "rating=11"),
+    ("tags=Travel/Xapón/Kyoto", "((tags:travel tags:xapón tags:kyoto))"),
+    ("tags=Science_Fiction", "((tags:science tags:fiction))"),
+    ("tags=Sci-Fi", "((tags:sci tags:fi))"),
+    ("tags=\"Pat O'Brien\"", "((tags:pat))"),
+    ("tags='Travel/Xapón'", "rating=11"), ("tags='María C'", "rating=11"),
     # Left to HAVING: the name of a property, and no words to look for.
-    ("tags:title", ""), ("tags!:paris", ""), ("NOT tags:paris", ""),
+    ("tags!='María Callas'", ""), ("tags:title", ""), ("tags!:paris", ""), ("NOT tags:paris", ""),
     ("tags:", ""),
 ])
 def test_tags_with(searcher, expression, expected):
@@ -77,7 +86,26 @@ def test_tags_with_finds_the_aliases(searcher):
         "((tags:travel tags:xapón tags:kyoto))"
 
 
-def test_tags_with_never_leaves_out_a_file(searcher):
+def test_a_level_shared_by_many_tags_is_one_condition(searcher, monkeypatch):
+    monkeypatch.setattr(search_module, "list_tags", lambda: [
+        f"Travel/New York/{place}" for place in range(501)] + ["York New"])
+    assert narrowed(searcher, "tags='New York'") == "((tags:new tags:york))"
+
+
+def test_an_alias_is_looked_for_by_its_tags(searcher, monkeypatch):
+    searcher.alias_index = AliasIndex(
+        {"Travel/Xapón": (["Land of the Sun"], None)})
+    assert narrowed(searcher, "tags='land of the sun'") == \
+        "((tags:travel tags:xapón tags:kyoto))"
+    # And one of its words, which other tags may have.
+    monkeypatch.setattr(search_module, "list_tags", lambda: TAGS + ["Sun/Sea"])
+    for op in ("=", "=="):
+        assert narrowed(searcher, f"tags{op}Sun") == \
+            "((tags:travel tags:xapón tags:kyoto) OR (tags:sun))"
+
+
+@pytest.mark.parametrize("op", [":", "=", "=="])
+def test_tags_with_never_leaves_out_a_file(searcher, op):
     """Baloo has to find every file that the expression accepts."""
     rng = random.Random(1412)
     searcher.alias_index = AliasIndex({"AI": (["Artificial"], None)})
@@ -87,7 +115,7 @@ def test_tags_with_never_leaves_out_a_file(searcher):
                  for word in re.findall(r"\w+", normalize_text(tag).lower()
                                         .replace("_", " "))]
         return any(
-            all(any(word.startswith(normalize_text(term)) for word in words)
+            all(any(word.startswith(normalize_text(term).lower()) for word in words)
                 for term in re.findall(r"tags:(\w+)", condition))
             for condition in query.split(" OR ")) and query != "rating=11"
 
@@ -96,9 +124,12 @@ def test_tags_with_never_leaves_out_a_file(searcher):
         name = rng.choice(names)
         start = rng.randrange(len(name))
         text = name[start:start + rng.randint(1, 8)]
+        if op != ":":
+            text = rng.choice(rng.choice(TAGS + ["Artificial"]).split("/")
+                              + TAGS)
         if not text.strip() or "'" in text:
             continue
-        predicate = EvaluateExpression().compile(f"tags:'{text}'")
+        predicate = EvaluateExpression().compile(f"tags{op}'{text}'")
         query = searcher._narrowed_query("", predicate)
         assert query
         for _file in range(20):
