@@ -78,7 +78,7 @@ from .constants import (
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_COLOR_DEFAULT,
     THUMBNAILS_RATING_COLOR_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     THUMBNAILS_REFRESH_INTERVAL_DEFAULT, THUMBNAIL_SIZES,
-    save_app_config, set_session_value, clear_session_value,
+    last_tag_rename, save_app_config, set_session_value, clear_session_value,
     PATH_ROLE, MTIME_ROLE, TAGS_ROLE, RATING_ROLE,
     ITEM_TYPE_ROLE, DIR_ROLE, INODE_ROLE, DEVICE_ROLE, IMAGE_DATA_ROLE,
     GROUP_NAME_ROLE, GPS_STATUS_ROLE, NAME_SORT_ROLE, DATE_SORT_ROLE,
@@ -125,8 +125,8 @@ from .widgets import (
     RatingWidget, CommentWidget, BookmarksWidget, TagSelectorDialog,
     QUICK_TAGS_RECENT_COUNT, add_quick_tag_tree, menu_label, plain_quick_tags,
     NumberKeyMenu, quick_tag_sort_key, set_number_key, with_mnemonic_hint,
-    read_available_baloo_tags, run_bookmark, tag_group_mode, tag_group_mode_root,
-    view_mode_index
+    follow_tag_renames, read_available_baloo_tags, run_bookmark, tag_group_mode,
+    tag_group_mode_root, view_mode_index
 )
 from .metadatamanager import (
     MetadataManager, XattrManager, change_file_tags, load_common_metadata
@@ -2561,6 +2561,7 @@ class MainWindow(QMainWindow):
         self.body_names_history = []
         self.object_names_history = []
         self.landmark_names_history = []
+        self.last_tag_rename = 0
         # Tags created or used in this session; Baloo may not list them yet.
         self.session_tags = set()
         self.mru_tags = deque(maxlen=APP_CONFIG.get(
@@ -2994,6 +2995,8 @@ class MainWindow(QMainWindow):
 
         # Initial configuration loading
         self.load_config()
+        QApplication.instance().applicationStateChanged.connect(
+            self._on_application_state_changed)
         # A CLI --resolution flag takes precedence over restored geometry.
         if resolution is not None:
             self.resize(resolution[0], resolution[1])
@@ -4327,7 +4330,10 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(self)
         if library:
             dlg.settings_tabs.setCurrentWidget(dlg.library_tab)
-        if dlg.exec():
+        accepted = dlg.exec()
+        # Before taking the quick tags of the dialog, which has followed them.
+        follow_tag_renames(self)
+        if accepted:
             # Update settings that affect the main window immediately
             new_interval = APP_CONFIG.get("thumbnails_refresh_interval",
                                           THUMBNAILS_REFRESH_INTERVAL_DEFAULT)
@@ -8064,6 +8070,11 @@ class MainWindow(QMainWindow):
         if history is not None:
             history.refresh_list()
 
+    def _on_application_state_changed(self, state):
+        """Show the new names of the tags renamed in another application."""
+        if state == Qt.ApplicationActive:
+            follow_tag_renames(self)
+
     def add_to_mru_tags(self, tag):
         """Adds a tag to the Most Recently Used list."""
         if tag in self.mru_tags:
@@ -8739,6 +8750,8 @@ class MainWindow(QMainWindow):
         max_tags = APP_CONFIG.get("tags_menu_max_items", TAGS_MENU_MAX_ITEMS_DEFAULT)
         self.mru_tags = deque(d.get("mru_tags", []),
                               maxlen=max_tags)
+        # The number of the last tag rename that these names have.
+        self.last_tag_rename = last_tag_rename(d)
 
         self._load_shortcuts_config(d)
 
@@ -8841,6 +8854,7 @@ class MainWindow(QMainWindow):
 
     def save_config(self):
         """Saves application settings to the JSON configuration file."""
+        follow_tag_renames(self)
         # Update the global APP_CONFIG with the current state of the MainWindow
         APP_CONFIG["history"] = self.history
         APP_CONFIG["thumb_size"] = self.current_thumb_size
