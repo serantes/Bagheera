@@ -17,6 +17,7 @@ import threading
 import logging
 import hashlib
 import json
+import re
 import sqlite3
 import stat as stat_module
 import struct
@@ -49,7 +50,8 @@ from .embeddingcache import (
     ensure_generation_table, forget_embeddings, stored_embedding_paths,
     stored_pair_similarities)
 from .imagelibrary import iter_library_images_background
-from .utils import LazyModule, call_abandonable, check_paths, stop_thread
+from .utils import (
+    LazyModule, birth_time, call_abandonable, check_paths, stop_thread)
 
 np = LazyModule("numpy")
 imagehash = LazyModule("imagehash")  # For perceptual hashing
@@ -61,6 +63,10 @@ _SCAN_VERSION = "3"
 _PENDING_SCHEMA_KEY = b"__duplicate_pending_schema__"
 _PENDING_SCHEMA_VERSION = b"2"
 _LEGACY_PENDING_PREFIX = b"__legacy_pending__"
+# What follows the paths of an ignored pair: similarity, time, the stamps of
+# both files and their digests (see DuplicateCache.mark_as_exception).
+_IGNORED_PAIR_FIELDS = re.compile(
+    r"\|[^|]*\|\d+(?:\|\d+(?:,-?\d+){4}){2}(?:\|[0-9a-f]{64}){2}\Z")
 _SCAN_PATHS_KEY = b"__scan_completed_paths__"
 _SCAN_STATES_KEY = b"__scan_completed_file_states__"
 _SCAN_AI_NEIGHBORS_KEY = b"__scan_completed_ai_neighbors__"
@@ -2953,8 +2959,17 @@ class DuplicateCache(QObject):
             parts = bytes(value).decode('utf-8').split('|')
         except UnicodeDecodeError:
             return None
-        if len(key_parts) != 4 or len(parts) > max_parts:
-            return None  # E.g. a path with the separator.
+        if len(key_parts) != 4:
+            return None
+        if len(parts) > max_parts:
+            # A path with the separator. Both are absolute, so the second one
+            # starts at the only "|/", if there is just one.
+            text = bytes(value).decode('utf-8')
+            fields = _IGNORED_PAIR_FIELDS.search(text)
+            paths = text[:fields.start()].split("|/") if fields else ()
+            if len(paths) != 2:
+                return None
+            parts = [paths[0], "/" + paths[1], "", ""]
         sides = []
         # The key has its files sorted, not in the order of the paths: the
         # hash of each file tells its path only when it is the stored one.
@@ -3258,9 +3273,9 @@ def _content_stamp(path):
 class HashesMaintenance(QThread):
     """Background thread removing the duplicate data of deleted files.
 
-    It removes their hashes, pending pairs and similarity vectors, and then
-    rebuilds the duplicate index (BK-Tree). Their ignored pairs are decisions
-    of the user, so they are only reported. The files are checked by
+    It removes their hashes, pending and ignored pairs and similarity
+    vectors, and then rebuilds the duplicate index (BK-Tree). The ignored
+    pairs of moved files get their new paths. The files are checked by
     an abandonable daemon thread without holding the database lock (see
     utils.call_abandonable), so neither the window nor stop() wait for a
     slow or disconnected mount.
@@ -3279,17 +3294,16 @@ class HashesMaintenance(QThread):
         rebuilding_index: The index is being rebuilt.
         maintenance_finished (int, int): Number of removed entries and of
             pairs whose similarity changed. Not emitted when stopped.
-        ignored_cleanup_found (object, object): The ignored pairs with a
-            deleted file and those that would no longer be detected, to be
-            given to DuplicateCache.remove_pairs. Emitted after
-            maintenance_finished, only when there are some.
+        ignored_cleanup_found (object): The ignored pairs that would no
+            longer be detected, to be given to DuplicateCache.remove_pairs.
+            Emitted after maintenance_finished, only when there are some.
         maintenance_failed (str): Error message.
     """
     progress = Signal(int, int)
     rescoring_progress = Signal(int, int)
     rebuilding_index = Signal()
     maintenance_finished = Signal(int, int)
-    ignored_cleanup_found = Signal(object, object)
+    ignored_cleanup_found = Signal(object)
     maintenance_failed = Signal(str)
 
     def __init__(self, cache, threshold=None, ai_threshold=None, parent=None):
@@ -3333,13 +3347,21 @@ class HashesMaintenance(QThread):
                 stopped, self.progress.emit, name="HashesCheck")
             if not done or checked is None or stopped():
                 return
+            done, moved = call_abandonable(
+                lambda stop, _progress: self._check_moved(ignored, checked,
+                                                          stop),
+                stopped, name="MovedPairsCheck")
+            if not done or moved is None or stopped():
+                return
             removed = self._cache.remove_stale_hashes(entries, corrupted,
                                                       checked)
             stale_pending = self._stale_pairs(pending, checked)
             removed += self._cache.remove_pairs(stale_pending)
             removed += self._remove_vectors(
                 {path for path in vectors if checked.is_gone(path)})
-            stale_ignored = self._stale_pairs(ignored, checked)
+            stale_ignored = self._stale_ignored(ignored, checked, moved)
+            removed += self._cache.remove_pairs(stale_ignored, ignored=True)
+            self._follow_moved(ignored, stale_ignored, checked, moved)
             rescored = self._rescore_pairs(
                 {key: pair for key, pair in pending.items()
                  if key not in stale_pending},
@@ -3358,9 +3380,8 @@ class HashesMaintenance(QThread):
             return
         if not stopped():
             self.maintenance_finished.emit(removed, rescored_count)
-            if stale_ignored or unneeded_ignored:
-                self.ignored_cleanup_found.emit(stale_ignored,
-                                                unneeded_ignored)
+            if unneeded_ignored:
+                self.ignored_cleanup_found.emit(unneeded_ignored)
 
     def _rescore_pairs(self, pending, ignored, checked):
         """Calculate again the similarity of the pairs stored as 100 %.
@@ -3638,6 +3659,131 @@ class HashesMaintenance(QThread):
         return {key: pair for key, pair in pairs.items()
                 if any(all(checked.is_gone(path) for path in side)
                        for side in pair[1])}
+
+    @staticmethod
+    def _is_same_file(path, parts):
+        """Return whether a file is one of those of an ignored pair.
+
+        The hash of a deleted file may now be the one of another file: the
+        file system gives its inode number to a new one.
+
+        Args:
+            path (str): Where the hash of one of the files says it is.
+            parts (list[str]): The stored fields of the pair.
+
+        Returns:
+            bool | None: None when it is not known.
+        """
+        try:
+            stat_info = os.stat(path)
+            if len(parts) < 6:
+                # Earlier versions only stored when the pair was ignored.
+                born = birth_time(path)
+                if len(parts) < 4 or born is None or int(parts[3]) <= 0:
+                    return None
+                return born <= int(parts[3]) + 1
+            for index in (0, 1):
+                dev, inode, mtime, _ctime, size = parts[4 + index].split(',')
+                if (int(dev), int(inode)) != (stat_info.st_dev,
+                                              stat_info.st_ino):
+                    continue
+                if (int(mtime), int(size)) == (stat_info.st_mtime_ns,
+                                               stat_info.st_size):
+                    return True
+                if len(parts) < 8:
+                    return False
+                return DuplicateCache._exception_content_digest(
+                    path, stat_info) == parts[6 + index]
+        except (OSError, ValueError):
+            pass
+        return None
+
+    @classmethod
+    def _check_moved(cls, ignored, checked, stopped):
+        """Look for the files of the ignored pairs that seem to be moved.
+
+        It runs in a daemon thread: it may read the files.
+
+        Args:
+            ignored (dict): The ignored pairs (see DuplicateCache.stored_pairs).
+            checked (utils.PathCheck): The state of their files.
+            stopped (Callable[[], bool]): Whether to stop.
+
+        Returns:
+            dict[bytes, dict[str, bool | None]] | None: For the pairs with a
+            stored path that is gone, the other paths their files may have
+            and whether they are the same files; None when stopped.
+        """
+        moved = {}
+        for key, (value, sides) in ignored.items():
+            if stopped():
+                return None
+            parts = value.decode('utf-8').split('|')
+            if len(parts) not in (4, 6, 8) or not any(
+                    checked.is_gone(path) for path in parts[:2]):
+                continue
+            moved[key] = {
+                path: cls._is_same_file(path, parts)
+                for path in set().union(*sides) - set(parts[:2])
+                if checked.exists(path)}
+        return moved
+
+    @classmethod
+    def _stale_ignored(cls, ignored, checked, moved):
+        """Return the ignored pairs with a deleted file.
+
+        Args:
+            ignored (dict): The ignored pairs (see DuplicateCache.stored_pairs).
+            checked (utils.PathCheck): The state of their files.
+            moved (dict): As returned by _check_moved.
+
+        Returns:
+            dict: The pairs, as in ``ignored``.
+        """
+        stale = cls._stale_pairs(ignored, checked)
+        for key, found in moved.items():
+            value, sides = ignored[key]
+            stored = value.decode('utf-8').split('|')[:2]
+            # It may not be known which file is in each path, but there must
+            # be one for each stored path that is gone.
+            candidates = [
+                path for path in set().union(*sides) - set(stored)
+                if not checked.is_gone(path) and found.get(path) is not False]
+            if len(candidates) < sum(map(checked.is_gone, stored)):
+                stale[key] = ignored[key]
+        return stale
+
+    def _follow_moved(self, ignored, stale, checked, moved):
+        """Store the new paths of the ignored pairs whose files were moved.
+
+        Args:
+            ignored (dict): The ignored pairs; the changed ones are replaced.
+            stale (dict): Those already removed.
+            checked (utils.PathCheck): The state of their files.
+            moved (dict): As returned by _check_moved.
+        """
+        updates = {}
+        for key, found in moved.items():
+            value, sides = ignored[key]
+            parts = value.decode('utf-8').split('|')
+            gone = [index for index in (0, 1) if checked.is_gone(parts[index])]
+            paths = sorted(path for path, same in found.items() if same)
+            if key in stale or len(paths) != len(gone) or \
+                    any('|' in path for path in paths):
+                continue
+            if len(gone) == 2 and len(parts) >= 6:
+                # The stamps are in the order of the paths.
+                identity = checked.identity(paths[0])
+                if identity is None or not parts[4].startswith(
+                        "%d,%d," % identity):
+                    paths.reverse()
+            for index, path in zip(gone, paths):
+                parts[index] = path
+            new_value = "|".join(parts).encode('utf-8')
+            updates[key] = (value, new_value)
+            ignored[key] = (new_value, tuple({path} for path in parts[:2]))
+        if self._cache.update_pairs(updates, ignored=True):
+            logger.info("Updated the paths of %d ignored pairs", len(updates))
 
     @staticmethod
     def _stored_vectors():

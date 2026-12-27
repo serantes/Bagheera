@@ -320,9 +320,8 @@ def test_shutdown_closes_the_databases_when_threads_end(window, monkeypatch):
     assert window.cache._lmdb_env is None
 
 
-@pytest.mark.parametrize("accept", [True, False])
-def test_stale_ignored_pairs_are_deleted_only_if_confirmed(
-        window, tmp_path, monkeypatch, accept):
+def test_stale_ignored_pairs_are_deleted_without_asking(
+        window, tmp_path, monkeypatch):
     kept, deleted, _offline = _library(tmp_path)
     cache = window.duplicate_cache
     for index, path in enumerate((kept, deleted)):
@@ -330,22 +329,19 @@ def test_stale_ignored_pairs_are_deleted_only_if_confirmed(
     assert cache.mark_as_exception(kept, deleted, True, similarity=91)
     os.remove(deleted)
     asked = []
-
-    def answer(box):
-        asked.append(box.text())
-        name = "Delete" if accept else "Keep"
-        next(b for b in box.buttons() if b.text() == name).click()
-
-    monkeypatch.setattr(app.QMessageBox, "exec", answer)
+    monkeypatch.setattr(app.QMessageBox, "exec", asked.append)
     window.hashes_maintenance()
     _wait_until(lambda: window.hashes_maintenance_worker is None)
 
-    assert asked == ["1 ignored pair has an image that no longer exists."]
-    assert len(cache.stored_pairs()[1]) == (0 if accept else 1)
+    assert not asked
+    assert cache.stored_pairs()[1] == {}
+    # The hash and the pair.
+    assert window.status_lbl.text() == "Removed 2 stale entries."
 
 
-def test_ignored_pairs_no_longer_detected_are_offered_for_deletion(
-        window, tmp_path, monkeypatch):
+@pytest.mark.parametrize("accept", [True, False])
+def test_ignored_pairs_no_longer_detected_are_deleted_only_if_confirmed(
+        window, tmp_path, monkeypatch, accept):
     from PIL import Image, ImageOps
 
     photos = tmp_path / "similar"
@@ -363,11 +359,12 @@ def test_ignored_pairs_no_longer_detected_are_offered_for_deletion(
 
     def answer(box):
         asked.append(box.text())
-        next(b for b in box.buttons() if b.text() == "Delete").click()
+        name = "Delete" if accept else "Keep"
+        next(b for b in box.buttons() if b.text() == name).click()
 
     monkeypatch.setattr(app.QMessageBox, "exec", answer)
     window.hashes_maintenance()
     _wait_until(lambda: window.hashes_maintenance_worker is None)
 
     assert asked == ["1 ignored pair would no longer be detected as duplicate."]
-    assert cache.stored_pairs()[1] == {}
+    assert len(cache.stored_pairs()[1]) == (0 if accept else 1)

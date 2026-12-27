@@ -9,11 +9,13 @@ them: check_paths, which tells a deleted file from one that is only out of
 reach (an unmounted drive), and call_abandonable, which runs file system
 checks so that the thread waiting for them can always stop at once.
 """
+import ctypes
 import importlib
 import logging
 import os
 import queue
 import stat
+import struct
 import threading
 import time
 from contextlib import contextmanager
@@ -71,6 +73,29 @@ def filter_hidden_entries(dirs, files, scan_hidden_dirs, scan_hidden_files):
         dirs[:] = [name for name in dirs if not name.startswith(".")]
     if not scan_hidden_files:
         files[:] = [name for name in files if not name.startswith(".")]
+
+
+def birth_time(path):
+    """Return when a file was created in its file system.
+
+    Args:
+        path (str): File path.
+
+    Returns:
+        float | None: Seconds since the epoch, or ``None`` when the file is
+        not found or its file system does not record it.
+    """
+    buffer = ctypes.create_string_buffer(256)  # struct statx
+    try:
+        # AT_FDCWD, no flags, STATX_BTIME
+        if ctypes.CDLL(None).statx(-100, os.fsencode(path), 0, 0x800, buffer):
+            return None
+    except (AttributeError, OSError, ValueError, ctypes.ArgumentError):
+        return None
+    if not struct.unpack_from("=I", buffer, 0)[0] & 0x800:
+        return None
+    seconds, nanoseconds = struct.unpack_from("=qI", buffer, 80)
+    return seconds + nanoseconds / 1e9 if seconds > 0 else None
 
 
 def folder_is_available(folder):

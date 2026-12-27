@@ -921,13 +921,14 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
   as ignored.
 * **Delete all ignored pairs**: Forgets all the ignored pairs, after
   confirmation. They will be detected again in the next scan.
-* **Hashes maintenance**: Removes the hashes, pending pairs and similarity
-  vectors of images that no longer exist and rebuilds the internal index
-  (BK-Tree) used for duplicate detection. The ignored pairs of those images are
-  only deleted if you confirm it. It also calculates again the similarity of
+* **Hashes maintenance**: Removes the hashes, pending and ignored pairs and
+  similarity vectors of images that no longer exist and rebuilds the internal
+  index (BK-Tree) used for duplicate detection. If an image was moved with
+  another program and has not been detected in its new folder yet, its pairs
+  will be detected again. It also calculates again the similarity of
   the pairs stored as 100% by earlier versions, which may be two photos of a
   burst; the ignored ones that would no longer be detected (not even by the AI
-  comparison, when it is enabled) are only deleted if you confirm it too. It
+  comparison, when it is enabled) are only deleted if you confirm it. It
   runs in the background, with its progress in the status bar. The entries of
   files in folders that are not available, such as a disconnected drive, are
   kept; those of a folder deleted from a drive that is still connected are
