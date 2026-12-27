@@ -129,13 +129,11 @@ def _maintenance(cache, **thresholds):
     worker = HashesMaintenance(cache, **thresholds)
     worker.maintenance_finished.connect(
         lambda removed, rescored: finished.append((removed, rescored)))
-    worker.ignored_cleanup_found.connect(
-        lambda stale, unneeded: cleanup.append((stale, unneeded)))
+    worker.ignored_cleanup_found.connect(cleanup.append)
     worker.maintenance_failed.connect(errors.append)
     worker.run()
     assert not errors
-    stale, unneeded = cleanup[0] if cleanup else ({}, {})
-    return finished[0] + (stale, unneeded)
+    return finished[0] + (cleanup[0] if cleanup else {},)
 
 
 def _scores(pairs):
@@ -153,9 +151,9 @@ def test_maintenance_rescores_and_reports_ignored_pairs(cache, images):
     cache.mark_as_exception(images["base"], images["edited"], True,
                             similarity=91)
 
-    removed, rescored, stale, unneeded = _maintenance(cache, threshold=90)
+    removed, rescored, unneeded = _maintenance(cache, threshold=90)
 
-    assert (removed, rescored, stale) == (0, 1, {})
+    assert (removed, rescored) == (0, 1)
     scores = _scores(cache.stored_pairs()[1])
     assert int(scores[("base.png", "mirrored.png")]) < 80
     assert scores[("base.png", "copy.png")] == "100"
@@ -169,7 +167,7 @@ def test_maintenance_only_rescores_without_a_threshold(cache, images):
     cache.mark_as_exception(images["base"], images["mirrored"], True,
                             similarity=100)
 
-    _removed, rescored, _stale, unneeded = _maintenance(cache)
+    _removed, rescored, unneeded = _maintenance(cache)
 
     assert (rescored, unneeded) == (1, {})
     # Nothing is left to calculate again.
@@ -218,7 +216,7 @@ def test_maintenance_rescores_pending_pairs(cache, images):
     cache.mark_as_pending(images["base"], images["copy"], True,
                           similarity=100)
 
-    removed, rescored, _stale, _unneeded = _maintenance(cache, threshold=99)
+    removed, rescored, _unneeded = _maintenance(cache, threshold=99)
 
     assert (removed, rescored) == (1, 1)
     pending = {tuple(sorted(os.path.basename(path)

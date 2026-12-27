@@ -129,6 +129,11 @@ Version 2.1.0
   damaged file of exported names is explained, and opening Bagheera Tags no
   longer makes it forget its undo history. Its dialogs and menus free their
   memory when they are closed.
+- Hashes maintenance removes the ignored pairs with an image that no longer
+  exists without asking. It did not find those whose image had left its place
+  in the disk (its inode) to a new one, nor those with "|" in a path. The pairs
+  of images moved with another program and already detected in their new folder
+  get the new paths, so they are listed again in Review ignored pairs.
 - Similar images window: Rescan searches for the image selected in the main
   window when the selection has changed since the last search.
 - Bagheera Image Viewer: a double click on an image with its regions shown did

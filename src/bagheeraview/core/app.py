@@ -4121,40 +4121,27 @@ class MainWindow(QMainWindow):
                 "Changed the similarity of %1 pairs.", rescored)
         self.status_lbl.setText(text)
 
-    def _on_ignored_cleanup_found(self, stale, unneeded):
+    def _on_ignored_cleanup_found(self, unneeded):
         """Ask whether to delete the ignored pairs that are no longer useful.
 
         Args:
-            stale (dict): The pairs with a deleted image (see
+            unneeded (dict): The pairs that would no longer be detected (see
                 HashesMaintenance).
-            unneeded (dict): The pairs that would no longer be detected.
         """
         if getattr(self, "_is_shutting_down", False) or not self.duplicate_cache:
             return
-        texts = []
-        details = []
-        if stale:
-            texts.append(i18ncp(
-                "@info", "%1 ignored pair has an image that no longer exists.",
-                "%1 ignored pairs have an image that no longer exists.", len(stale)))
-            details.append(i18nc(
-                "@info",
-                "If the image was moved with another program, keep the pair: it is still ignored when the image is "
-                "found in its new folder."))
-        if unneeded:
-            texts.append(i18ncp(
-                "@info", "%1 ignored pair would no longer be detected as duplicate.",
-                "%1 ignored pairs would no longer be detected as duplicates.", len(unneeded)))
-            details.append(i18nc(
-                "@info",
-                "Their images are less similar than they seemed. They would be detected again with a lower "
-                "similarity threshold."))
-        details.append(i18nc("@info", "Deleting cannot be undone."))
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle(i18nc("@title:window", "Duplicate Detection"))
-        box.setText("\n".join(texts))
-        box.setInformativeText(" ".join(details))
+        box.setText(i18ncp(
+            "@info", "%1 ignored pair would no longer be detected as duplicate.",
+            "%1 ignored pairs would no longer be detected as duplicates.", len(unneeded)))
+        box.setInformativeText(" ".join((
+            i18nc(
+                "@info",
+                "Their images are less similar than they seemed. They would be detected again with a lower "
+                "similarity threshold."),
+            i18nc("@info", "Deleting cannot be undone."))))
         delete_button = box.addButton(i18nc("@action:button", "Delete"),
                                       QMessageBox.DestructiveRole)
         keep_button = box.addButton(i18nc("@action:button", "Keep"),
@@ -4165,7 +4152,7 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is not delete_button or \
                 getattr(self, "_is_shutting_down", False):
             return
-        removed = self.duplicate_cache.remove_pairs({**stale, **unneeded}, ignored=True)
+        removed = self.duplicate_cache.remove_pairs(unneeded, ignored=True)
         self.status_lbl.setText(i18ncp(
             "@info:status", "Deleted %1 ignored pair.", "Deleted %1 ignored pairs.", removed))
 
