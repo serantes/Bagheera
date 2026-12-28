@@ -933,8 +933,9 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
   files in folders that are not available, such as a disconnected drive, are
   kept; those of a folder deleted from a drive that is still connected are
   removed.
-* **Clear hashes (X items, Y MB on disk)**: Deletes the entire duplicate hash
-  database. This action is irreversible.
+* **Clear hashes (X items, Y MB on disk)**: Deletes all the hashes and the pairs
+  pending review, which will be calculated again in the next detections. The
+  ignored pairs are kept. This action is irreversible.
 
 #### 6.2.1. Duplicate Manager dialog
 

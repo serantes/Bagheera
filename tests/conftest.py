@@ -31,14 +31,16 @@ from shiboken6 import Shiboken  # noqa: E402
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
 
-# Keep the tests away from the similarity vectors, the list of mount points,
-# the bookmarks, the history, the layouts and the settings of Bagheera Search
-# of the user. The other modules copy these
-# paths when they are imported, so they are changed first.
+# Keep the tests away from the duplicate cache, the similarity vectors, the
+# list of mount points, the bookmarks, the history, the layouts and the
+# settings of Bagheera Search of the user. The other modules copy these paths
+# when they are imported, so they are changed first.
 from bagheerasearch.core import savedsearches  # noqa: E402
 from bagheeraview.core import constants  # noqa: E402
 
 _USER_DATA_DIR = tempfile.TemporaryDirectory(prefix="bagheera-tests-")
+constants.DUPLICATE_CACHE_PATH = os.path.join(
+    _USER_DATA_DIR.name, "duplicates")
 constants.FAISS_EMBEDDINGS_DB_PATH = os.path.join(
     _USER_DATA_DIR.name, "faiss_embeddings.db")
 constants.MOUNT_POINTS_PATH = os.path.join(

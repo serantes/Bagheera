@@ -35,6 +35,8 @@ from bagheerainfo.core.files import replace_file
 
 from . import constants, personrecognition
 from .bookmarks import folder_path, is_folder_record
+from .pairrecords import (
+    have_same_files, join_pair, split_pair, store_ignored_pair)
 from .utils import call_abandonable
 
 logger = logging.getLogger(__name__)
@@ -162,12 +164,12 @@ def _open_pairs(create=False):
 
 
 def _read_pairs(env, pairs_db):
-    """Return the ignored pairs: key to the fields of its value."""
+    """Return the ignored pairs: key to its fields (see split_pair)."""
     pairs = {}
     with env.begin(db=pairs_db) as txn:
         for key, value in txn.cursor():
-            pairs[bytes(key)] = bytes(value).decode(
-                "utf-8", "surrogateescape").split("|")
+            pairs[bytes(key)] = split_pair(
+                bytes(value).decode("utf-8", "surrogateescape"))
     return pairs
 
 
@@ -496,10 +498,10 @@ def _pair_problem(record, files, states):
     return None
 
 
-def _pair_value(record, files, states):
-    """Return the stored value of a pair.
+def _pair_fields(record, files, states):
+    """Return the fields to store of a pair (see split_pair).
 
-    It has no digest of the contents: the viewer adds them the next time it
+    They have no digest of the contents: the viewer adds them the next time it
     looks for duplicates, as with the pairs of old versions.
     """
     similarity = record.get("similarity")
@@ -511,7 +513,7 @@ def _pair_value(record, files, states):
     when = int(when) if isinstance(when, (int, float)) else int(time.time())
     marks = [f"{state.st_dev},{state.st_ino},{state.st_mtime_ns},"
              f"{state.st_ctime_ns},{state.st_size}" for state in states]
-    return "|".join((*files, str(similarity), str(when), *marks)).encode("utf-8")
+    return [*files, similarity, when, *marks]
 
 
 def _restore_pairs(backup, remove_others, should_stop):
@@ -525,7 +527,7 @@ def _restore_pairs(backup, remove_others, should_stop):
         files = values.get("files") or []
         result = Result("pair", " | ".join(files), ADDED, notes)
         results.append(result)
-        if not notes and (len(files) != 2 or any("|" in path for path in files)):
+        if not notes and len(files) != 2:
             notes.append(("invalid_field", "files"))
         if notes:
             result.status = FAILED
@@ -553,14 +555,19 @@ def _restore_pairs(backup, remove_others, should_stop):
                     result.notes.append(problem)
                     continue
                 key = _pair_key(found)
+                fields = _pair_fields(record, files, found)
                 kept.add(key)
-                if key in before:  # Its digests are kept too.
-                    result.status = UNCHANGED
+                if key in before and (not before[key] or
+                                      have_same_files(before[key], fields)):
+                    result.status = UNCHANGED  # Its digests are kept too.
                 else:
-                    txn.put(key, _pair_value(record, files, found))
+                    store_ignored_pair(txn, pairs_db, key,
+                                       join_pair(fields).encode("utf-8"))
             if remove_others:
                 for key, fields in before.items():
-                    if key not in kept and frozenset(fields[:2]) not in in_backup:
+                    # Those whose files are not known are not in any backup.
+                    if fields and key not in kept and \
+                            frozenset(fields[:2]) not in in_backup:
                         txn.delete(key)
                         results.append(Result(
                             "pair", " | ".join(fields[:2]), REMOVED))

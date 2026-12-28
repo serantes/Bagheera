@@ -17,6 +17,7 @@ from bagheerainfo.core.entities import Entity, implicit_person
 from bagheeramanager.gui import app as manager_app
 from bagheeramanager.gui import backup_dialogs
 from bagheeraview.core import constants, personrecognition, userdata, widgets
+from bagheeraview.core.pairrecords import detached_key, join_pair, split_pair
 
 
 @pytest.fixture
@@ -374,6 +375,82 @@ def test_viewer_round_trip(make_store, user_files, tmp_path, monkeypatch):
     cache.lmdb_close()
     results = userdata.restore(backup, userdata.PARTS, remove_others=True)
     assert [result.status for result in results] == [UNCHANGED] * 7
+
+
+def test_pairs_with_the_separator_of_their_records(
+        make_store, user_files, tmp_path, monkeypatch):
+    folder = user_files / "x|"
+    folder.mkdir()
+    images = [str(folder / "a|b.jpg"), str(user_files / "c|95|17.jpg")]
+    for number, image in enumerate(images):
+        with open(image, "wb") as file:
+            file.write(b"image" * (number + 1))
+    cache = _duplicates(monkeypatch)
+    assert cache.mark_as_exception(*images, similarity=90)
+    cache.lmdb_close()
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    assert backup.lists["ignored_pairs.json"][0]["files"] == images
+    cache = _duplicates(monkeypatch)
+    cache.clear_exceptions()
+    cache.lmdb_close()
+    for status in (ADDED, UNCHANGED):
+        (result,) = userdata.restore(backup, {"pairs"}, remove_others=True)
+        assert (result.status, result.notes) == (status, [])
+    cache = _duplicates(monkeypatch)
+    (pair,) = cache.get_all_exceptions()
+    assert [pair.path1, pair.path2, pair.similarity] == [*images, 90]
+    cache.lmdb_close()
+
+
+def test_restoring_a_pair_with_the_numbers_of_another(
+        make_store, user_files, tmp_path, monkeypatch):
+    images = _fill_viewer(user_files)
+    cache = _duplicates(monkeypatch)
+    assert cache.mark_as_exception(*images, similarity=90)
+    cache.lmdb_close()
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    # Its key is now the one of two images of a disk that is not connected.
+    cache = _duplicates(monkeypatch)
+    ((key, value),) = _raw_pairs(cache).items()
+    fields = split_pair(value.decode())
+    fields[:2] = ["/disco/uno.jpg", "/disco/dos.jpg"]
+    fields[4:6] = [stamp.rsplit(",", 1)[0] + ",7" for stamp in fields[4:6]]
+    other = join_pair(fields).encode()
+    with cache._lmdb_env.begin(write=True) as txn:
+        txn.put(key, other, db=cache._exceptions_db)
+    cache.lmdb_close()
+    for status in (ADDED, UNCHANGED):
+        (result,) = userdata.restore(backup, {"pairs"})
+        assert (result.status, result.notes) == (status, [])
+    cache = _duplicates(monkeypatch)
+    assert cache.is_exception(*images)
+    stored = _raw_pairs(cache)
+    assert len(stored) == 2 and stored[detached_key(fields[:2])] == other
+    cache.lmdb_close()
+
+
+def _raw_pairs(cache):
+    with cache._lmdb_env.begin() as txn:
+        return {bytes(key): bytes(value)
+                for key, value in txn.cursor(db=cache._exceptions_db)}
+
+
+def test_a_pair_whose_files_are_not_known_is_not_removed(
+        make_store, user_files, tmp_path, monkeypatch):
+    images = _fill_viewer(user_files)
+    cache = _duplicates(monkeypatch)
+    assert cache.mark_as_exception(*images, similarity=90)
+    with cache._lmdb_env.begin(write=True) as txn:
+        txn.put(b"1-0100000000000000-1-0200000000000000", b"1",
+                db=cache._exceptions_db)
+    cache.lmdb_close()
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    assert len(backup.lists["ignored_pairs.json"]) == 1
+    results = userdata.restore(backup, {"pairs"}, remove_others=True)
+    assert [result.status for result in results] == [UNCHANGED]
+    cache = _duplicates(monkeypatch)
+    assert len(cache.get_all_exceptions_set()) == 2
+    cache.lmdb_close()
 
 
 def test_pairs_of_missing_and_changed_files_are_told(

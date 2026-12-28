@@ -4224,10 +4224,15 @@ class MainWindow(QMainWindow):
             self.status_lbl.setText(i18nc("@label", "Ready"))
 
     def clear_duplicate_hashes(self):
+        """Delete the hashes, but not the ignored pairs, after confirmation."""
         if not self.duplicate_cache:
             return
         if self._hashes_maintenance_running():
             self._warn_hashes_maintenance_running()
+            return
+        if self.duplicate_detector and self.duplicate_detector.isRunning():
+            QMessageBox.information(self, i18nc("@title:window", "Duplicate Detection"),
+                                    i18nc("@info", "Duplicate detection is already in progress."))
             return
 
         confirm = QMessageBox(self)
@@ -4236,14 +4241,23 @@ class MainWindow(QMainWindow):
         confirm.setText(i18nc("@info", "Are you sure you want to permanently delete the entire hash database?"))
         confirm.setInformativeText(i18nc(
             "@info",
-            "This will remove all calculated image hashes. They will be recalculated as you detect duplicates, which may be "
-            "slow. This action cannot be undone."))
+            "This will remove all calculated image hashes and the pairs pending review. They will be recalculated as you "
+            "detect duplicates, which may be slow. The ignored pairs are kept. This action cannot be undone."))
         confirm.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         confirm.setDefaultButton(QMessageBox.No)
         if confirm.exec() != QMessageBox.Yes:
             return
 
-        self.duplicate_cache.clear_hashes()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            cleared = self.duplicate_cache.clear_hashes()
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not cleared:
+            QMessageBox.warning(
+                self, i18nc("@title:window", "Duplicate Detection"),
+                i18nc("@info", "The hashes could not be deleted because the duplicate database cannot be used."))
+            return
         self.status_lbl.setText(i18nc("@info:status", "Duplicate hash cache cleared."))
 
     def review_ignored_duplicates(self):
