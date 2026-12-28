@@ -456,6 +456,10 @@ def _press_enter(line_edit, text, down=0):
     line_edit.selectAll()
     QTest.keyClicks(line_edit, text)
     _attend(300 if down else 20)
+    # The folders are listed in another thread: a busy disk takes longer.
+    end = time.monotonic() + 10
+    while down and not QApplication.activePopupWidget() and time.monotonic() < end:
+        _attend(20)
     target = QApplication.activePopupWidget() or line_edit
     assert target is not line_edit or not down
     for _ in range(down):
