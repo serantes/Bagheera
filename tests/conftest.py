@@ -24,6 +24,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 sys.path.insert(
@@ -70,6 +71,10 @@ gc.disable()
 @pytest.fixture(autouse=True)
 def _collect_garbage_on_main_thread():
     yield
+    # Outside an event loop processEvents() does not delete the objects given
+    # to deleteLater(). The windows of the earlier tests stayed alive, and a
+    # new main window, which restyles every widget, took 12 s instead of 0.5.
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     gc.collect()
 
 
