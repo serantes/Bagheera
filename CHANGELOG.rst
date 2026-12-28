@@ -143,6 +143,12 @@ Version 2.1.0
 - Duplicate detection also compares the images with "|" in their path, and
   their pending and ignored pairs are no longer lost nor left out of the list,
   the maintenance and the backup.
+- Changing the tags, the rating or the permissions of an image no longer makes
+  the next AI comparison read it again.
+- Hashes maintenance makes the duplicate database smaller when most of its file
+  is free space, which a big detection may leave.
+- Settings showed 90% as the AI similarity threshold until they were saved,
+  but the detection used 80%. Both use 80% now.
 - Similar images window: Rescan searches for the image selected in the main
   window when the selection has changed since the last search.
 - Bagheera Image Viewer: a double click on an image with its regions shown did

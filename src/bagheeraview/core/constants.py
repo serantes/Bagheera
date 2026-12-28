@@ -590,7 +590,7 @@ SCANNER_SETTINGS_DEFAULTS = {
     "last_region_name": "",
     "similar_threshold": 65,  # Similarity percentage (50-100)
     "duplicate_ai_enabled": True,  # Combine FAISS/MediaPipe similarity with dHash
-    "duplicate_ai_threshold": 90,  # AI similarity percentage (70-100)
+    "duplicate_ai_threshold": 80,  # AI similarity percentage (70-100)
     "person_recognition_enabled": False,
     "unrecognized_person_tag": "Unrecognized",
     "unrecognized_person_action": "ask",
@@ -807,7 +807,7 @@ HAVE_FAISS_LIBS = all(
 
 # Default AI similarity threshold and number of nearest neighbours used when
 # comparing all image pairs during duplicate detection.
-DUPLICATE_AI_THRESHOLD_DEFAULT = 80
+DUPLICATE_AI_THRESHOLD_DEFAULT = SCANNER_SETTINGS_DEFAULTS["duplicate_ai_threshold"]
 DUPLICATE_AI_TOPK_DEFAULT = 10
 
 MAX_DHASH_DISTANCE = 64  # For 64-bit dHash

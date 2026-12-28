@@ -88,6 +88,8 @@ _HASH_FAILURES_KEY = b"__hash_failures__"
 # (see _content_stamp). They are not read again while the files do not change.
 _PIXEL_VERIFIED_KEY = b"__pixel_verified_pairs__"
 _KEEP_AI_NEIGHBORS = object()
+# Free space that release_free_space leaves for later writes.
+_MIN_FREE_BYTES = 64 * 1024 * 1024
 
 
 def _encode_partial_paths(partial_paths, paths_value):
@@ -919,6 +921,42 @@ class DuplicateCache(QObject):
             logger.error(f"Error clearing duplicate LMDB: {e}")
             return False
         logger.info("Duplicate hash cache cleared.")
+        return True
+
+    def release_free_space(self):
+        """Compact the file when most of it is free space.
+
+        A big detection leaves it several times larger than its data, and
+        LMDB never makes it smaller.
+
+        Returns:
+            bool: Whether the file was compacted.
+        """
+        if not self._lmdb_env:
+            return False
+        file_path = os.path.join(self._path, "data.mdb")
+        try:
+            with QMutexLocker(self._db_lock):
+                with self._lmdb_env.begin(write=False) as txn:
+                    stats = [txn.stat(db=db) for db in (
+                        self._hash_db, self._exceptions_db, self._pending_db,
+                        self._bktree_db, self._hash_to_files_db)]
+                used = sum(stat["psize"] * (stat["branch_pages"]
+                                            + stat["leaf_pages"]
+                                            + stat["overflow_pages"])
+                           for stat in stats)
+                size = os.path.getsize(file_path)
+                if size - used < max(_MIN_FREE_BYTES, size // 2):
+                    return False
+                self._shrink_file()
+                new_size = os.path.getsize(file_path)
+        except (OSError, lmdb.Error) as e:
+            logger.warning(f"Could not compact the duplicate LMDB: {e}")
+            return False
+        if new_size >= size:
+            return False
+        logger.info("Duplicate LMDB compacted from %d to %d MiB.",
+                    size >> 20, new_size >> 20)
         return True
 
     def _shrink_file(self):
@@ -3470,7 +3508,8 @@ class HashesMaintenance(QThread):
     """Background thread removing the duplicate data of deleted files.
 
     It removes their hashes, pending and ignored pairs and similarity
-    vectors, and then rebuilds the duplicate index (BK-Tree). The ignored
+    vectors, and then rebuilds the duplicate index (BK-Tree) and gives the
+    free space of the database back to the disk. The ignored
     pairs of moved files get their new paths. The files are checked by
     an abandonable daemon thread without holding the database lock (see
     utils.call_abandonable), so neither the window nor stop() wait for a
@@ -3570,6 +3609,8 @@ class HashesMaintenance(QThread):
             removed += removed_pending
             self.rebuilding_index.emit()
             self._cache.regenerate_bktree()
+            if not stopped():
+                self._cache.release_free_space()
         except Exception as exc:  # noqa: BLE001 - reported to the user
             logger.exception("Hashes maintenance failed")
             self.maintenance_failed.emit(str(exc))

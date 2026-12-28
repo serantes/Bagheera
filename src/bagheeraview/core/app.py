@@ -72,6 +72,7 @@ from .constants import (
     TAGS_MENU_MAX_ITEMS_DEFAULT, THUMBNAILS_BG_COLOR_DEFAULT,
     THUMBNAILS_DEFAULT_SIZE, THUMBNAILS_FILENAME_COLOR_DEFAULT,
     THUMBNAILS_TOOLTIP_BG_COLOR_DEFAULT, HAVE_IMAGEHASH, HAVE_FAISS_LIBS,
+    DUPLICATE_AI_THRESHOLD_DEFAULT,
     FACES_MENU_MAX_ITEMS_DEFAULT, THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT,
     THUMBNAILS_FILENAME_LINES_DEFAULT, THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT,
     THUMBNAILS_FOLDER_NAME_LINES_DEFAULT,
@@ -4085,7 +4086,8 @@ class MainWindow(QMainWindow):
         worker = HashesMaintenance(
             self.duplicate_cache,
             threshold=APP_CONFIG.get("duplicate_threshold", 90),
-            ai_threshold=(APP_CONFIG.get("duplicate_ai_threshold", 80)
+            ai_threshold=(APP_CONFIG.get(
+                "duplicate_ai_threshold", DUPLICATE_AI_THRESHOLD_DEFAULT)
                           if ai_enabled else None))
         worker.progress.connect(self._on_hashes_maintenance_progress)
         worker.rescoring_progress.connect(self._on_hashes_maintenance_rescoring)
@@ -10545,7 +10547,8 @@ class MainWindow(QMainWindow):
             self.thread_pool_manager, method, threshold, force_full=force_full,
             ai_enabled=(bool(APP_CONFIG.get("duplicate_ai_enabled", True))
                         and HAVE_FAISS_LIBS),
-            ai_threshold=APP_CONFIG.get("duplicate_ai_threshold", 80),
+            ai_threshold=APP_CONFIG.get(
+                "duplicate_ai_threshold", DUPLICATE_AI_THRESHOLD_DEFAULT),
             library=library)
 
         self.duplicate_detector.progress_update.connect(

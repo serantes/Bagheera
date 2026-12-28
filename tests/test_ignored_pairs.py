@@ -212,6 +212,55 @@ def test_an_error_making_the_file_smaller_loses_nothing(
     assert cache.is_exception(a, b)
 
 
+def _leave_free_space(cache, size):
+    """Write and delete some data, as a big detection does."""
+    for _step in range(2):
+        with cache._lmdb_env.begin(write=True) as txn:
+            if not txn.delete(b"__big__", db=cache._pending_db):
+                txn.put(b"__big__", bytes(size), db=cache._pending_db)
+
+
+def _all_records(cache):
+    with cache._lmdb_env.begin() as txn:
+        return [list(txn.cursor(db=db)) for db in (
+            cache._hash_db, cache._exceptions_db, cache._pending_db,
+            cache._bktree_db, cache._hash_to_files_db)]
+
+
+def test_the_maintenance_gives_the_free_space_back(cache, images, monkeypatch):
+    a, b, c, _d = images
+    monkeypatch.setattr(duplicatecache, "_MIN_FREE_BYTES", 1_000_000)
+    assert cache.mark_as_exception(a, b, True, similarity=91)
+    assert cache.mark_as_pending(b, c, True, similarity=97)
+    _run_maintenance(cache)
+    before = _all_records(cache)
+    _leave_free_space(cache, 5_000_000)
+    assert cache.get_hash_stats()[1] > 5_000_000
+    _run_maintenance(cache)
+    assert cache.get_hash_stats()[1] < 1_000_000
+    assert _all_records(cache) == before
+    assert cache.is_exception(a, b)
+    assert cache.mark_as_exception(a, c, True, similarity=91)
+
+
+def test_a_file_with_little_free_space_is_not_compacted(
+        cache, images, monkeypatch):
+    def fail():
+        pytest.fail("compacted")
+
+    monkeypatch.setattr(cache, "_shrink_file", fail)
+    # Less than the minimum.
+    _leave_free_space(cache, 5_000_000)
+    assert not cache.release_free_space()
+    # Less than half of the file.
+    monkeypatch.setattr(duplicatecache, "_MIN_FREE_BYTES", 1_000_000)
+    with cache._lmdb_env.begin(write=True) as txn:
+        txn.put(b"__data__", bytes(20_000_000), db=cache._pending_db)
+    assert not cache.release_free_space()
+    cache.lmdb_close()
+    assert not cache.release_free_space()
+
+
 def test_a_database_that_cannot_be_opened_is_not_deleted(cache, images):
     a, b, _c, _d = images
     assert cache.mark_as_exception(a, b, True, similarity=91)

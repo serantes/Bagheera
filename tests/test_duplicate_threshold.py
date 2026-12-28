@@ -289,3 +289,55 @@ def test_settings_checks_models_without_blocking_the_dialog(qtbot, tmp_path, mon
     finally:
         release.set()
         dialog.close()
+
+
+def test_settings_without_an_open_cache_keep_the_ignored_pairs(
+        qtbot, tmp_path, monkeypatch):
+    from bagheeraview.core import duplicatecache, settings
+
+    get_qapp()
+    folder = str(tmp_path / "duplicates")
+    monkeypatch.setattr(duplicatecache, "DUPLICATE_CACHE_PATH", folder)
+    monkeypatch.setattr(settings, "DUPLICATE_CACHE_PATH", folder)
+    paths = []
+    for name in "abc":
+        path = tmp_path / f"{name}.jpg"
+        path.write_bytes(name.encode())
+        paths.append(str(path))
+    cache = duplicatecache.DuplicateCache()
+    assert cache.mark_as_pending(paths[0], paths[1], True, similarity=97)
+    assert cache.mark_as_exception(paths[1], paths[2], True, similarity=97)
+    cache.lmdb_close()
+
+    dlg = SettingsDialog()
+    try:
+        dlg.load_settings()
+        dlg._clear_search_cache_on_save = True
+        with patch("bagheeraview.core.settings.save_app_config"):
+            dlg.accept()
+    finally:
+        dlg.close()
+
+    cache = duplicatecache.DuplicateCache()
+    try:
+        pending, ignored = cache.stored_pairs()
+        assert not pending
+        assert len(ignored) == 1
+    finally:
+        cache.lmdb_close()
+
+
+def test_settings_show_the_ai_threshold_that_the_detection_uses(
+        qtbot, monkeypatch):
+    from bagheeraview.core import app, settings
+
+    get_qapp()
+    monkeypatch.delitem(settings.APP_CONFIG, "duplicate_ai_threshold",
+                        raising=False)
+    dlg = SettingsDialog()
+    try:
+        dlg.load_settings()
+        assert dlg.duplicate_ai_threshold_slider.value() \
+            == app.DUPLICATE_AI_THRESHOLD_DEFAULT == 80
+    finally:
+        dlg.close()

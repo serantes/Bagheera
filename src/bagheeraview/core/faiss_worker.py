@@ -115,6 +115,9 @@ def _open_embeddings_db(is_running_callback=None):
         conn.set_progress_handler(lambda: int(not is_running_callback()), 1000)
 
     def initialize():
+        # Nothing reads mtime (see embedding_file_states), and it is not
+        # written any more. The column stays because the versions up to 2.0.0
+        # write it, and they may use the same database.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS embeddings (
                 path TEXT PRIMARY KEY,
@@ -141,6 +144,18 @@ def _embedding_file_stamp(path):
 
 def _embedding_stamp_text(stamp):
     return ",".join(str(value) for value in stamp)
+
+
+def _only_ctime_changed(stored, current):
+    """Return whether two stamp texts differ at most in the change time.
+
+    It is what a tag, a rating or the permissions change. The pixels are the
+    same, as the duplicate detection also takes them (see _content_stamp in
+    duplicatecache).
+    """
+    stored, current = stored.split(","), current.split(",")
+    del stored[3:4], current[3:4]
+    return stored == current
 
 
 def _embedding_changed(path):
@@ -268,7 +283,7 @@ def _store_embedding_batch(conn, entries, is_running_callback=None,
                            file_worker=None):
     """Store a batch only if its files and invalidation generations still match."""
     def store():
-        for path, _mtime, _embedding, _generation, stamp in entries:
+        for path, _embedding, _generation, stamp in entries:
             if is_running_callback is not None and not is_running_callback():
                 raise _EmbeddingDatabaseCancelled()
             try:
@@ -281,14 +296,14 @@ def _store_embedding_batch(conn, entries, is_running_callback=None,
             except OSError as exc:
                 raise _embedding_changed(path) from exc
         try:
-            for path, mtime, embedding, generation, stamp in entries:
+            for path, embedding, generation, stamp in entries:
                 if is_running_callback is not None and not is_running_callback():
                     raise _EmbeddingDatabaseCancelled()
                 result = conn.execute(
-                    "INSERT OR REPLACE INTO embeddings (path, mtime, embedding) "
-                    "SELECT ?, ?, ? WHERE ? = COALESCE("
+                    "INSERT OR REPLACE INTO embeddings (path, embedding) "
+                    "SELECT ?, ? WHERE ? = COALESCE("
                     "(SELECT generation FROM embedding_generations WHERE path = ?), 0)",
-                    (path, mtime, embedding, generation, path))
+                    (path, embedding, generation, path))
                 if result.rowcount != 1:
                     raise _embedding_changed(path)
                 conn.execute(
@@ -317,7 +332,8 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
     Entries whose files no longer exist on disk are pruned (entries for
     existing files outside ``disk_images`` are preserved). Entries without a
     matching file stamp, including old entries without one, are regenerated
-    only when their paths are requested.
+    only when their paths are requested. When only the change time differs
+    (tags, rating, permissions), the vector is kept with the new stamp.
 
     The MediaPipe embedder is created lazily and the whole generation can be
     aborted through ``is_running_callback``.
@@ -344,18 +360,26 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
         rollback=True)
     cursor = conn.cursor()
 
-    db_mapping = dict(_run_embedding_sql(
+    db_mapping = {path: (stamp, has_vector) for path, stamp, has_vector
+                  in _run_embedding_sql(
         conn, lambda: cursor.execute(
-            "SELECT e.path, s.stamp FROM embeddings AS e "
+            "SELECT e.path, s.stamp, e.embedding IS NOT NULL "
+            "FROM embeddings AS e "
             "LEFT JOIN embedding_file_states AS s ON s.path = e.path").fetchall(),
-        is_running_callback))
+        is_running_callback)}
+    # The counters of the discarded vectors, whose files may be gone too.
+    counted = [path for path, in _run_embedding_sql(
+        conn, lambda: cursor.execute(
+            "SELECT path FROM embedding_generations").fetchall(),
+        is_running_callback)]
     disk_images_set = set(disk_images)
 
     # Prune only the cache entries whose file no longer exists on disk.
     # Entries outside the current search scope are valid cache data and must
     # be kept, otherwise they would have to be recomputed whenever the set of
     # displayed images changes.
-    candidates = [path for path in db_mapping if path not in disk_images_set]
+    candidates = [path for path in dict.fromkeys((*db_mapping, *counted))
+                  if path not in disk_images_set]
     stale_paths = set()
     check_total = len(candidates) + len(disk_images)
 
@@ -382,10 +406,10 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
         stale_paths = checked.gone
     if stale_paths:
         def prune():
-            cursor.executemany("DELETE FROM embeddings WHERE path = ?",
-                               [(p,) for p in stale_paths])
-            cursor.executemany("DELETE FROM embedding_file_states WHERE path = ?",
-                               [(p,) for p in stale_paths])
+            for table in ("embeddings", "embedding_file_states",
+                          "embedding_generations"):
+                cursor.executemany(f"DELETE FROM {table} WHERE path = ?",
+                                   [(p,) for p in stale_paths])
             if is_running_callback is not None and not is_running_callback():
                 raise _EmbeddingDatabaseCancelled()
             conn.commit()
@@ -400,11 +424,32 @@ def _refresh_embeddings(conn, disk_images, progress_callback=None,
     if stamps is None:
         return
     images_to_process = []
+    new_stamps = []
     for path in disk_images:
         if is_running_callback is not None and not is_running_callback():
             return
-        if db_mapping.get(path) != stamps[path]:
+        stored_stamp, has_vector = db_mapping.get(path, (None, False))
+        if stored_stamp == stamps[path]:
+            continue
+        # An image that could not be read is tried again: its permissions may
+        # be what changed.
+        if has_vector and stored_stamp is not None \
+                and _only_ctime_changed(stored_stamp, stamps[path]):
+            new_stamps.append((stamps[path], path, stored_stamp))
+        else:
             images_to_process.append(path)
+
+    if new_stamps:
+        def update_stamps():
+            cursor.executemany(
+                "UPDATE embedding_file_states SET stamp = ? "
+                "WHERE path = ? AND stamp = ?", new_stamps)
+            if is_running_callback is not None and not is_running_callback():
+                raise _EmbeddingDatabaseCancelled()
+            conn.commit()
+
+        _run_embedding_sql(conn, update_stamps, is_running_callback,
+                           rollback=True)
 
     if not images_to_process:
         return set()
@@ -477,7 +522,6 @@ def _generate_embedding_batch(conn, cursor, images_to_process, mp, vision, optio
             stamp = (current_stat.st_dev, current_stat.st_ino,
                      current_stat.st_mtime_ns, current_stat.st_ctime_ns,
                      current_stat.st_size)
-            mtime = current_stat.st_mtime
 
             # A NULL embedding records that this version of the file cannot
             # be embedded, so it is not retried on every search until its
@@ -509,7 +553,7 @@ def _generate_embedding_batch(conn, cursor, images_to_process, mp, vision, optio
                     raise RuntimeError(i18nc(
                         "@info", "Could not calculate image embedding: %1 (%2)",
                         path, str(e))) from e
-            pending.append((path, mtime, emb_bytes, generation, stamp))
+            pending.append((path, emb_bytes, generation, stamp))
 
             processed += 1
             if is_running_callback is not None and not is_running_callback():
