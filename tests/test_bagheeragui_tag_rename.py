@@ -49,6 +49,7 @@ def window(config_file):
     window = gui.BagheeraSearchWindow()
     yield window
     window.close()
+    window.deleteLater()
     QApplication.processEvents()
 
 

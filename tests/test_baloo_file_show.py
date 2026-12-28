@@ -240,6 +240,7 @@ def test_context_menu_opens_the_baloo_information(qapp, monkeypatch, tmp_path):
     window._show_context_menu(rect.center() if rect.isValid() else QPoint(5, 5))
     assert shown == [str(path)]
     window.close()
+    window.deleteLater()
 
 
 def test_the_tags_of_files_are_those_of_their_documents(index, tmp_path):

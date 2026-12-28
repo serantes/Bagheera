@@ -312,3 +312,4 @@ def test_the_table_shows_the_thumbnails_of_the_cache(cache, tmp_path, monkeypatc
     assert [_color(table.item(row, 0).icon().pixmap(ICON).toImage())
             for row in range(2)] == [(0, 0, 255), (255, 0, 0)]
     window.close()
+    window.deleteLater()

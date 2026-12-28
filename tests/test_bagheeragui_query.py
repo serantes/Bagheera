@@ -22,6 +22,7 @@ def window(monkeypatch):
     window = gui.BagheeraSearchWindow()
     yield window
     window.close()
+    window.deleteLater()
     app.processEvents()
 
 
@@ -237,6 +238,7 @@ def test_dynamic_subqueries_restore_in_a_new_window(window, monkeypatch):
         assert restored.subquery_rows[1].having_input.currentText() == "rating=5"
     finally:
         restored.close()
+        restored.deleteLater()
 
 
 def test_clearing_shared_history_preserves_other_row_edits(window, searches, monkeypatch):
@@ -300,6 +302,7 @@ def test_directory_and_subquery_fields_fit_at_default_width(window, ui_language,
         assert localized.subquery_scroll.horizontalScrollBar().maximum() == 0
     finally:
         localized.close()
+        localized.deleteLater()
         QApplication.processEvents()
 
 
@@ -404,6 +407,7 @@ def test_history_buttons_use_history_icon_with_fallback(window, monkeypatch):
         assert all(not button.icon().isNull() for button in history_buttons)
     finally:
         other.close()
+        other.deleteLater()
         QApplication.processEvents()
 
 

@@ -28,6 +28,7 @@ def make_window(monkeypatch):
     yield make
     for window in windows:
         window.close()
+        window.deleteLater()
     QApplication.processEvents()
 
 
