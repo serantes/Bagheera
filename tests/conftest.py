@@ -24,8 +24,9 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from shiboken6 import Shiboken  # noqa: E402
 
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
@@ -68,9 +69,26 @@ _QAPP = QApplication.instance() or QApplication([])
 gc.disable()
 
 
+def _windows():
+    """Return the windows that nothing else destroys.
+
+    Not those Qt makes itself, nor the popups: a QCompleter deletes its own,
+    and the process crashes if it was already deleted.
+    """
+    return {window for window in QApplication.topLevelWidgets()
+            if window.parent() is None and Shiboken.createdByPython(window)
+            and window.windowType() != Qt.Popup}
+
+
 @pytest.fixture(autouse=True)
 def _collect_garbage_on_main_thread():
+    before = _windows()
     yield
+    # Destroy the windows the test left, also those only closed. The ones of
+    # the fixtures shared by several tests were there before.
+    for window in _windows() - before:
+        window.deleteLater()
+    before.clear()
     # Outside an event loop processEvents() does not delete the objects given
     # to deleteLater(). The windows of the earlier tests stayed alive, and a
     # new main window, which restyles every widget, took 12 s instead of 0.5.
