@@ -178,13 +178,13 @@ def test_undo_leaves_everything_as_it_was(compare, paths, cache, action, stored)
     assert not dialog.btn_skip.isEnabled()
 
 
-def test_unreadable_stored_pair_is_still_a_pair(tmp_path, paths, cache):
-    odd = str(tmp_path / "a|x|y.png")
-    os.rename(paths[0], odd)
-    cache.mark_as_pending(odd, paths[1], True, similarity=91)
-    cache.mark_as_exception(odd, paths[1], True, similarity=91)
-    for entry in cache.get_stored_pair(odd, paths[1]):
-        assert (entry.path1, entry.path2) == (odd, paths[1])
+def test_unreadable_stored_pair_is_still_a_pair(paths, cache):
+    key = cache._get_pair_lmdb_key(*paths)
+    with cache._lmdb_env.begin(write=True) as txn:
+        for db in (cache._pending_db, cache._exceptions_db):
+            txn.put(key, b"damaged", db=db)
+    for entry in cache.get_stored_pair(*paths):
+        assert (entry.path1, entry.path2) == tuple(paths)
         assert entry.similarity is None
 
 

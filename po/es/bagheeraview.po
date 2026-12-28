@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeraview\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-27 18:31+0100\n"
+"POT-Creation-Date: 2026-12-28 13:58+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
-#: src/bagheeraview/cli.py:20 src/bagheeraview/core/app.py:10654
+#: src/bagheeraview/cli.py:20 src/bagheeraview/core/app.py:10668
 msgctxt "@info:shell"
 msgid "Error: %1"
 msgstr "Error: %1"
@@ -128,7 +128,7 @@ msgstr ""
 "Error: ámbito de la biblioteca desconocido \"%1\". Ámbitos disponibles: %2"
 
 #: src/bagheeraview/core/app.py:581 src/bagheeraview/core/app.py:2849
-#: src/bagheeraview/core/app.py:6914 src/bagheeraview/core/app.py:10295
+#: src/bagheeraview/core/app.py:6928 src/bagheeraview/core/app.py:10309
 msgctxt "@title:tab"
 msgid "Tags"
 msgstr "Etiquetas"
@@ -284,10 +284,10 @@ msgstr "Cancelar"
 
 #: src/bagheeraview/core/app.py:2773 src/bagheeraview/core/app.py:3753
 #: src/bagheeraview/core/app.py:4163 src/bagheeraview/core/app.py:4204
-#: src/bagheeraview/core/app.py:4224 src/bagheeraview/core/app.py:4272
-#: src/bagheeraview/core/app.py:4288 src/bagheeraview/core/app.py:4489
-#: src/bagheeraview/core/app.py:4578 src/bagheeraview/core/app.py:4588
-#: src/bagheeraview/core/app.py:9549
+#: src/bagheeraview/core/app.py:4224 src/bagheeraview/core/app.py:4286
+#: src/bagheeraview/core/app.py:4302 src/bagheeraview/core/app.py:4503
+#: src/bagheeraview/core/app.py:4592 src/bagheeraview/core/app.py:4602
+#: src/bagheeraview/core/app.py:9563
 msgctxt "@label"
 msgid "Ready"
 msgstr "Listo"
@@ -297,7 +297,7 @@ msgctxt "@info:tooltip"
 msgid "File System Watcher (monitoring active directories)"
 msgstr "Monitor de Sistema de Archivos (monitoreando directorios activos)"
 
-#: src/bagheeraview/core/app.py:2786 src/bagheeraview/core/app.py:7747
+#: src/bagheeraview/core/app.py:2786 src/bagheeraview/core/app.py:7761
 msgctxt "@label"
 msgid "Filtered: 0"
 msgstr "Filtrados: 0"
@@ -372,7 +372,7 @@ msgctxt "@item:inlistbox"
 msgid "Name ↓"
 msgstr "Nombre ↓"
 
-#: src/bagheeraview/core/app.py:2812 src/bagheeraview/core/app.py:6508
+#: src/bagheeraview/core/app.py:2812 src/bagheeraview/core/app.py:6522
 msgctxt "@item:inlistbox"
 msgid "Date ↑"
 msgstr "Fecha ↑"
@@ -423,13 +423,13 @@ msgctxt "@title:tab"
 msgid "Maps"
 msgstr "Mapas"
 
-#: src/bagheeraview/core/app.py:3030 src/bagheeraview/core/app.py:8566
+#: src/bagheeraview/core/app.py:3030 src/bagheeraview/core/app.py:8580
 msgctxt "@title:window"
 msgid "%1: Error"
 msgstr "%1: Error"
 
 #: src/bagheeraview/core/app.py:3031 src/bagheeraview/core/app.py:3588
-#: src/bagheeraview/core/app.py:8567
+#: src/bagheeraview/core/app.py:8581
 msgctxt "@info"
 msgid ""
 "Failed to load layout file:\n"
@@ -516,13 +516,13 @@ msgstr "Es necesario indicar un nombre para el diseño."
 #: src/bagheeraview/core/app.py:3426 src/bagheeraview/core/app.py:3526
 #: src/bagheeraview/core/app.py:3545 src/bagheeraview/core/app.py:3582
 #: src/bagheeraview/core/app.py:3587 src/bagheeraview/core/app.py:3598
-#: src/bagheeraview/core/app.py:3762 src/bagheeraview/core/app.py:4274
-#: src/bagheeraview/core/app.py:4451 src/bagheeraview/core/app.py:4491
-#: src/bagheeraview/core/app.py:5596 src/bagheeraview/core/app.py:5599
-#: src/bagheeraview/core/app.py:5636 src/bagheeraview/core/app.py:9424
-#: src/bagheeraview/core/app.py:9519 src/bagheeraview/core/app.py:9542
-#: src/bagheeraview/core/app.py:9884 src/bagheeraview/core/app.py:10607
-#: src/bagheeraview/core/app.py:10635 src/bagheeraview/core/batchregions.py:375
+#: src/bagheeraview/core/app.py:3762 src/bagheeraview/core/app.py:4288
+#: src/bagheeraview/core/app.py:4465 src/bagheeraview/core/app.py:4505
+#: src/bagheeraview/core/app.py:5610 src/bagheeraview/core/app.py:5613
+#: src/bagheeraview/core/app.py:5650 src/bagheeraview/core/app.py:9438
+#: src/bagheeraview/core/app.py:9533 src/bagheeraview/core/app.py:9556
+#: src/bagheeraview/core/app.py:9898 src/bagheeraview/core/app.py:10621
+#: src/bagheeraview/core/app.py:10649 src/bagheeraview/core/batchregions.py:375
 #: src/bagheeraview/core/batchregions.py:410
 #: src/bagheeraview/core/duplicatedialog.py:2071
 #: src/bagheeraview/core/duplicatedialog.py:2380
@@ -741,7 +741,7 @@ msgctxt "@action:inmenu"
 msgid "Configure Keyboard Shortcuts..."
 msgstr "Configurar Atajos de Teclado..."
 
-#: src/bagheeraview/core/app.py:3941 src/bagheeraview/core/app.py:10462
+#: src/bagheeraview/core/app.py:3941 src/bagheeraview/core/app.py:10476
 msgctxt "@title:menu"
 msgid "Language"
 msgstr "Idioma"
@@ -788,9 +788,10 @@ msgstr "La biblioteca no tiene carpetas. Añádelas en Opciones > Biblioteca."
 
 #: src/bagheeraview/core/app.py:4063 src/bagheeraview/core/app.py:4079
 #: src/bagheeraview/core/app.py:4135 src/bagheeraview/core/app.py:4165
-#: src/bagheeraview/core/app.py:4194 src/bagheeraview/core/app.py:4291
-#: src/bagheeraview/core/app.py:10507 src/bagheeraview/core/app.py:10521
-#: src/bagheeraview/core/app.py:10578
+#: src/bagheeraview/core/app.py:4194 src/bagheeraview/core/app.py:4234
+#: src/bagheeraview/core/app.py:4258 src/bagheeraview/core/app.py:4305
+#: src/bagheeraview/core/app.py:10521 src/bagheeraview/core/app.py:10535
+#: src/bagheeraview/core/app.py:10592
 msgctxt "@title:window"
 msgid "Duplicate Detection"
 msgstr "Detección de Duplicados"
@@ -807,7 +808,7 @@ msgid "Hashes maintenance is running."
 msgstr "El mantenimiento de hashes está en curso."
 
 #: src/bagheeraview/core/app.py:4080 src/bagheeraview/core/app.py:4195
-#: src/bagheeraview/core/app.py:10508
+#: src/bagheeraview/core/app.py:4235 src/bagheeraview/core/app.py:10522
 msgctxt "@info"
 msgid "Duplicate detection is already in progress."
 msgstr "La detección de duplicados ya está en curso."
@@ -912,53 +913,64 @@ msgstr ""
 "¿Seguro que quieres borrar todas las parejas de duplicados ignoradas? Se "
 "volverán a detectar en el próximo escaneo."
 
-#: src/bagheeraview/core/app.py:4235
+#: src/bagheeraview/core/app.py:4240
 msgctxt "@title:window"
 msgid "Confirm Clear Hashes"
 msgstr "Confirmar Limpieza de Hashes"
 
-#: src/bagheeraview/core/app.py:4236
+#: src/bagheeraview/core/app.py:4241
 msgctxt "@info"
 msgid "Are you sure you want to permanently delete the entire hash database?"
 msgstr ""
 "¿Seguro que quieres eliminar permanentemente toda la base de datos de hashes?"
 
-#: src/bagheeraview/core/app.py:4239
+#: src/bagheeraview/core/app.py:4244
 msgctxt "@info"
 msgid ""
-"This will remove all calculated image hashes. They will be recalculated as "
-"you detect duplicates, which may be slow. This action cannot be undone."
+"This will remove all calculated image hashes and the pairs pending review. "
+"They will be recalculated as you detect duplicates, which may be slow. The "
+"ignored pairs are kept. This action cannot be undone."
 msgstr ""
-"Esto eliminará todos los hashes de imágenes calculados. Se recalcularán a "
-"medida que detectes duplicados, lo que puede ser lento. Esta acción no se "
+"Esto eliminará todos los hashes de imágenes calculados y las parejas "
+"pendientes de revisar. Se recalcularán a medida que detectes duplicados, lo "
+"que puede ser lento. Las parejas ignoradas se conservan. Esta acción no se "
 "puede deshacer."
 
-#: src/bagheeraview/core/app.py:4247
+#: src/bagheeraview/core/app.py:4259
+msgctxt "@info"
+msgid ""
+"The hashes could not be deleted because the duplicate database cannot be "
+"used."
+msgstr ""
+"No se han podido borrar los hashes porque no se puede usar la base de datos "
+"de duplicados."
+
+#: src/bagheeraview/core/app.py:4261
 msgctxt "@info:status"
 msgid "Duplicate hash cache cleared."
 msgstr "Caché de hashes de duplicados vaciada."
 
-#: src/bagheeraview/core/app.py:4258
+#: src/bagheeraview/core/app.py:4272
 msgctxt "@info:status"
 msgid "Reading the ignored pairs..."
 msgstr "Leyendo las parejas ignoradas..."
 
-#: src/bagheeraview/core/app.py:4275 src/bagheeraview/core/app.py:10608
+#: src/bagheeraview/core/app.py:4289 src/bagheeraview/core/app.py:10622
 msgctxt "@info"
 msgid "Duplicate detection cache error: %1"
 msgstr "Error en la caché de duplicados: %1"
 
-#: src/bagheeraview/core/app.py:4291 src/bagheeraview/core/app.py:10579
+#: src/bagheeraview/core/app.py:4305 src/bagheeraview/core/app.py:10593
 msgctxt "@info"
 msgid "No duplicates found."
 msgstr "No se encontraron duplicados."
 
-#: src/bagheeraview/core/app.py:4300
+#: src/bagheeraview/core/app.py:4314
 msgctxt "@title:window"
 msgid "%1 Handbook"
 msgstr "Manual de %1"
 
-#: src/bagheeraview/core/app.py:4305
+#: src/bagheeraview/core/app.py:4319
 msgctxt "@info"
 msgid ""
 "A not-so-simple image viewer and manager for KDE with Baloo support, part of "
@@ -967,111 +979,111 @@ msgstr ""
 "Un visor y gestor de imágenes no demasiado simple para KDE con soporte para "
 "Baloo, parte de Bagheera Suite."
 
-#: src/bagheeraview/core/app.py:4471
+#: src/bagheeraview/core/app.py:4485
 msgctxt "@info:status"
 msgid "Cache maintenance is running."
 msgstr "El mantenimiento de caché está en curso."
 
-#: src/bagheeraview/core/app.py:4473
+#: src/bagheeraview/core/app.py:4487
 msgctxt "@label"
 msgid "Cleaning cache..."
 msgstr "Limpiando caché..."
 
-#: src/bagheeraview/core/app.py:4483
+#: src/bagheeraview/core/app.py:4497
 msgctxt "@info:status"
 msgid "Cleaning cache (%1/%2)..."
 msgstr "Limpiando caché (%1/%2)..."
 
-#: src/bagheeraview/core/app.py:4492
+#: src/bagheeraview/core/app.py:4506
 msgctxt "@info"
 msgid "Cache maintenance failed: %1"
 msgstr "Ha fallado el mantenimiento de caché: %1"
 
-#: src/bagheeraview/core/app.py:4496
+#: src/bagheeraview/core/app.py:4510
 msgctxt "@info:status"
 msgid "Cleaning stale metadata..."
 msgstr "Limpiando metadatos obsoletos..."
 
-#: src/bagheeraview/core/app.py:4500
+#: src/bagheeraview/core/app.py:4514
 msgctxt "@info:status"
 msgid "Removed %1 stale metadata entry."
 msgid_plural "Removed %1 stale metadata entries."
 msgstr[0] "Eliminada %1 entrada de metadatos obsoleta."
 msgstr[1] "Eliminadas %1 entradas de metadatos obsoletas."
 
-#: src/bagheeraview/core/app.py:4508
+#: src/bagheeraview/core/app.py:4522
 msgctxt "@info:status"
 msgid "Cleaning stale folder cache..."
 msgstr "Limpiando la caché de carpetas obsoleta..."
 
-#: src/bagheeraview/core/app.py:4512
+#: src/bagheeraview/core/app.py:4526
 msgctxt "@info:status"
 msgid "Removed %1 stale folder cache entry."
 msgid_plural "Removed %1 stale folder cache entries."
 msgstr[0] "Eliminada %1 entrada obsoleta de la caché de carpetas."
 msgstr[1] "Eliminadas %1 entradas obsoletas de la caché de carpetas."
 
-#: src/bagheeraview/core/app.py:4522
+#: src/bagheeraview/core/app.py:4536
 msgctxt "@label"
 msgid "Cache cleaned. Removed %1 invalid entries."
 msgstr "Caché limpiada. Se eliminaron %1 entradas inválidas."
 
-#: src/bagheeraview/core/app.py:4541
+#: src/bagheeraview/core/app.py:4555
 msgctxt "@info:status"
 msgid "Person recognition maintenance is already running."
 msgstr "El mantenimiento del reconocimiento de personas ya está en marcha."
 
-#: src/bagheeraview/core/app.py:4545
+#: src/bagheeraview/core/app.py:4559
 msgctxt "@info:status"
 msgid "There is no person recognition data."
 msgstr "No hay datos de reconocimiento de personas."
 
-#: src/bagheeraview/core/app.py:4548
+#: src/bagheeraview/core/app.py:4562
 msgctxt "@info:status"
 msgid "Checking person recognition data..."
 msgstr "Comprobando los datos de reconocimiento de personas..."
 
-#: src/bagheeraview/core/app.py:4560
+#: src/bagheeraview/core/app.py:4574
 msgctxt "@info:status"
 msgid "Checking person recognition data (%1/%2)..."
 msgstr "Comprobando los datos de reconocimiento de personas (%1/%2)..."
 
-#: src/bagheeraview/core/app.py:4573
+#: src/bagheeraview/core/app.py:4587
 msgctxt "@info:status"
 msgid "Person recognition data is up to date."
 msgstr "Los datos de reconocimiento de personas están al día."
 
-#: src/bagheeraview/core/app.py:4582
+#: src/bagheeraview/core/app.py:4596
 msgctxt "@info:status"
 msgid "Deleted %1 reference face."
 msgid_plural "Deleted %1 reference faces."
 msgstr[0] "Se ha eliminado %1 cara de referencia."
 msgstr[1] "Se han eliminado %1 caras de referencia."
 
-#: src/bagheeraview/core/app.py:4590
+#: src/bagheeraview/core/app.py:4604
 #: src/bagheeraview/core/recognitionmaintenance.py:167
 msgctxt "@title:window"
 msgid "Person Recognition Maintenance"
 msgstr "Mantenimiento del reconocimiento de personas"
 
-#: src/bagheeraview/core/app.py:4591
+#: src/bagheeraview/core/app.py:4605
 msgctxt "@info"
 msgid "Could not check the person recognition data: %1"
 msgstr "No se han podido comprobar los datos de reconocimiento de personas: %1"
 
-#: src/bagheeraview/core/app.py:4726 src/bagheeraview/core/app.py:4735
+#: src/bagheeraview/core/app.py:4740 src/bagheeraview/core/app.py:4749
 msgctxt "@label"
 msgid "Shutting down..."
 msgstr "Cerrando..."
 
-#: src/bagheeraview/core/app.py:5194
+#: src/bagheeraview/core/app.py:5208
 #: src/bagheeraview/core/duplicatedialog.py:1845
 #: src/bagheeraview/core/similardialog.py:654
 msgctxt "@info"
 msgid "Do you want to permanently delete this image?"
 msgstr "¿Deseas eliminar permanentemente esta imagen?"
 
-#: src/bagheeraview/core/app.py:5196
+#: src/bagheeraview/core/app.py:5210
 #: src/bagheeraview/core/duplicatedialog.py:1847
 #: src/bagheeraview/core/similardialog.py:655
 msgctxt "@info"
@@ -1084,25 +1096,25 @@ msgstr ""
 "\n"
 "Esta acción NO se puede deshacer."
 
-#: src/bagheeraview/core/app.py:5199
+#: src/bagheeraview/core/app.py:5213
 msgctxt "@info"
 msgid "Do you want to permanently delete %1 image?"
 msgid_plural "Do you want to permanently delete %1 images?"
 msgstr[0] "¿Deseas eliminar permanentemente %1 imagen?"
 msgstr[1] "¿Deseas eliminar permanentemente %1 imágenes?"
 
-#: src/bagheeraview/core/app.py:5202 src/bagheeraview/core/app.py:7385
+#: src/bagheeraview/core/app.py:5216 src/bagheeraview/core/app.py:7399
 msgctxt "@info"
 msgid "This action CANNOT be undone."
 msgstr "Esta acción NO se puede deshacer."
 
-#: src/bagheeraview/core/app.py:5217 src/bagheeraview/core/app.py:5288
-#: src/bagheeraview/core/app.py:10390 src/bagheeraview/core/imageviewer.py:3259
+#: src/bagheeraview/core/app.py:5231 src/bagheeraview/core/app.py:5302
+#: src/bagheeraview/core/app.py:10404 src/bagheeraview/core/imageviewer.py:3259
 msgctxt "@title:window"
 msgid "System Error"
 msgstr "Error de Sistema"
 
-#: src/bagheeraview/core/app.py:5218 src/bagheeraview/core/app.py:5288
+#: src/bagheeraview/core/app.py:5232 src/bagheeraview/core/app.py:5302
 #: src/bagheeraview/core/duplicatedialog.py:2592
 msgctxt "@info"
 msgid ""
@@ -1112,17 +1124,17 @@ msgstr ""
 "Error al intentar borrar el archivo:\n"
 "%1"
 
-#: src/bagheeraview/core/app.py:5543
+#: src/bagheeraview/core/app.py:5557
 msgctxt "@title:window"
 msgid "Move to..."
 msgstr "Mover a..."
 
-#: src/bagheeraview/core/app.py:5555 src/bagheeraview/core/app.py:5625
+#: src/bagheeraview/core/app.py:5569 src/bagheeraview/core/app.py:5639
 msgctxt "@title:window"
 msgid "Confirm Overwrite"
 msgstr "Confirmar Sobrescritura"
 
-#: src/bagheeraview/core/app.py:5556 src/bagheeraview/core/app.py:5626
+#: src/bagheeraview/core/app.py:5570 src/bagheeraview/core/app.py:5640
 msgctxt "@info"
 msgid ""
 "File already exists in destination:\n"
@@ -1135,37 +1147,37 @@ msgstr ""
 "\n"
 "¿Deseas sobrescribirlo?"
 
-#: src/bagheeraview/core/app.py:5596 src/bagheeraview/core/app.py:5599
+#: src/bagheeraview/core/app.py:5610 src/bagheeraview/core/app.py:5613
 msgctxt "@info"
 msgid "Could not move file: %1"
 msgstr "No se pudo mover el archivo: %1"
 
-#: src/bagheeraview/core/app.py:5605
+#: src/bagheeraview/core/app.py:5619
 msgctxt "@info:status"
 msgid "Moved to %1"
 msgstr "Movido a %1"
 
-#: src/bagheeraview/core/app.py:5615
+#: src/bagheeraview/core/app.py:5629
 msgctxt "@title:window"
 msgid "Copy to..."
 msgstr "Copiar a..."
 
-#: src/bagheeraview/core/app.py:5636
+#: src/bagheeraview/core/app.py:5650
 msgctxt "@info"
 msgid "Could not copy file: %1"
 msgstr "No se pudo copiar el archivo: %1"
 
-#: src/bagheeraview/core/app.py:5640
+#: src/bagheeraview/core/app.py:5654
 msgctxt "@info:status"
 msgid "Copied to %1"
 msgstr "Copiado a %1"
 
-#: src/bagheeraview/core/app.py:6075
+#: src/bagheeraview/core/app.py:6089
 msgctxt "@title:window"
 msgid "Search Error"
 msgstr "Error de búsqueda"
 
-#: src/bagheeraview/core/app.py:6076
+#: src/bagheeraview/core/app.py:6090
 msgctxt "@info"
 msgid ""
 "The search could not be run:\n"
@@ -1176,155 +1188,155 @@ msgstr ""
 "\n"
 "%1"
 
-#: src/bagheeraview/core/app.py:6102
+#: src/bagheeraview/core/app.py:6116
 msgctxt "@info:status"
 msgid "Search error: %1"
 msgstr "Error de búsqueda: %1"
 
-#: src/bagheeraview/core/app.py:6104
+#: src/bagheeraview/core/app.py:6118
 msgctxt "@info:status"
 msgid "Done: %1 images"
 msgstr "Hecho: %1 imágenes"
 
-#: src/bagheeraview/core/app.py:6394
+#: src/bagheeraview/core/app.py:6408
 msgctxt "@label"
 msgid "%1 Star"
 msgid_plural "%1 Stars"
 msgstr[0] "%1 Estrella"
 msgstr[1] "%1 Estrellas"
 
-#: src/bagheeraview/core/app.py:6400
+#: src/bagheeraview/core/app.py:6414
 msgctxt "@label"
 msgid "%1 - Week %2"
 msgstr "%1 - Semana %2"
 
-#: src/bagheeraview/core/app.py:6431 src/bagheeraview/core/app.py:7514
+#: src/bagheeraview/core/app.py:6445 src/bagheeraview/core/app.py:7528
 msgctxt "@label"
 msgid "Unclassified"
 msgstr "Sin clasificar"
 
-#: src/bagheeraview/core/app.py:6674
+#: src/bagheeraview/core/app.py:6688
 msgctxt "@label %2 is the group name"
 msgid "%2 - %1 image"
 msgid_plural "%2 - %1 images"
 msgstr[0] "%2 - %1 foto"
 msgstr[1] "%2 - %1 fotos"
 
-#: src/bagheeraview/core/app.py:7098
+#: src/bagheeraview/core/app.py:7112
 msgctxt "@label"
 msgid "(no extension)"
 msgstr "(sin extensión)"
 
-#: src/bagheeraview/core/app.py:7376
+#: src/bagheeraview/core/app.py:7390
 msgctxt "@title:window"
 msgid "Add Tag"
 msgstr "Añadir etiqueta"
 
-#: src/bagheeraview/core/app.py:7378
+#: src/bagheeraview/core/app.py:7392
 msgctxt "@info"
 msgid "Do you want to add the tag '%2' to %1 file?"
 msgid_plural "Do you want to add the tag '%2' to %1 files?"
 msgstr[0] "¿Quieres añadir la etiqueta '%2' a %1 archivo?"
 msgstr[1] "¿Quieres añadir la etiqueta '%2' a %1 archivos?"
 
-#: src/bagheeraview/core/app.py:7381
+#: src/bagheeraview/core/app.py:7395
 msgctxt "@title:window"
 msgid "Remove Tag"
 msgstr "Quitar etiqueta"
 
-#: src/bagheeraview/core/app.py:7383
+#: src/bagheeraview/core/app.py:7397
 msgctxt "@info"
 msgid "Do you want to remove the tag '%2' from %1 file?"
 msgid_plural "Do you want to remove the tag '%2' from %1 files?"
 msgstr[0] "¿Quieres quitar la etiqueta '%2' de %1 archivo?"
 msgstr[1] "¿Quieres quitar la etiqueta '%2' de %1 archivos?"
 
-#: src/bagheeraview/core/app.py:7408
+#: src/bagheeraview/core/app.py:7422
 msgctxt "@action:inmenu"
 msgid "Show Regions of '%1'"
 msgstr "Mostrar regiones de '%1'"
 
-#: src/bagheeraview/core/app.py:7427
+#: src/bagheeraview/core/app.py:7441
 msgctxt "@action:inmenu"
 msgid "Add tag to files"
 msgstr "Añadir etiqueta a los archivos"
 
-#: src/bagheeraview/core/app.py:7430
+#: src/bagheeraview/core/app.py:7444
 msgctxt "@action:inmenu"
 msgid "Remove tag from files"
 msgstr "Quitar etiqueta de los archivos"
 
-#: src/bagheeraview/core/app.py:7434
+#: src/bagheeraview/core/app.py:7448
 msgctxt "@action:inmenu"
 msgid "Add tag to selected files"
 msgstr "Añadir etiqueta a los archivos seleccionados"
 
-#: src/bagheeraview/core/app.py:7438
+#: src/bagheeraview/core/app.py:7452
 msgctxt "@action:inmenu"
 msgid "Remove tag from selected files"
 msgstr "Quitar etiqueta de los archivos seleccionados"
 
-#: src/bagheeraview/core/app.py:7738
+#: src/bagheeraview/core/app.py:7752
 msgctxt "@label"
 msgid "%1 items hidden, %2 items shown"
 msgstr "%1 elementos ocultos, %2 elementos visibles"
 
-#: src/bagheeraview/core/app.py:7745
+#: src/bagheeraview/core/app.py:7759
 msgctxt "@label"
 msgid "Filtered: %1"
 msgstr "Filtrados: %1"
 
-#: src/bagheeraview/core/app.py:7864
+#: src/bagheeraview/core/app.py:7878
 msgctxt "@info"
 msgid "Image '%1' not in current view."
 msgstr "La imagen '%1' no está en la vista actual."
 
-#: src/bagheeraview/core/app.py:7983
+#: src/bagheeraview/core/app.py:7997
 msgctxt "@info:tooltip"
 msgid "Grouping does not apply to the region thumbnails."
 msgstr "La agrupación no se aplica a las miniaturas de regiones."
 
-#: src/bagheeraview/core/app.py:8428
+#: src/bagheeraview/core/app.py:8442
 msgctxt "@info:status"
 msgid "Generating %1 px thumbnails: %2/%3"
 msgstr "Generando miniaturas de %1 px: %2/%3"
 
-#: src/bagheeraview/core/app.py:8458
+#: src/bagheeraview/core/app.py:8472
 msgctxt "@label"
 msgid "High-res thumbnails generated."
 msgstr "Miniaturas de alta resolución generadas."
 
-#: src/bagheeraview/core/app.py:8587
+#: src/bagheeraview/core/app.py:8601
 msgctxt "@label"
 msgid "Preparing query..."
 msgstr "Preparando consulta..."
 
-#: src/bagheeraview/core/app.py:8664
+#: src/bagheeraview/core/app.py:8678
 msgctxt "@title:window"
 msgid "Select Image"
 msgstr "Seleccionar Imagen"
 
-#: src/bagheeraview/core/app.py:9100
+#: src/bagheeraview/core/app.py:9114
 msgctxt "@action:inmenu"
 msgid "Collapse/Expand Group"
 msgstr "Contraer/Expandir Grupo"
 
-#: src/bagheeraview/core/app.py:9106 src/bagheeraview/core/app.py:9162
+#: src/bagheeraview/core/app.py:9120 src/bagheeraview/core/app.py:9176
 msgctxt "@action:inmenu"
 msgid "Select All"
 msgstr "Seleccionar Todo"
 
-#: src/bagheeraview/core/app.py:9112 src/bagheeraview/core/app.py:9165
+#: src/bagheeraview/core/app.py:9126 src/bagheeraview/core/app.py:9179
 msgctxt "@action:inmenu"
 msgid "Select None"
 msgstr "No Seleccionar Nada"
 
-#: src/bagheeraview/core/app.py:9118 src/bagheeraview/core/app.py:9169
+#: src/bagheeraview/core/app.py:9132 src/bagheeraview/core/app.py:9183
 msgctxt "@action:inmenu"
 msgid "Invert Selection"
 msgstr "Invertir Selección"
 
-#: src/bagheeraview/core/app.py:9152
+#: src/bagheeraview/core/app.py:9166
 #: src/bagheeraview/core/duplicatedialog.py:1591
 #: src/bagheeraview/core/imageviewer.py:3825
 #: src/bagheeraview/core/similardialog.py:431
@@ -1332,29 +1344,29 @@ msgctxt "@action:inmenu"
 msgid "View"
 msgstr "Ver"
 
-#: src/bagheeraview/core/app.py:9161
+#: src/bagheeraview/core/app.py:9175
 msgctxt "@title:menu"
 msgid "Select"
 msgstr "Seleccionar"
 
-#: src/bagheeraview/core/app.py:9175 src/bagheeraview/core/app.py:9446
+#: src/bagheeraview/core/app.py:9189 src/bagheeraview/core/app.py:9460
 #: src/bagheeraview/core/duplicatedialog.py:1598
 #: src/bagheeraview/core/similardialog.py:437
 msgctxt "@title:menu"
 msgid "Open"
 msgstr "Abrir"
 
-#: src/bagheeraview/core/app.py:9184
+#: src/bagheeraview/core/app.py:9198
 msgctxt "@action:inmenu"
 msgid "Open in Fullscreen Viewer"
 msgstr "Abrir con Visor a Pantalla Completa"
 
-#: src/bagheeraview/core/app.py:9190 src/bagheeraview/core/app.py:9452
+#: src/bagheeraview/core/app.py:9204 src/bagheeraview/core/app.py:9466
 msgctxt "@action:inmenu"
 msgid "Open and search location"
 msgstr "Abrir y buscar en ubicación"
 
-#: src/bagheeraview/core/app.py:9196
+#: src/bagheeraview/core/app.py:9210
 #: src/bagheeraview/core/duplicatedialog.py:1611
 #: src/bagheeraview/core/imageviewer.py:3872
 #: src/bagheeraview/core/similardialog.py:447
@@ -1362,83 +1374,83 @@ msgctxt "@action:inmenu"
 msgid "Open location with Dolphin"
 msgstr "Abrir ubicación con Dolphin"
 
-#: src/bagheeraview/core/app.py:9210
+#: src/bagheeraview/core/app.py:9224
 msgctxt "@title:menu"
 msgid "Reverse Image Search"
 msgstr "Búsqueda inversa de imágenes"
 
-#: src/bagheeraview/core/app.py:9233 src/bagheeraview/core/similardialog.py:465
+#: src/bagheeraview/core/app.py:9247 src/bagheeraview/core/similardialog.py:465
 msgctxt "@action:inmenu"
 msgid "Compare"
 msgstr "Comparar"
 
-#: src/bagheeraview/core/app.py:9236 src/bagheeraview/core/imageviewer.py:3308
+#: src/bagheeraview/core/app.py:9250 src/bagheeraview/core/imageviewer.py:3308
 msgctxt "@action:inmenu"
 msgid "Find similar images"
 msgstr "Buscar imágenes similares"
 
-#: src/bagheeraview/core/app.py:9241
+#: src/bagheeraview/core/app.py:9255
 msgctxt "@action:inmenu"
 msgid "Rename..."
 msgstr "Renombrar..."
 
-#: src/bagheeraview/core/app.py:9245
+#: src/bagheeraview/core/app.py:9259
 msgctxt "@action:inmenu"
 msgid "Move to..."
 msgstr "Mover a..."
 
-#: src/bagheeraview/core/app.py:9248
+#: src/bagheeraview/core/app.py:9262
 msgctxt "@action:inmenu"
 msgid "Copy to..."
 msgstr "Copiar a..."
 
-#: src/bagheeraview/core/app.py:9253
+#: src/bagheeraview/core/app.py:9267
 msgctxt "@title:menu"
 msgid "Modify Image"
 msgstr "Modificar imagen"
 
-#: src/bagheeraview/core/app.py:9255 src/bagheeraview/core/overlaycanvas.py:719
+#: src/bagheeraview/core/app.py:9269 src/bagheeraview/core/overlaycanvas.py:719
 msgctxt "@title:menu"
 msgid "Rotate"
 msgstr "Girar"
 
-#: src/bagheeraview/core/app.py:9258 src/bagheeraview/core/imageviewer.py:3936
+#: src/bagheeraview/core/app.py:9272 src/bagheeraview/core/imageviewer.py:3936
 #: src/bagheeraview/core/overlaycanvas.py:721
 msgctxt "@action:inmenu"
 msgid "Left"
 msgstr "Izquierda"
 
-#: src/bagheeraview/core/app.py:9262 src/bagheeraview/core/imageviewer.py:3938
+#: src/bagheeraview/core/app.py:9276 src/bagheeraview/core/imageviewer.py:3938
 #: src/bagheeraview/core/overlaycanvas.py:723
 msgctxt "@action:inmenu"
 msgid "Right"
 msgstr "Derecha"
 
-#: src/bagheeraview/core/app.py:9265 src/bagheeraview/core/overlaycanvas.py:729
+#: src/bagheeraview/core/app.py:9279 src/bagheeraview/core/overlaycanvas.py:729
 msgctxt "@title:menu"
 msgid "Flip"
 msgstr "Voltear"
 
-#: src/bagheeraview/core/app.py:9268 src/bagheeraview/core/imageviewer.py:3943
+#: src/bagheeraview/core/app.py:9282 src/bagheeraview/core/imageviewer.py:3943
 #: src/bagheeraview/core/overlaycanvas.py:730
 msgctxt "@action:inmenu"
 msgid "Horizontal"
 msgstr "Horizontal"
 
-#: src/bagheeraview/core/app.py:9272 src/bagheeraview/core/imageviewer.py:3945
+#: src/bagheeraview/core/app.py:9286 src/bagheeraview/core/imageviewer.py:3945
 #: src/bagheeraview/core/overlaycanvas.py:731
 msgctxt "@action:inmenu"
 msgid "Vertical"
 msgstr "Vertical"
 
-#: src/bagheeraview/core/app.py:9278
+#: src/bagheeraview/core/app.py:9292
 #: src/bagheeraview/core/duplicatedialog.py:1645
 #: src/bagheeraview/core/similardialog.py:565
 msgctxt "@action:inmenu"
 msgid "Move to Trash"
 msgstr "Mover a la Papelera"
 
-#: src/bagheeraview/core/app.py:9281
+#: src/bagheeraview/core/app.py:9295
 #: src/bagheeraview/core/duplicatedialog.py:1651
 #: src/bagheeraview/core/propertiesdialog.py:265
 #: src/bagheeraview/core/similardialog.py:571
@@ -1447,7 +1459,7 @@ msgctxt "@action:inmenu"
 msgid "Delete"
 msgstr "Eliminar"
 
-#: src/bagheeraview/core/app.py:9287
+#: src/bagheeraview/core/app.py:9301
 #: src/bagheeraview/core/duplicatedialog.py:1628
 #: src/bagheeraview/core/imageviewer.py:860
 #: src/bagheeraview/core/similardialog.py:529
@@ -1455,7 +1467,7 @@ msgctxt "@title:menu"
 msgid "Clipboard"
 msgstr "Portapapeles"
 
-#: src/bagheeraview/core/app.py:9290
+#: src/bagheeraview/core/app.py:9304
 #: src/bagheeraview/core/duplicatedialog.py:1631
 #: src/bagheeraview/core/imageviewer.py:864
 #: src/bagheeraview/core/imageviewer.py:3967
@@ -1464,7 +1476,7 @@ msgctxt "@action:inmenu"
 msgid "Copy Image to Clipboard"
 msgstr "Copiar Imagen al Portapapeles"
 
-#: src/bagheeraview/core/app.py:9296
+#: src/bagheeraview/core/app.py:9310
 #: src/bagheeraview/core/duplicatedialog.py:1636
 #: src/bagheeraview/core/imageviewer.py:871
 #: src/bagheeraview/core/imageviewer.py:3969
@@ -1474,19 +1486,19 @@ msgctxt "@action:inmenu"
 msgid "Copy File Path"
 msgstr "Copiar Ruta del Archivo"
 
-#: src/bagheeraview/core/app.py:9300 src/bagheeraview/core/imageviewer.py:876
+#: src/bagheeraview/core/app.py:9314 src/bagheeraview/core/imageviewer.py:876
 #: src/bagheeraview/core/imageviewer.py:3971
 #: src/bagheeraview/core/similardialog.py:541
 msgctxt "@action:inmenu"
 msgid "Copy Directory Path"
 msgstr "Copiar Ruta del Directorio"
 
-#: src/bagheeraview/core/app.py:9304
+#: src/bagheeraview/core/app.py:9318
 msgctxt "@action:inmenu"
 msgid "Regenerate Thumbnail"
 msgstr "Regenerar Miniatura"
 
-#: src/bagheeraview/core/app.py:9311
+#: src/bagheeraview/core/app.py:9325
 #: src/bagheeraview/core/duplicatedialog.py:1660
 #: src/bagheeraview/core/imageviewer.py:4013
 #: src/bagheeraview/core/similardialog.py:580
@@ -1494,17 +1506,17 @@ msgctxt "@action:inmenu"
 msgid "Properties"
 msgstr "Propiedades"
 
-#: src/bagheeraview/core/app.py:9319
+#: src/bagheeraview/core/app.py:9333
 msgctxt "@title:menu"
 msgid "Quick Tags"
 msgstr "Etiquetas rápidas"
 
-#: src/bagheeraview/core/app.py:9374 src/bagheeraview/core/imageviewer.py:406
+#: src/bagheeraview/core/app.py:9388 src/bagheeraview/core/imageviewer.py:406
 msgctxt "@action:inmenu"
 msgid "&Add tag"
 msgstr "&Añadir etiqueta"
 
-#: src/bagheeraview/core/app.py:9425 src/bagheeraview/core/widgets.py:2437
+#: src/bagheeraview/core/app.py:9439 src/bagheeraview/core/widgets.py:2437
 msgctxt "@info"
 msgid ""
 "The tags of %1 file could not be saved:\n"
@@ -1519,27 +1531,27 @@ msgstr[1] ""
 "No se pudieron guardar las etiquetas de %1 archivos:\n"
 "%2"
 
-#: src/bagheeraview/core/app.py:9456
+#: src/bagheeraview/core/app.py:9470
 msgctxt "@action:inmenu"
 msgid "Open with Dolphin"
 msgstr "Abrir con Dolphin"
 
-#: src/bagheeraview/core/app.py:9461
+#: src/bagheeraview/core/app.py:9475
 msgctxt "@action:inmenu"
 msgid "Go up folder"
 msgstr "Subir de carpeta"
 
-#: src/bagheeraview/core/app.py:9464
+#: src/bagheeraview/core/app.py:9478
 msgctxt "@action:inmenu"
 msgid "Next folder"
 msgstr "Carpeta siguiente"
 
-#: src/bagheeraview/core/app.py:9467
+#: src/bagheeraview/core/app.py:9481
 msgctxt "@action:inmenu"
 msgid "Previous folder"
 msgstr "Carpeta anterior"
 
-#: src/bagheeraview/core/app.py:9519
+#: src/bagheeraview/core/app.py:9533
 #: src/bagheeraview/core/duplicatedialog.py:1536
 #: src/bagheeraview/core/overlaycanvas.py:515
 #: src/bagheeraview/core/similardialog.py:368
@@ -1547,12 +1559,12 @@ msgctxt "@info"
 msgid "File not found"
 msgstr "Archivo no encontrado"
 
-#: src/bagheeraview/core/app.py:9523 src/bagheeraview/core/app.py:9556
+#: src/bagheeraview/core/app.py:9537 src/bagheeraview/core/app.py:9570
 msgctxt "@title:window"
 msgid "Reverse Image Search"
 msgstr "Búsqueda inversa de imágenes"
 
-#: src/bagheeraview/core/app.py:9526
+#: src/bagheeraview/core/app.py:9540
 msgctxt "@info"
 msgid ""
 "The image will be sent to the selected search engines (Bing, Google Lens, "
@@ -1563,17 +1575,17 @@ msgstr ""
 "TinEye o Yandex), que pueden conservarla según sus propias políticas. "
 "¿Continuar?"
 
-#: src/bagheeraview/core/app.py:9530
+#: src/bagheeraview/core/app.py:9544
 msgctxt "@option:check"
 msgid "Don't ask again"
 msgstr "No volver a preguntar"
 
-#: src/bagheeraview/core/app.py:9544 src/bagheeraview/core/imageviewer.py:3874
+#: src/bagheeraview/core/app.py:9558 src/bagheeraview/core/imageviewer.py:3874
 msgctxt "@label"
 msgid "Reverse Image Search"
 msgstr "Búsqueda inversa de imágenes"
 
-#: src/bagheeraview/core/app.py:9557
+#: src/bagheeraview/core/app.py:9571
 msgctxt "@info"
 msgid ""
 "Some search engines could not be queried:\n"
@@ -1582,64 +1594,64 @@ msgstr ""
 "No se pudo consultar algunos buscadores:\n"
 "%1"
 
-#: src/bagheeraview/core/app.py:9561
+#: src/bagheeraview/core/app.py:9575
 msgctxt "@action:inmenu"
 msgid "All available"
 msgstr "Todos los disponibles"
 
-#: src/bagheeraview/core/app.py:9566
+#: src/bagheeraview/core/app.py:9580
 msgctxt "@label"
 msgid "Bing"
 msgstr "Bing"
 
-#: src/bagheeraview/core/app.py:9567
+#: src/bagheeraview/core/app.py:9581
 msgctxt "@label"
 msgid "Google"
 msgstr "Google"
 
-#: src/bagheeraview/core/app.py:9568
+#: src/bagheeraview/core/app.py:9582
 msgctxt "@label"
 msgid "TinEye"
 msgstr "TinEye"
 
-#: src/bagheeraview/core/app.py:9569
+#: src/bagheeraview/core/app.py:9583
 msgctxt "@label"
 msgid "Yandex"
 msgstr "Yandex"
 
-#: src/bagheeraview/core/app.py:9732
+#: src/bagheeraview/core/app.py:9746
 msgctxt "@action:inmenu"
 msgid "No apps found"
 msgstr "No se encontraron aplicaciones"
 
-#: src/bagheeraview/core/app.py:9747
+#: src/bagheeraview/core/app.py:9761
 msgctxt "@action:inmenu"
 msgid "Error listing apps"
 msgstr "Error listando aplicaciones"
 
-#: src/bagheeraview/core/app.py:9831
+#: src/bagheeraview/core/app.py:9845
 msgctxt "@info"
 msgid "Cache maintenance is running. Try again when it finishes."
 msgstr ""
 "El mantenimiento de caché está en curso. Vuelve a intentarlo cuando termine."
 
-#: src/bagheeraview/core/app.py:9838
+#: src/bagheeraview/core/app.py:9852
 msgctxt "@info"
 msgid "Images are being loaded. Try again when it finishes."
 msgstr "Se están cargando imágenes. Vuelve a intentarlo cuando termine."
 
-#: src/bagheeraview/core/app.py:9844 src/bagheeraview/core/app.py:9857
+#: src/bagheeraview/core/app.py:9858 src/bagheeraview/core/app.py:9871
 msgctxt "@title:window"
 msgid "Confirm Clear Cache"
 msgstr "Confirmar Limpieza de Caché"
 
-#: src/bagheeraview/core/app.py:9858
+#: src/bagheeraview/core/app.py:9872
 msgctxt "@info"
 msgid "Are you sure you want to permanently delete the entire thumbnail cache?"
 msgstr ""
 "¿Seguro que quieres eliminar permanentemente toda la caché de miniaturas?"
 
-#: src/bagheeraview/core/app.py:9861
+#: src/bagheeraview/core/app.py:9875
 msgctxt "@info"
 msgid ""
 "This will remove all cached thumbnails from memory and disk. They will be "
@@ -1649,7 +1661,7 @@ msgstr ""
 "regenerarán mientras navegas, lo que puede ser lento. Esta acción no se "
 "puede deshacer."
 
-#: src/bagheeraview/core/app.py:9878
+#: src/bagheeraview/core/app.py:9892
 msgctxt "@info"
 msgid ""
 "The cache is being used by another operation or another window of the "
@@ -1658,103 +1670,103 @@ msgstr ""
 "Otra operación u otra ventana de la aplicación está usando la caché. Espera "
 "a que termine y vuelve a intentarlo."
 
-#: src/bagheeraview/core/app.py:9885
+#: src/bagheeraview/core/app.py:9899
 msgctxt "@info"
 msgid "The cache could not be deleted: %1"
 msgstr "No se pudo borrar la caché: %1"
 
-#: src/bagheeraview/core/app.py:9889
+#: src/bagheeraview/core/app.py:9903
 msgctxt "@label"
 msgid "Thumbnail cache cleared."
 msgstr "Caché de miniaturas limpiada."
 
-#: src/bagheeraview/core/app.py:9952
+#: src/bagheeraview/core/app.py:9966
 msgctxt "@info:status"
 msgid "New file: %1"
 msgstr "Archivo nuevo: %1"
 
-#: src/bagheeraview/core/app.py:9956
+#: src/bagheeraview/core/app.py:9970
 msgctxt "@info:status"
 msgid "%1 new file"
 msgid_plural "%1 new files"
 msgstr[0] "%1 archivo nuevo"
 msgstr[1] "%1 archivos nuevos"
 
-#: src/bagheeraview/core/app.py:10013
+#: src/bagheeraview/core/app.py:10027
 msgctxt "@info:status"
 msgid "File modified: %1"
 msgstr "Archivo modificado: %1"
 
-#: src/bagheeraview/core/app.py:10017
+#: src/bagheeraview/core/app.py:10031
 msgctxt "@info:status"
 msgid "%1 file modified"
 msgid_plural "%1 files modified"
 msgstr[0] "%1 archivo modificado"
 msgstr[1] "%1 archivos modificados"
 
-#: src/bagheeraview/core/app.py:10059
+#: src/bagheeraview/core/app.py:10073
 msgctxt "@info:status"
 msgid "File deleted: %1"
 msgstr "Archivo eliminado: %1"
 
-#: src/bagheeraview/core/app.py:10063
+#: src/bagheeraview/core/app.py:10077
 msgctxt "@info:status"
 msgid "%1 file deleted"
 msgid_plural "%1 files deleted"
 msgstr[0] "%1 archivo eliminado"
 msgstr[1] "%1 archivos eliminados"
 
-#: src/bagheeraview/core/app.py:10351 src/bagheeraview/core/imageviewer.py:3228
+#: src/bagheeraview/core/app.py:10365 src/bagheeraview/core/imageviewer.py:3228
 msgctxt "@title:window"
 msgid "Rename File"
 msgstr "Renombrar Archivo"
 
-#: src/bagheeraview/core/app.py:10352 src/bagheeraview/core/imageviewer.py:3229
+#: src/bagheeraview/core/app.py:10366 src/bagheeraview/core/imageviewer.py:3229
 msgctxt "@label:textbox"
 msgid "New name for '%1':"
 msgstr "Nuevo nombre para '%1':"
 
-#: src/bagheeraview/core/app.py:10361 src/bagheeraview/core/app.py:10377
+#: src/bagheeraview/core/app.py:10375 src/bagheeraview/core/app.py:10391
 msgctxt "@title:window"
 msgid "Rename Error"
 msgstr "Error al Renombrar"
 
-#: src/bagheeraview/core/app.py:10362
+#: src/bagheeraview/core/app.py:10376
 msgctxt "@info"
 msgid "The file name cannot be empty."
 msgstr "El nombre del archivo no puede estar vacío."
 
-#: src/bagheeraview/core/app.py:10378 src/bagheeraview/core/imageviewer.py:3248
+#: src/bagheeraview/core/app.py:10392 src/bagheeraview/core/imageviewer.py:3248
 msgctxt "@info"
 msgid "File '%1' already exists."
 msgstr "El archivo '%1' ya existe."
 
-#: src/bagheeraview/core/app.py:10386
+#: src/bagheeraview/core/app.py:10400
 msgctxt "@label"
 msgid "File renamed to %1"
 msgstr "Archivo renombrado a %1"
 
-#: src/bagheeraview/core/app.py:10391 src/bagheeraview/core/imageviewer.py:3260
+#: src/bagheeraview/core/app.py:10405 src/bagheeraview/core/imageviewer.py:3260
 msgctxt "@info"
 msgid "Could not rename file: %1"
 msgstr "No se pudo renombrar el archivo: %1"
 
-#: src/bagheeraview/core/app.py:10451
+#: src/bagheeraview/core/app.py:10465
 msgctxt "@info:tooltip"
 msgid "Cancel loading all images (Ctrl+Shift+D)"
 msgstr "Cancelar la carga de todas las imágenes (Ctrl+Shift+D)"
 
-#: src/bagheeraview/core/app.py:10454
+#: src/bagheeraview/core/app.py:10468
 msgctxt "@info:tooltip"
 msgid "Load all images (Ctrl+Shift+D)"
 msgstr "Cargar todas las imágenes (Ctrl+Shift+D)"
 
-#: src/bagheeraview/core/app.py:10485
+#: src/bagheeraview/core/app.py:10499
 msgctxt "@title:window"
 msgid "Restart Required"
 msgstr "Reinicio Requerido"
 
-#: src/bagheeraview/core/app.py:10488
+#: src/bagheeraview/core/app.py:10502
 msgctxt "@info"
 msgid ""
 "The language has been changed to %1.\n"
@@ -1763,24 +1775,24 @@ msgstr ""
 "El idioma se ha cambiado a %1.\n"
 "Por favor, reinicie la aplicación para que los cambios surtan efecto."
 
-#: src/bagheeraview/core/app.py:10522
+#: src/bagheeraview/core/app.py:10536
 msgctxt "@info"
 msgid "No images loaded to detect duplicates."
 msgstr "No hay imágenes cargadas para detectar duplicados."
 
-#: src/bagheeraview/core/app.py:10552
+#: src/bagheeraview/core/app.py:10566
 msgctxt "@label"
 msgid "Starting duplicate detection..."
 msgstr "Iniciando detección de duplicados..."
 
-#: src/bagheeraview/core/app.py:10602
-#: src/bagheeraview/core/duplicatecache.py:4720
-#: src/bagheeraview/core/duplicatecache.py:4900
+#: src/bagheeraview/core/app.py:10616
+#: src/bagheeraview/core/duplicatecache.py:4915
+#: src/bagheeraview/core/duplicatecache.py:5095
 msgctxt "@label"
 msgid "Duplicate detection finished."
 msgstr "Detección de duplicados finalizada."
 
-#: src/bagheeraview/core/app.py:10602
+#: src/bagheeraview/core/app.py:10616
 #: src/bagheeraview/core/propertiesdialog.py:426
 #: src/bagheeraview/core/propertiesdialog.py:491
 #: src/bagheeraview/core/propertiesdialog.py:516
@@ -1788,13 +1800,13 @@ msgctxt "@info"
 msgid "Error"
 msgstr "Error"
 
-#: src/bagheeraview/core/app.py:10617 src/bagheeraview/core/settings.py:1902
+#: src/bagheeraview/core/app.py:10631 src/bagheeraview/core/settings.py:1902
 #: src/bagheeraview/core/settings.py:1921
 msgctxt "@label"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheeraview/core/app.py:10636
+#: src/bagheeraview/core/app.py:10650
 #: src/bagheeraview/core/similardialog.py:325
 msgctxt "@info"
 msgid "Similar image search failed: %1"
@@ -2366,65 +2378,65 @@ msgctxt "@item:inmenu Follow the system language"
 msgid "System"
 msgstr "Sistema"
 
-#: src/bagheeraview/core/duplicatecache.py:2144
-#: src/bagheeraview/core/duplicatecache.py:2822
+#: src/bagheeraview/core/duplicatecache.py:2346
+#: src/bagheeraview/core/duplicatecache.py:3038
 msgctxt "@info"
 msgid "Ignored pairs changed while being checked; retry."
 msgstr ""
 "Los pares ignorados cambiaron durante la comprobación; inténtalo de nuevo."
 
-#: src/bagheeraview/core/duplicatecache.py:2567
+#: src/bagheeraview/core/duplicatecache.py:2776
 msgctxt "@info"
 msgid "Duplicate pairs changed while being checked; retry."
 msgstr ""
 "Los pares duplicados cambiaron durante la comprobación; inténtalo de nuevo."
 
-#: src/bagheeraview/core/duplicatecache.py:4070
-#: src/bagheeraview/core/duplicatecache.py:4087
+#: src/bagheeraview/core/duplicatecache.py:4265
+#: src/bagheeraview/core/duplicatecache.py:4282
 #: src/bagheeraview/core/faiss_worker.py:526
 msgctxt "@info:status"
 msgid "Generating AI vectors %1/%2"
 msgstr "Generando vectores IA %1/%2"
 
-#: src/bagheeraview/core/duplicatecache.py:4075
+#: src/bagheeraview/core/duplicatecache.py:4270
 #: src/bagheeraview/core/faiss_worker.py:1146
 msgctxt "@info:status"
 msgid "Downloading the AI model..."
 msgstr "Descargando el modelo de IA..."
 
-#: src/bagheeraview/core/duplicatecache.py:4083
-#: src/bagheeraview/core/duplicatecache.py:4113
+#: src/bagheeraview/core/duplicatecache.py:4278
+#: src/bagheeraview/core/duplicatecache.py:4308
 #: src/bagheeraview/core/faiss_worker.py:1150
 msgctxt "@info:status"
 msgid "Searching similar images..."
 msgstr "Buscando imágenes similares..."
 
-#: src/bagheeraview/core/duplicatecache.py:4200
+#: src/bagheeraview/core/duplicatecache.py:4395
 #: src/bagheeraview/core/faiss_worker.py:1181
 msgctxt "@info:status"
 msgid "Listing the library images..."
 msgstr "Listando las imágenes de la biblioteca..."
 
-#: src/bagheeraview/core/duplicatecache.py:4451
-#: src/bagheeraview/core/duplicatecache.py:4560
+#: src/bagheeraview/core/duplicatecache.py:4646
+#: src/bagheeraview/core/duplicatecache.py:4755
 msgctxt "@info:status"
 msgid "Checking %1"
 msgstr "Comprobando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:4509
-#: src/bagheeraview/core/duplicatecache.py:4549
+#: src/bagheeraview/core/duplicatecache.py:4704
+#: src/bagheeraview/core/duplicatecache.py:4744
 msgctxt "@info:status"
 msgid "Hashing %1"
 msgstr "Procesando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:4595
+#: src/bagheeraview/core/duplicatecache.py:4790
 msgctxt "@info:status"
 msgid "Loading pending duplicates: %1"
 msgstr "Cargando duplicados pendientes: %1"
 
-#: src/bagheeraview/core/duplicatecache.py:4759
-#: src/bagheeraview/core/duplicatecache.py:4786
-#: src/bagheeraview/core/duplicatecache.py:4892
+#: src/bagheeraview/core/duplicatecache.py:4954
+#: src/bagheeraview/core/duplicatecache.py:4981
+#: src/bagheeraview/core/duplicatecache.py:5087
 msgctxt "@info:status"
 msgid "Analyzing %1"
 msgstr "Analizando %1"
@@ -5678,6 +5690,15 @@ msgstr "Selector de etiquetas"
 msgctxt "@info:shell"
 msgid "%1 requires a folder"
 msgstr "%1 necesita una carpeta"
+
+#~ msgctxt "@info"
+#~ msgid ""
+#~ "This will remove all calculated image hashes. They will be recalculated "
+#~ "as you detect duplicates, which may be slow. This action cannot be undone."
+#~ msgstr ""
+#~ "Esto eliminará todos los hashes de imágenes calculados. Se recalcularán a "
+#~ "medida que detectes duplicados, lo que puede ser lento. Esta acción no se "
+#~ "puede deshacer."
 
 #~ msgctxt "@info"
 #~ msgid "%1 ignored pair has an image that no longer exists."

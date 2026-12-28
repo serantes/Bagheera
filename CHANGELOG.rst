@@ -134,6 +134,15 @@ Version 2.1.0
   in the disk (its inode) to a new one, nor those with "|" in a path. The pairs
   of images moved with another program and already detected in their new folder
   get the new paths, so they are listed again in Review ignored pairs.
+- Clear hashes keeps the ignored pairs. It deleted them too, without saying so.
+- An ignored pair is no longer detected again when the system gives another
+  number to the disk of its images, as it may do when it is connected again,
+  when an image is replaced with an identical copy or when it is moved to
+  another disk with Bagheera Image Viewer. Neither is it lost when its disk is
+  not connected and another one gets its number.
+- Duplicate detection also compares the images with "|" in their path, and
+  their pending and ignored pairs are no longer lost nor left out of the list,
+  the maintenance and the backup.
 - Similar images window: Rescan searches for the image selected in the main
   window when the selection has changed since the last search.
 - Bagheera Image Viewer: a double click on an image with its regions shown did

@@ -542,7 +542,7 @@ Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las de
 * **Revisar parejas ignoradas**: Abre una ventana para gestionar las parejas marcadas previamente como ignoradas. En ella, el botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar parejas ignoradas**: Olvida todas las parejas ignoradas, tras confirmar. Se volverán a detectar en el próximo análisis.
 * **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes e ignoradas y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Si una imagen se movió con otro programa y aún no se ha detectado en su nueva carpeta, sus parejas se volverán a detectar. También vuelve a calcular la similitud de las parejas guardadas al 100 % por versiones anteriores, que pueden ser dos fotos de una ráfaga; las ignoradas que ya no se detectarían (tampoco con la comparación por IA, si está activada) se eliminan solo si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada; los de una carpeta borrada de una unidad que sigue conectada se eliminan.
-* **Limpiar hashes (N ítems, N MB en disco)**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
+* **Limpiar hashes (N ítems, N MB en disco)**: Elimina todos los hashes y las parejas pendientes de revisar, que se volverán a calcular en las próximas detecciones. Las parejas ignoradas se conservan. Esta acción no se puede deshacer.
 
 #### 6.2.1. Gestor de duplicados
 
