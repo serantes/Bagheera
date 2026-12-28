@@ -993,7 +993,7 @@ def test_search_cancels_sqlite_lock_without_partial_changes(
 
     class TracedCursor(sqlite3.Cursor):
         def execute(self, sql, parameters=()):
-            if stage == "read" and "SELECT e.path, s.stamp FROM embeddings" in sql:
+            if stage == "read" and "SELECT e.path, s.stamp, e.embedding" in sql:
                 read_ready.set()
                 if not release_read.wait(5):
                     raise TimeoutError("read was not released")
@@ -1155,7 +1155,7 @@ def test_embedding_batch_rechecks_file_after_sqlite_lock_retry(tmp_path, monkeyp
     previous = conn.execute("SELECT * FROM embeddings").fetchall()
     states = conn.execute("SELECT * FROM embedding_file_states").fetchall()
     conn.close()
-    entry = (path, os.path.getmtime(path), b"new", 0,
+    entry = (path, b"new", 0,
              faiss_worker._embedding_file_stamp(path))
     holder = sqlite3.connect(db_path)
     holder.execute("BEGIN IMMEDIATE")

@@ -49,7 +49,7 @@ from .constants import (
     save_app_config,
     HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,
     HAVE_FAISS_LIBS,
-    DUPLICATE_CACHE_PATH, DUPLICATE_PENDING_DB_NAME
+    DUPLICATE_CACHE_PATH
 )
 from .i18n import i18nc
 from .utils import stop_thread
@@ -2108,14 +2108,15 @@ class SettingsDialog(QDialog):
                 cleared = parent.duplicate_cache.clear_pending()
             if not cleared and os.path.exists(DUPLICATE_CACHE_PATH):
                 try:
-                    import lmdb
-                    env = lmdb.open(DUPLICATE_CACHE_PATH, map_size=10 * 1024 * 1024 * 1024, max_dbs=5)
-                    db = env.open_db(DUPLICATE_PENDING_DB_NAME)
-                    with env.begin(write=True) as txn:
-                        txn.drop(db, delete=False)
-                    env.close()
-                except Exception:
-                    pass
+                    from .duplicatecache import DuplicateCache
+                    cache = DuplicateCache()
+                    try:
+                        cache.clear_pending()
+                    finally:
+                        cache.lmdb_close()
+                except Exception:  # noqa: BLE001 - the settings are saved
+                    logger.warning("Could not clear the pending duplicates",
+                                   exc_info=True)
         super().accept()
 
     def _on_duplicate_ai_enabled_changed(self, checked):
