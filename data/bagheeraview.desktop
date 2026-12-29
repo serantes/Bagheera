@@ -1,18 +1,18 @@
 [Desktop Entry]
 Categories=Qt;KDE;Graphics;Photography;Viewer;
 Comment[en_US]=Bagheera Image Viewer
-Comment[es_ES]=Visor de imágenes Bagheera
+Comment[es]=Visor de imágenes Bagheera
 Comment[gl]=Visor de imaxes Bagheera
 Comment=Bagheera Image Viewer
 Exec=bagheeraview %u
 GenericName[en_US]=Bagheera Image Viewer
-GenericName[es_ES]=Visor de imágenes Bagheera
+GenericName[es]=Visor de imágenes Bagheera
 GenericName[gl]=Visor de imaxes Bagheera
 GenericName=Bagheera Image Viewer
 Icon=bagheeraview
 MimeType=inode/directory;image/x-xbitmap;image/x-tga;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-pict;image/webp;image/vnd.zbrush.pcx;image/vnd.adobe.photoshop;image/tiff;image/png;image/jpeg;image/gif;image/bmp;
 Name[en_US]=Bagheera Image Viewer
-Name[es_ES]=Visor de imágenes Bagheera
+Name[es]=Visor de imágenes Bagheera
 Name[gl]=Visor de imaxes Bagheera
 Name=Bagheera Image Viewer
 NoDisplay=false

@@ -206,7 +206,8 @@ Version 2.1.0
   Undo or with another program. Undo in the window of ignored pairs made them
   pending. The pairs of an image deleted from the thumbnails show up again, as
   before.
-- The desktop shows the name of Bagheera Image Viewer in Galician.
+- The desktop shows the names of the applications in the Spanish of any country,
+  not only of Spain, and that of Bagheera Image Viewer in Galician.
 
 Version 2.0.0
 =============

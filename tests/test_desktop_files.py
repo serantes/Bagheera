@@ -16,11 +16,6 @@ def _entries(name):
     return dict(entries)
 
 
-def _translated(entries, key, language):
-    """Return a value as the desktop looks for it, None if not translated."""
-    return entries.get(f"{key}[{language}_ES]", entries.get(f"{key}[{language}]"))
-
-
 def test_every_application_has_its_file():
     assert APPLICATIONS == [
         "bagheeragui.desktop", "bagheeramanager.desktop",
@@ -29,12 +24,12 @@ def test_every_application_has_its_file():
 
 @pytest.mark.parametrize("name", APPLICATIONS)
 def test_the_names_are_translated(name):
-    """The viewer had its Galician name with a language that does not exist."""
+    """A language without a country is found from any of them."""
     entries = _entries(name)
     for key in ("Name", "GenericName", "Comment"):
         assert entries[key]
         for language in ("es", "gl"):
-            assert _translated(entries, key, language)
+            assert entries[f"{key}[{language}]"]
     languages = {key.partition("[")[2].rstrip("]")
                  for key in entries if "[" in key}
-    assert languages <= {"en_US", "es", "es_ES", "gl", "gl_ES"}
+    assert languages <= {"en_US", "es", "gl"}
