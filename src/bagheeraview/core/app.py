@@ -638,6 +638,26 @@ def _reload_viewers_image(window, paths):
             viewer.reload_changed_image(path)
 
 
+def _forget_when_closed(window, viewer):
+    """Take a viewer out of the list of its window when it is destroyed.
+
+    The signal gives a QObject of its own, which is not the viewer of the
+    list: it took the place of the viewer when the latter was the default
+    value of an argument, and the viewers closed were never forgotten.
+
+    Args:
+        window (MainWindow): The window with the list of ``viewers``.
+        viewer (ImageViewer): The viewer just added to it.
+    """
+    viewers = window.viewers
+
+    def forget(_destroyed=None):
+        if viewer in viewers:
+            viewers.remove(viewer)
+
+    viewer.destroyed.connect(forget)
+
+
 def _transform_selected_image(window, transform, orientations):
     """Rotate or flip the file of the selected image and show the result.
 
@@ -3217,6 +3237,8 @@ class MainWindow(QMainWindow):
             self._old_delegate = self.delegate
             self._old_proxy_model.deleteLater()
             self._old_proxy_model.clear_cache()
+            self._old_thumbnail_model.deleteLater()
+            self._old_delegate.deleteLater()
 
         self.thumbnail_model = QStandardItemModel(self)
         self._navigation_row_count = 0  # directory rows in thumbnail_model
@@ -3722,9 +3744,7 @@ class MainWindow(QMainWindow):
 
                 self._setup_viewer_sync(viewer)
                 self.viewers.append(viewer)
-                viewer.destroyed.connect(
-                    lambda obj=viewer: self.viewers.remove(obj)
-                    if obj in self.viewers else None)
+                _forget_when_closed(self, viewer)
                 viewer.show()
 
         if wayland_windows:
@@ -4328,6 +4348,7 @@ class MainWindow(QMainWindow):
             return
         dialog = DuplicateManagerDialog(
             ignored, self.duplicate_cache, self, review_mode=True)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
 
     def show_handbook(self):
@@ -4356,6 +4377,7 @@ class MainWindow(QMainWindow):
         if library:
             dlg.settings_tabs.setCurrentWidget(dlg.library_tab)
         accepted = dlg.exec()
+        dlg.deleteLater()
         # Before taking the quick tags of the dialog, which has followed them.
         follow_tag_renames(self)
         if accepted:
@@ -7953,8 +7975,7 @@ class MainWindow(QMainWindow):
 
         self._setup_viewer_sync(viewer)
         self.viewers.append(viewer)
-        viewer.destroyed.connect(
-            lambda: self.viewers.remove(viewer) if viewer in self.viewers else None)
+        _forget_when_closed(self, viewer)
         viewer.show()
         return viewer
 
@@ -7993,9 +8014,7 @@ class MainWindow(QMainWindow):
             viewer.set_region_focus(region_focus, region_keys)
         self._setup_viewer_sync(viewer)
         self.viewers.append(viewer)
-        viewer.destroyed.connect(
-            lambda obj=viewer: self.viewers.remove(obj)
-            if obj in self.viewers else None)
+        _forget_when_closed(self, viewer)
         viewer.show()
         return viewer
 
@@ -8671,9 +8690,7 @@ class MainWindow(QMainWindow):
                                 scan_max_level=0)
                 self._setup_viewer_sync(self.active_viewer)
                 self.viewers.append(self.active_viewer)
-                self.active_viewer.destroyed.connect(
-                    lambda obj=self.active_viewer: self.viewers.remove(obj)
-                    if obj in self.viewers else None)
+                _forget_when_closed(self, self.active_viewer)
                 self.active_viewer.show()
 
             else:
@@ -9111,9 +9128,7 @@ class MainWindow(QMainWindow):
                 parent=self, persistent=True, initial_image_future=initial_future)
             self._setup_viewer_sync(self.active_viewer)
             self.viewers.append(self.active_viewer)
-            self.active_viewer.destroyed.connect(
-                lambda obj=self.active_viewer: self.viewers.remove(obj)
-                if obj in self.viewers else None)
+            _forget_when_closed(self, self.active_viewer)
             self.active_viewer.show()
             self.hide()  # Main window is hidden in direct view mode
 
@@ -10635,6 +10650,7 @@ class MainWindow(QMainWindow):
             return
 
         dialog = DuplicateManagerDialog(duplicates, self.duplicate_cache, self)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
 
     def _retire_thread(self, thread):
@@ -10691,6 +10707,7 @@ class MainWindow(QMainWindow):
                                 i18nc("@info", "Similar image search failed: %1", error))
             return
         dialog = SimilarImagesDialog(path, self, query_image=query_image)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
 
 

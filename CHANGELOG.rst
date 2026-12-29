@@ -187,6 +187,10 @@ Version 2.1.0
 - Tagging, rating, editing, moving or deleting an image during the AI comparison
   no longer discards the whole duplicate detection or search for similar images.
   Only the images whose file has changed are read again.
+- Bagheera Image Viewer frees the memory of the viewers closed (100 MB for a
+  photo of 24 megapixels), the thumbnails of the previous search and the windows
+  of duplicates, similar images and settings. Making the thumbnails larger works
+  after closing any viewer: some of them left the grid as it was.
 
 Version 2.0.0
 =============
