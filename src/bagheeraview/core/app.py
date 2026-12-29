@@ -8547,18 +8547,24 @@ class MainWindow(QMainWindow):
             self.cache, paths, size, self.thread_pool_manager,
             force_thumbnail_refresh=force_thumbnail_refresh,
             known_files=known_files)
-        generator = self.thumbnail_generator
-        generator.prioritize(self._priority_thumbnail_paths())
-        generator.generation_complete.connect(
+        self.thumbnail_generator.prioritize(self._priority_thumbnail_paths())
+
+        def is_current():
+            """Return whether this generator is the last one, with thumbnails.
+
+            It must not refer to the generator itself: what is connected to
+            its signals goes away with it, so neither would ever be freed.
+            """
+            return (self._thumbnail_generation == generation
+                    and self.thumbnail_generator.generated_count)
+
+        self.thumbnail_generator.generation_complete.connect(
             lambda: self.on_high_res_generation_finished()
-            if self._thumbnail_generation == generation and
-            generator.generated_count else None)
-        generator.progress.connect(
+            if is_current() else None)
+        self.thumbnail_generator.progress.connect(
             lambda p, t: self.status_lbl.setText(
                 i18nc("@info:status", "Generating %1 px thumbnails: %2/%3", size, p, t))
-            if self._thumbnail_generation == generation and
-            generator.generated_count else None
-        )
+            if is_current() else None)
         self.thumbnail_generator.start()
         self._thumbnail_priority_timer.start()
 

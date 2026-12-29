@@ -188,9 +188,10 @@ Version 2.1.0
   no longer discards the whole duplicate detection or search for similar images.
   Only the images whose file has changed are read again.
 - Bagheera Image Viewer frees the memory of the viewers closed (100 MB for a
-  photo of 24 megapixels), the thumbnails of the previous search and the windows
-  of duplicates, similar images and settings. Making the thumbnails larger works
-  after closing any viewer: some of them left the grid as it was.
+  photo of 24 megapixels), the thumbnails and the list of images of the previous
+  searches, the windows of duplicates, similar images and settings, and the
+  menus. Making the thumbnails larger works after closing any viewer: some of
+  them left the grid as it was.
 - With thumbnails of more than 128 pixels, rotating or flipping an image from the
   main window no longer leaves its thumbnail blurred, and neither that nor the
   filmstrip keeps a processor busy.

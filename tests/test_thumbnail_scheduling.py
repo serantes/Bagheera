@@ -1,9 +1,11 @@
+import gc
 import json
 import os
 import random
 import struct
 import threading
 import time
+import weakref
 from collections import deque
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -15,7 +17,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import (
-    app, filesystemwatcher, imagescanner, imageviewer, metadatamanager)
+    app, filesystemwatcher, imagescanner, imageviewer, metadatamanager,
+    utils)
 from bagheeraview.core.constants import (
     APP_CONFIG, IMAGE_DATA_ROLE, ITEM_TYPE_ROLE,
 )
@@ -346,6 +349,100 @@ def test_thumbnail_generator_tracks_cache_hits_and_regeneration(
         if generator and generator.isRunning():
             generator.stop()
         cache.lmdb_close()
+
+
+def _wait_for(predicate, timeout=10):
+    deadline = time.monotonic() + timeout
+    while not predicate() and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.005)
+    return predicate()
+
+
+@pytest.fixture
+def image_window(qapp, tmp_path, monkeypatch):
+    """The main window with three images and their thumbnails."""
+    images = tmp_path / "images"
+    images.mkdir()
+    for name in "abc":
+        image = QImage(16, 16, QImage.Format_RGB32)
+        image.fill(Qt.green)
+        assert image.save(str(images / f"{name}.png"))
+    monkeypatch.setattr(app, "CONFIG_PATH", str(tmp_path / "config"))
+    monkeypatch.setattr(app, "HISTORY_PATH", str(tmp_path / "history"))
+    monkeypatch.setattr(app, "BOOKMARKS_PATH", str(tmp_path / "bookmarks"))
+    monkeypatch.setattr(imagescanner, "APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(imagescanner, "CACHE_PATH", str(tmp_path / "cache"))
+    monkeypatch.setattr(filesystemwatcher, "HAVE_WATCHDOG", False)
+    monkeypatch.setattr(metadatamanager, "set_app_modified_callback", lambda _: None)
+    monkeypatch.setattr(app.MainWindow, "save_config", lambda self: None)
+    window = app.MainWindow(
+        imagescanner.ThumbnailCache(), [str(images)],
+        imagescanner.ThreadPoolManager(), None)
+    assert _wait_for(lambda: not window._is_loading
+                     and window.thumbnail_generator is not None
+                     and not window.thumbnail_generator.isRunning())
+    try:
+        yield window
+    finally:
+        window.perform_shutdown()
+        window.deleteLater()
+        qapp.processEvents()
+
+
+def test_the_generators_replaced_are_freed(image_window):
+    """What was connected to their signals kept them, each with its paths."""
+    window = image_window
+    generators = []
+    for size in (256, 512, 128, 256):
+        generators.append(weakref.ref(window.thumbnail_generator))
+        window.generate_missing_thumbnails(size, force_thumbnail_refresh=True)
+        assert _wait_for(lambda: not window.thumbnail_generator.isRunning())
+        QApplication.processEvents()
+        # The current one still tells what it does.
+        assert window.thumbnail_generator.generated_count == 3
+        assert window.status_lbl.text() == i18nc(
+            "@label", "High-res thumbnails generated.")
+        window.status_lbl.clear()
+    gc.collect()
+    assert [generator() for generator in generators] == [None] * 4
+
+
+def test_a_generator_replaced_while_it_runs_ends_before_it_is_freed(
+        image_window, monkeypatch):
+    """Destroying a thread that is running aborts the application."""
+    window = image_window
+    entered, release = threading.Event(), threading.Event()
+
+    def blocked(_self):
+        if not entered.is_set():
+            entered.set()
+            release.wait(10)
+
+    monkeypatch.setattr(
+        imagescanner.ThumbnailGenerator, "_leave_out_stored", blocked)
+    try:
+        window.generate_missing_thumbnails(256)
+        assert entered.wait(5)
+        replaced = weakref.ref(window.thumbnail_generator)
+        window.generate_missing_thumbnails(512, force_thumbnail_refresh=True)
+        assert window.thumbnail_generator is not replaced()
+        assert _wait_for(lambda: not window.thumbnail_generator.isRunning())
+        QApplication.processEvents()
+        gc.collect()
+        assert replaced().isRunning()
+        assert replaced() in utils.lingering_threads()
+
+        # Nothing that it says is shown now.
+        window.status_lbl.setText("unchanged")
+        replaced().generated_count = 1
+        replaced().progress.emit(1, 3)
+        replaced().generation_complete.emit()
+        QApplication.processEvents()
+        assert window.status_lbl.text() == "unchanged"
+    finally:
+        release.set()
+    assert _wait_for(lambda: replaced() is None)
 
 
 def test_context_regeneration_replaces_cached_tiers_and_updates_view(
