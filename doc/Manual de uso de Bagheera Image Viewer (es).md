@@ -251,7 +251,37 @@ jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
        "[Open Library](https://openlibrary.org/authors/\(.key))"'
 ```
 
+Este ejemplo usa siempre el primer resultado. Las [plantillas](#plantillas-de-plugins) dejan elegir y explican los errores.
+
 Un plugin puede hacer todo lo que puedas hacer tú: instala solo los que sean de confianza.
+
+#### Plantillas de plugins
+
+Para hacer tu plugin, parte de una de estas plantillas. Las dos hacen lo mismo y funcionan tal como están: buscan a un escritor en Open Library, dejan elegir si hay varios y avisan de los errores.
+
+* [plugin_template.py](plugins/plugin_template.py), en Python. No necesita nada más.
+* [plugin_template.sh](plugins/plugin_template.sh), en Bash. Necesita `curl` y `jq`.
+
+1. Guarda una copia en la carpeta de los plugins, con el nombre que quieras ver en la lista, como `Open Library.py`.
+2. Dale permiso de ejecución: `chmod +x "Open Library.py"`.
+3. Cambia su primera parte, que tiene todo lo que depende del sitio: la dirección, la función `search`, que busca el nombre y da los resultados, y la función `card`, que da el texto del elegido. La segunda parte sirve para cualquier plugin.
+
+Para probarlo, abre una terminal en esa carpeta y ejecuta `./"Open Library.py" "Arthur C. Clarke"`. Después, `echo $?` muestra el código de salida.
+
+Esto es lo que debe hacer un plugin en cada caso, y lo que hacen las plantillas:
+
+| Qué ocurre | Qué hace el plugin | Código de salida | Qué muestra Bagheera |
+| --- | --- | --- | --- |
+| Hay un resultado | Escribe su texto | 0 | El texto |
+| Hay varios | Abre una ventana de `kdialog` y escribe el texto del elegido | 0 | El texto |
+| Hay varios y falta `kdialog` | Escribe el texto del primero, y un aviso en la salida de errores | 0 | El texto y el aviso |
+| No se elige ninguno | Escribe solo un mensaje en la salida de errores | 0 | «Sin resultados» y el mensaje |
+| No hay ninguno | No escribe nada | 0 | «Sin resultados» |
+| No hay conexión, el sitio tarda demasiado o da un error, o su respuesta no es la esperada | Escribe el motivo en la salida de errores | 1 | Que ha fallado, y el motivo |
+| `kdialog` falla o, en Bash, falta `curl` o `jq` | Escribe el motivo en la salida de errores | 1 | Que ha fallado, y el motivo |
+| Se ejecuta en una terminal sin un nombre | Escribe cómo se usa en la salida de errores | 2 | Nada: Bagheera siempre da un nombre |
+
+Al detener un plugin, él y los programas que haya abierto reciben la señal `SIGTERM`, y `SIGKILL` si siguen 2 segundos después. Si el tuyo crea archivos temporales, bórralos al recibir la primera.
 
 #### Información
 

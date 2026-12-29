@@ -121,6 +121,8 @@ manual = { name = "Image Viewer", pictures = "BagheeraView" }
 [tool.bagheera.components.view.data-files]
 "share/applications" = ["data/bagheeraview.desktop"]
 "share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeraview.svg"]
+# The templates of plugins, which its manual links.
+"share/bagheera/doc/plugins" = ["doc/plugins/plugin_template.py", "doc/plugins/plugin_template.sh"]
 
 # Bagheera Tags uses the tag editor of the viewer (aliases, tag information,
 # rename), so it requires the viewer component.

@@ -407,7 +407,49 @@ jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
        "[Open Library](https://openlibrary.org/authors/\(.key))"'
 ```
 
+This example always uses the first result. The [templates](#plugin-templates) let
+you choose, and explain the errors.
+
 A plugin can do anything that you can do: install only those you trust.
+
+#### Plugin Templates
+
+To make your own plugin, start from one of these templates. Both do the same, and
+they work as they are: they look for a writer in Open Library, let you choose if
+there are several, and tell what goes wrong.
+
+* [plugin_template.py](plugins/plugin_template.py), in Python. It needs nothing
+  else.
+* [plugin_template.sh](plugins/plugin_template.sh), in Bash. It needs `curl` and
+  `jq`.
+
+1. Save a copy in the folder of the plugins, with the name that you want to see in
+   the list, such as `Open Library.py`.
+2. Give it execution permission: `chmod +x "Open Library.py"`.
+3. Change its first part, which has all that depends on the site: the address, the
+   function `search`, which looks for the name and gives the results, and the
+   function `card`, which gives the text of the one chosen. The second part is good
+   for any plugin.
+
+To try it, open a terminal in that folder and run
+`./"Open Library.py" "Arthur C. Clarke"`. After that, `echo $?` shows the exit code.
+
+This is what a plugin has to do in each case, and what the templates do:
+
+| What happens | What the plugin does | Exit code | What Bagheera shows |
+| --- | --- | --- | --- |
+| There is one result | It writes its text | 0 | The text |
+| There are several | It opens a `kdialog` window, and writes the text of the one chosen | 0 | The text |
+| There are several and `kdialog` is missing | It writes the text of the first one, and a notice to the standard error | 0 | The text and the notice |
+| None is chosen | It only writes a message to the standard error | 0 | “No results” and the message |
+| There are none | It writes nothing | 0 | “No results” |
+| There is no connection, the site takes too long or gives an error, or its answer is not the one expected | It writes the reason to the standard error | 1 | That it failed, and the reason |
+| `kdialog` fails or, in Bash, `curl` or `jq` is missing | It writes the reason to the standard error | 1 | That it failed, and the reason |
+| It is run in a terminal without a name | It writes how to use it to the standard error | 2 | Nothing: Bagheera always gives a name |
+
+When a plugin is stopped, it and the programs it has opened get the signal
+`SIGTERM`, and `SIGKILL` if they go on 2 seconds later. If yours makes temporary
+files, remove them when it gets the first one.
 
 #### Information
 

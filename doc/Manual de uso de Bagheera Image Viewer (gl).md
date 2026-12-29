@@ -248,7 +248,37 @@ jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
        "[Open Library](https://openlibrary.org/authors/\(.key))"'
 ```
 
+Este exemplo usa sempre o primeiro resultado. Os [modelos](#modelos-de-plugins) deixan escoller e explican os erros.
+
 Un plugin pode facer todo o que poidas facer ti: instala só os que sexan de confianza.
+
+#### Modelos de plugins
+
+Para facer o teu plugin, parte dun destes modelos. Os dous fan o mesmo e funcionan tal como están: buscan un escritor en Open Library, deixan escoller se hai varios e avisan dos erros.
+
+* [plugin_template.py](plugins/plugin_template.py), en Python. Non precisa nada máis.
+* [plugin_template.sh](plugins/plugin_template.sh), en Bash. Precisa `curl` e `jq`.
+
+1. Garda unha copia no cartafol dos plugins, co nome que queiras ver na lista, como `Open Library.py`.
+2. Dálle permiso de execución: `chmod +x "Open Library.py"`.
+3. Cambia a súa primeira parte, que ten todo o que depende do sitio: o enderezo, a función `search`, que busca o nome e dá os resultados, e a función `card`, que dá o texto do escollido. A segunda parte serve para calquera plugin.
+
+Para probalo, abre un terminal nese cartafol e executa `./"Open Library.py" "Arthur C. Clarke"`. Despois, `echo $?` amosa o código de saída.
+
+Isto é o que debe facer un plugin en cada caso, e o que fan os modelos:
+
+| Que ocorre | Que fai o plugin | Código de saída | Que amosa Bagheera |
+| --- | --- | --- | --- |
+| Hai un resultado | Escribe o seu texto | 0 | O texto |
+| Hai varios | Abre unha xanela de `kdialog` e escribe o texto do escollido | 0 | O texto |
+| Hai varios e falta `kdialog` | Escribe o texto do primeiro, e un aviso na saída de erros | 0 | O texto e o aviso |
+| Non se escolle ningún | Escribe só unha mensaxe na saída de erros | 0 | «Sen resultados» e a mensaxe |
+| Non hai ningún | Non escribe nada | 0 | «Sen resultados» |
+| Non hai conexión, o sitio tarda demasiado ou dá un erro, ou a súa resposta non é a esperada | Escribe o motivo na saída de erros | 1 | Que fallou, e o motivo |
+| `kdialog` falla ou, en Bash, falta `curl` ou `jq` | Escribe o motivo na saída de erros | 1 | Que fallou, e o motivo |
+| Execútase nun terminal sen un nome | Escribe como se usa na saída de erros | 2 | Nada: Bagheera sempre dá un nome |
+
+Ao deter un plugin, el e os programas que abrise reciben o sinal `SIGTERM`, e `SIGKILL` se seguen 2 segundos despois. Se o teu crea ficheiros temporais, bórraos ao recibir o primeiro.
 
 #### Información
 
