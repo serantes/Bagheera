@@ -1887,7 +1887,7 @@ class DuplicateCache(QObject):
                 unknown.add(path)
         if unknown:
             identities.update(self._identities_by_path(unknown))
-        if not identities:
+        if not identities and keep_ignored:
             return 0
 
         removed = []
@@ -1916,7 +1916,9 @@ class DuplicateCache(QObject):
                 if self._pending_db is not None:
                     self._remove_pending_for_identities(txn, file_ids)
                 if self._exceptions_db is not None and not keep_ignored:
-                    self._forget_ignored_locked(txn, set(identities), file_ids)
+                    # Also those of the files that have no hash.
+                    self._forget_ignored_locked(
+                        txn, unknown.union(identities), file_ids)
         if removed:
             with QWriteLocker(self._hash_cache_lock):
                 for identity in removed:
