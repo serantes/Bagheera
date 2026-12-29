@@ -5753,13 +5753,18 @@ class MainWindow(QMainWindow):
         try:
             for path in paths:
                 new_path = os.path.join(target_dir, os.path.basename(path))
-                if os.path.exists(new_path):
+                replaces = os.path.exists(new_path)
+                if replaces and os.path.samefile(path, new_path):
+                    continue  # It is already there.
+                if replaces:
                     reply = QMessageBox.question(
                         self, i18nc("@title:window", "Confirm Overwrite"),
                         i18nc("@info", "File already exists in destination:\n%1\n\nDo you want to overwrite it?", new_path),
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if reply != QMessageBox.Yes:
                         continue
+                names_left = \
+                    _find_names_left(self, [new_path]) if replaces else {}
 
                 self._mark_path_as_app_modified(path)
                 self._mark_path_as_app_modified(new_path)
@@ -5767,7 +5772,14 @@ class MainWindow(QMainWindow):
                 try:
                     shutil.move(path, new_path)
                     moved_count += 1
+                    if replaces:
+                        self._forget_path(new_path, names_left)
+                    if _is_in_view(self, new_path):
+                        self.propagate_rename(path, new_path, defer=True)
+                        continue
                     _queue_moved_file(self, path, new_path)
+                    _notify_region_browser(
+                        self, "notify_rename", path, new_path)
 
                     # Notify open viewers of the deletion
                     for w in QApplication.topLevelWidgets():

@@ -208,6 +208,10 @@ Version 2.1.0
   before.
 - The desktop shows the names of the applications in the Spanish of any country,
   not only of Spain, and that of Bagheera Image Viewer in Galician.
+- Bagheera Image Viewer: an image moved to another folder that is shown too goes
+  on in the main window, in its new folder. It disappeared until the images were
+  loaded again, also when it was moved to its own folder. Moving a symbolic link
+  to the folder of its image, with the same name, no longer replaces the image.
 - Bagheera Image Viewer no longer shows the images that other programs create in
   hidden folders, such as the trash of a disk, or in subfolders deeper than
   those loaded. They disappeared when the images were loaded again.
