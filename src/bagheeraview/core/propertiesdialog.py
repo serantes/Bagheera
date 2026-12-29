@@ -30,7 +30,7 @@ from .constants import (
 from .i18n import i18nc
 from .utils import stop_thread
 from .metadatamanager import (
-    MetadataManager, HAVE_EXIV2, XattrManager, mark_app_modified, warn_without_baloo
+    MetadataManager, HAVE_EXIV2, XattrManager, warn_without_baloo
 )
 
 
@@ -463,7 +463,8 @@ class PropertiesDialog(QDialog):
             QMessageBox.critical(self, i18nc("@title:window", "Error"), str(error))
             return
 
-        mark_app_modified(self.path)
+        # Not marked as modified by the application: the thumbnails show the new
+        # date like those that other programs set.
         warn_without_baloo()
         modified_datetime = QFileInfo(self.path).lastModified()
         self.modified_date_label.setText(

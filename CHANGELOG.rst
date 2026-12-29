@@ -208,6 +208,14 @@ Version 2.1.0
   before.
 - The desktop shows the names of the applications in the Spanish of any country,
   not only of Spain, and that of Bagheera Image Viewer in Galician.
+- Bagheera Image Viewer no longer shows the images that other programs create in
+  hidden folders, such as the trash of a disk, or in subfolders deeper than
+  those loaded. They disappeared when the images were loaded again.
+- Bagheera Image Viewer shows what other programs do to an image in the 10
+  seconds after changing it there, and the date assigned in its properties. They
+  were not seen until the images were loaded again.
+- Bagheera Image Viewer follows the changes of a folder opened by a symbolic
+  link when the subfolders are not loaded.
 
 Version 2.0.0
 =============

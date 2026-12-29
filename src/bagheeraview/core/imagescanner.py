@@ -3804,6 +3804,34 @@ def show_hidden_folders():
                        SCANNER_SETTINGS_DEFAULTS.get("scan_hidden_dirs", False)))
 
 
+def is_scanned(path, folders, max_level):
+    """Return whether the scan of some folders shows an image.
+
+    A file that another program creates later follows the same rules as those
+    that were there (see ImageScanner).
+
+    Args:
+        path (str): The path of the image.
+        folders (Iterable[str]): The scanned folders. They and the path are
+            absolute.
+        max_level (int): How many levels of subfolders are scanned.
+    """
+    folder, name = os.path.split(path)
+    if name.startswith(".") and not APP_CONFIG.get(
+            "scan_hidden_files", SCANNER_SETTINGS_DEFAULTS["scan_hidden_files"]):
+        return False
+    hidden_folders = APP_CONFIG.get(
+        "scan_hidden_dirs", SCANNER_SETTINGS_DEFAULTS["scan_hidden_dirs"])
+    for scanned in folders:
+        relative = os.path.relpath(folder, scanned)
+        levels = [] if relative == "." else relative.split(os.sep)
+        if len(levels) <= max_level and ".." not in levels and (
+                hidden_folders
+                or not any(level.startswith(".") for level in levels)):
+            return True
+    return False
+
+
 class ImageScanner(QThread):
     """
     Background thread for scanning directories and loading images.

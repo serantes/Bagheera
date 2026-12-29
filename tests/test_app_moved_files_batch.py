@@ -51,6 +51,7 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr(app.MainWindow, "save_config", lambda self: None)
     cache = imagescanner.ThumbnailCache()
     win = app.MainWindow(cache, [], imagescanner.ThreadPoolManager(), None)
+    win._scanned_folders = [str(tmp_path)]
     try:
         yield win
     finally:

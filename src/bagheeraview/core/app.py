@@ -106,7 +106,7 @@ else:
 from .imagescanner import (CacheBusyError, CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation, folder_image_path,
-                           generate_thumbnail, show_hidden_folders,
+                           generate_thumbnail, is_scanned, show_hidden_folders,
                            uses_bagheera_engine)
 from .deletedfiles import DeletedFilesCleaner, find_names_left
 from .mounts import remember_mount_points
@@ -741,6 +741,68 @@ def _request_thread_stop(thread):
         request_stop()
     else:
         thread.stop()
+
+
+def _is_in_view(window, path):
+    """Return whether loading the folders of the view again shows an image.
+
+    Args:
+        window (MainWindow): The main window.
+        path (str): The absolute path of the image.
+    """
+    folders = getattr(window, "_scanned_folders", None)
+    # The stand-ins used by the tests may not have any.
+    return folders is None or is_scanned(path, folders, window._scanned_levels)
+
+
+def _is_app_change(window, path, new_path=None):
+    """Return whether an event may come from a change of the application.
+
+    Another program may have changed the file too, so that it is looked at
+    when the events are no longer ignored (see _check_ignored_events).
+
+    Args:
+        window (MainWindow): The main window.
+        path (str): The file of the event.
+        new_path (str | None): The new path of a file that was moved.
+    """
+    if path not in window._paths_being_modified_by_app:
+        return False
+    moves = getattr(window, "_ignored_fs_events", {}).setdefault(path, [])
+    if new_path is not None:
+        moves.append(new_path)
+    return True
+
+
+def _check_ignored_events(window, path):
+    """Show what other programs did to a file while its events were ignored.
+
+    Args:
+        window (MainWindow): The main window.
+        path (str): The file, whose events are handled again.
+    """
+    moves = getattr(window, "_ignored_fs_events", {}).pop(path, None)
+    if moves is None or getattr(window, "_is_shutting_down", False):
+        return
+    item = _get_item_data(window, path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        if item is not None and moves:
+            window.on_fs_file_moved(path, moves.pop())
+        elif item is not None:
+            window.on_fs_file_deleted(path)
+    else:
+        if item is None:
+            window.on_fs_file_created(path)
+        else:
+            data = load_common_metadata(path)
+            if item[2:7] != (info.st_mtime, data.tags, data.rating,
+                             info.st_ino, info.st_dev):
+                window.on_fs_file_modified(path)
+    for new_path in moves:
+        if new_path not in window._known_paths:
+            window.on_fs_file_created(new_path)
 
 
 def _queue_moved_file(window, old_path, new_path):
@@ -2737,7 +2799,12 @@ class MainWindow(QMainWindow):
         self._visible_paths_cache = None  # Cache for visible image paths
         self._path_to_model_index = {}
         self._paths_being_modified_by_app = set()  # For ignoring FS events
+        # The files whose events were ignored: path -> its new paths, if any.
+        self._ignored_fs_events = {}
         self._app_modified_path_timers = {}
+        # What the last scan reads (see _is_in_view).
+        self._scanned_folders = []
+        self._scanned_levels = 0
         self._gps_status_cache = {}
         self._gps_status_versions = defaultdict(int)
         self._gps_status_pending = set()
@@ -6098,11 +6165,15 @@ class MainWindow(QMainWindow):
 
         # Add directories to file system watcher
         watch_recursively = configured_scan_max_level != 0
-        for p in paths:
-            if os.path.isdir(os.path.abspath(os.path.expanduser(p))):
-                self.fs_watcher.add_path(
-                    os.path.abspath(os.path.expanduser(p)),
-                    recursive=watch_recursively)
+        if navigation_root is not None:
+            # The events must have the paths that the scan gives.
+            folders = [os.path.realpath(navigation_root)]
+        else:
+            folders = [os.path.abspath(os.path.expanduser(p)) for p in paths]
+        self._scanned_folders = [p for p in folders if os.path.isdir(p)]
+        self._scanned_levels = effective_scan_max_level
+        for folder in self._scanned_folders:
+            self.fs_watcher.add_path(folder, recursive=watch_recursively)
 
         self.scanner.progress_percent.connect(
             lambda value: self.update_progress_bar(value)
@@ -10041,11 +10112,13 @@ class MainWindow(QMainWindow):
     def on_fs_file_created(self, path):
         """Handles a new file being created in a monitored directory."""
         path = os.path.abspath(path)
-        if path in self._paths_being_modified_by_app:
+        if _is_app_change(self, path):
             return
         if path in self._known_paths and path not in self._pending_fs_deletes:
             # Replaced with another file, as many programs do to save.
             self.on_fs_file_modified(path)
+            return
+        if not _is_in_view(self, path):
             return
         # Add to batch queue and (re)start the debounce timer
         self._fs_created_queue.add(path)
@@ -10109,7 +10182,7 @@ class MainWindow(QMainWindow):
     def on_fs_file_deleted(self, path):
         """Handles a file being deleted from a monitored directory."""
         path = os.path.abspath(path)
-        if path in self._paths_being_modified_by_app:
+        if _is_app_change(self, path):
             return
         if path not in self._known_paths:
             return  # Not a file we're tracking
@@ -10218,7 +10291,7 @@ class MainWindow(QMainWindow):
         old_path = os.path.abspath(old_path)
         new_path = os.path.abspath(new_path)
 
-        if old_path in self._paths_being_modified_by_app:
+        if _is_app_change(self, old_path, new_path):
             return
 
         is_old_img = os.path.splitext(old_path)[1].lower() in IMAGE_EXTENSIONS
@@ -10230,8 +10303,14 @@ class MainWindow(QMainWindow):
                 # It replaced another image that is shown too.
                 self.on_fs_file_deleted(old_path)
                 self.on_fs_file_created(new_path)
-            elif old_path in self._known_paths:
+            elif old_path in self._known_paths and _is_in_view(self, new_path):
                 self.propagate_rename(old_path, new_path, defer=True)
+            elif old_path in self._known_paths:
+                # Like one that leaves the watched folders, but its data
+                # follows it, unless it may be restored.
+                if not trash.is_trashed(new_path):
+                    _queue_moved_file(self, old_path, new_path)
+                self.on_fs_file_deleted(old_path)
             else:
                 self.on_fs_file_created(new_path)
         elif is_old_img:
@@ -10258,7 +10337,7 @@ class MainWindow(QMainWindow):
             return  # Not a file we're tracking
 
         # If this modification was initiated by the app, ignore it
-        if path in self._paths_being_modified_by_app:
+        if _is_app_change(self, path):
             return
 
         # External modification: refresh thumbnail, metadata, name
@@ -10340,19 +10419,17 @@ class MainWindow(QMainWindow):
 
     def _mark_path_as_app_modified(self, path):
         """Marks a path as being modified by the application to ignore FS events."""
-        abs_path = os.path.abspath(path)
-        parent_path = os.path.dirname(abs_path)
-        for modified_path in {abs_path, parent_path}:
-            self._paths_being_modified_by_app.add(modified_path)
-            timer = self._app_modified_path_timers.get(modified_path)
-            if timer is None:
-                timer = QTimer(self)
-                timer.setSingleShot(True)
-                timer.setInterval(10000)
-                timer.timeout.connect(
-                    lambda p=modified_path: self._expire_app_modified_path(p))
-                self._app_modified_path_timers[modified_path] = timer
-            timer.start()
+        path = os.path.abspath(path)
+        self._paths_being_modified_by_app.add(path)
+        timer = self._app_modified_path_timers.get(path)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(10000)
+            timer.timeout.connect(
+                lambda: self._expire_app_modified_path(path))
+            self._app_modified_path_timers[path] = timer
+        timer.start()
 
     def _expire_app_modified_path(self, path):
         """Stop suppressing watcher events after the final app mutation."""
@@ -10360,6 +10437,7 @@ class MainWindow(QMainWindow):
         if timer is not None:
             timer.deleteLater()
         self._paths_being_modified_by_app.discard(path)
+        _check_ignored_events(self, path)
 
     def on_fs_watcher_status_changed(self, is_monitoring):
         """Updates the UI indicator for the FileSystemWatcher."""
@@ -10372,11 +10450,6 @@ class MainWindow(QMainWindow):
 
     def on_fs_directory_modified(self, path):
         """Handles a directory being modified (e.g., new subfolder, mass changes)."""
-        path = os.path.abspath(path)
-
-        if path in self._paths_being_modified_by_app:
-            return
-
         # Trigger a debounced full refresh. This is useful for syncing large
         # external changes (bulk operations, directory deletions) that are
         # more robustly handled by a full scan than incremental updates.
