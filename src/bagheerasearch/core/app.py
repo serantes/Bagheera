@@ -21,9 +21,9 @@ from .quotes import starts_quote
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Search Tool"
 PROG_ID = "bagheerasearch"
-PROG_VERSION = "2.1.0-beta2"
+PROG_VERSION = "2.1.0"
 PROG_BY = "Ignacio Serantes"
-PROG_DATE = "2026-12-24"
+PROG_DATE = "2026-12-30"
 
 CONFIG_DIR = config_dir()
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
