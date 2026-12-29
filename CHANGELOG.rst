@@ -156,6 +156,9 @@ Version 2.1.0
   screen.
 - Bagheera Image Viewer no longer crashes when it is closed just as it starts
   to read a folder.
+- The information of tags and people shows the images of any site, not only
+  those of Wikimedia, which were the only ones downloaded. An image that fails
+  is tried again the next time the text is shown.
 
 Version 2.0.0
 =============
