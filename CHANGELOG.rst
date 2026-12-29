@@ -162,8 +162,9 @@ Version 2.1.0
 - The Wikipedia button of that information has a list with plugins: programs in
   any language that get the name and write the text to add. They are the files
   that can be run in ~/.local/share/iserantes/bagheera/plugins; the manual of
-  Bagheera Image Viewer explains how to make them. The backups of Bagheera
-  Manager have them, and only restore them if they are checked.
+  Bagheera Image Viewer explains how to make them, with a template in Python and
+  another one in Bash. The backups of Bagheera Manager have them, and only restore
+  them if they are checked.
 
 Version 2.0.0
 =============
