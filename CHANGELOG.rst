@@ -201,6 +201,7 @@ Version 2.1.0
 - Deleting in Bagheera Image Viewer one of the names of an image that has several
   (hard or symbolic links) no longer forgets its ignored pairs, and its pending
   pairs are still shown when that name is deleted with another program.
+- The desktop shows the name of Bagheera Image Viewer in Galician.
 
 Version 2.0.0
 =============
