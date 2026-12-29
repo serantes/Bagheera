@@ -8063,15 +8063,18 @@ class MainWindow(QMainWindow):
         return self.open_viewer_for_paths(paths, current_index)
 
     def load_full_history(self):
-        """Loads the persistent browsing/search history from its JSON file."""
-        if os.path.exists(HISTORY_PATH):
-            try:
-                with open(HISTORY_PATH, 'r') as f:
-                    self.full_history = json.load(f)
-            except Exception:
-                self.full_history = []
-        else:
+        """Loads the persistent browsing/search history from its JSON file.
+
+        It is also read again before each change: another window may have
+        saved it meanwhile. If it cannot be read, the one in memory is kept.
+        """
+        try:
+            with open(HISTORY_PATH, 'r', encoding='utf-8') as f:
+                self.full_history = json.load(f)
+        except FileNotFoundError:
             self.full_history = []
+        except (OSError, ValueError):
+            logger.warning("Could not read %s", HISTORY_PATH, exc_info=True)
 
     def save_full_history(self):
         """Saves the persistent browsing/search history to its JSON file."""
@@ -8092,6 +8095,7 @@ class MainWindow(QMainWindow):
         self.save_config()
 
         # Update the full, persistent history
+        MainWindow.load_full_history(self)
         entry = {
             "path": term,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -8119,10 +8123,13 @@ class MainWindow(QMainWindow):
         searches = SearchRenamer(old_tag, new_tag)
         self._navigation_history = [
             searches.rename(term) for term in self._navigation_history]
+        known = self.full_history
+        self.load_full_history()
         history = renamed_history(self.full_history, old_tag, new_tag)
         if history is not None:
             self.full_history = history
             self.save_full_history()
+        if self.full_history != known:
             self._refresh_history_tab()
 
         recent = searches.rename_all(self.history)

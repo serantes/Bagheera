@@ -179,6 +179,9 @@ Version 2.1.0
 - Duplicate manager: in Overlay, with Toggle, Delete and Overwrite act on the
   image shown, not on that of the active pane of Side by Side. The question
   before moving an image to the trash tells which one it is.
+- With Bagheera Image Viewer open twice, as when several images are opened from
+  Dolphin, the settings, the bookmarks and the history changed in a window are
+  no longer lost when the other one saves its own.
 
 Version 2.0.0
 =============

@@ -2961,6 +2961,7 @@ class HistoryWidget(QWidget):
                 path = item.text()
 
             # Safely filter history handling potentially corrupted items
+            self.main_win.load_full_history()
             self.main_win.full_history = [
                 x for x in self.main_win.full_history
                 if isinstance(x, dict) and x.get('path') != path]
@@ -2978,6 +2979,7 @@ class HistoryWidget(QWidget):
                 path = item.text()
             idx = -1
             # Find the actual index in the unsorted full_history list
+            self.main_win.load_full_history()
             for i, entry in enumerate(self.main_win.full_history):
                 if isinstance(entry, dict) and entry.get('path') == path:
                     idx = i
@@ -3236,20 +3238,24 @@ class BookmarksWidget(QWidget):
                          self.main_win.sort_combo)
         return item
 
-    def refresh_list(self):
-        self.tree.clear()
-        if not os.path.exists(BOOKMARKS_PATH):
-            return
-
+    @staticmethod
+    def _read_file():
+        """Return what the file of bookmarks has, or None if it is unreadable."""
         try:
             with open(BOOKMARKS_PATH, 'r', encoding='utf-8') as f:
                 bookmarks = json.load(f)
-        except (json.JSONDecodeError, OSError):
-            bookmarks = []
+        except (OSError, ValueError):
+            return None
+        return bookmarks if isinstance(bookmarks, list) else None
+
+    def refresh_list(self):
+        """Show what the file of bookmarks has."""
+        self.tree.clear()
+        self._saved_file = self._read_file()
 
         collapsed = {tuple(path) for path in
                      APP_CONFIG.get(self._COLLAPSED_CONFIG_KEY, [])}
-        for bookmark in bookmarks:
+        for bookmark in self._saved_file or ():
             path = folder_path(bookmark)
             if path is None:
                 logger.warning("Invalid bookmark folder: %r", bookmark)
@@ -3264,6 +3270,7 @@ class BookmarksWidget(QWidget):
                 parent = folder
             if not is_folder_record(bookmark):
                 self._new_bookmark_item(parent, bookmark)
+        self._saved_records = [record for _item, record in self._records()]
         self.filter_bookmarks(self.search_bar.text())
 
     def _set_text(self, item, column, text):
@@ -3354,30 +3361,82 @@ class BookmarksWidget(QWidget):
 
     def _on_dropped(self):
         item = self._selected_item()
+        repeated = (
+            item is not None and self._is_folder(item) and self._find_folder(
+                self._parent_of(item), item.text(0), ignored=item))
         self.save_bookmarks()
-        if (item is not None and self._is_folder(item) and self._find_folder(
-                self._parent_of(item), item.text(0), ignored=item)):
+        if repeated:
             # Reading them again joins the folders with the same name.
             self.refresh_list()
             self.save_bookmarks()
         else:
             self._update_expansion()
 
-    def save_bookmarks(self):
-        bookmarks = []
+    def _records(self):
+        """Yield every item with what is saved of it."""
         for item, path in self._walk():
             record = {} if self._is_folder(item) else self._bookmark_of(item)
             if path:
                 record[FOLDER_KEY] = list(path)
-            bookmarks.append(record)
+            yield item, record
+
+    def save_bookmarks(self):
+        """Save the bookmarks, with what another window has changed in them.
+
+        In that case the list is read again: its items are other ones when
+        this returns.
+        """
+        records = list(self._records())
+        bookmarks = [record for _item, record in records]
         self._remember_collapsed()
+        in_file = self._read_file()
+        joined = in_file is not None and in_file != self._saved_file
+        if joined:
+            current = self._selected_item()
+            selected = next((record for item, record in records
+                             if item is current), None)
+            bookmarks = self._join_changes(bookmarks)
 
         try:
             with replace_file(BOOKMARKS_PATH) as f:
                 json.dump(bookmarks, f, indent=4)
-            self.bookmarks_changed.emit()
         except OSError:
             logger.exception("Could not save bookmarks to %s", BOOKMARKS_PATH)
+            return
+        self._saved_file = self._saved_records = bookmarks
+        if joined:
+            self.refresh_list()
+            self._select_record(selected)
+        self.bookmarks_changed.emit()
+
+    def _join_changes(self, bookmarks):
+        """Join the changes of this list with those that another window saved.
+
+        A bookmark changed in both is left twice: nothing is lost. The list
+        is left with what the file has.
+
+        Args:
+            bookmarks (list[dict]): What this list had.
+
+        Returns:
+            list[dict]: What to save: without what was deleted in either of
+            the two, and with what is new in the file at the end.
+        """
+        before = self._saved_records
+        self.refresh_list()
+        in_file = self._saved_records
+        return [
+            *(bookmark for bookmark in bookmarks
+              if bookmark in in_file or bookmark not in before),
+            *(bookmark for bookmark in in_file
+              if bookmark not in before and bookmark not in bookmarks)]
+
+    def _select_record(self, wanted):
+        """Select the first item with a record, if there is any."""
+        for item, record in self._records():
+            if record == wanted:
+                self.tree.setCurrentItem(item)
+                return
 
     def run_bookmark(self, bookmark):
         run_bookmark(self.main_win, bookmark)
