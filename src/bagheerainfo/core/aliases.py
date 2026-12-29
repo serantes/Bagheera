@@ -26,10 +26,15 @@ Functions:
     decode_aliases: Aliases and real name of a record.
 """
 import json
-import logging
 import unicodedata
 
-logger = logging.getLogger(__name__)
+from .log import LazyLogger
+
+logger = LazyLogger(__name__)
+
+#: Named database of the store holding the aliases (see store). Here: Bagheera
+#: Search reads it without loading the store.
+ALIASES_DB_NAME = b"aliases"
 
 #: Characters an alias cannot contain: they separate the levels of a tag,
 #: the tags of a file and the aliases typed in a card.

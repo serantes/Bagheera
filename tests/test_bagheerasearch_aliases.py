@@ -13,12 +13,13 @@ from bagheerasearch.tools.alias_tools import AliasIndex, expand_tag_aliases
 from bagheerasearch.tools.baloo_tools import BalooTools
 
 ALIASES = AliasIndex({
-    "Gals/Asian/Iori Io": (["伊織いお"], "伊織いお"),
+    "Person/Yamada Hanako": (["山田はなこ"], "山田はなこ"),
     "Person/Ana García": (["Anita", "Ana López"], None),
     "Person/Carmen Ruiz": (["Abuela"], None),
     "Person/Rosa Vidal": (["Abuela"], None),
     # Aliases are not only for people.
     "Places/Japan/Kyoto/Kinkaku-ji": (["Rokuon-ji", "金閣寺"], "Rokuon-ji"),
+    "Person/Sean Kelly": (["O'Kelly"], None),
     "Travel": (["Viaxes"], None),
     "Travel/Xapón": (["Nihon", "日本"], None),
 })
@@ -28,7 +29,7 @@ ALIASES = AliasIndex({
     ("tags:Anita", '(tags:Anita OR tags="Person/Ana García")'),
     ("tags=anita", '(tags=anita OR tags="Person/Ana García")'),
     ('tags:"Ana López"', '(tags:"Ana López" OR tags="Person/Ana García")'),
-    ('Tags:"伊織イオ"', '(Tags:"伊織イオ" OR tags="Gals/Asian/Iori Io")'),
+    ('Tags:"山田ハナコ"', '(Tags:"山田ハナコ" OR tags="Person/Yamada Hanako")'),
     ("tag:Abuela",
      '(tag:Abuela OR tags="Person/Carmen Ruiz" OR tags="Person/Rosa Vidal")'),
     ("(tags:Anita OR type:Image) beach",
@@ -40,6 +41,10 @@ ALIASES = AliasIndex({
     ("Anita", "Anita"),
     ('filename:"tags:Anita"', 'filename:"tags:Anita"'),
     ("mytags:Anita", "mytags:Anita"),
+    # An apostrophe only opens a quoted text where a value starts.
+    ("tags:O'Kelly", """(tags:O'Kelly OR tags="Person/Sean Kelly")"""),
+    ("don't tags:Anita can't", """don't (tags:Anita OR tags="Person/Ana García") can't"""),
+    ("title:'tags:Anita'", "title:'tags:Anita'"),
 ])
 def test_expand_tag_aliases(query, expected):
     assert expand_tag_aliases(query, ALIASES) == expected
@@ -131,8 +136,13 @@ def test_cli_reads_the_aliases_unless_disabled(tmp_path, monkeypatch, capsys):
         def search(self, *_args):
             return iter(())
 
+        def search_paths(self, *_args):
+            return None
+
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher
+    fake_module.unknown_query_properties = lambda query: []
+    fake_module.wrong_query_values = lambda query: []
     monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib", fake_module)
     monkeypatch.setattr(alias_package, "load_alias_index", lambda: ALIASES)
 
@@ -158,6 +168,9 @@ def test_cli_searches_with_only_a_year(monkeypatch, capsys):
         def search(self, query, main_options, _other_options):
             searches.append((query, main_options))
             return iter(())
+
+        def search_paths(self, *_args):
+            return None
 
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher

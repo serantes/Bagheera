@@ -16,7 +16,6 @@ import threading
 import time
 import unicodedata
 from datetime import datetime
-from typing import List, Optional, Tuple
 
 
 INTERNAL_PROPERTY_MAP = {
@@ -41,6 +40,10 @@ MIME_TYPE_MAP = {
     b'T8': 'Text',
     b'T9': 'Folder',
 }
+
+# The types a search can ask for, in the order of the manual.
+FILE_TYPES = tuple(MIME_TYPE_MAP[term].lower() for term in (
+    b'T1', b'T9', b'T2', b'T3', b'T4', b'T5', b'T6', b'T7', b'T8'))
 
 PROPERTIES_ID_MAP = {
     '0': 'Empty',
@@ -156,6 +159,82 @@ def property_keys(names) -> tuple:
     return tuple(keys)
 
 
+# A text or a list of the JSON objects of documentdatadb, which have no other
+# objects or lists inside.
+_JSON_TEXT_OR_LIST = re.compile(
+    rb'''"[^"\\]*(?:\\.[^"\\]*)*"|'''
+    rb'''\[(?:"[^"\\]*(?:\\.[^"\\]*)*"|[^"\[\]{}])*\]''', re.DOTALL)
+
+
+def _properties_part(value: bytes, needles: list) -> bytes:
+    """Return the part of a documentdatadb value with some properties, as
+    it is written there: '"26":1920,"27":1080'.
+
+    Args:
+        value: The compact JSON object of the properties of a file.
+        needles: The '"key":' of each property (see property_keys).
+    """
+    parts = []
+    for needle in needles:
+        start = value.find(needle)
+        if start < 0:
+            continue
+        position = start + len(needle)
+        if value[position:position + 1] in (b'"', b"[", b"{"):
+            match = _JSON_TEXT_OR_LIST.match(value, position)
+            end = match.end() if match else len(value)
+        else:
+            end = value.find(b",", position)
+        # The last one is followed by the end of the object.
+        parts.append(value[start:end])
+    return b",".join(parts)
+
+
+def _xattr_part(value: bytes, tags: bool, comments: bool) -> bytes:
+    """Return the part of a docxatrrterms value with the rating and maybe
+    the tags and the user comment words, which are sorted the other way
+    round (see _parse_xattr_terms)."""
+    if comments:
+        return value
+    start = _first_full_term(value, b'R')
+    if not tags:
+        return b"" if start < 0 else \
+            value[start:_full_term_end(value, start)]
+    if start < 0:
+        start = _first_full_term(value, b'TAG-')
+    return b"" if start < 0 else value[start:]
+
+
+def _days_part(value: bytes, changed: bool, modified: bool):
+    """Return the local days of a documenttimedb value: the change day, the
+    modification day or both; None when it cannot be read."""
+    if len(value) != 8:
+        return None
+    try:
+        if not changed:
+            return local_day(int.from_bytes(value[:4], 'little'))
+        day = local_day(int.from_bytes(value[4:], 'little'))
+        if not modified:
+            return day
+        return day, local_day(int.from_bytes(value[:4], 'little'))
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+# The longest value that is kept as it is to tell the files that have it.
+_LONGEST_KEY = 64
+
+
+def _short_keys(values: list) -> list:
+    """Return some values (or None) with a digest instead of the long ones:
+    the words of the comments of 36,000 different values took 35 MB."""
+    if max(map(len, filter(None, values)), default=0) <= _LONGEST_KEY:
+        return values
+    from hashlib import blake2b
+    return [value if value is None or len(value) <= _LONGEST_KEY
+            else blake2b(value, digest_size=16).digest() for value in values]
+
+
 # Files are seldom modified within the same quarter of an hour, but every
 # time zone offset and change of offset since 1972 is a multiple of 15
 # minutes: the local day of every instant of an aligned quarter is the same.
@@ -190,6 +269,12 @@ _thread_state = threading.local()
 _MAP_SIZE = (256 if sys.maxsize > 2**32 else 1) * 1024**3
 
 
+# How many pairs of files Baloo compares to find a whole mime type (see
+# BalooTools.has_slow_mime_type): about 0.4 ns each, 40 ms and 2 s.
+_SLOW_PAIRS = 10**8
+_TOO_MANY_PAIRS = 5 * 10**9
+
+
 def iter_baloo_terms(raw):
     """
     Yields the terms of a Baloo term list (docterms, docxatrrterms...).
@@ -222,6 +307,39 @@ def iter_baloo_terms(raw):
             yield previous
 
 
+# Baloo gives up on deeper paths: the index may be corrupted.
+MAX_DEPTH = 512
+
+
+def devid_and_inode_to_id(device: int, inode: int) -> int:
+    """Return the Baloo document id of a device id and an inode.
+
+    The device id is in the low 32 bits and the inode in the high ones;
+    both are truncated to 32 bits, as Baloo does.
+    """
+    return (device & 0xFFFFFFFF) | ((inode & 0xFFFFFFFF) << 32)
+
+
+def file_path_to_id(path: str) -> int:
+    """Return the Baloo document id of a file, or 0 if it cannot be read.
+
+    As Baloo does, links are not followed, and the device id is the
+    identifier of the file system when it has one (folded into 32 bits).
+    """
+    try:
+        status = os.lstat(path)
+    except OSError:
+        return 0
+    device = status.st_dev
+    try:
+        fsid = os.statvfs(path).f_fsid
+    except OSError:
+        fsid = 0
+    if fsid:
+        device = (fsid ^ (fsid >> 32)) & 0xFFFFFFFF
+    return devid_and_inode_to_id(device, status.st_ino)
+
+
 def split_baloo_terms(raw) -> list:
     """Returns the terms of a Baloo term list; see iter_baloo_terms."""
     return list(iter_baloo_terms(raw))
@@ -232,7 +350,7 @@ def decode_baloo_terms(raw_bytes: bytes) -> list[str]:
     return split_baloo_terms(raw_bytes.decode("utf-8", errors="ignore"))
 
 
-def get_kfile_metadata_types(mime_type: str) -> List[str]:
+def get_kfile_metadata_types(mime_type: str) -> list[str]:
     """
     Translates a MIME type into KFileMetaData categories.
 
@@ -244,7 +362,7 @@ def get_kfile_metadata_types(mime_type: str) -> List[str]:
         mime_type (str): The full MIME type string.
 
     Returns:
-        List[str]: A list of detected KFileMetaData types.
+        list[str]: A list of detected KFileMetaData types.
     """
     types = []
 
@@ -367,6 +485,23 @@ def get_kfile_metadata_types(mime_type: str) -> List[str]:
     return types
 
 
+def _mime_type_part(bstr: bytes) -> bytes:
+    """Return the document terms of a file up to those of its type (T).
+
+    Terms are sorted: the mime type words (M) come before the T terms, which
+    are together. Only that part of the (long) document terms matters, and
+    it repeats from file to file.
+    """
+    position = _first_full_term(bstr, b'T') if bstr else -1
+    if position < 0:
+        return bytes(bstr)
+    end = _full_term_end(bstr, position)
+    while bstr[end + 1:end + 2] == b'T' and \
+            (following := _full_term_end(bstr, end + 1)) >= 0:
+        end = following
+    return bytes(bstr[:end + 1])
+
+
 def get_mime_type_baloo_name(bstr: bytes) -> dict:
     """
     Parses a raw string to extract and translate its type tag.
@@ -383,17 +518,7 @@ def get_mime_type_baloo_name(bstr: bytes) -> dict:
         'types', every type name (a spreadsheet is a Document and a
         Spreadsheet), and 'mimetype', the mime type words or 'Unknown'.
     """
-    # Terms are sorted: the mime type words (M) come before the T terms,
-    # which are together. Only that part of the (long) document terms
-    # matters, and it repeats from file to file: the result is cached by it.
-    position = _first_full_term(bstr, b'T') if bstr else -1
-    if position >= 0:
-        end = _full_term_end(bstr, position)
-        while bstr[end + 1:end + 2] == b'T' and \
-                (following := _full_term_end(bstr, end + 1)) >= 0:
-            end = following
-        bstr = bstr[:end + 1]
-    types, words = _mime_type_terms(bytes(bstr))
+    types, words = _mime_type_terms(_mime_type_part(bstr))
     return {'type': types[0] if types else "Unknown",
             'types': list(types) or ["Unknown"],
             'mimetype': list(words) or "Unknown"}
@@ -430,6 +555,31 @@ def normalize_text(text):
     return text.strip()
 
 
+def fold_text(value) -> str:
+    """Return the text of a value as Baloo compares it: in lowercase, without
+    accents, and with the other ways to write a character ("ﬁ", "Ａ") as the
+    plain one (see TermGenerator::termList)."""
+    text = str(value)
+    if text.isascii():
+        return text.lower()
+    # The files of a folder share most of their paths: folding the whole path
+    # of each one took as long as reading them.
+    folder, slash, name = text.rpartition("/")
+    if slash:
+        return _folded(folder) + slash + fold_text(name)
+    return _folded(text)
+
+
+@functools.lru_cache(maxsize=4096)
+def _folded(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text)
+    if not text.isascii():
+        text = "".join([char for char in text
+                        if unicodedata.category(char)[0] != "M"])
+    # In this order: some symbols have an uppercase plain form.
+    return unicodedata.normalize("NFKC", text.lower())
+
+
 _TAG_WORD_SEPARATORS = re.compile(r'[ /\n\t]+')
 
 
@@ -437,13 +587,15 @@ _TAG_WORD_SEPARATORS = re.compile(r'[ /\n\t]+')
 def _tag_terms(tag: str) -> frozenset:
     """Return the terms a tag is compared by in HAVING clauses.
 
-    The full tag, the full tag with underscores instead of spaces (as
-    written in Baloo queries: 'tags:Science_Fiction'), and each of its
-    words with and without accents.
+    The full tag and each of its levels, both also with underscores instead
+    of spaces (as written in Baloo queries: 'tags:Science_Fiction'), and each
+    of its words with and without accents.
     """
-    terms = {tag}
-    if " " in tag:
-        terms.add(tag.replace(" ", "_"))
+    terms = {tag, tag.replace(" ", "_")}
+    # A level of one word is one of the words.
+    for level in map(str.strip, tag.split("/")):
+        if " " in level:
+            terms.update((level, level.replace(" ", "_")))
     for part in _TAG_WORD_SEPARATORS.split(tag):
         if part:
             terms.add(part)
@@ -558,7 +710,7 @@ def _expanded_tags(tags: tuple) -> list:
 
 class BalooTools:
     """Class to interact directly with the Baloo LMDB index."""
-    _shared_env: Optional[lmdb.Environment] = None
+    _shared_env: lmdb.Environment | None = None
     _shared_dbs: dict = {}
     _shared_lock = threading.RLock()
     # Changes when a database is opened: a transaction begun before cannot
@@ -605,7 +757,7 @@ class BalooTools:
                 BalooTools._dbs_generation += 1
             return BalooTools._shared_dbs[name]
 
-    def list_tags(self) -> List[str]:
+    def list_tags(self) -> list[str]:
         """List indexed tags using the shared Baloo environment."""
         postingdb = self._open_db(b"postingdb")
         tags = []
@@ -673,6 +825,27 @@ class BalooTools:
                   f"{e}", file=sys.stderr)
         return None
 
+    def has_folder_id(self, path: str) -> bool:
+        """Whether the index has a folder by the document id it has now.
+
+        It is how Baloo looks for the files inside a folder. It finds none
+        in a link, nor in a folder of a disk whose identifier changed since
+        it was indexed, whatever the paths in the index say.
+
+        Args:
+            path: The absolute path of the folder, without a final "/".
+        """
+        file_id = file_path_to_id(path)
+        names = []
+        while file_id and len(names) < MAX_DEPTH:
+            entry = self._read_single_value(b"idfilename", file_id)
+            if entry is None or len(entry) < 8:
+                return False
+            file_id = int.from_bytes(entry[:8], "little")
+            names.append(entry[8:])
+        return bool(names) and not file_id and \
+            b"/" + b"/".join(reversed(names)) == os.fsencode(path)
+
     def get_dates(self, file_id: int, changed: bool = True,
                   modified: bool = True) -> dict:
         """
@@ -700,7 +873,7 @@ class BalooTools:
             return {}
         return result
 
-    def get_mtimes(self, file_ids: List[int]) -> List[int]:
+    def get_mtimes(self, file_ids: list[int]) -> list[int]:
         """
         Retrieves the modification times of files from the Baloo index:
         Baloo sorts the results of a search by them, newest first.
@@ -730,7 +903,45 @@ class BalooTools:
                 if value is not None and len(value) == 8 else 0
                 for value in values]
 
-    def get_range_counts(self, name: str, accepts) -> Optional[Tuple[int, int, int]]:
+    def get_newest_day(self, files: int, most: int) -> str | None:
+        """
+        Looks for a recent day since which some files have been modified.
+
+        Args:
+            files: How many files have to be modified since that day, at
+                least.
+            most: How many of them there can be, at most: many files may
+                have been modified on the same day.
+
+        Returns:
+            The local day, as yyyy-MM-dd; None when there is none or the
+            index cannot be read.
+        """
+        day = None
+        start = count = 0
+        try:
+            db = self._open_db(b'mtimedb')
+            with self.env.begin(db=db) as txn:
+                cursor = txn.cursor()
+                found = cursor.last()  # By time, with the files of each one.
+                while found:
+                    timestamp = int.from_bytes(cursor.key(), 'little')
+                    if timestamp < start:
+                        return day
+                    count += cursor.count()
+                    if count > most:
+                        return None
+                    if day is None and count >= files:
+                        # The rest of this day is counted too.
+                        day = local_day(timestamp)
+                        start = datetime.fromisoformat(day).timestamp()
+                    found = cursor.prev_nodup()
+        except (lmdb.Error, ValueError, OverflowError, OSError) as e:
+            print(f"Warning: Failed to access Baloo LMDB index: "
+                  f"{e}", file=sys.stderr)
+        return None
+
+    def get_range_counts(self, name: str, accepts) -> tuple[int, int, int] | None:
         """
         Counts the files of the Baloo index with some values of a property.
 
@@ -767,6 +978,54 @@ class BalooTools:
             return None
         return values, files, every
 
+    def has_slow_mime_type(self, words: list) -> bool:
+        """
+        Whether a whole mime type is better looked for by its words.
+
+        Baloo compares each file with a word of the type with each file that
+        has all of them: "image/jpeg" takes minutes with 460,000 images, and
+        no other search of the process runs meanwhile. The words alone take
+        a second at most, but they also find the types that have more:
+        "application/epub+zip" has those of "application/zip".
+
+        Args:
+            words: The words of the type, in lowercase.
+
+        Returns:
+            True when Baloo would take too long, or takes a while and no
+            file of the index has those words and others.
+        """
+        try:
+            db = self._open_db(b'postingdb')
+            with self.env.begin(db=db, buffers=True) as txn:
+                # A document id of 8 bytes for each file.
+                files = [txn.get(f"M{word}".encode()) for word in words]
+                if None in files:
+                    return False
+                files = sorted((value.cast("Q") for value in files), key=len)
+                pairs = sum(map(len, files)) * len(files[0])
+                if not _SLOW_PAIRS < pairs < _TOO_MANY_PAIRS:
+                    return pairs >= _TOO_MANY_PAIRS
+                found = set(files[0])
+                for value in files[1:]:
+                    found.intersection_update(value)
+                known = {f"M{word}".encode() for word in words} | {b"M+"}
+                cursor = txn.cursor()
+                more = cursor.set_range(b"M")
+                while more:
+                    key = bytes(cursor.key())
+                    if not key.startswith(b"M"):
+                        break
+                    if key not in known and \
+                            not found.isdisjoint(cursor.value().cast("Q")):
+                        return False
+                    more = cursor.next()
+        except (lmdb.Error, TypeError) as e:
+            print(f"Warning: Failed to access Baloo LMDB index: "
+                  f"{e}", file=sys.stderr)
+            return False
+        return True
+
     def get_docterms(self, file_id: int) -> bytes:
         """
         Retrieves raw metadata from the Baloo index.
@@ -799,7 +1058,7 @@ class BalooTools:
         except (json.JSONDecodeError, KeyError):
             return {}
 
-    def get_properties(self, file_id: int, keys: Optional[tuple] = None) -> dict:
+    def get_properties(self, file_id: int, keys: tuple | None = None) -> dict:
         """
         Retrieves file metadata from the Baloo index with lowercase names.
 
@@ -872,7 +1131,7 @@ class BalooTools:
         # TODO: This method is currently implemented in a naive way,
         return 0
 
-    def get_resolution(self, file_id: int, sep: str = 'x') -> Tuple[int, int]:
+    def get_resolution(self, file_id: int, sep: str = 'x') -> tuple[int, int]:
         """
         Retrieves the width and height of an image/video from the Baloo index.
 
@@ -889,26 +1148,64 @@ class BalooTools:
         except (json.JSONDecodeError, KeyError):
             return -1, -1
 
-    def get_xattr_value(self, file_id: int) -> Optional[bytes]:
+    def get_xattr_value(self, file_id: int) -> bytes | None:
         """Reads the raw xattr value from the shared environment: the files
         with the same tags, rating and comment have the same one, and those
         with none of them have None."""
         return self._read_single_value(b'docxatrrterms', file_id)
 
-    def get_xattr_values(self, file_ids: List[int]) -> list:
-        """Reads the raw xattr values of files (see get_xattr_value), in the
-        same order and in one transaction; none if the index cannot be
-        read."""
+    def get_value_keys(self, file_ids: list[int], needs: dict) -> list:
+        """Tell which files have the same values, without decoding them.
+
+        Everything is read in one transaction: one by one, reading the
+        values and making a dict with them was most of the time of a HAVING
+        expression.
+
+        Args:
+            file_ids: The integer IDs of the files.
+            needs: The values that matter, as _having_filter gives them:
+                "properties" (see property_keys), "xattr" (the rating, and
+                those of "tags" and "usercomment"), "mimetype", "changed"
+                and "modified".
+
+        Returns:
+            A hashable key per file, in the same order: two files with the
+            same key have the same values. None of them if the index cannot
+            be read.
+        """
+        needles = [needle.encode() for _name, needle in needs['properties']]
+        changed, modified = needs['changed'], needs['modified']
+        sources = []
+        if needles:
+            sources.append((b'documentdatadb',
+                            lambda value: _properties_part(value, needles)))
+        if needs['xattr']:
+            sources.append((b'docxatrrterms', lambda value: _xattr_part(
+                value, needs['tags'], needs['usercomment'])))
+        if needs['mimetype']:
+            sources.append((b'docterms', _mime_type_part))
+        if changed or modified:
+            sources.append((b'documenttimedb', lambda value: _days_part(
+                value, changed, modified)))
+        numbers = [file_id.to_bytes(8, 'little') for file_id in file_ids]
+        columns = []
         try:
-            db = self._open_db(b'docxatrrterms')
-            with self.env.begin(db=db) as txn:
+            # Before the transaction, which does not see those opened later.
+            sources = [(self._open_db(name), part) for name, part in sources]
+            with self.env.begin() as txn:
                 get = txn.get
-                return [get(file_id.to_bytes(8, 'little'))
-                        for file_id in file_ids]
+                for db, part in sources:
+                    values = [get(number, None, db) for number in numbers]
+                    columns.append(_short_keys([
+                        None if value is None else part(value)
+                        for value in values]))
         except lmdb.Error as e:
             print(f"Warning: Failed to access Baloo LMDB index: "
                   f"{e}", file=sys.stderr)
-        return []
+            return []
+        if len(columns) == 1:
+            return columns[0]
+        return list(zip(*columns)) if columns else [None] * len(numbers)
 
     def get_tags(self, file_id: int) -> dict:
         """
@@ -925,6 +1222,20 @@ class BalooTools:
             return {}
         tags = _parse_xattr_terms(value, False)[0]
         return {'tags': _expanded_tags(tags)} if tags else {}
+
+    def get_original_tags(self, file_id: int) -> tuple:
+        """
+        Retrieves the tags of a file as the user wrote them, without the
+        words and levels that HAVING clauses compare (see _expand_tags).
+
+        Args:
+            file_id: The integer ID of the file.
+
+        Returns:
+            A tuple with the full tags.
+        """
+        value = self.get_xattr_value(file_id)
+        return () if value is None else _parse_xattr_terms(value, False)[0]
 
     def get_user_comment(self, file_id: int) -> str:
         """

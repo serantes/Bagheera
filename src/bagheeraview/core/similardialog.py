@@ -24,7 +24,7 @@ from PySide6.QtGui import (
 from PySide6.QtCore import Qt, QUrl
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES,
-    DEFAULT_DIALOG_SHORTCUTS
+    DEFAULT_DIALOG_SHORTCUTS, PATH_ROLE
 )
 from .i18n import i18nc
 from .faiss_worker import FAISSSimilarSearchWorker
@@ -60,17 +60,16 @@ class SimilarImagesDialog(QDialog):
             query_image (QImage, optional): Selected region used as the query.
         """
         super().__init__(main_win)
-        self.target_path = os.path.abspath(os.path.normpath(target_path))
-        self.query_image = query_image
         self.main_win = main_win
+        self._set_target(target_path, query_image)
+        # Selection of the main window already taken into account (see rescan).
+        self._last_selected_path = self._main_selected_path()
         self.worker = None
         self.results = []
 
         self.active_pane = None
         self.show_tags = True
 
-        title = i18nc("@title:window", "Similar images to '%1'", os.path.basename(target_path))
-        self.setWindowTitle(title)
         self.resize(1000, 700)
 
         layout = QVBoxLayout(self)
@@ -95,7 +94,7 @@ class SimilarImagesDialog(QDialog):
 
         self.btn_search = QPushButton(i18nc("@action:button", "Rescan"))
         self.btn_search.setIcon(QIcon.fromTheme("system-search"))
-        self.btn_search.clicked.connect(self.start_search)
+        self.btn_search.clicked.connect(self.rescan)
         ctrl_layout.addWidget(self.btn_search)
         left_layout.addLayout(ctrl_layout)
 
@@ -173,6 +172,54 @@ class SimilarImagesDialog(QDialog):
         widget.tags_lbl.setStyleSheet("font-size: 9px; color: #888;")
         v_layout.addWidget(widget.tags_lbl)
         return widget
+
+    def _set_target(self, path, query_image=None):
+        """
+        Sets the image searched for and shows its name in the window title.
+
+        Args:
+            path (str): Path of the image.
+            query_image (QImage, optional): Selected region used as the query.
+        """
+        self.target_path = os.path.abspath(os.path.normpath(path))
+        self.query_image = query_image
+        self.setWindowTitle(i18nc(
+            "@title:window", "Similar images to '%1'", os.path.basename(path)))
+
+    def _main_selected_path(self):
+        """
+        Returns the image selected in the main window.
+
+        Returns:
+            str | None: Its path; with several images selected, that of the
+            current one. None when there is no image selected.
+        """
+        get_selected_paths = getattr(self.main_win, "get_selected_paths", None)
+        paths = get_selected_paths() if get_selected_paths else []
+        if len(paths) > 1:
+            current = self.main_win.proxy_model.data(
+                self.main_win.thumbnail_view.currentIndex(), PATH_ROLE)
+            if current in paths:
+                return current
+        return paths[0] if paths else None
+
+    def rescan(self):
+        """
+        Searches again, for the image now selected in the main window.
+
+        The image searched for (and its selected region) is kept while the
+        selection has not changed since the last search, or is empty: the
+        search may have been opened for an image that is not in the grid.
+        """
+        if self.worker and self.worker.isRunning():
+            return
+
+        selected = self._main_selected_path()
+        if selected and selected != self._last_selected_path:
+            self._last_selected_path = selected
+            if os.path.abspath(os.path.normpath(selected)) != self.target_path:
+                self._set_target(selected)
+        self.start_search()
 
     def start_search(self):
         """
@@ -434,13 +481,11 @@ class SimilarImagesDialog(QDialog):
                 self._menu_text(rating_menu_label(rating), action_name))
             action.setToolTip(str(rating))
             action.triggered.connect(
-                lambda _checked=False, value=rating:
-                    self.preview_pane.controller.set_rating(value))
+                lambda _checked=False, value=rating: self._set_rating(value))
         rating_menu.addSeparator()
         delete_rating = rating_menu.addAction(
             self._menu_text(i18nc("@label", "Delete rating"), "delete_rating"))
-        delete_rating.triggered.connect(
-            lambda: self.preview_pane.controller.set_rating(None))
+        delete_rating.triggered.connect(lambda: self._set_rating(None))
 
         # 3. Region management
         region_menu = menu.addMenu(
@@ -534,6 +579,7 @@ class SimilarImagesDialog(QDialog):
         action_props.triggered.connect(lambda: self._show_properties(path))
 
         menu.exec(global_pos)
+        menu.deleteLater()
 
     def _show_region_context_menu(self, global_pos):
         """
@@ -570,6 +616,7 @@ class SimilarImagesDialog(QDialog):
             action_remove_recognition = menu.addAction(
                 i18nc("@action:inmenu", "Delete person recognition data"))
         res = menu.exec(global_pos)
+        menu.deleteLater()
         if res is None:
             # Closed without a choice; the optional actions are None too.
             return True
@@ -754,10 +801,8 @@ class SimilarImagesDialog(QDialog):
         }
         for rating in range(1, 11):
             self._menu_handlers[f"rating_{rating}"] = (
-                lambda value=rating:
-                    self.preview_pane.controller.set_rating(value))
-        self._menu_handlers["delete_rating"] = (
-            lambda: self.preview_pane.controller.set_rating(None))
+                lambda value=rating: self._set_rating(value))
+        self._menu_handlers["delete_rating"] = lambda: self._set_rating(None)
         # Reverse map used as a keyPressEvent fallback (same lookup that the
         # ImageViewer uses), so the shortcuts keep working even if the widget
         # that holds the focus forwards the key event to the dialog.
@@ -779,6 +824,13 @@ class SimilarImagesDialog(QDialog):
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(handler)
             self._shortcut_objects.append(shortcut)
+
+    def _set_rating(self, rating):
+        """Rate the previewed image, or remove its rating with None."""
+        try:
+            self.preview_pane.controller.set_rating(rating)
+        except OSError as e:
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def _show_properties_current(self):
         """Shows the properties dialog for the currently previewed image."""
@@ -988,9 +1040,6 @@ class SimilarImagesDialog(QDialog):
     def _get_clicked_face(self, pos):
         """
         Returns the face region under the given preview canvas position.
-
-        This method completes the ImagePane/ImageViewer API expected by the
-        FaceCanvas so that double-clicking a region can zoom to it.
 
         Args:
             pos (QPoint): Position in canvas coordinates.

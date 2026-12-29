@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
+from bagheerainfo.core import plugins
 from bagheerainfo.core import store as store_module
 from bagheerainfo.core.backup import (
     ADDED, FAILED, REMOVED, REPLACED, UNCHANGED, Backup, BackupError,
@@ -17,6 +18,7 @@ from bagheerainfo.core.entities import Entity, implicit_person
 from bagheeramanager.gui import app as manager_app
 from bagheeramanager.gui import backup_dialogs
 from bagheeraview.core import constants, personrecognition, userdata, widgets
+from bagheeraview.core.pairrecords import detached_key, join_pair, split_pair
 
 
 @pytest.fixture
@@ -49,6 +51,7 @@ def user_files(tmp_path, monkeypatch):
     monkeypatch.setattr(personrecognition, "PERSON_RECOGNITION_PATH",
                         str(folder / "faces"))
     monkeypatch.setattr(backup_dialogs, "data_dir", lambda: str(folder))
+    monkeypatch.setattr(plugins, "PLUGINS_DIR", str(folder / "plugins"))
     yield folder
     database = personrecognition.PersonRecognitionDB._instance
     if database is not None:
@@ -376,6 +379,178 @@ def test_viewer_round_trip(make_store, user_files, tmp_path, monkeypatch):
     assert [result.status for result in results] == [UNCHANGED] * 7
 
 
+def _fill_plugins(folder):
+    """Write a plugin and the files it uses; return their contents."""
+    contents = {"Movies.py": b"#!/usr/bin/env python3\n# \xe9 is not UTF-8\r\n",
+                "lib/common.py": b"import json\n", "logo.png": b"\x89PNG\x00\xff"}
+    for name, content in contents.items():
+        path = folder / "plugins" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    (folder / "plugins" / "Movies.py").chmod(0o750)
+    # None of these is wanted.
+    for name in (".cache", "Movies.py~", "__pycache__/common.pyc"):
+        path = folder / "plugins" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"x")
+    return contents
+
+
+def _statuses(results):
+    return {result.name: result.status for result in results}
+
+
+def test_plugins_round_trip(make_store, user_files, tmp_path):
+    contents = _fill_plugins(user_files)
+    path = str(tmp_path / "b.tar.gz")
+    backup = _viewer_backup(make_store, path)
+    assert userdata.parts_of(backup)["plugins"] == 3
+    assert {name: backup.files[f"plugins/{name}"] for name in contents} == contents
+    assert backup.executables == {"plugins/Movies.py"}
+    folder = user_files / "plugins"
+    for name in contents:
+        (folder / name).unlink()
+
+    results = userdata.restore(backup, {"plugins"})
+    assert _statuses(results) == dict.fromkeys(contents, ADDED)
+    assert {name: (folder / name).read_bytes() for name in contents} == contents
+    assert [plugin.name for plugin in plugins.list_plugins()] == ["Movies"]
+    assert not os.access(folder / "logo.png", os.X_OK)
+
+    # What the plugin is, and whether it can be run, are both compared.
+    (folder / "Movies.py").chmod(0o640)
+    (folder / "logo.png").write_bytes(b"other")
+    (folder / "New.sh").write_text("#!/bin/sh\n")
+    results = userdata.restore(backup, {"plugins"}, remove_others=True)
+    assert _statuses(results) == {
+        "Movies.py": REPLACED, "lib/common.py": UNCHANGED, "logo.png": REPLACED,
+        "New.sh": REMOVED}
+    assert os.access(folder / "Movies.py", os.X_OK)
+    assert (folder / "logo.png").read_bytes() == contents["logo.png"]
+    # What a backup leaves out would not come back.
+    assert (folder / "Movies.py~").exists() and (folder / ".cache").exists()
+
+
+def test_restoring_a_plugin_changes_nothing_out_of_its_folder(
+        make_store, user_files, tmp_path):
+    (user_files / "plugins").mkdir()
+    outside = tmp_path / "work.sh"
+    outside.write_text("#!/bin/sh\necho old\n")
+    link = user_files / "plugins" / "Work.sh"
+    link.symlink_to(outside)
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    # The same as it was: the link is kept.
+    (result,) = userdata.restore(backup, {"plugins"})
+    assert result.status == UNCHANGED and link.is_symlink()
+    outside.write_text("#!/bin/sh\necho new\n")
+    (result,) = userdata.restore(backup, {"plugins"})
+    assert result.status == REPLACED and not link.is_symlink()
+    assert "old" in link.read_text() and "new" in outside.read_text()
+
+
+def test_the_plugins_that_are_not_saved_are_told_and_kept(
+        make_store, user_files, tmp_path, monkeypatch):
+    contents = _fill_plugins(user_files)
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    monkeypatch.setattr(plugins, "MAX_BACKUP_SIZE", 100)
+    folder = user_files / "plugins"
+    (folder / "Movies.py").write_bytes(b"#" * 101)
+    (folder / "linked").symlink_to(tmp_path)
+    summary = backup_dialogs.create_backup(
+        make_store(), str(tmp_path / "c.tar.gz"), [])
+    assert summary.counts["plugins"] == 2
+    assert sorted(problem.partition(" ")[0] for problem in summary.problems) == [
+        str(folder / "Movies.py"), str(folder / "linked")]
+    # The big one is not in the backup made before restoring: it stays.
+    results = userdata.restore(backup, {"plugins"}, remove_others=True)
+    assert _statuses(results) == {**dict.fromkeys(contents, UNCHANGED), "Movies.py": FAILED}
+    assert backup_dialogs.report_text(backup_dialogs.Report(results), backup)
+    assert (folder / "Movies.py").stat().st_size == 101
+
+    for number in range(20):
+        (folder / f"big {number:02}").write_bytes(b"#" * 101)
+    summary = backup_dialogs.create_backup(
+        make_store(), str(tmp_path / "d.tar.gz"), [])
+    assert len(summary.problems) == 11
+    assert summary.problems[-1].startswith("12 more files of the plugins")
+
+
+def test_pairs_with_the_separator_of_their_records(
+        make_store, user_files, tmp_path, monkeypatch):
+    folder = user_files / "x|"
+    folder.mkdir()
+    images = [str(folder / "a|b.jpg"), str(user_files / "c|95|17.jpg")]
+    for number, image in enumerate(images):
+        with open(image, "wb") as file:
+            file.write(b"image" * (number + 1))
+    cache = _duplicates(monkeypatch)
+    assert cache.mark_as_exception(*images, similarity=90)
+    cache.lmdb_close()
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    assert backup.lists["ignored_pairs.json"][0]["files"] == images
+    cache = _duplicates(monkeypatch)
+    cache.clear_exceptions()
+    cache.lmdb_close()
+    for status in (ADDED, UNCHANGED):
+        (result,) = userdata.restore(backup, {"pairs"}, remove_others=True)
+        assert (result.status, result.notes) == (status, [])
+    cache = _duplicates(monkeypatch)
+    (pair,) = cache.get_all_exceptions()
+    assert [pair.path1, pair.path2, pair.similarity] == [*images, 90]
+    cache.lmdb_close()
+
+
+def test_restoring_a_pair_with_the_numbers_of_another(
+        make_store, user_files, tmp_path, monkeypatch):
+    images = _fill_viewer(user_files)
+    cache = _duplicates(monkeypatch)
+    assert cache.mark_as_exception(*images, similarity=90)
+    cache.lmdb_close()
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    # Its key is now the one of two images of a disk that is not connected.
+    cache = _duplicates(monkeypatch)
+    ((key, value),) = _raw_pairs(cache).items()
+    fields = split_pair(value.decode())
+    fields[:2] = ["/disco/uno.jpg", "/disco/dos.jpg"]
+    fields[4:6] = [stamp.rsplit(",", 1)[0] + ",7" for stamp in fields[4:6]]
+    other = join_pair(fields).encode()
+    with cache._lmdb_env.begin(write=True) as txn:
+        txn.put(key, other, db=cache._exceptions_db)
+    cache.lmdb_close()
+    for status in (ADDED, UNCHANGED):
+        (result,) = userdata.restore(backup, {"pairs"})
+        assert (result.status, result.notes) == (status, [])
+    cache = _duplicates(monkeypatch)
+    assert cache.is_exception(*images)
+    stored = _raw_pairs(cache)
+    assert len(stored) == 2 and stored[detached_key(fields[:2])] == other
+    cache.lmdb_close()
+
+
+def _raw_pairs(cache):
+    with cache._lmdb_env.begin() as txn:
+        return {bytes(key): bytes(value)
+                for key, value in txn.cursor(db=cache._exceptions_db)}
+
+
+def test_a_pair_whose_files_are_not_known_is_not_removed(
+        make_store, user_files, tmp_path, monkeypatch):
+    images = _fill_viewer(user_files)
+    cache = _duplicates(monkeypatch)
+    assert cache.mark_as_exception(*images, similarity=90)
+    with cache._lmdb_env.begin(write=True) as txn:
+        txn.put(b"1-0100000000000000-1-0200000000000000", b"1",
+                db=cache._exceptions_db)
+    cache.lmdb_close()
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    assert len(backup.lists["ignored_pairs.json"]) == 1
+    results = userdata.restore(backup, {"pairs"}, remove_others=True)
+    assert [result.status for result in results] == [UNCHANGED]
+    cache = _duplicates(monkeypatch)
+    assert len(cache.get_all_exceptions_set()) == 2
+    cache.lmdb_close()
+
+
 def test_pairs_of_missing_and_changed_files_are_told(
         make_store, user_files, tmp_path, monkeypatch):
     images = _fill_viewer(user_files)
@@ -509,7 +684,8 @@ def test_backup_and_restore_from_the_window(manager, user_files, tmp_path, monke
     _wait(manager)
     assert os.path.exists(path) and not warnings
 
-    manager.store.restore_entities({"entities": {}, "credits": {}})
+    manager.store.put_entity_changes(store_module.entity_changes(
+        manager.store.snapshot_entities(), {"entities": {}, "credits": {}}))
     manager._set_dismissed({"two"})
     reports = []
     monkeypatch.setattr(manager_app.RestoreDialog, "exec",
@@ -551,6 +727,15 @@ def test_restore_dialog_offers_what_the_backup_has():
         check.setChecked(False)
     assert not dialog.restore_button.isEnabled()
     dialog.deleteLater()
+
+
+def test_plugins_are_only_restored_if_the_user_asks_for_it():
+    backup = Backup(files={"plugins/Movies.py": b"#!/usr/bin/env python3\n"},
+                    lists={"history.json": [{}]})
+    dialog = backup_dialogs.RestoreDialog(backup)
+    assert dialog.parts() == {"names", "history"}
+    dialog.part_checks["plugins"].setChecked(True)
+    assert dialog.parts() == {"names", "history", "plugins"}
 
 
 def test_the_busy_dialog_is_not_closed_by_the_user():

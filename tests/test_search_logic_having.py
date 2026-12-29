@@ -7,7 +7,7 @@ type of value and logical structure is checked against it, so a change of
 the evaluator that changes a result fails here.
 
 The documented rules:
-- Text comparisons ignore case, except '=='.
+- Text comparisons ignore case and accents, as Baloo does, except '=='.
 - An empty value ("") checks for a value: '=', ':' and '==' hold when the
   file has no value (no property, an empty text or an empty list), '!='
   and '!:' when it has one; other operators never hold.
@@ -16,8 +16,11 @@ The documented rules:
   matches and '!=' and '!:' when every item does (no item matches the
   positive form).
 - '=', '!=', '>', '<', '>=' and '<=' compare numbers when both values are
-  numbers (or texts of numbers: "05" is 5), and the lowercase texts
-  otherwise. '==' compares the exact texts.
+  numbers (or texts of numbers: "05" is 5), and the texts otherwise. '=='
+  compares the exact texts.
+- ':' and '!:' look for a text in a text, but a number is not found by its
+  digits: 1 is not in 10. As in Baloo, one with decimals is also found by how
+  it starts, with three characters at least.
 - A quoted value is always a text. An unquoted value that names a property
   of the file is compared with that property; unquoted numbers and dates
   are always values.
@@ -32,9 +35,9 @@ import datetime
 import itertools
 import random
 import re
+import unicodedata
 
 import pytest
-from pyparsing import ParserElement
 
 from bagheerasearch.core.search_lib.search import (
     BagheeraSearcher, EvaluateExpression, _AnyOf, _baloo_terms, _having_filter)
@@ -70,6 +73,20 @@ def as_number(value):
     return None
 
 
+def plain(value):
+    """A text without case nor accents, whatever way they are written."""
+    return "".join(char for char in unicodedata.normalize("NFKD", str(value))
+                   if not unicodedata.combining(char)).lower()
+
+
+def contains(left, right):
+    if as_number(right) is not None and isinstance(left, (int, float)):
+        text = str(right).strip()
+        return left == as_number(right) or isinstance(left, float) and \
+            len(text) >= 3 and str(left).startswith(text)
+    return plain(right) in plain(left)
+
+
 def compare_one(left, op, right):
     """One value of a file (never a list) against one right value."""
     if left is None:
@@ -81,14 +98,13 @@ def compare_one(left, op, right):
     if op in ORDER:
         if numbers:
             return ORDER[op](left_number, right_number)
-        return ORDER[op](str(left).lower(), str(right).lower())
+        return ORDER[op](plain(left), plain(right))
     if numbers and op in ("=", "!="):
         return (left_number == right_number) is (op == "=")
-    left_text, right_text = str(left).lower(), str(right).lower()
-    return {"=": left_text == right_text,
-            "!=": left_text != right_text,
-            ":": right_text in left_text,
-            "!:": right_text not in left_text}[op]
+    return {"=": plain(left) == plain(right),
+            "!=": plain(left) != plain(right),
+            ":": contains(left, right),
+            "!:": not contains(left, right)}[op]
 
 
 def compare(left, op, right):
@@ -118,7 +134,7 @@ def model_condition(key, op, value, quoted, data):
 
 
 def model_word(word, data):
-    return word.lower() in str(data.get("path", "")).lower()
+    return plain(word) in plain(data.get("path", ""))
 
 
 # --- Values ---------------------------------------------------------------
@@ -128,6 +144,7 @@ OPERATORS = ["=", "==", ":", "!=", "!:", ">", ">=", "<", "<="]
 # Values of a property of a file, of every type the index gives.
 LEFT_VALUES = [
     "missing", None, "", "abc", "ABC", "Abd", "Música", "musica", "10",
+    "Mu\u0301sica", 29.97, 2.8,
     "9", "007", "7", 0, 0.0, "0", 5, 10, 1920, 1.5, 10.0, -3, " 12 ", "nan",
     "inf", "1e3", "2024-03-15", "2024-03-16",
     [], ["abc"], ["ABC", "xyz"], ["abc", "abd"], ["10", "9"], ["a b"],
@@ -137,6 +154,7 @@ LEFT_VALUES = [
 RIGHT_VALUES = [
     ("abc", False), ("ABC", False), ("abd", False), ("ab", False),
     ("Música", False), ("musica", False), ("10", False), ("9", False),
+    ("29.9", False), ("2.8", False), ("29", False), ("1", False),
     ("007", False), ("7", False), ("0", False), ("5", False),
     ("1.5", False), ("10.0", False), ("1e3", False), ("-3", False),
     ("nan", False),
@@ -158,13 +176,6 @@ def file_with(value):
 @pytest.fixture(scope="module")
 def evaluator():
     return EvaluateExpression()
-
-
-@pytest.fixture(autouse=True)
-def small_parser_cache():
-    """Packrat caches of many expressions make pyparsing slow."""
-    yield
-    ParserElement.reset_cache()
 
 
 # --- Every operator with every type of value ------------------------------
@@ -212,9 +223,9 @@ def test_quoted_names_numbers_and_dates_are_values(evaluator, op):
 
 
 def test_words_without_operator_are_looked_for_in_the_path(evaluator):
-    data = {"path": "/Photos/Holiday-2024/IMG_1.jpg", "holiday": "no"}
+    data = {"path": "/Photos/Holiday-2024/Cafe\u0301/IMG_1.jpg", "holiday": "no"}
     for word in ["holiday", "HOLIDAY", "img_1", "2024", "photos/holiday",
-                 "missing", "jpg", "x"]:
+                 "missing", "jpg", "x", "café", "cafe", "cafè/img"]:
         assert evaluator.compile(word)(data) is model_word(word, data)
 
 
@@ -292,12 +303,8 @@ def test_random_expressions_follow_the_model():
     rng = random.Random(20261206)
     files = [random_file(rng) for _ in range(60)]
     evaluator = EvaluateExpression()
-    for number in range(300):
+    for _ in range(300):
         text, expected = random_expression(rng, 3)
-        if number % 50 == 0:
-            # The parser cache of deep expressions grows large and slow.
-            ParserElement.reset_cache()
-            evaluator = EvaluateExpression()
         predicate = evaluator.compile(text, strict=True)
         for data in files:
             assert predicate(data) is expected(data), (text, data)
@@ -407,6 +414,8 @@ def baloo_term_holds(term, data):
     if key in ("modified", "changed"):
         return {">=": left >= value, "<": left < value, "=": left == value,
                 ">": left > value, "<=": left <= value}[op]
+    if key == "title":
+        return op == "=" and value.lower() in left.lower().split()
     if not re.fullmatch(r"0|[1-9]\d*", value):
         return False  # Baloo finds nothing for "rating=05".
     value = int(value)
@@ -431,6 +440,7 @@ PUSHED_CONDITIONS = [
     "modified>2023-12-31", "modified<=2024-01-01", "modified==2024-06-01",
     "tags!=work", "rating!=5", "title=Sunset", "width>height", "NOT rating>=3",
     "rating=05", "rating>=03", "width<=01080", "height==0800", "rating=00",
+    "tags=XAPÓN", "rating:5", "width:1920", "height:80",
 ]
 
 
@@ -496,7 +506,13 @@ def searcher(monkeypatch):
 @pytest.mark.parametrize("having, expected", [
     ("tags=Maria", True), ("tags=maría", True), ("tags=Callas", True),
     ("tags=Person", True), ("tags='Person/María Callas'", True),
-    ("tags=Person/María_Callas", True), ("tags='María Callas'", False),
+    ("tags=Person/María_Callas", True), ("tags='María Callas'", True),
+    ("tags='maria callas'", True), ("tags=María_Callas", True),
+    ("tags=='María Callas'", True), ("tags=='maría callas'", False),
+    ("tags!='María Callas'", False), ("NOT tags='María Callas'", False),
+    # Neither a part of a level nor of the path is one.
+    ("tags='Callas María'", False), ("tags='María'", True),
+    ("tags='Person/María'", False), ("tags!='María C'", True),
     ("tags=Mar", False), ("tags:Mar", True), ("tags!=Callas", False),
     ("tags!=Opera", True), ("tags=Kyoto", True), ("tags=Xapon", True),
     ("tags='Travel/Xapón'", False), ("tags:Travel/Xap", True),

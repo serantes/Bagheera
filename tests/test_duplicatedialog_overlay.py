@@ -54,7 +54,7 @@ class FakeMainWindow(QWidget):
         self.shortcut_controller = None
         self.show_faces = False
 
-    def delete_file_by_path(self, path, permanent=False):
+    def delete_file_by_path(self, path, permanent=False, keep_ignored=False):
         """No-op stand-in for the real deletion flow."""
 
     def update_metadata_for_path(self, path, metadata=None):
@@ -349,6 +349,9 @@ def test_pane_context_menu_starts_with_view(dialog, monkeypatch):
 
         def exec(self, *_args):
             self.instances.append(self)
+
+        def deleteLater(self):
+            pass
 
     FakeMenu.instances.clear()
     monkeypatch.setattr(
@@ -662,7 +665,7 @@ class TrashingMainWindow(FakeMainWindow):
         self.trash_dir = trash_dir
         self.restored = []
 
-    def delete_file_by_path(self, path, permanent=False):
+    def delete_file_by_path(self, path, permanent=False, keep_ignored=False):
         if permanent:
             os.remove(path)
         else:
@@ -941,3 +944,78 @@ def test_undo_overwrite_restores_both_files_and_pairs(undo_dialog):
         dlg.cache.mark_as_pending.assert_any_call(
             dup.path1, dup.path2, True, similarity=dup.similarity,
             timestamp=None, method="hash", ai_similarity=None)
+
+
+# --- The image that the keys act on ---------------------------------------
+
+@pytest.fixture()
+def questions(monkeypatch):
+    """The texts of the questions asked, all of them answered Yes."""
+    texts = []
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        lambda _parent, _title, text, *_args: texts.append(text) or QMessageBox.Yes)
+    return texts
+
+
+def _activate(dlg):
+    dlg.show()
+    QApplication.processEvents()
+    dlg.activateWindow()
+    QApplication.processEvents()
+    assert dlg.isActiveWindow()
+
+
+def _seen(widget):
+    """Returns the image shown by a widget, from its color."""
+    image = widget.grab().toImage()
+    color = image.pixelColor(image.rect().center()).name()
+    return {"#ff0000": "a", "#00ff00": "b"}[color]
+
+
+@pytest.mark.parametrize("swapped", (False, True))
+@pytest.mark.parametrize("toggled", (False, True))
+@pytest.mark.parametrize("active", ("left_pane", "right_pane"))
+def test_keys_act_on_the_image_seen_in_toggle_mode(
+        undo_dialog, questions, active, toggled, swapped):
+    dlg, (ab, _bc, _xy), paths = undo_dialog
+    _select(dlg, ab)
+    _activate(dlg)
+    dlg.active_pane = getattr(dlg, active)
+    dlg.main_tabs.setCurrentIndex(1)
+    dlg.overlay_tabs.setCurrentIndex(OverlayCanvas.MODE_TOGGLE)
+    if swapped:
+        dlg.overlay_canvas.swap_layers()
+    if toggled:
+        dlg.overlay_canvas.toggle_layer()
+    QApplication.processEvents()
+    seen = _seen(dlg.overlay_canvas)
+    other = "b" if seen == "a" else "a"
+
+    dlg._overwrite_selected()
+    assert not os.path.exists(paths[seen]) and os.path.exists(paths[other])
+    dlg._undo_last_action()
+    assert os.path.exists(paths[seen]) and os.path.exists(paths[other])
+
+    _select(dlg, ab)
+    QApplication.processEvents()
+    seen = _seen(dlg.overlay_canvas)
+    questions.clear()
+    QTest.keyClick(dlg, Qt.Key_Delete)
+    assert [name for name in "ab" if not os.path.exists(paths[name])] == [seen]
+    # The question says which one it is.
+    assert questions[0].endswith(paths[seen])
+
+
+@pytest.mark.parametrize("active", ("left_pane", "right_pane"))
+def test_keys_act_on_the_active_image_side_by_side(
+        undo_dialog, questions, active):
+    dlg, (ab, _bc, _xy), paths = undo_dialog
+    _select(dlg, ab)
+    _activate(dlg)
+    dlg.overlay_canvas.toggle_layer()  # In the other tab.
+    dlg.active_pane = getattr(dlg, active)
+    seen = _seen(dlg.active_pane.canvas)
+    QTest.keyClick(dlg, Qt.Key_Delete)
+    assert [name for name in "ab" if not os.path.exists(paths[name])] == [seen]
+    assert questions[0].endswith(paths[seen])

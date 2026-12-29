@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeratags\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-18 07:57+0100\n"
+"POT-Creation-Date: 2026-12-26 15:43+0100\n"
 "PO-Revision-Date: 2026-12-09 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -16,82 +16,93 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
-#: src/bagheeratags/gui/app.py:103
+#: src/bagheeratags/gui/app.py:150
 msgctxt "@info:tooltip"
 msgid "Select All"
 msgstr "Seleccionar todo"
 
-#: src/bagheeratags/gui/app.py:105
+#: src/bagheeratags/gui/app.py:152
 msgctxt "@info:tooltip"
 msgid "Select None"
 msgstr "No seleccionar nada"
 
-#: src/bagheeratags/gui/app.py:107
+#: src/bagheeratags/gui/app.py:154
 msgctxt "@info:tooltip"
 msgid "Invert Selection"
 msgstr "Invertir selección"
 
-#: src/bagheeratags/gui/app.py:109
+#: src/bagheeratags/gui/app.py:156
 msgctxt "@info:tooltip"
 msgid "Add Files…"
 msgstr "Añadir archivos…"
 
-#: src/bagheeratags/gui/app.py:111
+#: src/bagheeratags/gui/app.py:158
 msgctxt "@info:tooltip"
 msgid "Remove the highlighted files from the list (Delete)"
 msgstr "Quitar de la lista los archivos resaltados (Supr)"
 
-#: src/bagheeratags/gui/app.py:188
+#: src/bagheeratags/gui/app.py:235
 msgctxt "@title:tab"
 msgid "Tags"
 msgstr "Etiquetas"
 
-#: src/bagheeratags/gui/app.py:197
+#: src/bagheeratags/gui/app.py:244
 msgctxt "@action:button"
 msgid "OK"
 msgstr "Aceptar"
 
-#: src/bagheeratags/gui/app.py:198
+#: src/bagheeratags/gui/app.py:245
 msgctxt "@action:button"
 msgid "Apply"
 msgstr "Aplicar"
 
-#: src/bagheeratags/gui/app.py:199
+#: src/bagheeratags/gui/app.py:246
 msgctxt "@action:button"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheeratags/gui/app.py:242
+#: src/bagheeratags/gui/app.py:300
 msgctxt "@action:inmenu"
 msgid "%1 Handbook"
 msgstr "Manual de %1"
 
-#: src/bagheeratags/gui/app.py:248
+#: src/bagheeratags/gui/app.py:306
 msgctxt "@action:inmenu"
 msgid "About %1"
 msgstr "Acerca de %1"
 
-#: src/bagheeratags/gui/app.py:256
+#: src/bagheeratags/gui/app.py:314
 msgctxt "@title:window"
 msgid "%1 Handbook"
 msgstr "Manual de %1"
 
-#: src/bagheeratags/gui/app.py:261
+#: src/bagheeratags/gui/app.py:319
 msgctxt "@info"
 msgid "A tag manager for files, part of the Bagheera Suite."
 msgstr "Un gestor de etiquetas de archivos, parte de Bagheera Suite."
 
-#: src/bagheeratags/gui/app.py:295
+#: src/bagheeratags/gui/app.py:413
 msgctxt "@title:window"
 msgid "Add Files"
 msgstr "Añadir archivos"
 
-#: src/bagheeratags/gui/app.py:333
+#: src/bagheeratags/gui/app.py:448
+msgctxt "@title:window"
+msgid "Tags Not Saved"
+msgstr "Etiquetas no guardadas"
+
+#: src/bagheeratags/gui/app.py:449
+msgctxt "@info"
+msgid "The changes have not been applied because no file is selected."
+msgstr ""
+"Los cambios no se han aplicado porque no hay ningún archivo seleccionado."
+
+#: src/bagheeratags/gui/app.py:457
 msgctxt "@title:window"
 msgid "Error"
 msgstr "Error"
 
-#: src/bagheeratags/gui/app.py:334
+#: src/bagheeratags/gui/app.py:458
 msgctxt "@info"
 msgid ""
 "The tags of %1 file could not be saved:\n"
@@ -106,12 +117,12 @@ msgstr[1] ""
 "No se pudieron guardar las etiquetas de %1 archivos:\n"
 "%2"
 
-#: src/bagheeratags/gui/app.py:369
+#: src/bagheeratags/gui/app.py:495
 msgctxt "@title:tab %1 checked files, %2 files"
 msgid "Files (%1/%2)"
 msgstr "Archivos (%1/%2)"
 
-#: src/bagheeratags/gui/app.py:372
+#: src/bagheeratags/gui/app.py:498
 msgctxt ""
 "@info:status %1 is the number of files in the list, %2 the checked ones"
 msgid "%2 of %1 file selected"
@@ -119,17 +130,17 @@ msgid_plural "%2 of %1 files selected"
 msgstr[0] "%2 de %1 archivo seleccionado"
 msgstr[1] "%2 de %1 archivos seleccionados"
 
-#: src/bagheeratags/gui/app.py:373
+#: src/bagheeratags/gui/app.py:499
 msgctxt "@info:status"
 msgid "No files"
 msgstr "Ningún archivo"
 
-#: src/bagheeratags/gui/filelist.py:150
+#: src/bagheeratags/gui/filelist.py:225
 msgctxt "@title:column"
 msgid "File"
 msgstr "Archivo"
 
-#: src/bagheeratags/gui/filelist.py:152
+#: src/bagheeratags/gui/filelist.py:227
 msgctxt "@title:column"
 msgid "Tags"
 msgstr "Etiquetas"

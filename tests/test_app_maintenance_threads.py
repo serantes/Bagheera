@@ -2,6 +2,7 @@
 import os
 import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -11,7 +12,7 @@ pytest.importorskip("imagehash")
 
 from bagheeraview.core import (  # noqa: E402
     app, duplicatecache, filesystemwatcher, imagescanner, metadatamanager)
-from bagheeraview.core.mounts import remember_mount_points
+from bagheeraview.core.mounts import remember_mount_points  # noqa: E402
 
 
 @pytest.fixture
@@ -220,6 +221,88 @@ def test_hashes_maintenance_reports_the_result(window, tmp_path):
     assert remaining == {kept, offline}
 
 
+def test_clearing_the_hashes_keeps_the_ignored_pairs(
+        window, tmp_path, monkeypatch):
+    kept, deleted, _offline = _library(tmp_path)
+    hashes = window.duplicate_cache
+    hashes.add_hash_for_path(kept, "0" * 16, os.path.getmtime(kept))
+    assert hashes.mark_as_exception(kept, deleted, similarity=95)
+    asked = []
+
+    def answer(box):
+        asked.append(box.informativeText())
+        return app.QMessageBox.Yes
+
+    monkeypatch.setattr(app.QMessageBox, "exec", answer)
+    window.clear_duplicate_hashes()
+
+    assert len(asked) == 1 and "The ignored pairs are kept." in asked[0]
+    assert window.status_lbl.text() == "Duplicate hash cache cleared."
+    assert hashes.get_hash_stats()[0] == 0
+    assert hashes.is_exception(kept, deleted)
+
+
+def test_the_hashes_are_not_cleared_during_a_detection(
+        window, monkeypatch, informed):
+    with monkeypatch.context() as patched:
+        patched.setattr(app.QMessageBox, "exec",
+                        lambda _box: pytest.fail("asked during a detection"))
+        patched.setattr(window, "duplicate_detector",
+                        SimpleNamespace(isRunning=lambda: True))
+        window.clear_duplicate_hashes()
+    assert informed == ["Duplicate detection is already in progress."]
+
+
+def test_hashes_that_cannot_be_cleared_are_told(window, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(app.QMessageBox, "exec",
+                        lambda _box: app.QMessageBox.Yes)
+    monkeypatch.setattr(app.QMessageBox, "warning",
+                        lambda _parent, _title, text: warnings.append(text))
+    window.duplicate_cache.lmdb_close()
+    window.clear_duplicate_hashes()
+    assert len(warnings) == 1 and "could not be deleted" in warnings[0]
+    assert window.status_lbl.text() != "Duplicate hash cache cleared."
+
+
+@pytest.mark.parametrize("name, kind, start", [
+    ("cache_cleaner", app.CacheCleaner, app.MainWindow.cache_maintenance),
+    ("hashes_maintenance_worker", app.HashesMaintenance,
+     app.MainWindow.hashes_maintenance),
+    ("ignored_pairs_loader", app.IgnoredPairsLoader,
+     app.MainWindow.review_ignored_duplicates),
+    ("recognition_checker", app.ReferenceFaceChecker,
+     app.MainWindow.person_recognition_maintenance)])
+def test_a_thread_started_just_as_another_ends_is_kept(
+        window, monkeypatch, name, kind, start):
+    """The window forgot the new one, which was running: it was destroyed."""
+    release = threading.Event()
+    runs = []
+
+    def run(_self):
+        runs.append(None)
+        if len(runs) > 1:
+            release.wait(10)
+
+    monkeypatch.setattr(kind, "run", run)
+    monkeypatch.setattr(app, "stored_person_recognition_db", object)
+    try:
+        start(window)
+        assert getattr(window, name).wait(5000)
+        # The window has not been told yet that it has ended.
+        start(window)
+        second = getattr(window, name)
+        QApplication.processEvents()
+        assert getattr(window, name) is second
+        assert second.isRunning()
+        start(window)  # Nor is a third one started meanwhile.
+        assert getattr(window, name) is second
+    finally:
+        release.set()
+    _wait_until(lambda: getattr(window, name) is None)
+    assert len(runs) == 2
+
+
 def test_shutdown_does_not_wait_forever_for_a_blocked_thread(
         window, monkeypatch):
     from PySide6.QtCore import QThread
@@ -254,6 +337,64 @@ def test_shutdown_does_not_wait_forever_for_a_blocked_thread(
         window.duplicate_cache.lmdb_close()
 
 
+def test_shutdown_waits_for_a_replaced_scan(window, monkeypatch):
+    from bagheeraview.core import utils
+
+    release = threading.Event()
+    started = threading.Event()
+
+    def search(_scanner, query):
+        if query == "replaced":
+            started.set()
+            release.wait(30)
+
+    monkeypatch.setattr(utils, "_forced_exit", False)
+    monkeypatch.setattr(app, "SHUTDOWN_WAIT_MS", 300)
+    monkeypatch.setattr(imagescanner.ImageScanner, "_search", search)
+    window.process_term("search:/replaced")
+    replaced = window.scanner
+    try:
+        assert started.wait(5)
+        window.process_term("search:/current")
+        assert window.scanner is not replaced
+        window.perform_shutdown()
+        assert replaced.isRunning()
+        assert utils.forced_exit_requested()
+    finally:
+        release.set()
+        _wait_until(lambda: not replaced.isRunning())
+        QApplication.processEvents()
+        assert window.cache.lmdb_close()
+        window.duplicate_cache.lmdb_close()
+
+
+@pytest.mark.parametrize("term", ["search:/late", "file:/image", "layout:/late"])
+def test_no_scan_starts_when_closed_while_a_search_is_prepared(
+        window, tmp_path, monkeypatch, term):
+    from PySide6.QtCore import QTimer
+
+    image = tmp_path / "image.png"
+    image.write_bytes(b"image")
+    if term == "file:/image":
+        term = f"file:/{image}"
+    monkeypatch.setattr(app, "_layout_path_from_term", lambda _term: str(image))
+    window.is_xcb = True
+    for name in ("ImageScanner", "ImageViewer"):
+        monkeypatch.setattr(
+            app, name, lambda *_args, **_kwargs: pytest.fail("started at exit"))
+    monkeypatch.setattr(window, "restore_layout",
+                        lambda _path: pytest.fail("layout restored at exit"))
+
+    # process_term processes the events pending before it starts the scan.
+    QTimer.singleShot(0, window.perform_shutdown)
+    assert not window.process_term(term)
+    assert window._is_shutting_down
+
+    # Nor is one started by what is still delivered afterwards.
+    assert not window.process_term(term)
+    window.start_scan([str(tmp_path)])
+
+
 def test_shutdown_closes_the_databases_when_threads_end(window, monkeypatch):
     from bagheeraview.core import utils
     monkeypatch.setattr(utils, "_forced_exit", False)
@@ -262,9 +403,8 @@ def test_shutdown_closes_the_databases_when_threads_end(window, monkeypatch):
     assert window.cache._lmdb_env is None
 
 
-@pytest.mark.parametrize("accept", [True, False])
-def test_stale_ignored_pairs_are_deleted_only_if_confirmed(
-        window, tmp_path, monkeypatch, accept):
+def test_stale_ignored_pairs_are_deleted_without_asking(
+        window, tmp_path, monkeypatch):
     kept, deleted, _offline = _library(tmp_path)
     cache = window.duplicate_cache
     for index, path in enumerate((kept, deleted)):
@@ -272,22 +412,19 @@ def test_stale_ignored_pairs_are_deleted_only_if_confirmed(
     assert cache.mark_as_exception(kept, deleted, True, similarity=91)
     os.remove(deleted)
     asked = []
-
-    def answer(box):
-        asked.append(box.text())
-        name = "Delete" if accept else "Keep"
-        next(b for b in box.buttons() if b.text() == name).click()
-
-    monkeypatch.setattr(app.QMessageBox, "exec", answer)
+    monkeypatch.setattr(app.QMessageBox, "exec", asked.append)
     window.hashes_maintenance()
     _wait_until(lambda: window.hashes_maintenance_worker is None)
 
-    assert asked == ["1 ignored pair has an image that no longer exists."]
-    assert len(cache.stored_pairs()[1]) == (0 if accept else 1)
+    assert not asked
+    assert cache.stored_pairs()[1] == {}
+    # The hash and the pair.
+    assert window.status_lbl.text() == "Removed 2 stale entries."
 
 
-def test_ignored_pairs_no_longer_detected_are_offered_for_deletion(
-        window, tmp_path, monkeypatch):
+@pytest.mark.parametrize("accept", [True, False])
+def test_ignored_pairs_no_longer_detected_are_deleted_only_if_confirmed(
+        window, tmp_path, monkeypatch, accept):
     from PIL import Image, ImageOps
 
     photos = tmp_path / "similar"
@@ -305,11 +442,12 @@ def test_ignored_pairs_no_longer_detected_are_offered_for_deletion(
 
     def answer(box):
         asked.append(box.text())
-        next(b for b in box.buttons() if b.text() == "Delete").click()
+        name = "Delete" if accept else "Keep"
+        next(b for b in box.buttons() if b.text() == name).click()
 
     monkeypatch.setattr(app.QMessageBox, "exec", answer)
     window.hashes_maintenance()
     _wait_until(lambda: window.hashes_maintenance_worker is None)
 
     assert asked == ["1 ignored pair would no longer be detected as duplicate."]
-    assert cache.stored_pairs()[1] == {}
+    assert len(cache.stored_pairs()[1]) == (0 if accept else 1)

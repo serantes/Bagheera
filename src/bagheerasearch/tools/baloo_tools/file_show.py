@@ -12,7 +12,9 @@ from datetime import datetime
 
 import lmdb
 
-from .baloo_tools import BalooTools, iter_baloo_terms
+from .baloo_tools import (  # noqa: F401 - some are re-exported
+    MAX_DEPTH, BalooTools, devid_and_inode_to_id, file_path_to_id,
+    _parse_xattr_terms, iter_baloo_terms)
 
 # The databases of the index that balooshow reads.
 _ID_TREE_DB = b"idtree"
@@ -22,12 +24,6 @@ _DATA_DB = b"documentdatadb"
 _TERMS_DB = b"docterms"
 _FILENAME_TERMS_DB = b"docfilenameterms"
 _XATTR_TERMS_DB = b"docxatrrterms"
-
-# Baloo gives up on deeper paths: the index may be corrupted.
-_MAX_DEPTH = 512
-
-# The term of the type Folder (KFileMetaData::Type::Folder, see MIME_TYPE_MAP).
-_FOLDER_TYPE = "T9"
 
 
 # The names of the KFileMetaData properties, by number (PropertyInfo::name).
@@ -118,15 +114,6 @@ PROPERTY_NAMES = {
 }
 
 
-def devid_and_inode_to_id(device: int, inode: int) -> int:
-    """Return the Baloo document id of a device id and an inode.
-
-    The device id is in the low 32 bits and the inode in the high ones;
-    both are truncated to 32 bits, as Baloo does.
-    """
-    return (device & 0xFFFFFFFF) | ((inode & 0xFFFFFFFF) << 32)
-
-
 def id_to_device(file_id: int) -> int:
     """Return the device id of a Baloo document id."""
     return file_id & 0xFFFFFFFF
@@ -135,26 +122,6 @@ def id_to_device(file_id: int) -> int:
 def id_to_inode(file_id: int) -> int:
     """Return the inode of a Baloo document id."""
     return file_id >> 32
-
-
-def file_path_to_id(path: str) -> int:
-    """Return the Baloo document id of a file, or 0 if it cannot be read.
-
-    As Baloo does, links are not followed, and the device id is the
-    identifier of the file system when it has one (folded into 32 bits).
-    """
-    try:
-        status = os.lstat(path)
-    except OSError:
-        return 0
-    device = status.st_dev
-    try:
-        fsid = os.statvfs(path).f_fsid
-    except OSError:
-        fsid = 0
-    if fsid:
-        device = (fsid ^ (fsid >> 32)) & 0xFFFFFFFF
-    return devid_and_inode_to_id(device, status.st_ino)
 
 
 def iso_time(timestamp: int) -> str:
@@ -277,7 +244,7 @@ class _Reader:
         """Return the path of a document in the index, or ""."""
         parts = []
         current = file_id
-        for _depth in range(_MAX_DEPTH + 1):
+        for _depth in range(MAX_DEPTH + 1):
             entry = self.file_path(current)
             if entry is None:
                 return ""
@@ -337,22 +304,31 @@ def _read_property_words(show: FileShow) -> None:
     show.property_words = dict(sorted(show.property_words.items()))
 
 
-def folder_document_id(path: str, tools: BalooTools | None = None) -> int:
-    """Return the document id of a folder of the index, or 0.
-
-    A folder is a document when Baloo indexed it, with the type Folder: a
-    search with --type Folder finds it. A folder that Baloo does not index
-    but that holds indexed ones is in the index too (it keeps their paths),
-    without a type, and so may be an indexed root folder.
-
-    The id is the one Baloo gives to the folder (an lstat, as Baloo does
-    to search inside it) when the index has the folder by that id. Else
-    the path is looked for by its names in the index, which reads every
-    folder at each level until the one of that name: 12 ms in a folder of
-    4,700, against 0.06 ms by the id. A path through a link is not found.
+def top_folders(tools: BalooTools | None = None) -> list:
+    """Return the paths of the folders of the index that are in no other one
+    ("/home"), which hold every file of the index.
 
     Args:
-        path: The absolute path of the folder, without a final "/".
+        tools: The reader of the index; a new one by default.
+
+    Raises:
+        lmdb.Error: The index cannot be opened.
+    """
+    tools = tools or BalooTools()
+    reader = _Reader(tools)
+    with tools.env.begin() as txn:
+        reader.txn = txn
+        children = reader.get(_ID_TREE_DB, 0) or b""
+        entries = [reader.file_path(int.from_bytes(children[start:start + 8], "little"))
+                   for start in range(0, len(children) - len(children) % 8, 8)]
+    return ["/" + os.fsdecode(entry[1]) for entry in entries if entry is not None]
+
+
+def is_indexed_path(path: str, tools: BalooTools | None = None) -> bool:
+    """Whether the index has a path: a document, or a folder that holds one.
+
+    Args:
+        path: The absolute path.
         tools: The reader of the index; a new one by default.
 
     Raises:
@@ -363,11 +339,48 @@ def folder_document_id(path: str, tools: BalooTools | None = None) -> int:
     file_id = file_path_to_id(path)
     with tools.env.begin() as txn:
         reader.txn = txn
-        if not file_id or reader.document_url(file_id) != path:
-            file_id = reader.document_id(path)
-        if file_id and _FOLDER_TYPE in reader.terms(_TERMS_DB, file_id):
-            return file_id
-    return 0
+        return bool(file_id and reader.document_url(file_id) == path
+                    or reader.document_id(path))
+
+
+def indexed_tags(paths, tools: BalooTools | None = None) -> dict:
+    """Return the tags that the index has of some files.
+
+    The files are not opened: only their ids are read, which the system
+    usually has at hand after listing their folder. The tags are those of
+    the last time Baloo indexed each file.
+
+    Args:
+        paths (Iterable[str]): Absolute paths.
+        tools: The reader of the index; a new one by default.
+
+    Returns:
+        dict[str, set[str]]: The tags of each file that is in the index with
+        that same path, without the others (links included): an id alone may
+        be that of another file, when a file system is mounted again.
+
+    Raises:
+        lmdb.Error: The index cannot be opened.
+    """
+    tools = tools or BalooTools()
+    reader = _Reader(tools)
+    folders = {}
+    tags = {}
+    with tools.env.begin() as txn:
+        reader.txn = txn
+        for path in paths:
+            file_id = file_path_to_id(path)
+            entry = reader.file_path(file_id) if file_id else None
+            if entry is None:
+                continue
+            parent, name = entry
+            if parent not in folders:
+                folders[parent] = reader.document_url(parent) if parent else ""
+            if f"{folders[parent]}/{os.fsdecode(name)}" != path:
+                continue
+            value = reader.get(_XATTR_TERMS_DB, file_id)
+            tags[path] = set(_parse_xattr_terms(value, False)[0]) if value else set()
+    return tags
 
 
 def show_file(path: str, tools: BalooTools | None = None) -> FileShow:

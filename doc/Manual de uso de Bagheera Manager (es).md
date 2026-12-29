@@ -105,10 +105,9 @@ nombre que quizá sea el mismo que otro (ver [Unir nombres](#5-unir-nombres)).
 * **Filtrar…** muestra los nombres que contienen el texto. Busca en todos los
   nombres de cada persona y no distingue mayúsculas ni acentos.
 * **La lista de tipos**, en **Personas**, elige qué se muestra. Al principio es
-  **Personas y sin tipo**, que deja fuera los grupos y las organizaciones: por
-  eso la captura dice *13 de 15 nombres*. **Etiquetas de personas sin vincular**
-  muestra etiquetas en lugar de nombres (ver
-  [Personas y etiquetas](#7-personas-y-etiquetas)).
+  **Todos**. **Personas y sin tipo** deja fuera los grupos y las organizaciones,
+  y **Etiquetas de personas sin vincular** muestra etiquetas en lugar de nombres
+  (ver [Personas y etiquetas](#7-personas-y-etiquetas)).
 * **💡** muestra solo los nombres que quizá sean el mismo que otro.
 
 ---
@@ -137,10 +136,13 @@ Image Viewer:
 * **Buscar en la web**: busca el nombre en la web; su menú elige el buscador y
   cuál de los nombres se busca.
 * **Wikipedia**: busca en Wikipedia y copia el resumen de un artículo en la
-  ficha.
+  ficha. Su flecha abre una lista con tus plugins, programas propios que buscan el
+  nombre en otros sitios: el
+  [manual de Bagheera Image Viewer](Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(es).md#plugins-de-la-información-de-la-etiqueta)
+  explica cómo hacerlos.
 
-Si seleccionas otro nombre sin guardar, Bagheera Manager pregunta qué hacer con
-los cambios.
+Si seleccionas otro nombre o cambias los nombres sin guardar, Bagheera Manager
+pregunta qué hacer con los cambios de la ficha.
 
 ### 4.2. Pestaña Archivos
 
@@ -161,10 +163,12 @@ muestra todos.
 * El menú contextual tiene **Abrir**, **Abrir la carpeta contenedora**,
   **Información de Baloo…** (lo que el índice sabe del archivo, con un botón para
   volver a indexarlo) y **Copiar ruta**.
-* Muestra 5000 archivos como máximo.
+* Muestra 5000 archivos como máximo; el título de la pestaña es entonces
+  **Archivos (5000+)**. **Abrir** abre los 20 primeros archivos seleccionados.
 
 Selecciona varios nombres, con Ctrl o Mayús, para ver los archivos de cualquiera
-de ellos.
+de ellos. Con más de 200 nombres, la búsqueda empieza al pulsar **Buscar sus
+archivos**.
 
 ---
 
@@ -200,8 +204,8 @@ Los álbumes no se pueden unir.
 Haz clic derecho en un nombre:
 
 * **Añadir alias…**: añade otro nombre.
-* **Tipo**: persona, grupo, organización o sin tipo. Los grupos y las
-  organizaciones no se muestran al principio en **Personas**.
+* **Tipo**: persona, grupo, organización o sin tipo. La lista de tipos de
+  **Personas** filtra por él.
 * **Vincular etiqueta…** y **Desvincular etiqueta**: ver
   [Personas y etiquetas](#7-personas-y-etiquetas).
 * **Partir créditos…**: ver más abajo.
@@ -397,11 +401,14 @@ explica los alias de las etiquetas.
   guardar una ficha, renombrar una etiqueta, y unir, vincular u olvidar nombres
   cuando eso afecta a sus fichas. La lista también se vacía cuando otra
   aplicación de Bagheera cambia los nombres.
+* Deshacer solo devuelve a su estado los nombres a los que afectó el cambio. Si otra
+  ventana los ha cambiado después, Bagheera Manager avisa y los deja como están.
 * **Archivo > Exportar nombres…** escribe los nombres, alias, vínculos y créditos
   partidos en un archivo JSON, como copia de seguridad o para llevarlos a otro
   ordenador. **Las fichas no se incluyen.**
 * **Archivo > Importar nombres…** añade a los tuyos los nombres de uno de esos
-  archivos. Un nombre que viene de la misma exportación se sustituye.
+  archivos. Un nombre que viene de la misma exportación se sustituye, pero conserva
+  su ficha.
 
 ### Copias de seguridad
 
@@ -413,7 +420,8 @@ perdería porque no se recupera leyendo los archivos de nuevo:
 * los problemas descartados en **Comprobar nombres**;
 * de Bagheera Image Viewer: marcadores, disposiciones, historial, parejas ignoradas
   de duplicados y las caras de referencia con las que reconoce a las personas;
-* la configuración de las aplicaciones.
+* la configuración de las aplicaciones;
+* los plugins de las fichas, con los demás archivos de su carpeta.
 
 No se incluye lo que ya sabe Baloo (los archivos, sus etiquetas y sus metadatos), ni
 las miniaturas, los hashes y las demás cachés.
@@ -431,6 +439,7 @@ imágenes: téngalo en cuenta antes de dárselo a alguien.
 * Antes se hace otra copia de lo que hay ahora, en
   `~/.local/share/iserantes/bagheera/backups`: la restauración no se puede anular con
   **Deshacer**, pero esa copia sí se puede restaurar. Estos archivos nunca se borran solos.
+* Los plugins son programas, así que solo se restauran si los marca.
 * **Cierre primero las demás aplicaciones de Bagheera.** Al cerrarse reemplazan la
   configuración y el historial.
 
@@ -500,8 +509,8 @@ ha terminado de indexar (`balooctl6 status`), y pulsa **F5**. Si falta un archiv
 comprueba que sus metadatos tienen el nombre: **Información de Baloo…** muestra lo
 que el índice sabe de él.
 
-Un grupo o una organización no se muestra al principio en **Personas**: elige
-**Todos** en la lista de tipos.
+Si un nombre falta solo en **Personas**, comprueba que en la lista de tipos está
+elegido **Todos**.
 
 ### La pestaña Archivos muestra menos archivos que el número del nombre
 

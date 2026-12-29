@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QWidget, QSlider, QFileDialog, QListWidget, QListView, QAbstractItemView,
     QListWidgetItem, QProgressBar, QPlainTextEdit
 )
+from bagheerainfo.core.tagrenames import last_tag_rename, tag_renames
+
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, DEFAULT_FACE_BOX_COLOR,
     DEFAULT_PET_BOX_COLOR, DEFAULT_OBJECT_BOX_COLOR, DEFAULT_LANDMARK_BOX_COLOR,
@@ -41,12 +43,13 @@ from .constants import (
     THUMBNAILS_TOOLTIP_FG_COLOR_DEFAULT, THUMBNAILS_FILENAME_FONT_SIZE_DEFAULT,
     THUMBNAILS_TAGS_LINES_DEFAULT, THUMBNAILS_TAGS_FONT_SIZE_DEFAULT,
     VIEWER_AUTO_RESIZE_WINDOW_DEFAULT, VIEWER_WHEEL_SPEED_DEFAULT,
-    find_duplicate_region_root, normalize_root_tags,
+    find_duplicate_region_root, normalize_root_tags, REGION_ROOT_TAG_KEYS,
+    follow_saved_tag_renames, rename_tag_values,
     REGION_THUMBNAIL_MARGIN_DEFAULT, REGION_THUMBNAIL_MARGIN_MAX,
     save_app_config,
     HAVE_DUPLICATE_RESNET_LIBS, HAVE_IMAGEHASH,
     HAVE_FAISS_LIBS,
-    DUPLICATE_CACHE_PATH, DUPLICATE_PENDING_DB_NAME
+    DUPLICATE_CACHE_PATH
 )
 from .i18n import i18nc
 from .utils import stop_thread
@@ -1418,6 +1421,8 @@ class SettingsDialog(QDialog):
         # theme = APP_CONFIG.get("theme", "System")
         # self.theme_combo.setCurrentText(theme)
 
+        # The number of the last tag rename that the tags shown have.
+        self._last_tag_rename = last_tag_rename(APP_CONFIG)
         scan_max_level = APP_CONFIG.get(
             "scan_max_level", SCANNER_SETTINGS_DEFAULTS["scan_max_level"])
         scan_batch_size = APP_CONFIG.get(
@@ -1963,6 +1968,8 @@ class SettingsDialog(QDialog):
         if not self._validate_region_root_tags():
             return
 
+        # Before the tags of the dialog replace those of the configuration.
+        follow_saved_tag_renames(APP_CONFIG)
         APP_CONFIG["scan_max_level"] = self.scan_max_level_spin.value()
         APP_CONFIG["scan_hidden_dirs"] = self.scan_hidden_dirs_checkbox.isChecked()
         APP_CONFIG["scan_hidden_files"] = self.scan_hidden_files_checkbox.isChecked()
@@ -2083,6 +2090,15 @@ class SettingsDialog(QDialog):
         selected_text = self.filmstrip_pos_combo.currentText()
         APP_CONFIG["filmstrip_position"] = pos_map_inv.get(selected_text, 'bottom')
 
+        # The tags shown do not have the renames made in another application
+        # while the dialog was open.
+        shown_tags = {key: APP_CONFIG[key]
+                      for key in (*REGION_ROOT_TAG_KEYS, "mru_tags")}
+        for _number, old_tag, new_tag in tag_renames(
+                APP_CONFIG, self._last_tag_rename):
+            rename_tag_values(shown_tags, old_tag, new_tag)
+        APP_CONFIG.update(shown_tags)
+
         save_app_config()
 
         if getattr(self, "_clear_search_cache_on_save", False):
@@ -2092,14 +2108,15 @@ class SettingsDialog(QDialog):
                 cleared = parent.duplicate_cache.clear_pending()
             if not cleared and os.path.exists(DUPLICATE_CACHE_PATH):
                 try:
-                    import lmdb
-                    env = lmdb.open(DUPLICATE_CACHE_PATH, map_size=10 * 1024 * 1024 * 1024, max_dbs=5)
-                    db = env.open_db(DUPLICATE_PENDING_DB_NAME)
-                    with env.begin(write=True) as txn:
-                        txn.drop(db, delete=False)
-                    env.close()
-                except Exception:
-                    pass
+                    from .duplicatecache import DuplicateCache
+                    cache = DuplicateCache()
+                    try:
+                        cache.clear_pending()
+                    finally:
+                        cache.lmdb_close()
+                except Exception:  # noqa: BLE001 - the settings are saved
+                    logger.warning("Could not clear the pending duplicates",
+                                   exc_info=True)
         super().accept()
 
     def _on_duplicate_ai_enabled_changed(self, checked):

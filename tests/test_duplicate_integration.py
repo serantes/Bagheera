@@ -2136,6 +2136,7 @@ def test_failed_embedding_regeneration_never_uses_legacy_vector(tmp_path, monkey
 @pytest.mark.parametrize("change", ["file", "invalidation"])
 def test_search_rejects_file_changed_after_indexing(
         tmp_path, monkeypatch, consumer, change):
+    """It searches again, and gives up if the file does not stop changing."""
     from bagheeraview.core import duplicatecache, faiss_worker
 
     paths = _make_files(tmp_path, ["a.png", "b.png"])
@@ -2150,26 +2151,41 @@ def test_search_rejects_file_changed_after_indexing(
     conn.commit()
     conn.close()
     original_build = faiss_worker._build_faiss_index
+    monkeypatch.setattr(faiss_worker, "_MAX_RETRIES", 2)
+    searches = []
+
+    def store_vector(conn, *_args):
+        generation, = conn.execute(
+            "SELECT COALESCE(MAX(generation), 0) FROM embedding_generations "
+            "WHERE path = ?", (paths[0],)).fetchone()
+        assert faiss_worker._store_embedding_batch(conn, [
+            (paths[0], vector, generation,
+             faiss_worker._embedding_file_stamp(paths[0]))])
+        return {paths[0]}
+
+    def refresh(conn, images, **_kwargs):
+        assert images == paths
+        return store_vector(conn)
 
     class Index:
         def __init__(self, vectors):
             self.index = original_build(vectors)
 
         def search(self, batch, k):
+            searches.append(k)
             result = self.index.search(batch, k)
             if change == "file":
                 original = os.stat(paths[0])
-                with open(paths[0], "wb") as file:
+                with open(paths[0], "ab") as file:
                     file.write(b"changed")
                 os.utime(paths[0], ns=(original.st_atime_ns, original.st_mtime_ns))
             else:
                 assert duplicatecache._invalidate_embeddings([paths[0]])
                 with faiss_worker._open_embeddings_db() as conn:
-                    entry = (paths[0], os.path.getmtime(paths[0]), vector, 1,
-                             faiss_worker._embedding_file_stamp(paths[0]))
-                    assert faiss_worker._store_embedding_batch(conn, [entry])
+                    store_vector(conn)
             return result
 
+    monkeypatch.setattr(faiss_worker, "_refresh_embeddings", refresh)
     monkeypatch.setattr(faiss_worker, "_build_faiss_index", Index)
     if consumer == "duplicates":
         searcher = faiss_worker.FaissPairSearcher(paths, 90)
@@ -2185,6 +2201,7 @@ def test_search_rejects_file_changed_after_indexing(
         worker.run()
         assert results == []
         assert len(errors) == 1 and "changed during similarity analysis" in errors[0]
+    assert len(searches) == 3
 
 
 def test_invalidating_embedding_removes_its_file_stamp(tmp_path, monkeypatch):
@@ -3217,7 +3234,7 @@ def test_embedding_batch_rolls_back_if_one_generation_changed(tmp_path, monkeypa
     paths = _make_files(tmp_path, ["a.png", "b.png"])
     conn = faiss_worker._open_embeddings_db()
     try:
-        entries = [(p, os.path.getmtime(p), b"vector", 0,
+        entries = [(p, b"vector", 0,
                     faiss_worker._embedding_file_stamp(p)) for p in paths]
         assert duplicatecache._invalidate_embeddings([paths[1]])
         with pytest.raises(RuntimeError, match="changed during similarity analysis"):
@@ -3245,7 +3262,7 @@ def test_embedding_batch_rolls_back_if_cancelled_during_write(tmp_path):
     try:
         conn.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, mtime REAL, embedding BLOB)")
         faiss_worker.ensure_generation_table(conn)
-        entries = [(p, os.path.getmtime(p), b"vector", 0,
+        entries = [(p, b"vector", 0,
                     faiss_worker._embedding_file_stamp(p)) for p in paths]
         assert not faiss_worker._store_embedding_batch(
             conn, entries, lambda: not stopped.is_set())

@@ -69,6 +69,12 @@ listed in the **Files Not Found** dialog. Started without files, the window
 opens empty and you can add them with **Add Files…** (see
 [Files Tab](#4-files-tab)).
 
+With many files on a slow disk, the window does not wait for all of them: it
+first shows the tags that the **Baloo** index has for each file, and corrects
+them while the files are read. The busy cursor shows that this is still going
+on. You can already work: the changes are always made to the tags that each
+file has when they are applied.
+
 The **…** button, at the right of the tabs, opens **Bagheera Tags Handbook**
 (**F1**), this manual in the language of the application, and **About Bagheera
 Tags**, which shows its version.
@@ -126,9 +132,10 @@ A change in one branch is shown in the other one too.
 * **`+` (Create a new tag)**: asks for the name of a new tag and checks it
   for all the checked files. Use `/` to create a tag inside another one, for
   example `Nature/Beach`; when a tag is highlighted in the tree, its path is
-  already written, so you only type the new level.
+  already written, so you only type the new level. A tag cannot contain a
+  comma.
 * **Refresh (Refresh available tags from Baloo database)**: reads again the
-  tags of the **Baloo** index. It discards the changes not applied yet.
+  tags of the **Baloo** index. The changes not applied yet are kept.
 
 ### 3.4. Context Menu of a Tag
 
@@ -151,7 +158,13 @@ The **Rename Tag** dialog shows how many files have the tag and offers **Keep
 the old name as an alias**. Renaming onto a tag that already exists merges
 both tags; when both have different information, you choose which one to keep
 or join them. A rename is written as soon as you accept the dialog, without
-**Apply**, and the tags of the list are read again.
+**Apply**, and the tags of the list are read again; the other changes not
+applied yet are kept. If the tag cannot be renamed in some file, a warning
+lists it. When the files with the tag cannot be searched, for example because
+the **Baloo** index cannot be read, the dialog says so and the tag cannot be
+renamed. The searches saved in the bookmarks, the history and the layouts of
+Bagheera Image Viewer, and those that Bagheera Search remembers, get the new name
+too.
 
 The actions of the viewer that need its window (searching by a tag, grouping
 by a tag and the quick tags) are not offered in Bagheera Tags.
@@ -164,6 +177,12 @@ Bagheera Image Viewer shows and edits.
 
 Open it with **Edit tag information** in the context menu, or double-click a
 tag that already has information (its name is underlined).
+
+Its **Wikipedia** button copies the summary of an article, and the arrow of the
+button opens a list with your plugins, programs of your own that look for the
+name in other places. The
+[Bagheera Image Viewer manual](Bagheera%20Image%20Viewer%20User%20Manual%20(en).md#plugins-of-the-tag-information)
+explains how to make them.
 
 ### 3.6. Aliases
 
@@ -238,8 +257,9 @@ The buttons at the bottom of the window act on the checked files:
 * **Cancel**, **Escape** or closing the window: closes it without writing the
   changes not applied yet. There is no confirmation.
 
-**Apply** is disabled when no file is checked. The text on the left says how
-many files are checked: *5 of 7 files selected*.
+**Apply** is disabled when no file is checked, and **OK** warns you if there
+are changes to apply. The text on the left says how many files are checked:
+*5 of 7 files selected*.
 
 Only the tags that were changed are written: a file keeps the tags you did
 not touch, also those that the other files do not have.

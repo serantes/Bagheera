@@ -107,34 +107,19 @@ class NormalizedFilterProxyModel(QSortFilterProxyModel):
     """Recursive tree filter comparing the comparison form of the names.
 
     Case, Latin diacritics, full-width forms and katakana versus hiragana
-    are ignored (see alias_tools.normalize_name). Items may store their
-    comparison form in NORMALIZED_TEXT_ROLE.
+    are ignored (see alias_tools.normalize_name). Every item, the roots
+    included, stores its comparison form in NORMALIZED_TEXT_ROLE: Qt compares
+    it without calling Python for each row.
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._needle = ""
         self.setRecursiveFilteringEnabled(True)
+        self.setFilterRole(NORMALIZED_TEXT_ROLE)
 
     def set_filter_text(self, text):
         """Show the items whose name contains a text (all for an empty one)."""
-        if hasattr(self, "beginFilterChange"):  # Qt 6.10 and later
-            self.beginFilterChange()
-            self._needle = normalize_name(text)
-            self.endFilterChange()
-        else:
-            self._needle = normalize_name(text)
-            self.invalidateFilter()
-
-    def filterAcceptsRow(self, source_row, source_parent):
-        """Accept the rows whose comparison form contains the filter text."""
-        if not self._needle:
-            return True
-        index = self.sourceModel().index(source_row, 0, source_parent)
-        key = index.data(NORMALIZED_TEXT_ROLE)
-        if key is None:
-            key = normalize_name(index.data() or "")
-        return self._needle in key
+        self.setFilterFixedString(normalize_name(text))
 
 
 def ask_alias(parent, title, label, text=""):

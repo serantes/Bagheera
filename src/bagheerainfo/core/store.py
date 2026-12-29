@@ -27,20 +27,20 @@ import uuid
 import lmdb
 
 from .aliases import (
-    AliasIndex, clean_aliases, decode_aliases, encode_aliases,
+    ALIASES_DB_NAME, AliasIndex, clean_aliases, decode_aliases, encode_aliases,
     normalize_name, resolve_real_name, tag_name)
-from .entities import Entity, decode_credit, decode_entity, encode_credit
+from .entities import (
+    Entity, credit_db_key, credit_key, decode_credit, decode_entity,
+    encode_credit)
 from .names import clean_name, clean_names, name_key
 from .paths import tag_info_path
+from .store_lock import STORE_LOCK
 
 logger = logging.getLogger(__name__)
 
 #: The store opened when no other path is given (it follows
 #: BAGHEERA_DATA_DIR, see paths).
 TAG_INFO_DB_PATH = tag_info_path()
-
-#: Named database holding the aliases (read by Bagheera Search too).
-ALIASES_DB_NAME = b"aliases"
 
 _TEMPLATES_DB = b"templates"
 _INFORMATION_DB = b"information"
@@ -54,13 +54,16 @@ _MIGRATION_TEMPLATE_MARKER = b"migration:legacy_template_v1"
 _MAP_SIZE = 256 * 1024 * 1024
 _MAX_DBS = 8
 _STORES = {}
-_STORES_LOCK = threading.Lock()
 
 # Separator between two documents joined by merge_tag.
 _MERGED_DOCUMENTS_SEPARATOR = "\n\n---\n\n"
 
 # Marks "keep the stored real name" in set_aliases.
 _KEEP = object()
+
+
+class EntitiesChangedError(ValueError):
+    """The records an action changed have been changed again since."""
 
 
 class TagInformationConflict(ValueError):
@@ -75,6 +78,29 @@ class TagInformationConflict(ValueError):
         super().__init__(f"{source} and {destination} have different information")
         self.source = source
         self.destination = destination
+
+
+def entity_changes(before, after):
+    """Return what differs between two snapshots of the entities.
+
+    Args:
+        before (dict): See TagInformationStore.snapshot_entities.
+        after (dict): A later one.
+
+    Returns:
+        dict[str, dict[bytes, tuple]]: The records changed in each database,
+        by their key: the old and the new one, None where there was none.
+        Empty when nothing changed.
+    """
+    changes = {}
+    for name, old in before.items():
+        new = after[name]
+        changed = {key: (old.get(key), new.get(key))
+                   for key in old.keys() | new.keys()
+                   if old.get(key) != new.get(key)}
+        if changed:
+            changes[name] = changed
+    return changes
 
 
 class _Batch(threading.local):
@@ -179,6 +205,12 @@ class TagInformationStore:
 
     def has_info(self, tag):
         return self.get_info_key(tag) is not None
+
+    def documented_tags(self):
+        """Return the set of tags for which has_info() is true, in one read."""
+        with self._read(db=self.tags_db) as txn:
+            return {self._decode(bytes(key))
+                    for key in txn.cursor().iternext(keys=True, values=False)}
 
     def save_info(self, tag, markdown):
         tag_key = self._encode(tag)
@@ -626,7 +658,7 @@ class TagInformationStore:
             for key, value in txn.cursor(self.credits_db):
                 record = decode_credit(value)
                 if record is not None:
-                    credits[self._decode(bytes(key))] = record
+                    credits[credit_key(bytes(key), record)] = record
         return entities, credits
 
     def entity_records(self):
@@ -660,16 +692,17 @@ class TagInformationStore:
             and ``"tag_cards"``, the document of each tag.
         """
         entities, credits = self.entity_records()
-        readable = {entity.id for entity in entities}
+        readable = {self._encode(entity.id) for entity in entities}
+        readable_credits = set(map(credit_db_key, credits))
         unreadable = []
         with self._read() as txn:
             for name, db, known in (
                     ("entities", self.entities_db, readable),
-                    ("credits", self.credits_db, credits)):
+                    ("credits", self.credits_db, readable_credits)):
                 for key in txn.cursor(db).iternext(values=False):
-                    text = bytes(key).decode("utf-8", "replace")
-                    if text not in known:
-                        unreadable.append((name, text))
+                    if bytes(key) not in known:
+                        unreadable.append(
+                            (name, bytes(key).decode("utf-8", "replace")))
             for key, value in txn.cursor(self.aliases_db):
                 # A record is only stored with aliases or a real name.
                 if decode_aliases(value) == ([], None):
@@ -721,6 +754,21 @@ class TagInformationStore:
             artist=entity.artist, folder=entity.folder,
             description=entity.description)
 
+    def _stored_locked(self, txn, entity):
+        """Return an entity as it is stored now.
+
+        Another window may have changed it since the caller read it: what
+        is not being changed is taken from the store.
+
+        Returns:
+            Entity: The stored entity, or the one given when it is implicit
+            or is not stored any more.
+        """
+        value = txn.get(self._encode(entity.id), db=self.entities_db) \
+            if entity.stored else None
+        return (decode_entity(entity.id, value) if value is not None
+                else None) or entity
+
     def _put_entity_locked(self, txn, entity):
         entity = self._cleaned_entity(entity)
         txn.put(self._encode(entity.id), entity.encode(), db=self.entities_db)
@@ -743,6 +791,32 @@ class TagInformationStore:
         """
         with self._write() as txn:
             return self._put_entity_locked(txn, entity)
+
+    def set_entity_aliases(self, entity, aliases, real_name):
+        """Save the aliases and the real name of an entity, as edited.
+
+        Only what was edited is written: the rest of the entity, and the
+        aliases added or removed elsewhere meanwhile, stay as stored.
+
+        Args:
+            entity (Entity): The entity as it was when the editing began.
+            aliases (Iterable[str]): Its aliases now.
+            real_name (str | None): Its real name now.
+
+        Returns:
+            Entity: The stored entity.
+        """
+        known = {name_key(alias) for alias in entity.aliases}
+        with self._write() as txn:
+            stored = self._stored_locked(txn, entity)
+            removed = known - {name_key(alias) for alias in stored.aliases}
+            stored.aliases = [
+                *(alias for alias in aliases if name_key(alias) not in removed),
+                *(alias for alias in stored.aliases
+                  if name_key(alias) not in known)]
+            if real_name != entity.real:
+                stored.real = real_name
+            return self._put_entity_locked(txn, stored)
 
     def delete_entity(self, entity_id):
         """Delete a stored entity; its card goes if nothing else uses it."""
@@ -776,19 +850,13 @@ class TagInformationStore:
         target = self._cleaned_entity(target) if not target.stored \
             else target
         with self._write() as txn:
-            if target.stored:
-                value = txn.get(self._encode(target.id), db=self.entities_db)
-                if value is not None:
-                    target = decode_entity(target.id, value) or target
+            target = self._stored_locked(txn, target)
             aliases = list(target.aliases)
             for source in sources:
                 if source.id == target.id:
                     continue
                 if source.stored:
-                    value = txn.get(self._encode(source.id),
-                                    db=self.entities_db)
-                    if value is not None:
-                        source = decode_entity(source.id, value) or source
+                    source = self._stored_locked(txn, source)
                     txn.delete(self._encode(source.id), db=self.entities_db)
                 aliases.extend(source.names(imported=False))
                 for origin, names in source.imported.items():
@@ -829,8 +897,8 @@ class TagInformationStore:
             names (list[str]): The names it credits.
         """
         with self._write(db=self.credits_db) as txn:
-            txn.delete(self._encode(key))
-            txn.put(self._encode(name_key(value)),
+            txn.delete(credit_db_key(key))
+            txn.put(credit_db_key(name_key(value)),
                     encode_credit(clean_name(value), clean_names(names)),
                     overwrite=False)
 
@@ -842,7 +910,7 @@ class TagInformationStore:
             names (list[str] | None): The names it credits (empty ignores
                 the value); None deletes the record.
         """
-        key = self._encode(name_key(value))
+        key = credit_db_key(name_key(value))
         with self._write(db=self.credits_db) as txn:
             if names is None:
                 txn.delete(key)
@@ -864,10 +932,7 @@ class TagInformationStore:
             Entity: The stored entity, with its card.
         """
         with self._write() as txn:
-            if entity.stored:
-                value = txn.get(self._encode(entity.id), db=self.entities_db)
-                if value is not None:
-                    entity = decode_entity(entity.id, value) or entity
+            entity = self._stored_locked(txn, entity)
             if not entity.info:
                 entity.info = str(uuid.uuid4())
             txn.put(self._encode(entity.info), self._encode(markdown),
@@ -885,7 +950,10 @@ class TagInformationStore:
             entity.info = None
             return entity
         with self._write() as txn:
+            entity = self._stored_locked(txn, entity)
             info = entity.info
+            if not info:  # Removed elsewhere.
+                return entity
             entity.info = None
             stored = self._put_entity_locked(txn, entity)
             self._drop_orphan_information_locked(txn, self._encode(info))
@@ -904,6 +972,7 @@ class TagInformationStore:
             info_key = txn.get(self._encode(source_tag), db=self.tags_db)
             if info_key is None:
                 raise KeyError(source_tag)
+            entity = self._stored_locked(txn, entity)
             old_info = entity.info
             entity.info = self._decode(bytes(info_key))
             stored = self._put_entity_locked(txn, entity)
@@ -938,10 +1007,7 @@ class TagInformationStore:
             raise ValueError(f"Unknown information choice {information!r}")
         tag_key = self._encode(tag)
         with self._write() as txn:
-            if entity.stored:
-                value = txn.get(self._encode(entity.id), db=self.entities_db)
-                if value is not None:
-                    entity = decode_entity(entity.id, value) or entity
+            entity = self._stored_locked(txn, entity)
             tag_info = txn.get(tag_key, db=self.tags_db)
             tag_info = self._decode(bytes(tag_info)) if tag_info else None
             entity_info = entity.info
@@ -977,8 +1043,10 @@ class TagInformationStore:
         Returns:
             Entity: The stored entity.
         """
-        entity.tags = [linked for linked in entity.tags if linked != tag]
-        return self.save_entity(entity)
+        with self._write() as txn:
+            entity = self._stored_locked(txn, entity)
+            entity.tags = [linked for linked in entity.tags if linked != tag]
+            return self._put_entity_locked(txn, entity)
 
     def snapshot_entities(self):
         """Return the raw entity and credit records, to undo changes."""
@@ -990,17 +1058,34 @@ class TagInformationStore:
                             in txn.cursor(self.credits_db)},
             }
 
-    def restore_entities(self, snapshot):
-        """Put back the entity and credit records of a snapshot."""
+    def put_entity_changes(self, changes, undo=False):
+        """Do again what changed in the entities and credits, or undo it.
+
+        Only those records are written: the others may have been changed
+        elsewhere since.
+
+        Args:
+            changes (dict): The records (see entity_changes).
+            undo (bool): Put back the old ones.
+
+        Raises:
+            EntitiesChangedError: When one of them is not as the changes
+                left it; nothing is written then.
+        """
         with self._write() as txn:
-            for name, db in (("entities", self.entities_db),
-                             ("credits", self.credits_db)):
-                records = snapshot[name]
-                for key in [bytes(key) for key, _ in txn.cursor(db)]:
-                    if key not in records:
+            for name, records in changes.items():
+                db = {"entities": self.entities_db,
+                      "credits": self.credits_db}[name]
+                for key, (old, new) in records.items():
+                    if undo:
+                        old, new = new, old
+                    if txn.get(key, db=db) != old:
+                        raise EntitiesChangedError(
+                            key.decode("utf-8", "replace"))
+                    if new is None:
                         txn.delete(key, db=db)
-                for key, value in records.items():
-                    txn.put(key, value, db=db)
+                    else:
+                        txn.put(key, new, db=db)
 
     # --- Backup ---------------------------------------------------------
 
@@ -1033,12 +1118,12 @@ class TagInformationStore:
                 else:
                     result["entities"].append(entity)
             for key, value in txn.cursor(self.credits_db):
-                key = bytes(key).decode("utf-8", "replace")
                 record = decode_credit(value)
                 if record is None:
-                    result["unreadable"].append(("credits", key))
+                    result["unreadable"].append(
+                        ("credits", bytes(key).decode("utf-8", "replace")))
                 else:
-                    result["credits"][key] = record
+                    result["credits"][credit_key(bytes(key), record)] = record
             for key, value in txn.cursor(self.aliases_db):
                 key = bytes(key).decode("utf-8", "replace")
                 record = decode_aliases(value)
@@ -1090,76 +1175,73 @@ class TagInformationStore:
                 txn.delete(self._encode(info))
 
     def migrate_legacy(self, directory, template_path, known_tags):
-        """Import unambiguous legacy Markdown files without deleting originals."""
+        """Import unambiguous legacy Markdown files without deleting originals.
+
+        Nothing is written when there is nothing to import, the usual case:
+        every application with the tag tree calls it when it starts, and a
+        write raises the change counter, which makes Bagheera Manager forget
+        its undo history and the searches make the names table again.
+        """
         try:
-            entries = list(os.scandir(directory))
+            entries = [entry for entry in os.scandir(directory)
+                       if entry.is_file(follow_symlinks=True)]
         except FileNotFoundError:
             entries = []
 
         candidates_by_filename = {}
-        for tag in set(known_tags):
-            filename = tag.replace("/", "_") + ".md"
-            candidates_by_filename.setdefault(filename, []).append(tag)
+        if entries:
+            for tag in set(known_tags):
+                filename = tag.replace("/", "_") + ".md"
+                candidates_by_filename.setdefault(filename, []).append(tag)
 
-        imported = []
         ambiguous = []
-        with self._write() as txn:
+        # (key of the file, tag, its text or None if the tag already has one)
+        files = []
+        with self._read() as txn:
             for entry in entries:
-                if not entry.is_file(follow_symlinks=True):
-                    continue
-                migration_key = _MIGRATION_FILE_PREFIX + self._encode(
-                    entry.name
-                )
-                if txn.get(migration_key) is not None:
+                key = _MIGRATION_FILE_PREFIX + self._encode(entry.name)
+                if txn.get(key) is not None:
                     continue
                 candidates = candidates_by_filename.get(entry.name, [])
                 if len(candidates) != 1:
                     ambiguous.append(entry.path)
                     continue
-                tag = candidates[0]
-                tag_key = self._encode(tag)
-                if txn.get(tag_key, db=self.tags_db) is not None:
-                    txn.put(migration_key, b"1")
-                    continue
-                try:
-                    with open(entry.path, "r", encoding="utf-8") as file_obj:
-                        markdown = file_obj.read()
-                except (OSError, UnicodeDecodeError):
-                    logger.exception(
-                        "Could not import legacy tag information from %s",
-                        entry.path,
-                    )
-                    continue
-                info_key = self._encode(str(uuid.uuid4()))
-                txn.put(info_key, self._encode(markdown),
-                        db=self.information_db)
-                txn.put(tag_key, info_key, db=self.tags_db)
-                txn.put(migration_key, b"1")
-                imported.append(tag)
+                markdown = None
+                if txn.get(self._encode(candidates[0]), db=self.tags_db) is None:
+                    markdown = self._read_legacy(
+                        entry.path, "Could not import legacy tag information from %s")
+                    if markdown is None:
+                        continue
+                files.append((key, candidates[0], markdown))
+            template = None
+            if (txn.get(_MIGRATION_TEMPLATE_MARKER) is None
+                    and os.path.isfile(template_path)):
+                template = self._read_legacy(
+                    template_path, "Could not import legacy tag template from %s")
 
-            if (
-                txn.get(_MIGRATION_TEMPLATE_MARKER) is None
-                and os.path.isfile(template_path)
-            ):
-                template_name = os.path.splitext(
-                    os.path.basename(template_path)
-                )[0]
-                template_key = self._encode(template_name)
-                try:
-                    with open(template_path, "r", encoding="utf-8") as file_obj:
-                        content = self._encode(file_obj.read())
-                    if txn.get(template_key, db=self.templates_db) is None:
-                        txn.put(
-                            template_key,
-                            content,
-                            db=self.templates_db,
-                        )
+        imported = []
+        if files or template is not None:
+            with self._write() as txn:
+                for key, tag, markdown in files:
+                    # Another application may have done it since they were read.
+                    if txn.get(key) is not None:
+                        continue
+                    tag_key = self._encode(tag)
+                    if (markdown is not None
+                            and txn.get(tag_key, db=self.tags_db) is None):
+                        info_key = self._encode(str(uuid.uuid4()))
+                        txn.put(info_key, self._encode(markdown),
+                                db=self.information_db)
+                        txn.put(tag_key, info_key, db=self.tags_db)
+                        imported.append(tag)
+                    txn.put(key, b"1")
+                if (template is not None
+                        and txn.get(_MIGRATION_TEMPLATE_MARKER) is None):
+                    # A template with that name is kept.
+                    name = os.path.splitext(os.path.basename(template_path))[0]
+                    txn.put(self._encode(name), self._encode(template),
+                            db=self.templates_db, overwrite=False)
                     txn.put(_MIGRATION_TEMPLATE_MARKER, b"1")
-                except (OSError, UnicodeDecodeError):
-                    logger.exception(
-                        "Could not import legacy tag template from %s",
-                        template_path,
-                    )
 
         if ambiguous:
             logger.warning(
@@ -1168,6 +1250,16 @@ class TagInformationStore:
                 ", ".join(sorted(ambiguous)),
             )
         return imported, ambiguous
+
+    @staticmethod
+    def _read_legacy(path, message):
+        """Return the text of a legacy file, or None (logged) if unreadable."""
+        try:
+            with open(path, "r", encoding="utf-8") as file_obj:
+                return file_obj.read()
+        except (OSError, UnicodeDecodeError):
+            logger.exception(message, path)
+            return None
 
 
 def opened_store(path=None):
@@ -1180,12 +1272,13 @@ def get_tag_information_store(path=None):
 
     It is also called from worker threads (the image scanner reads the
     aliases), and LMDB does not allow opening an environment twice in one
-    process, so the store is created under a lock.
+    process, so the store is created under a lock, which the searches that
+    read it without a store also hold (see store_lock).
     """
     resolved_path = os.path.abspath(path or TAG_INFO_DB_PATH)
     store = _STORES.get(resolved_path)
     if store is None:
-        with _STORES_LOCK:
+        with STORE_LOCK:
             store = _STORES.get(resolved_path)
             if store is None:
                 store = TagInformationStore(resolved_path)

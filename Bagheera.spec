@@ -26,7 +26,7 @@
 %global __requires_exclude_from ^%{vendordir}/.*$
 
 Name:           bagheera
-Version:        2.0.0
+Version:        2.1.0
 Release:        1
 Summary:        Bagheera: Search Tool and Image Viewer for KDE/Baloo
 License:        GPL-3.0-or-later
@@ -63,7 +63,6 @@ Requires:       python313-lmdb
 Requires:       python313-numpy
 Requires:       python313-Pillow
 Requires:       python313-psutil
-Requires:       python313-pyparsing
 Requires:       python313-pyside6
 Requires:       python313-dbus-python
 Requires:       python313-gobject
@@ -197,6 +196,22 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/bagheera
 
 %changelog
+* Wed Dec 30 2026 Ignacio Serantes <kde@aynoa.es> - 2.1.0
+- HAVING ignores the accents and compares numbers and tags as Baloo does.
+- Searches warn about wrong names, impossible values and bad options.
+- Faster searches, with and without HAVING, that use less memory.
+- Bagheera GUI shows the thumbnails of the desktop, also of videos.
+- Renaming a tag also renames it in the saved searches and layouts.
+- The tag editor keeps the unsaved changes; the tag tree is faster.
+- Bagheera Manager starts faster and no longer loses unsaved cards.
+- Clear hashes keeps the ignored pairs of the duplicate manager.
+- Duplicate detection goes on when some files change or cannot be read.
+- Plugins and images of any site in the information of tags and people.
+- Viewers act on the image shown and follow the changes made outside.
+- Two viewers open at once keep the settings and bookmarks of each other.
+- Fix memory leaks of the viewers, the thumbnails, the menus and dialogs.
+- Remove the dependency on pyparsing.
+
 * Thu Dec 24 2026 Ignacio Serantes <kde@aynoa.es> - 2.0.0
 - New application Bagheera Manager: people, groups, albums and tags.
 - New KRunner plugin that searches with Bagheera Search.

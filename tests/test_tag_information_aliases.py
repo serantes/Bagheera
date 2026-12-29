@@ -15,42 +15,42 @@ def store(tmp_path):
         database.env.close()
 
 
-TAG = "Gals/Asian/Takanashi Kurea"
+TAG = "Person/Tanaka Ringo"
 
 
 def test_aliases_and_real_name(store):
     assert store.get_aliases(TAG) == []
     assert store.get_real_name(TAG) is None
 
-    stored = store.set_aliases(TAG, ["小鳥遊くれあ", " 藤崎ことり ", "TAKANASHI KUREA"],
-                               real_name="藤崎ことり")
+    stored = store.set_aliases(TAG, ["田中りんご", " 佐藤こむぎ ", "TANAKA RINGO"],
+                               real_name="佐藤こむぎ")
 
-    assert stored == ["小鳥遊くれあ", "藤崎ことり"]
+    assert stored == ["田中りんご", "佐藤こむぎ"]
     assert store.get_aliases(TAG) == stored
-    assert store.get_real_name(TAG) == "藤崎ことり"
-    assert store.all_aliases() == {TAG: (stored, "藤崎ことり")}
+    assert store.get_real_name(TAG) == "佐藤こむぎ"
+    assert store.all_aliases() == {TAG: (stored, "佐藤こむぎ")}
     # Katakana and hiragana are the same name.
-    assert store.alias_index().tags_for("小鳥遊クレア") == [TAG]
-    assert store.alias_index().tags_for("小鳥遊くるみ") == []
+    assert store.alias_index().tags_for("田中リンゴ") == [TAG]
+    assert store.alias_index().tags_for("田中りんね") == []
 
 
 def test_real_name_is_kept_until_its_alias_is_deleted(store):
-    store.set_aliases(TAG, ["小鳥遊くれあ", "藤崎ことり"], real_name="藤崎ことり")
+    store.set_aliases(TAG, ["田中りんご", "佐藤こむぎ"], real_name="佐藤こむぎ")
 
-    store.set_aliases(TAG, ["藤崎ことり", "Fujisaki Kotori"])
-    assert store.get_real_name(TAG) == "藤崎ことり"
+    store.set_aliases(TAG, ["佐藤こむぎ", "Sato Komugi"])
+    assert store.get_real_name(TAG) == "佐藤こむぎ"
 
-    store.set_aliases(TAG, ["Fujisaki Kotori"])
+    store.set_aliases(TAG, ["Sato Komugi"])
     assert store.get_real_name(TAG) is None
 
 
 def test_real_name_can_be_the_tag_name_and_changed(store):
-    store.set_aliases(TAG, ["小鳥遊くれあ"])
+    store.set_aliases(TAG, ["田中りんご"])
 
-    store.set_real_name(TAG, "takanashi kurea")
-    assert store.get_real_name(TAG) == "Takanashi Kurea"
-    store.set_real_name(TAG, "小鳥遊くれあ")
-    assert store.get_real_name(TAG) == "小鳥遊くれあ"
+    store.set_real_name(TAG, "tanaka ringo")
+    assert store.get_real_name(TAG) == "Tanaka Ringo"
+    store.set_real_name(TAG, "田中りんご")
+    assert store.get_real_name(TAG) == "田中りんご"
     store.set_real_name(TAG, None)
     assert store.get_real_name(TAG) is None
     with pytest.raises(ValueError):
@@ -59,36 +59,36 @@ def test_real_name_can_be_the_tag_name_and_changed(store):
 
 def test_invalid_aliases_are_rejected(store):
     with pytest.raises(AliasError):
-        store.set_aliases(TAG, ["Kurea/Takanashi"])
+        store.set_aliases(TAG, ["Ringo/Tanaka"])
     assert store.get_aliases(TAG) == []
 
 
 def test_empty_aliases_delete_the_record(store):
-    store.set_aliases(TAG, ["小鳥遊くれあ"])
+    store.set_aliases(TAG, ["田中りんご"])
     store.set_aliases(TAG, [])
 
     assert store.all_aliases() == {}
 
 
 def test_deleting_the_information_keeps_the_aliases(store):
-    store.save_info(TAG, "# Kurea")
-    store.set_aliases(TAG, ["小鳥遊くれあ"])
+    store.save_info(TAG, "# Ringo")
+    store.set_aliases(TAG, ["田中りんご"])
 
     store.delete_tag(TAG)
 
     assert not store.has_info(TAG)
-    assert store.get_aliases(TAG) == ["小鳥遊くれあ"]
+    assert store.get_aliases(TAG) == ["田中りんご"]
     assert store.delete_aliases(TAG)
     assert store.get_aliases(TAG) == []
 
 
 def test_find_by_alias(store):
-    store.save_info(TAG, "# Kurea")
-    store.save_info("Gals/Asian/Iori Io", "# Io")
-    store.set_aliases(TAG, ["藤崎ことり"])
+    store.save_info(TAG, "# Ringo")
+    store.save_info("Person/Yamada Hanako", "# Hanako")
+    store.set_aliases(TAG, ["佐藤こむぎ"])
 
-    assert store.tags_with_info("ことり") == [TAG]
-    assert store.tags_with_info("iori") == ["Gals/Asian/Iori Io"]
+    assert store.tags_with_info("こむぎ") == [TAG]
+    assert store.tags_with_info("yamada") == ["Person/Yamada Hanako"]
 
 
 def test_rename_moves_the_aliases_with_the_tag(store):
@@ -117,26 +117,26 @@ def test_rename_can_keep_the_old_name_as_an_alias(store):
 
 
 def test_renaming_to_an_alias_makes_it_the_tag_name(store):
-    store.set_aliases(TAG, ["小鳥遊くれあ", "藤崎ことり"], real_name="藤崎ことり")
+    store.set_aliases(TAG, ["田中りんご", "佐藤こむぎ"], real_name="佐藤こむぎ")
 
-    store.rename_tag_prefix(TAG, "Gals/Asian/藤崎ことり", keep_old_name=True)
+    store.rename_tag_prefix(TAG, "Person/佐藤こむぎ", keep_old_name=True)
 
-    new_tag = "Gals/Asian/藤崎ことり"
-    assert store.get_aliases(new_tag) == ["小鳥遊くれあ", "Takanashi Kurea"]
-    assert store.get_real_name(new_tag) == "藤崎ことり"
+    new_tag = "Person/佐藤こむぎ"
+    assert store.get_aliases(new_tag) == ["田中りんご", "Tanaka Ringo"]
+    assert store.get_real_name(new_tag) == "佐藤こむぎ"
 
 
 def test_merge_shared_document(store):
-    store.save_info("Gals/Asian/Iori Io", "# Io")
-    store.associate("Gals/日本/伊織いお", "Gals/Asian/Iori Io")
-    store.set_aliases("Gals/日本/伊織いお", ["Io-chan"], real_name="伊織いお")
+    store.save_info("Person/Yamada Hanako", "# Hanako")
+    store.associate("Person/日本/山田はなこ", "Person/Yamada Hanako")
+    store.set_aliases("Person/日本/山田はなこ", ["Hana-chan"], real_name="山田はなこ")
 
-    store.merge_tag("Gals/日本/伊織いお", "Gals/Asian/Iori Io")
+    store.merge_tag("Person/日本/山田はなこ", "Person/Yamada Hanako")
 
-    assert not store.has_info("Gals/日本/伊織いお")
-    assert store.get_info("Gals/Asian/Iori Io") == "# Io"
+    assert not store.has_info("Person/日本/山田はなこ")
+    assert store.get_info("Person/Yamada Hanako") == "# Hanako"
     assert store.all_aliases() == {
-        "Gals/Asian/Iori Io": (["Io-chan", "伊織いお"], "伊織いお")}
+        "Person/Yamada Hanako": (["Hana-chan", "山田はなこ"], "山田はなこ")}
 
 
 def test_merge_moves_the_document_of_the_source(store):

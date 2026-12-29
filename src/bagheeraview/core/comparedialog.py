@@ -27,7 +27,7 @@ class ImageCompareDialog(DuplicateManagerDialog):
     available, and the Skip button becomes Undo.
 
     The images may not have been detected as duplicates, so the pair is only
-    stored as pending or ignored again by Undo if it was before.
+    stored as pending again by Undo if it was before.
     """
 
     def __init__(self, path1, path2, duplicate_cache, main_win):
@@ -47,8 +47,7 @@ class ImageCompareDialog(DuplicateManagerDialog):
         # The stored paths may be outdated.
         super().__init__([pair._replace(path1=path1, path2=path2)],
                          duplicate_cache, main_win)
-        self._stored_pending = pending
-        self._stored_ignored = ignored
+        self._was_pending = pending is not None
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle(i18nc("@title:window", "Compare Images"))
 
@@ -87,15 +86,10 @@ class ImageCompareDialog(DuplicateManagerDialog):
 
     def _restore_pending(self, dup):
         """
-        Stores the pair again as it was when the dialog opened.
+        Marks the pair as pending again if it was when the dialog opened.
 
         Args:
             dup (DuplicateResult): The pair, with its current paths.
         """
-        if self._stored_pending is not None:
+        if self._was_pending:
             super()._restore_pending(dup)
-        if self._stored_ignored is not None:
-            self.cache.mark_as_exception(
-                dup.path1, dup.path2, True,
-                similarity=self._stored_ignored.similarity,
-                timestamp=self._stored_ignored.timestamp)

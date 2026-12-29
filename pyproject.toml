@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bagheera-suite"
-version = "2.0.0"
+version = "2.1.0"
 authors = [{ name="Ignacio Serantes" }]
 description = "Bagheera Suite: Search Tool and Image Viewer for KDE/Baloo"
 readme = "README.MD"
@@ -88,8 +88,8 @@ dependencies = ["lmdb"]
 [tool.bagheera.components.search]
 requires = ["info"]
 packages = ["bagheerasearch"]
-dependencies = ["lmdb", "pyparsing"]
-scripts = { bagheerasearch = "bagheerasearch.core.app:main" }
+dependencies = ["lmdb"]
+scripts = { bagheerasearch = "bagheerasearch.core.app:run" }
 
 [tool.bagheera.components.gui]
 requires = ["search"]
@@ -111,7 +111,6 @@ dependencies = [
     "lmdb",
     "Pillow",
     "psutil",
-    "pyparsing",
     "PySide6",
     "requests",
     "watchdog",
@@ -122,6 +121,8 @@ manual = { name = "Image Viewer", pictures = "BagheeraView" }
 [tool.bagheera.components.view.data-files]
 "share/applications" = ["data/bagheeraview.desktop"]
 "share/icons/hicolor/scalable/apps" = ["data/icons/hicolor/scalable/apps/bagheeraview.svg"]
+# The templates of plugins, which its manual links.
+"share/bagheera/doc/plugins" = ["doc/plugins/plugin_template.py", "doc/plugins/plugin_template.sh"]
 
 # Bagheera Tags uses the tag editor of the viewer (aliases, tag information,
 # rename), so it requires the viewer component.

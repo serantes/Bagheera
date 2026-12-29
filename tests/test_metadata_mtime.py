@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from bagheeraview.core import metadatamanager, xmpmanager
+from bagheeraview.core import metadatamanager, xattrmanager, xmpmanager
 from bagheeraview.core.utils import preserve_mtime
 
 
@@ -117,14 +117,14 @@ def test_removing_xattr_only_ignores_missing_attribute(
     path.touch()
     monkeypatch.setattr(os, "removexattr", lambda *_: (
         (_ for _ in ()).throw(OSError(error_number, "removal failed"))))
-    monkeypatch.setattr(metadatamanager, "warn_without_baloo", lambda: None)
-    monkeypatch.setattr(metadatamanager, "mark_app_modified", lambda *_: None)
+    monkeypatch.setattr(xattrmanager, "warn_without_baloo", lambda: None)
+    monkeypatch.setattr(xattrmanager, "mark_app_modified", lambda *_: None)
 
     if succeeds:
-        metadatamanager.XattrManager.set_attribute(str(path), "user.test", None)
+        xattrmanager.XattrManager.set_attribute(str(path), "user.test", None)
     else:
         with pytest.raises(OSError, match="removal failed"):
-            metadatamanager.XattrManager.set_attribute(str(path), "user.test", None)
+            xattrmanager.XattrManager.set_attribute(str(path), "user.test", None)
 
 
 @pytest.mark.parametrize("failure", ["remove", "assign"])

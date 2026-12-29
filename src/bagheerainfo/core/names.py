@@ -117,7 +117,7 @@ def variant_keys(text, eastern=False):
     Args:
         text (str): A name.
         eastern (bool): Add the name with its two words swapped, for names
-            written with the family name first or last ("Yoshida Hiroyuki").
+            written with the family name first or last ("Yamada Taro").
 
     Returns:
         frozenset[str]: The loose forms; none for a name without words.
@@ -163,6 +163,8 @@ def split_credits(value, role):
     if not text:
         return []
     if role in AUTHOR_ROLES:
+        if "&" not in text and ";" not in text:
+            return [text]  # Nearly all of them.
         parts = _AUTHOR_SEPARATORS.split(text)
     elif role in MUSIC_ROLES:
         parts = _MUSIC_SEPARATORS.split(text)

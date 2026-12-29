@@ -2,6 +2,240 @@
 Changelog
 =========
 
+Version 2.1.0
+=============
+
+- HAVING ignores the accents, as Baloo does: "author=jose" also finds "José",
+  and only "==" compares the exact text. With ":" it looks for a number, not
+  for its digits: "rating:1" also found the files rated 10. The saved searches
+  with HAVING may give other results.
+- A number with decimals finds the files that show it: "photofnumber=3.3" found
+  nothing, neither in a query nor in HAVING, because the index keeps
+  3.299999952316284. In a query, ">" and "<" no longer find the number itself,
+  as in HAVING: "photofnumber>4" also gave the photos taken at f/4. The index
+  does not keep the sign, so the negative numbers still need HAVING.
+- A query with something that only HAVING knows, such as "tags!=Work",
+  "width>height", "changed>=2024-01-01" or "path:beach", stops with an error
+  that says how to write it. It found nothing, without telling why.
+- Bagheera Search stops with an error when the limit is negative, the order is
+  unknown, the date does not exist (--year 2025 --month 2 --day 30) or a double
+  quote is not closed before HAVING or SUBQUERY. They were ignored, or gave
+  wrong results. "--limit 0" gives no results with any order: with --sort
+  filename it gave all of them.
+- Bagheera Search ends with the code 130 when it is stopped with Ctrl+C,
+  instead of 0, and shows no Python error when the program that reads its
+  results ends before it.
+- Bagheera Search, and its GUI in the status bar, warn about what finds nothing
+  or gives wrong results: a name that is not a property ("artits:Queen"), a
+  value that the property cannot have ("rating:high", "width>1920px",
+  "modified:2025") and a folder that is not in the Baloo index. The command
+  also warns about an unknown --type.
+- The values can be written in single quotes in a query too: "type:'Image'",
+  "width>'1920'" or "modified>'2024-06-10'" found nothing. Bagheera Image
+  Viewer does the same with the Baloo engine.
+- An apostrophe inside a word no longer opens a quoted text: "person:O'Brien"
+  was cut there, and an apostrophe without its pair hid the HAVING and the
+  SUBQUERY after it. The date expressions inside quotes ("MODIFIED TODAY") are
+  looked for as texts.
+- HAVING compares two properties when they have several values or are of
+  different kinds: "albumartist!=artist" accepted every file and
+  "modified>releaseyear" none. A file without one of them does not meet ">",
+  "<", ">=" nor "<=".
+- HAVING finds a whole type ("mimetype=image/jpeg") and any level of a tag with
+  several words: "tags='New York'" finds the files tagged Travel/New York, and
+  "tags!='New York'" leaves them out. "tags=Model" finds the tag Model, also in
+  the photos with a camera model.
+- HAVING takes most symbols without quotes (AT&T, O'Brien, C#), which were a
+  syntax error, and "kind", "mtime" and "tag" as other names of "type",
+  "modified" and "tags", as Baloo does.
+- HAVING also looks for a person in the tags linked to them in Bagheera
+  Manager: "HAVING person=X" left out the files that only have the tag. The
+  names of Bagheera Manager are found in the files indexed after they were
+  read, too.
+- "MODIFIED LAST 1500 YEARS" found nothing, and with 3000 years the search
+  stopped with an error. A SUBQUERY without a main query also gives the files
+  that are directly in a mount point or in the root of what Baloo indexes.
+- Every search is faster. In a library of 490,000 images, a word takes 0.07 s
+  instead of 0.15, or instead of 0.26 in a folder; "person:Verne", 0.07 s
+  instead of 0.8; the 100 newest images, 0.08 s instead of 0.26; and the list
+  of all the images, 1 s instead of 1.7. A search with many results uses about
+  a third less memory.
+- The searches with HAVING are faster too, because Baloo looks for more of
+  their conditions and the rest is evaluated once for each different value. In
+  the same library, HAVING "width>=1000" takes 0.7 s instead of 5;
+  "model='NIKON D90'", less than 0.1 s instead of 4; "tags='New York'", 0.13 s
+  instead of 3.7; and "width>height", 3.4 s instead of 5.5.
+- pyparsing is no longer required.
+- Bagheera Search GUI shows the thumbnails of the desktop, shared with Dolphin
+  and other programs, for videos and documents too. When that of an image is
+  missing, it is made once and added to them, instead of being read from the
+  image in every search. Those of encrypted volumes are not kept.
+- Bagheera Search GUI: a search opened from Bagheera Manager or KRunner no
+  longer uses the filters of the last session, which left out some files, and
+  can start with a hyphen. "photoGpsLongitude < -8" and "Simon - Garfunkel" are
+  no longer rejected.
+- Bagheera Search GUI: changing the folder, the type or the date goes back to
+  the first page, the arrows of the pages wait for the next search, and the
+  status tells the page that was searched. Enter searches from every field, not
+  only from the search bar.
+- Bagheera Search GUI: Clear stops the search that is going on, whose results
+  appeared afterwards. A date that does not exist is told instead of ignored.
+- Bagheera Search GUI: the menu of a result opens when its file is missing, an
+  export to CSV that fails keeps the previous file, damaged settings no longer
+  keep the window from opening, and showing 10,000 results freezes it for 0.3 s
+  instead of 2.
+- Renaming a tag, in any of the applications, also renames it in the saved
+  searches of Bagheera Image Viewer (bookmarks, history, layouts and search
+  bar), in the grouping of the thumbnails by a tag and in the fields and
+  history of Bagheera Search GUI. They kept the old name and found nothing. The
+  viewer and Bagheera Search GUI also follow the rename while they are open;
+  the viewer wrote the old name again in its quick tags and root tags.
+- Renaming a tag lists the files that could not be changed, which were only
+  written to the log, and changes nothing when its files cannot be searched.
+  Only the regions of the files with the tag are renamed: others can have
+  somebody else with the same name.
+- The tag editor of Bagheera Tags, Bagheera Image Viewer and Bagheera Manager
+  keeps the changes not applied yet when the tags are refreshed, a tag is
+  renamed, the same files are shown again or a file cannot be saved. A tag
+  added to some files is no longer forgotten when a file that already has it is
+  selected too.
+- In the tag editor, a tag that is only the parent of others can be checked and
+  unchecked: it looked checked, but was not saved. A tag cannot have a comma,
+  which wrote two tags, nor empty levels.
+- The tag tree is filled several times faster: with 2,000 tags, 0.05 s instead
+  of 0.3, and selecting another image takes a tenth of the time.
+- Bagheera Tags no longer waits for the files of a slow disk to show its
+  window: it shows the tags of the Baloo index and corrects those that differ
+  when the files are read. Saving always reads the files first. It also starts
+  sooner.
+- Bagheera Tags: OK without any file checked gives a warning instead of closing
+  and losing the changes, and the files whose names are not valid UTF-8 are
+  opened, as well as the addresses with "#", "?" or ";".
+- Bagheera Manager reads the names ten times faster: 0.6 s instead of 5.6 with
+  half a million files. The window does not stop while it starts, and selecting
+  hundreds of names no longer does either: the files of more than 200 names are
+  searched when you ask for them.
+- Bagheera Manager asks before losing the changes of a card that are not saved,
+  whatever the action. The answer of Wikidata and a new reading of the index no
+  longer change the card being written.
+- Bagheera Manager: saving or removing a card and undoing an action only change
+  their own names. They also undid what had been changed in other windows.
+  Importing names keeps the cards written after the export.
+- Bagheera Manager keeps the names expanded, the place in the list, the
+  selection and the search after an action or after reading the index again,
+  and showing a name removes the filters that hide it. An empty list of files
+  tells why, and "5000+" that there are more.
+- Bagheera Manager: values of more than 511 bytes can be split or ignored, a
+  damaged file of exported names is explained, and opening Bagheera Tags no
+  longer makes it forget its undo history. Its dialogs and menus free their
+  memory when they are closed.
+- Hashes maintenance removes the ignored pairs with an image that no longer
+  exists without asking. It did not find those whose image had left its place
+  in the disk (its inode) to a new one, nor those with "|" in a path. The pairs
+  of images moved with another program and already detected in their new folder
+  get the new paths, so they are listed again in Review ignored pairs.
+- Clear hashes keeps the ignored pairs. It deleted them too, without saying so.
+- An ignored pair is no longer detected again when the system gives another
+  number to the disk of its images, as it may do when it is connected again,
+  when an image is replaced with an identical copy or when it is moved to
+  another disk with Bagheera Image Viewer. Neither is it lost when its disk is
+  not connected and another one gets its number.
+- Duplicate detection also compares the images with "|" in their path, and
+  their pending and ignored pairs are no longer lost nor left out of the list,
+  the maintenance and the backup.
+- Changing the tags, the rating or the permissions of an image no longer makes
+  the next AI comparison read it again.
+- Hashes maintenance makes the duplicate database smaller when most of its file
+  is free space, which a big detection may leave.
+- Settings showed 90% as the AI similarity threshold until they were saved,
+  but the detection used 80%. Both use 80% now.
+- Similar images window: Rescan searches for the image selected in the main
+  window when the selection has changed since the last search.
+- Bagheera Image Viewer: a double click on an image with its regions shown did
+  nothing. It zooms to the region clicked or, outside of them, changes to full
+  screen.
+- Bagheera Image Viewer no longer crashes when it is closed just as it starts
+  to read a folder.
+- The information of tags and people shows the images of any site, not only
+  those of Wikimedia, which were the only ones downloaded. An image that fails
+  is told below the text, and tried again the next time it is shown.
+- The Wikipedia button of that information has a list with plugins: programs in
+  any language that get the name and write the text to add. They are the files
+  that can be run in ~/.local/share/iserantes/bagheera/plugins; the manual of
+  Bagheera Image Viewer explains how to make them, with a template in Python and
+  another one in Bash. The backups of Bagheera Manager have them, and only
+  restore them if they are checked.
+- Bagheera Image Viewer: Delete and Shift+Delete in a viewer delete the image it
+  shows. They deleted those selected in the main window, which may be others.
+  With the focus on the history or on the tags of the Filter tab, or in a window
+  that is not a viewer, such as an information card, they no longer delete the
+  selected images.
+- Bagheera Image Viewer: a filter that hides the image of a viewer opened from
+  Dolphin or by a layout no longer makes rating, renaming or deleting act on
+  another image. Deleting an image that goes before the one shown no longer
+  makes the viewer go to the next one.
+- The slideshow waits while a menu or a dialog is open. The tag chosen, or the
+  region being named, was saved in the image shown at that moment.
+- Duplicate manager: in Overlay, with Toggle, Delete and Overwrite act on the
+  image shown, not on that of the active pane of Side by Side. The question
+  before moving an image to the trash tells which one it is.
+- With Bagheera Image Viewer open twice, as when several images are opened from
+  Dolphin, the settings, the bookmarks and the history changed in a window are
+  no longer lost when the other one saves its own.
+- A file whose name is not valid UTF-8 no longer makes the duplicate detection
+  and the search for similar images fail: it is left out, and the log says so.
+  Bagheera Image Viewer does not show it either, as it could not open, tag or
+  delete it, and the status bar tells how many there are.
+- Tagging, rating, editing, moving or deleting an image during the AI comparison
+  no longer discards the whole duplicate detection or search for similar images.
+  Only the images whose file has changed are read again.
+- Bagheera Image Viewer frees the memory of the viewers closed (100 MB for a
+  photo of 24 megapixels), the thumbnails and the list of images of the previous
+  searches, the windows of duplicates, similar images and settings, and the
+  menus. Making the thumbnails larger works after closing any viewer: some of
+  them left the grid as it was.
+- With thumbnails of more than 128 pixels, rotating or flipping an image from
+  the main window no longer leaves its thumbnail blurred, and neither that nor
+  the filmstrip keeps a processor busy.
+- Bagheera Image Viewer tells why an image cannot be rated, shows the images
+  whose tags, rating or comment are not valid UTF-8, and keeps the marks of the
+  comments that look like HTML, such as "<i>", when they are edited.
+- Deleting in Bagheera Image Viewer one of the names of an image that has
+  several (hard or symbolic links) no longer forgets its ignored pairs, and its
+  pending pairs are still shown when that name is deleted with another program.
+- An image sent to the trash from the windows of duplicates, ignored pairs or
+  comparison is still ignored with the same images when it is restored, with
+  Undo or with another program. Undo in the window of ignored pairs made them
+  pending. The pairs of an image deleted from the thumbnails show up again, as
+  before.
+- The desktop shows the names of the applications in the Spanish of any country,
+  not only of Spain, and that of Bagheera Image Viewer in Galician.
+- Bagheera Image Viewer: an image moved to another folder that is shown too goes
+  on in the main window, in its new folder. It disappeared until the images were
+  loaded again, also when it was moved to its own folder. Moving a symbolic link
+  to the folder of its image, with the same name, no longer replaces the image.
+- Bagheera Image Viewer no longer shows the images that other programs create in
+  hidden folders, such as the trash of a disk, or in subfolders deeper than
+  those loaded. They disappeared when the images were loaded again.
+- Bagheera Image Viewer shows what other programs do to an image in the 10
+  seconds after changing it there, and the date assigned in its properties. They
+  were not seen until the images were loaded again.
+- Bagheera Image Viewer follows the changes of a folder opened by a symbolic
+  link when the subfolders are not loaded.
+- The viewers follow what other programs do to their images, also when the main
+  window has gone to another folder and with the images of a search: those
+  deleted or moved to the trash give way to the next one, and the renamed,
+  edited or tagged ones are updated. All the images of a comparison do it, not
+  only the active one.
+- A viewer opened from the region browser goes on with its regions when the main
+  window loads its images again or opens another folder. It went on with the
+  images of the folder, with regions of other images marked in them.
+- Renaming or deleting an image during the hashes maintenance no longer freezes
+  the window (6 seconds with 145,000 hashes), and the maintenance rebuilds the
+  index of the hashes six times faster.
+- The Persons tab of Bagheera Manager shows all the names at start, also the
+  groups and organizations. It started with "Persons and untyped".
+
 Version 2.0.0
 =============
 

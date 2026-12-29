@@ -1,11 +1,15 @@
+import errno
+import json
+import os
 from collections import deque
 from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core import widgets
+from bagheeraview.core import constants, widgets
 from bagheeraview.core.tag_information import get_tag_information_store
+from bagheeraview.core.xmpmanager import XmpManager
 
 
 @pytest.fixture
@@ -131,7 +135,7 @@ def test_partial_tag_rename_confirms_and_updates_associated_data(
 
     updated_xattrs = []
     monkeypatch.setattr(
-        widgets.XattrManager, "get_attribute",
+        widgets.XattrManager, "read_attribute",
         lambda *args: "People/Alice")
     monkeypatch.setattr(
         widgets.XattrManager, "set_attribute",
@@ -139,9 +143,9 @@ def test_partial_tag_rename_confirms_and_updates_associated_data(
     regions = [{"type": "Face", "name": "Alice"}]
     saved_regions = []
     monkeypatch.setattr(
-        widgets.XmpManager, "load_regions", lambda _path: regions)
+        XmpManager, "load_regions", lambda _path: regions)
     monkeypatch.setattr(
-        widgets.XmpManager, "save_regions",
+        XmpManager, "save_regions",
         lambda path, updated: saved_regions.append((path, updated)))
 
     dialog.accept_rename()
@@ -230,3 +234,217 @@ def test_tag_rename_updates_session_tags(qapp, monkeypatch):
     widgets._update_config_for_tag_rename("Root/Old", "Root/New", main_win)
 
     assert main_win.session_tags == {"Root/New", "Root/New/Child", "Other"}
+
+
+def test_rename_without_the_viewer_keeps_what_the_viewer_saved(
+        qapp, tmp_path, monkeypatch):
+    path = tmp_path / "bagheeraviewrc"
+    # Read when Bagheera Tags started...
+    monkeypatch.setattr(widgets, "APP_CONFIG", {
+        "thumb_size": 128, "mru_tags": ["Person/Yamada Hanako"]})
+    # ...and what the viewer has saved since then.
+    path.write_text(json.dumps({
+        "thumb_size": 256, "person_tags": "Person",
+        "history": ['search:/tags="Person/Yamada Hanako"', "file:/photos"],
+        "face_names_history": ["Person/Yamada Hanako"],
+        "mru_tags": ["Person/Tanaka Ringo", "Person/Yamada Hanako"]}))
+    history = tmp_path / "history"
+    history.write_text(json.dumps([{"path": "tags=Person/Yamada_Hanako"}]))
+    monkeypatch.setattr(constants, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(widgets, "HISTORY_PATH", str(history))
+    layout = tmp_path / "beach.layout"
+    layout.write_text('{"main_window": {"search_text": "tags=Person/Yamada_Hanako"}}')
+    monkeypatch.setattr(widgets, "LAYOUTS_DIR", str(tmp_path))
+    search_settings = tmp_path / "bagheeraguirc"
+    search_settings.write_text('{"having_history": ["tags=Person/Yamada_Hanako"]}')
+    monkeypatch.setattr(widgets, "SEARCH_CONFIG_PATH", str(search_settings))
+    monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher", None)
+    dialog = widgets.TagRenameDialog("Person/Yamada Hanako")
+    dialog.edit_path.setText("Person/Hanako")
+
+    dialog.accept_rename()
+
+    saved = json.loads(path.read_text())
+    # Noted for a viewer that is open, with the same number as in memory.
+    renames = saved.pop("tag_renames")
+    assert [names for _number, *names in renames] == [
+        ["Person/Yamada Hanako", "Person/Hanako"]]
+    assert widgets.APP_CONFIG["tag_renames"] == renames
+    assert saved == {
+        "thumb_size": 256, "person_tags": "Person",
+        "history": ['search:/tags="Person/Hanako"', "file:/photos"],
+        "face_names_history": ["Person/Hanako"],
+        "mru_tags": ["Person/Tanaka Ringo", "Person/Hanako"]}
+    assert widgets.APP_CONFIG["mru_tags"] == ["Person/Hanako"]
+    assert json.loads(history.read_text()) == [{"path": "tags=Person/Hanako"}]
+    assert json.loads(layout.read_text()) == {
+        "main_window": {"search_text": "tags=Person/Hanako"}}
+    assert json.loads(search_settings.read_text()) == {
+        "having_history": ["tags=Person/Hanako"], "tag_renames": renames}
+    dialog.deleteLater()
+
+
+def test_a_saved_configuration_that_cannot_be_read_is_left_alone(
+        tmp_path, monkeypatch):
+    path = tmp_path / "bagheeraviewrc"
+    monkeypatch.setattr(constants, "CONFIG_PATH", str(path))
+    assert constants.change_saved_config(lambda config: config.update(a=1))
+    assert not path.exists()  # There is nothing to change.
+
+    path.write_text("{broken")
+    assert not constants.change_saved_config(lambda config: config.update(a=1))
+    assert path.read_text() == "{broken"
+
+    path.write_text('{"a": 1}')
+    inode = path.stat().st_ino
+    assert constants.change_saved_config(lambda config: config.update(a=1))
+    assert path.stat().st_ino == inode  # Not written: it had it already.
+
+
+def test_a_rename_leaves_out_the_files_with_the_words_in_other_tags(
+        qapp, tmp_path, monkeypatch):
+    tags = {  # By document id, as the index has them.
+        1: ("Person/Ana",), 2: ("Person/Ana García", "Trips"),
+        3: ("Person/Ana/Child",), 4: ()}
+    paths = {number: str(tmp_path / f"{number}.jpg") for number in (*tags, 5)}
+    for path in paths.values():
+        open(path, "w").close()
+    found = [{"path": paths[number], "id": f"{number:x}"} for number in tags]
+    found.append({"path": paths[5]})
+    monkeypatch.setattr("bagheerasearch.core.search_lib.BagheeraSearcher",
+                        lambda: SimpleNamespace(search=lambda *_args: found))
+    monkeypatch.setattr(widgets, "get_original_tags", tags.__getitem__)
+    dialog = widgets.TagRenameDialog("Person/Ana")
+    # The files whose tags are not known are read, as always.
+    assert dialog.found_files == [paths[number] for number in (1, 3, 4, 5)]
+    dialog.deleteLater()
+
+
+@pytest.fixture
+def rename_dialog(qapp, tmp_path, monkeypatch):
+    """Create dialogs that rename a tag in some files, without a viewer."""
+    config = {"person_tags": "Person"}
+    monkeypatch.setattr(widgets, "APP_CONFIG", config)
+    monkeypatch.setattr(constants, "CONFIG_PATH", str(tmp_path / "bagheeraviewrc"))
+    monkeypatch.setattr(widgets, "TAG_INFO_DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setattr(widgets, "PERSON_RECOGNITION_PATH", str(tmp_path / "no"))
+    created = []
+
+    def create(tag, new_tag, *paths):
+        dialog = widgets.TagRenameDialog(tag, all_files=False)
+        dialog.found_files = list(paths)
+        dialog.edit_path.setText(new_tag)
+        dialog.shown = []
+        created.append(dialog)
+        return dialog
+
+    monkeypatch.setattr(widgets.QMessageBox, "warning",
+                        lambda parent, _title, text: parent.shown.append(text))
+    yield create
+    for dialog in created:
+        dialog.deleteLater()
+
+
+def _photo(tmp_path, name, tags):
+    path = str(tmp_path / name)
+    open(path, "w").close()
+    os.setxattr(path, constants.XATTR_NAME, tags.encode())
+    return path
+
+
+def _tags(path):
+    return os.getxattr(path, constants.XATTR_NAME).decode()
+
+
+def test_the_files_that_could_not_be_renamed_are_told(
+        rename_dialog, tmp_path, monkeypatch):
+    good = _photo(tmp_path, "a.jpg", "Person/Ana,Trips")
+    unread = _photo(tmp_path, "b.jpg", "Person/Ana")
+    unwritten = _photo(tmp_path, "c.jpg", "Person/Ana/Child")
+    read, write = (widgets.XattrManager.read_attribute,
+                   widgets.XattrManager.set_attribute)
+
+    def read_attribute(path, name):
+        if path == unread:
+            raise OSError(errno.EIO, "Input/output error", path)
+        return read(path, name)
+
+    def set_attribute(path, name, value):
+        if path == unwritten:
+            raise IOError("Read-only file system")
+        write(path, name, value)
+
+    monkeypatch.setattr(widgets.XattrManager, "read_attribute",
+                        staticmethod(read_attribute))
+    monkeypatch.setattr(widgets.XattrManager, "set_attribute",
+                        staticmethod(set_attribute))
+    dialog = rename_dialog("Person/Ana", "Person/Ana García",
+                           unread, good, unwritten)
+    dialog.accept_rename()
+
+    assert _tags(good) == "Person/Ana García,Trips"
+    assert dialog.shown == [
+        f"The tag could not be renamed in 2 files:\n{unread}\n{unwritten}"]
+    assert dialog.result() == dialog.DialogCode.Accepted
+
+
+def test_the_files_that_cannot_have_tags_are_not_a_failure(
+        rename_dialog, tmp_path, monkeypatch):
+    path = _photo(tmp_path, "a.jpg", "Trips")
+
+    def read_attribute(path, _name):
+        raise OSError(errno.ENOTSUP, "Operation not supported", path)
+
+    monkeypatch.setattr(widgets.XattrManager, "read_attribute",
+                        staticmethod(read_attribute))
+    dialog = rename_dialog("Person/Ana", "Person/Ana García", path)
+    dialog.accept_rename()
+    assert dialog.shown == []
+
+
+def test_only_the_regions_of_the_files_with_the_tag_are_renamed(
+        rename_dialog, tmp_path, monkeypatch):
+    """A region only has the name, that two people can share."""
+    tagged = _photo(tmp_path, "a.jpg", "Person/Friends/Ana")
+    other = _photo(tmp_path, "b.jpg", "Person/Family/Ana")
+    child = _photo(tmp_path, "c.jpg", "Person/Friends/Ana/Child")
+    monkeypatch.setattr(XmpManager, "load_regions",
+                        lambda _path: [{"type": "Face", "name": "Ana"}])
+    saved = {}
+    monkeypatch.setattr(XmpManager, "save_regions", saved.__setitem__)
+    dialog = rename_dialog("Person/Friends/Ana", "Person/Friends/Ana García",
+                           tagged, other, child)
+    dialog.accept_rename()
+
+    assert saved == {tagged: [{"type": "Face", "name": "Ana García"}]}
+    assert _tags(other) == "Person/Family/Ana"
+    assert _tags(child) == "Person/Friends/Ana García/Child"
+    assert dialog.shown == []
+
+
+def test_a_new_name_has_no_empty_levels(rename_dialog, tmp_path):
+    path = _photo(tmp_path, "a.jpg", "Person/Ana,Person/Ana/Child")
+    dialog = rename_dialog("Person/Ana", " Person// Ana García/ ", path)
+    dialog.accept_rename()
+    assert _tags(path) == "Person/Ana García,Person/Ana García/Child"
+    # The editor reads there the name that was written.
+    assert dialog.edit_path.text() == "Person/Ana García"
+
+
+def test_a_new_name_cannot_have_a_comma(rename_dialog, tmp_path):
+    path = _photo(tmp_path, "a.jpg", "Person/Ana")
+    dialog = rename_dialog("Person/Ana", "Person/García, Ana", path)
+    dialog.show()
+    dialog.accept_rename()
+    assert dialog.shown == ["A tag cannot contain a comma."]
+    assert dialog.isVisible() and dialog.btn_accept.isEnabled()
+    assert _tags(path) == "Person/Ana"
+
+
+def test_a_name_with_empty_levels_can_be_corrected(rename_dialog, tmp_path):
+    path = _photo(tmp_path, "a.jpg", "Person//Ana")
+    dialog = rename_dialog("Person//Ana", "Person/Ana", path)
+    dialog.accept_rename()
+    assert _tags(path) == "Person/Ana"

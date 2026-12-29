@@ -24,21 +24,41 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from shiboken6 import Shiboken  # noqa: E402
 
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
 
-# Keep the tests away from the similarity vectors and the list of mount
-# points of the user. The other
-# modules copy this path when they are imported, so it is changed first.
+# Keep the tests away from the duplicate cache, the similarity vectors, the
+# list of mount points, the bookmarks, the history, the layouts and the
+# settings of Bagheera Search of the user. The other modules copy these paths
+# when they are imported, so they are changed first.
+from bagheerasearch.core import savedsearches  # noqa: E402
 from bagheeraview.core import constants  # noqa: E402
 
 _USER_DATA_DIR = tempfile.TemporaryDirectory(prefix="bagheera-tests-")
+constants.DUPLICATE_CACHE_PATH = os.path.join(
+    _USER_DATA_DIR.name, "duplicates")
 constants.FAISS_EMBEDDINGS_DB_PATH = os.path.join(
     _USER_DATA_DIR.name, "faiss_embeddings.db")
 constants.MOUNT_POINTS_PATH = os.path.join(
     _USER_DATA_DIR.name, "mount_points.json")
+constants.BOOKMARKS_PATH = os.path.join(_USER_DATA_DIR.name, "favorites.json")
+constants.HISTORY_PATH = os.path.join(_USER_DATA_DIR.name, "history.json")
+constants.LAYOUTS_DIR = os.path.join(_USER_DATA_DIR.name, "layouts")
+constants.SEARCH_CONFIG_PATH = os.path.join(_USER_DATA_DIR.name, "bagheeraguirc")
+
+# Nor do they see the plugins of the user, which are programs.
+from bagheerainfo.core import plugins  # noqa: E402
+
+plugins.PLUGINS_DIR = os.path.join(_USER_DATA_DIR.name, "plugins")
+
+# Nor do they add thumbnails to those of the desktop of the user.
+from bagheeragui.gui import thumbnails  # noqa: E402
+
+thumbnails.CACHE_FOLDER = os.path.join(_USER_DATA_DIR.name, "thumbnails")
 
 # One QApplication for the whole session. Many fixtures use
 # "QApplication.instance() or QApplication([])"; when the first of them ran
@@ -56,10 +76,56 @@ _QAPP = QApplication.instance() or QApplication([])
 gc.disable()
 
 
+def _windows():
+    """Return the windows that nothing else destroys.
+
+    Not those Qt makes itself, nor the popups: a QCompleter deletes its own,
+    and the process crashes if it was already deleted.
+    """
+    return {window for window in QApplication.topLevelWidgets()
+            if window.parent() is None and Shiboken.createdByPython(window)
+            and window.windowType() != Qt.Popup}
+
+
 @pytest.fixture(autouse=True)
 def _collect_garbage_on_main_thread():
+    before = _windows()
     yield
+    # Destroy the windows the test left, also those only closed. The ones of
+    # the fixtures shared by several tests were there before.
+    for window in _windows() - before:
+        window.deleteLater()
+    before.clear()
+    # Outside an event loop processEvents() does not delete the objects given
+    # to deleteLater(). The windows of the earlier tests stayed alive, and a
+    # new main window, which restyles every widget, took 12 s instead of 0.5.
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     gc.collect()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _wait_for_threads():
+    """Wait for the threads that the closed windows left to finish alone.
+
+    The settings dialog leaves the check of the models running, for example.
+    Like the application (see application_exit), the process must not end
+    before them: it aborted now and then, after passing all the tests.
+    """
+    yield
+    utils = sys.modules.get("bagheeraview.core.utils")
+    for thread in utils.lingering_threads() if utils is not None else ():
+        thread.wait(10000)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_search_settings(monkeypatch):
+    """Keep the windows of Bagheera Search from reading the user's settings.
+
+    They look there for the tags renamed in other applications.
+    """
+    gui = sys.modules.get("bagheeragui.gui.app")
+    if gui is not None:
+        monkeypatch.setattr(gui, "CONFIG_PATH", constants.SEARCH_CONFIG_PATH)
 
 
 @pytest.fixture(autouse=True)
@@ -80,24 +146,52 @@ def _isolate_baloo_index(monkeypatch):
     the same time for every file, the results keep the order in which the
     searches found them. Tests of the order patch get_mtimes themselves.
     The folder of --directory is not looked for in the index either: the
-    folders are found by a query to the fake index of each test. Nor are the
-    files counted whose width or height is in the range of a HAVING, nor the
-    tags and the extended attributes read.
+    fake index of each test gets the folder in every query. Nor are the
+    folders that hold every file, the files counted whose width or height is
+    in the range of a HAVING or that have a mime type, nor the tags and the
+    values of the files read.
     """
     import importlib
     search_module = importlib.import_module(
         "bagheerasearch.core.search_lib.search")
     monkeypatch.setattr(search_module, "get_mtimes",
                         lambda file_ids: [0] * len(file_ids))
-    monkeypatch.setattr(search_module, "folder_document_id", lambda path: 0)
+    monkeypatch.setattr(search_module, "top_folders", lambda: [])
+    monkeypatch.setattr(search_module, "has_folder_id", lambda path: False)
     # Every range of numbers is looked for by Baloo.
     monkeypatch.setattr(search_module, "get_range_counts",
                         lambda name, accepts: None)
-    # "tags:text" is left to HAVING, and every file has its own attributes.
+    monkeypatch.setattr(search_module, "has_slow_mime_type", lambda words: False)
+    # The newest results are not looked for in the last days first.
+    monkeypatch.setattr(search_module, "_MOST_NEWEST", 0)
+    monkeypatch.setattr(search_module, "get_newest_day", lambda files, most: None)
+    # "tags:text" is left to HAVING, which is evaluated on every file.
     monkeypatch.setattr(search_module, "list_tags", lambda: None)
-    monkeypatch.setattr(search_module, "get_xattr_value",
-                        lambda file_id: str(file_id).encode())
-    monkeypatch.setattr(search_module, "get_xattr_values", lambda file_ids: [])
+    monkeypatch.setattr(search_module, "get_value_keys",
+                        lambda file_ids, needs: [])
+    # Renaming a tag in the saved searches does not know the other tags.
+    monkeypatch.setattr(savedsearches, "_indexed_tags", lambda: None)
+
+
+@pytest.fixture
+def having_is_evaluated(monkeypatch):
+    """Evaluate the HAVING expressions that Baloo resolves by itself too.
+
+    A fake Baloo that does not look at the terms of its queries gives files
+    that they leave out, which the search takes for good.
+    """
+    import importlib
+    search_module = importlib.import_module(
+        "bagheerasearch.core.search_lib.search")
+    monkeypatch.setattr(search_module, "_baloo_exact", lambda func: False)
+
+
+@pytest.fixture(autouse=True)
+def _do_not_load_the_wrapper_ahead(monkeypatch):
+    """Keep main() from loading the wrapper, and with it the Qt of the
+    system, in the process of the tests, which has that of PySide6."""
+    from bagheerasearch.core import app
+    monkeypatch.setattr(app, "load_ahead", lambda: None)
 
 
 @pytest.fixture(autouse=True)
@@ -153,6 +247,8 @@ def _isolate_tag_information(monkeypatch, _session_tag_information_path):
     # The names harvest of Bagheera Search and Bagheera Manager (missing).
     monkeypatch.setattr(entity_tools, "DEFAULT_HARVEST_PATH",
                         _session_tag_information_path + "-harvest.json")
+    monkeypatch.setattr(entity_tools, "DEFAULT_NAMES_TABLE_PATH",
+                        _session_tag_information_path + "-table.mdb")
 
 
 @pytest.fixture(autouse=True)

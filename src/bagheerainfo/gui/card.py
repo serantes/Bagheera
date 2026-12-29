@@ -280,9 +280,8 @@ class EntitySubject:
 
     def set_aliases(self, aliases, real_name):
         """Store the aliases and the real name; return the stored aliases."""
-        self.entity.aliases = list(aliases)
-        self.entity.real = real_name
-        self.entity = self.store.save_entity(self.entity)
+        self.entity = self.store.set_entity_aliases(
+            self.entity, aliases, real_name)
         return list(self.entity.aliases)
 
     def alias_error_text(self):
@@ -323,6 +322,10 @@ class EntitySubject:
         return clean_names([self.entity.real or "",
                             *self.entity.imported_names(),
                             *self._extra_names])
+
+    def set_extra_names(self, names):
+        """Change the names found in the files (see extra_names)."""
+        self._extra_names = list(names)
 
     def summary(self):
         """Return the rich text given when the subject was created."""
@@ -389,7 +392,7 @@ class CardWidget(QWidget):
         self._refresh_real_name_choices(self._saved_real_name)
         self.aliases_edit.textChanged.connect(
             lambda _text: self._refresh_real_name_choices(self._current_real_name()))
-        # The name looked for on the web and in Wikipedia.
+        # The name looked for on the web, in Wikipedia and with the plugins.
         self._search_name = self._saved_real_name or subject.own_name
 
         self.editor = MarkdownEditorWidget(
@@ -571,7 +574,7 @@ class CardWidget(QWidget):
             )
 
     def _set_search_name(self, name):
-        """Search the web and Wikipedia for one of the names of the tag."""
+        """Look for one of the names of the tag from now on."""
         self._search_name = name
         self.editor.wikipedia_query = name
 

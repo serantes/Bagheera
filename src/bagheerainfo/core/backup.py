@@ -13,8 +13,9 @@ hand:
   file of their card, so several of them can share one;
 * ``templates.json`` and ``templates/*.md``: the templates of the cards;
 * ``dismissed_problems.json``: the problems of the names dismissed;
-* what Bagheera Image Viewer adds (see bagheeraview.core.userdata), each
-  part in its own file. This module only carries them.
+* what Bagheera Image Viewer adds, each part in its own file, and the
+  plugins of the cards (see bagheeraview.core.userdata). This module only
+  carries them.
 
 Nothing that comes from the Baloo index is written (the files, their number,
 the names nobody changed), nor any cache. The names, values and tags are
@@ -136,6 +137,7 @@ class Backup:
         dismissed (list[str]): Keys of the dismissed problems.
         files (dict[str, bytes]): The other files by their path: the cards,
             the templates and those of the other parts.
+        executables (set[str]): Which of them can be run.
         lists (dict[str, list]): The lists of the other parts, by file.
     """
 
@@ -146,6 +148,7 @@ class Backup:
     templates: list = field(default_factory=list)
     dismissed: list = field(default_factory=list)
     files: dict = field(default_factory=dict)
+    executables: set = field(default_factory=set)
     lists: dict = field(default_factory=dict)
 
     def folder(self, name):
@@ -343,16 +346,17 @@ def _backup_files(data, dismissed):
 
 
 def write_backup(path, data, dismissed=(), extra=None, program_version="",
-                 readme=""):
+                 readme="", executables=()):
     """Write a backup file, replacing the one there only once complete.
 
     Args:
         path (str): The .tar.gz file.
         data (dict): The contents of the store (see store.read_all).
         dismissed (Iterable[str]): Keys of the dismissed problems.
-        extra (dict[str, str] | None): The files of the other parts.
+        extra (dict[str, str | bytes] | None): The files of the other parts.
         program_version (str): Version of the application, for information.
         readme (str): Text for whoever opens the file.
+        executables (Collection[str]): Which files of extra can be run.
 
     Raises:
         OSError: The file could not be written.
@@ -368,19 +372,28 @@ def write_backup(path, data, dismissed=(), extra=None, program_version="",
     files.update(extra or {})
     with replace_file(path, binary=True) as target, \
             tarfile.open(fileobj=target, mode="w:gz") as archive:
-        for name, text in files.items():
-            content = text.encode("utf-8")
+        for name, content in files.items():
+            if isinstance(content, str):
+                content = content.encode("utf-8")
             member = tarfile.TarInfo(posixpath.join(_ROOT, name))
             member.size = len(content)
             member.mtime = int(now)
+            if name in executables:
+                member.mode = 0o755
             archive.addfile(member, io.BytesIO(content))
 
 
 # --- Reading ------------------------------------------------------------
 
 def _read_archive(path):
-    """Return the regular files of an archive: path to contents."""
+    """Return the regular files of an archive.
+
+    Returns:
+        tuple[dict[str, bytes], set[str]]: The contents of each file, by its
+        path, and which of them can be run.
+    """
     files = {}
+    executables = set()
     size = 0
     try:
         with tarfile.open(path, "r:*") as archive:
@@ -390,11 +403,13 @@ def _read_archive(path):
                 size += member.size
                 if size > MAX_SIZE:
                     raise BackupError("too_big")
-                files[posixpath.normpath(member.name)] = \
-                    archive.extractfile(member).read()
+                name = posixpath.normpath(member.name)
+                files[name] = archive.extractfile(member).read()
+                if member.mode & 0o100:
+                    executables.add(name)
     except (tarfile.TarError, EOFError, zlib.error) as error:
         raise BackupError("not_archive", detail=str(error)) from error
-    return files
+    return files, executables
 
 
 def _load_json(files, name, kind):
@@ -427,7 +442,7 @@ def read_backup(path):
             is not valid JSON.
         OSError: The file could not be read.
     """
-    files = _read_archive(path)
+    files, executables = _read_archive(path)
     roots = sorted((posixpath.dirname(name) for name in files
                     if posixpath.basename(name) == _MANIFEST), key=len)
     if not roots:
@@ -451,6 +466,7 @@ def read_backup(path):
                    if isinstance(key, str)],
         files={name: content for name, content in files.items()
                if "/" in name},
+        executables={name for name in files if prefix + name in executables},
         lists={name: _load_json(files, name, list) for name in files
                if name.endswith(".json") and "/" not in name
                and name not in (_MANIFEST, *_NAMES_FILES)})

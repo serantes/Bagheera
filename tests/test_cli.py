@@ -113,8 +113,15 @@ def test_cli_passes_clauses_to_searcher(
             calls.append((query, main_options, other_options))
             return iter(())
 
+        def search_paths(self, *_args):
+            return None
+
     fake_module = ModuleType("bagheerasearch.core.search_lib")
     fake_module.BagheeraSearcher = FakeSearcher
+    fake_module.unknown_properties = lambda having: []
+    fake_module.unknown_query_properties = lambda query: []
+    fake_module.wrong_having_values = lambda having: []
+    fake_module.wrong_query_values = lambda query: []
     monkeypatch.setitem(sys.modules, "bagheerasearch.core.search_lib", fake_module)
     monkeypatch.setattr(sys, "argv", ["bagheerasearch", *argv])
     main()
@@ -196,7 +203,8 @@ def test_cli_combines_subqueries_in_selected_folders(
         assert len(queries) == 1
 
 
-def test_combined_having_and_final_pagination(monkeypatch, capsys, indexed_files_are_regular):
+def test_combined_having_and_final_pagination(
+        monkeypatch, capsys, indexed_files_are_regular, having_is_evaluated):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     queries = []
@@ -232,7 +240,8 @@ def test_combined_having_and_final_pagination(monkeypatch, capsys, indexed_files
     assert all("limit" not in query and "offset" not in query for query in queries)
 
 
-def test_empty_subquery_having_deduplicates_overlapping_folders(monkeypatch, capsys, indexed_files_are_regular):
+def test_empty_subquery_having_deduplicates_overlapping_folders(
+        monkeypatch, capsys, indexed_files_are_regular, having_is_evaluated):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     calls = []
@@ -350,7 +359,8 @@ def test_combined_zero_limit_returns_no_results(monkeypatch, capsys, indexed_fil
     assert capsys.readouterr().out == ""
 
 
-def test_or_not_uses_unfiltered_universe_with_global_options(monkeypatch, capsys, indexed_files_are_regular):
+def test_or_not_uses_unfiltered_universe_with_global_options(
+        monkeypatch, capsys, indexed_files_are_regular, having_is_evaluated):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
     queries = []
@@ -575,9 +585,9 @@ def test_combined_having_is_compiled_once(monkeypatch, indexed_files_are_regular
                         lambda self, item, file_id, needs: {"rating": "5"})
     parsed = []
     evaluator = search_module._get_evaluator()
-    original = evaluator.grammar.parse_string
+    original = search_module.parse_having
     monkeypatch.setattr(evaluator, "_compiled", {})
-    monkeypatch.setattr(evaluator.grammar, "parse_string",
+    monkeypatch.setattr(search_module, "parse_having",
                         lambda *args, **kwargs: parsed.append(args) or original(*args, **kwargs))
     options = {"having": None, "subqueries": [("AND", "y", "rating=5")],
                "limit": 10, "offset": 0}
@@ -588,6 +598,7 @@ def test_combined_having_is_compiled_once(monkeypatch, indexed_files_are_regular
 @pytest.mark.parametrize("raw, expected", [
     (b"", []),
     (b"1a\0/a\0ff\0/b c\0", [{"path": "/a", "id": "1a"}, {"path": "/b c", "id": "ff"}]),
+    ("1a\0/ñ 😀\0".encode(), [{"path": "/ñ 😀", "id": "1a"}]),
 ])
 def test_raw_wrapper_results(raw, expected):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
@@ -621,7 +632,7 @@ def test_raw_wrapper_results_are_new_dicts_each_time():
     assert results[-1] == {"path": "/a", "id": "1a"}
 
 
-@pytest.mark.parametrize("raw", [b"1a\0/a", b"1a\0", b"\xff\0/a\0"])
+@pytest.mark.parametrize("raw", [b"1a\0/a", b"1a\0", b"1a\0/a\0ff"])
 def test_invalid_raw_wrapper_results(raw):
     from bagheerasearch.core.search_lib.search import BagheeraSearcher
 
@@ -644,6 +655,11 @@ def fake_searcher_module(results=(), error=None):
             if error:
                 raise error
             return iter({"path": path, "id": 1} for path in results)
+
+        def search_paths(self, *_args):
+            if error:
+                raise error
+            return [path.encode() for path in results]
 
     module = ModuleType("bagheerasearch.core.search_lib")
     module.BagheeraSearcher = FakeSearcher

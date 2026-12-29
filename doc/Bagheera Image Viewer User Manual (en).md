@@ -218,7 +218,9 @@ At the bottom of the window, the status bar provides feedback on application
 activity:
 
 * **Status Label**: Displays messages like "Ready", "Loading...", "Done: 39
-  images", or error messages.
+  images", or error messages. It also tells how many files and folders are not
+  shown because their names are not UTF-8, as those copied from an old disk may
+  be: rename them to see them.
 * **Progress**: A circular indicator shows the progress of the background tasks,
   such as scanning, duplicate detection (including AI vector generation, which
   reuses the cached vectors) or cache maintenance. It turns green when they
@@ -348,9 +350,13 @@ some of them, and those shown in blue have changes that will be saved with
   * Renaming a tag offers **Keep the old name as an alias**. Renaming onto an
     existing tag merges both tags; when both have different information, you
     choose which one to keep or join them.
+  * The searches of the bookmarks, the history and the layouts, and those that
+    Bagheera Search remembers, get the new name of a renamed tag. One with only
+    the end of the name (`tags=Ana` for *Person/Ana*) is not changed if other tags
+    have it too.
   * **Edit tag information** shows the aliases, separated by semicolons, and the
-    real name above the text. The web and Wikipedia searches can use any of
-    the names.
+    real name above the text. The web and Wikipedia searches, and your
+    [plugins](#plugins-of-the-tag-information), can use any of the names.
   * When naming a face, typing an alias gives its tag, and the list offers
     *alias → name*. The **Regions** tab and Bagheera Search find tags by their
     aliases too.
@@ -358,6 +364,94 @@ some of them, and those shown in blue have changes that will be saved with
     `Travel/Japan` has the alias `Nihon`, `tags=Nihon` finds the images tagged
     `Travel/Japan/Kyoto`. An alias stands for a whole name, not for a level of
     a path: `tags:"Travel/Nihon/Kyoto"` does not find them.
+
+#### Plugins of the Tag Information
+
+The **Wikipedia** button of the tag information looks for the name in
+Wikipedia. Its arrow opens a list with Wikipedia and your plugins: programs of
+your own, in any language, that look for the name in other places.
+
+A plugin is a file of the folder `~/.local/share/iserantes/bagheera/plugins`.
+Create the folder if it does not exist; with `--data-dir`, it is the folder
+`plugins` of the one chosen. The file must have execution permission
+(`chmod +x`): a script without it is shown in the list, but cannot be chosen.
+The first line of a script must say what runs it, as in
+`#!/usr/bin/env python3`. No restart is needed.
+
+* **Name**: that of the file without its extension. `Open Library.sh` is shown
+  as *Open Library*.
+* **Input**: the name to look for, as the only argument. It is the same one that
+  **Web Search** uses.
+* **Standard output**: the text for the tag information, in Markdown and UTF-8.
+  Images with an `https://` address are shown.
+* **Standard error**: the errors and any other message.
+* **Exit code**: 0 if everything went well. With any other one the plugin has
+  failed, and its text is not used.
+
+A plugin runs in the folder of the plugins. The files it needs can be in a
+subfolder, where no plugins are looked for.
+
+Choosing a plugin opens a window that runs it and shows what it finds. You can
+stop it there, or change the name and search again. There is no time limit, so a
+plugin can open a window of its own, with `kdialog` for example, to choose among
+several results. **Accept** copies the text to the tag information, which is not
+saved until you save it.
+
+For example, this is `Open Library.sh`, which looks for a writer and needs `curl`
+and `jq`:
+
+```bash
+#!/bin/bash
+set -o pipefail
+curl -fsSG https://openlibrary.org/search/authors.json --data-urlencode "q=$1" -d limit=1 |
+jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
+       "Best known for: *\(.top_work)*\n\n" +
+       "[Open Library](https://openlibrary.org/authors/\(.key))"'
+```
+
+This example always uses the first result. The [templates](#plugin-templates) let
+you choose, and explain the errors.
+
+A plugin can do anything that you can do: install only those you trust.
+
+#### Plugin Templates
+
+To make your own plugin, start from one of these templates. Both do the same, and
+they work as they are: they look for a writer in Open Library, let you choose if
+there are several, and tell what goes wrong.
+
+* [plugin_template.py](plugins/plugin_template.py), in Python. It needs nothing
+  else.
+* [plugin_template.sh](plugins/plugin_template.sh), in Bash. It needs `curl` and
+  `jq`.
+
+1. Save a copy in the folder of the plugins, with the name that you want to see in
+   the list, such as `Open Library.py`.
+2. Give it execution permission: `chmod +x "Open Library.py"`.
+3. Change its first part, which has all that depends on the site: the address, the
+   function `search`, which looks for the name and gives the results, and the
+   function `card`, which gives the text of the one chosen. The second part is good
+   for any plugin.
+
+To try it, open a terminal in that folder and run
+`./"Open Library.py" "Arthur C. Clarke"`. After that, `echo $?` shows the exit code.
+
+This is what a plugin has to do in each case, and what the templates do:
+
+| What happens | What the plugin does | Exit code | What Bagheera shows |
+| --- | --- | --- | --- |
+| There is one result | It writes its text | 0 | The text |
+| There are several | It opens a `kdialog` window, and writes the text of the one chosen | 0 | The text |
+| There are several and `kdialog` is missing | It writes the text of the first one, and a notice to the standard error | 0 | The text and the notice |
+| None is chosen | It only writes a message to the standard error | 0 | “No results” and the message |
+| There are none | It writes nothing | 0 | “No results” |
+| There is no connection, the site takes too long or gives an error, or its answer is not the one expected | It writes the reason to the standard error | 1 | That it failed, and the reason |
+| `kdialog` fails or, in Bash, `curl` or `jq` is missing | It writes the reason to the standard error | 1 | That it failed, and the reason |
+| It is run in a terminal without a name | It writes how to use it to the standard error | 2 | Nothing: Bagheera always gives a name |
+
+When a plugin is stopped, it and the programs it has opened get the signal
+`SIGTERM`, and `SIGKILL` if they go on 2 seconds later. If yours makes temporary
+files, remove them when it gets the first one.
 
 #### Information
 
@@ -637,7 +731,8 @@ and off. The cursor and the status bar hide after a few seconds of inactivity.
   (3 by default).
 
 During the slideshow only the keys that stop it, fullscreen and `Esc` work. It
-is not available when comparing several images.
+waits while a menu or a dialog is open. It is not available when comparing
+several images.
 
 ### 4.5. Filmstrip
 
@@ -725,8 +820,9 @@ Right-click on the selection to choose:
 * **Rename** (`F2`): Renames the file of the current image.
 * **Clipboard**: Copies the image, the path of the file or that of its folder.
 * **Move to Trash** (`Delete`) and **delete permanently** (`Shift+Delete`): They
-  are not in the menu, but the shortcuts of the main window act on the image
-  selected in it, which is the one the viewer shows.
+  are not in the menu. They delete the image the viewer shows (that of the
+  active pane when comparing several), even if others are selected in the main
+  window.
 
 ### 4.9. Properties Dialog
 
@@ -844,6 +940,9 @@ libraries; the model is downloaded the first time.
 
 * **Similarity Threshold**: Minimum similarity of the results, from 40 to 100%
   (65% by default). Click **Rescan** after changing it.
+* **Rescan**: Searches again. If another image has been selected in the main
+  window, it searches for that one; otherwise it repeats the search for the same
+  image or crop. The title of the window shows the image searched for.
 * **Search only in displayed images**: Checked by default, it searches the
   images of the grid. When unchecked, it searches the library (its active scope,
   see [Library](#76-library)).
@@ -914,19 +1013,21 @@ described below. **Configure Keyboard Shortcuts...** is explained in [section
   as ignored.
 * **Delete all ignored pairs**: Forgets all the ignored pairs, after
   confirmation. They will be detected again in the next scan.
-* **Hashes maintenance**: Removes the hashes, pending pairs and similarity
-  vectors of images that no longer exist and rebuilds the internal index
-  (BK-Tree) used for duplicate detection. The ignored pairs of those images are
-  only deleted if you confirm it. It also calculates again the similarity of
+* **Hashes maintenance**: Removes the hashes, pending and ignored pairs and
+  similarity vectors of images that no longer exist and rebuilds the internal
+  index (BK-Tree) used for duplicate detection. If an image was moved with
+  another program and has not been detected in its new folder yet, its pairs
+  will be detected again. It also calculates again the similarity of
   the pairs stored as 100% by earlier versions, which may be two photos of a
   burst; the ignored ones that would no longer be detected (not even by the AI
-  comparison, when it is enabled) are only deleted if you confirm it too. It
+  comparison, when it is enabled) are only deleted if you confirm it. It
   runs in the background, with its progress in the status bar. The entries of
   files in folders that are not available, such as a disconnected drive, are
   kept; those of a folder deleted from a drive that is still connected are
-  removed.
-* **Clear hashes (X items, Y MB on disk)**: Deletes the entire duplicate hash
-  database. This action is irreversible.
+  removed. When most of the database file is free space, it is made smaller.
+* **Clear hashes (X items, Y MB on disk)**: Deletes all the hashes and the pairs
+  pending review, which will be calculated again in the next detections. The
+  ignored pairs are kept. This action is irreversible.
 
 #### 6.2.1. Duplicate Manager dialog
 
@@ -966,8 +1067,11 @@ Overlay navigation:
 Bottom action bar (always visible):
 
 * **Trash Left / Trash Right** (U / I): sends the image of the pane to trash.
-* **Overwrite** (W): renames the image of the active pane to the name of the
-  other one,
+  Its ignored pairs are kept until the next hashes maintenance: they are still
+  ignored if the image is restored, with Undo or with another program. Those of
+  an image deleted from the thumbnails are forgotten, so they show up again.
+* **Overwrite** (W): renames the image of the active pane (in **Toggle**, the one
+  shown) to the name of the other one,
   replacing it (a copy is used when the rename is not possible). The replaced
   file is always sent to the trash before the move, so it can be recovered. A
   confirmation dialog always shows both full paths first.

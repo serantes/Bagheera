@@ -26,13 +26,16 @@ baloo_phrases = search_module.baloo_phrases
     ("(tags:'a b' OR tags:c)", '(tags:"a_b" OR tags:c)'),
     ('tags:"Work" OR tags:"Science Fiction"', 'tags:"Work" OR tags:"Science_Fiction"'),
     ('usercomment:"(office suit)"', 'usercomment:"(office_suit)"'),
-    ('tags:"AI Angels*"', 'tags:"AI_Angels*"'),
+    ('tags:"Sea Birds*"', 'tags:"Sea_Birds*"'),
     # Baloo has no escapes: a double quote inside single quotes separates.
     ("title:'say \"hi\" now'", 'title:"say_hi_now"'),
+    # Baloo finds nothing for type:'Image' nor width>'1920'.
+    ("tags:'Work' type:'Image'", 'tags:"Work" type:"Image"'),
+    ("width>'1920' modified>='2024-06-10'", 'width>"1920" modified>="2024-06-10"'),
+    ("tags:''", 'tags:""'),
     # Left as written: no spaces, no quotes, an apostrophe in a word, a
     # quote that is not closed.
     ('tags:"Work"', 'tags:"Work"'),
-    ("tags:'Work'", "tags:'Work'"),
     ("rating>=4 type:Image", "rating>=4 type:Image"),
     ("artist=O'Brien type:Image", "artist=O'Brien type:Image"),
     ("artist=O'Brien title:'a b'", "artist=O'Brien title:\"a_b\""),
@@ -111,14 +114,16 @@ def test_having_keeps_its_spaces(searcher, monkeypatch):
 
 
 @pytest.mark.parametrize("query, expected", [
-    ('tags:"AI Angels" type:Image', ['tags:"AI_Angels"', "type:Image"]),
-    ("tags:'AI Angels'", ['tags:"AI_Angels"']),
+    ('tags:"Sea Birds" type:Image', ['tags:"Sea_Birds"', "type:Image"]),
+    ("tags:'Sea Birds'", ['tags:"Sea_Birds"']),
     ('"perfect face"', ['"perfect_face"']),
-    ('tags:"AI Angels" OR tags:"Nyan flash"',
-     ['tags:"AI_Angels"', "OR", 'tags:"Nyan_flash"']),
+    ('tags:"Sea Birds" OR tags:"Red flash"',
+     ['tags:"Sea_Birds"', "OR", 'tags:"Red_flash"']),
     ('usercomment:"(office suit)"', ['usercomment:"(office_suit)"']),
     ("title:'say \"hi\" now'", ['title:"say_hi_now"']),
     ('tags:"Work"', ['tags:"Work"']),
+    ("type:'Image' width>'1920'", ['type:"Image"', 'width>"1920"']),
+    ("tags:''", ["tags:''"]),
     ("artist=O'Brien'", ["artist=O'Brien'"]),
     # The values of the options are left as written.
     ('-d "/a b/c" tags:"x y"', ["-d", "/a b/c", 'tags:"x_y"']),

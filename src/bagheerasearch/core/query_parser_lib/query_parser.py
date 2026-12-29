@@ -10,7 +10,16 @@ import calendar
 import re
 import unicodedata
 from datetime import datetime, timedelta
-from typing import Dict, Optional
+
+from . import KEYWORDS
+from ..quotes import split_quoted
+
+
+# Baloo keeps no older date: the first day of 1970 in UTC is still the day
+# before in some places.
+_FIRST_DAY = datetime(1969, 12, 31)
+# More units than that ago is always before.
+_MOST_UNITS = 10 ** 6
 
 
 def _without_accents(text: str) -> str:
@@ -31,7 +40,7 @@ class BagheeraQueryParser:
 
     # Number words of the three languages; no word means different numbers
     # in two of them.
-    NUMBER_MAP: Dict[str, int] = {
+    NUMBER_MAP: dict[str, int] = {
         'ONE': 1, 'TWO': 2, 'THREE': 3, 'FOUR': 4, 'FIVE': 5,
         'SIX': 6, 'SEVEN': 7, 'EIGHT': 8, 'NINE': 9, 'TEN': 10,
         'ELEVEN': 11, 'TWELVE': 12, 'THIRTEEN': 13, 'FOURTEEN': 14,
@@ -90,8 +99,6 @@ class BagheeraQueryParser:
         r"\b(?:MODIFIED\s+" + _NUMBER + r"\s+" + _UNIT + r"\s+AGO"
         r"|MODIFICADO\s+(?:HACE|HAI)\s+" + _NUMBER + r"\s+" + _UNIT + r")\b",
         re.IGNORECASE)
-    # The first word of every expression, in uppercase (see parse_date).
-    _KEYWORDS = ("MODIFIED ", "MODIFICADO ")
 
     def __init__(self):
         # Initialize today, but it will be refreshed on each parse_date call
@@ -102,7 +109,8 @@ class BagheeraQueryParser:
         """Return the value of the number of an expression: digits or a
         number word from one to twenty, in any case and language."""
         if text.isdigit():
-            return int(text)
+            digits = text.lstrip("0") or "0"
+            return int(digits) if len(digits) < 7 else _MOST_UNITS
         return self._NUMBERS[_without_accents(text)]
 
     def _unit(self, text: str) -> str:
@@ -120,9 +128,9 @@ class BagheeraQueryParser:
         None)."""
         return [group for group in match.groups() if group is not None]
 
-    def _safe_replace_date(self, dt: datetime, year: Optional[int] = None,
-                           month: Optional[int] = None,
-                           day: Optional[int] = None) -> datetime:
+    def _safe_replace_date(self, dt: datetime, year: int | None = None,
+                           month: int | None = None,
+                           day: int | None = None) -> datetime:
         """Handles date replacement safely (e.g., Feb 29 on non-leap years)."""
         try:
             return dt.replace(
@@ -163,23 +171,34 @@ class BagheeraQueryParser:
         return dt
 
     def _subtract_units(self, dt: datetime, unit: str, n: int) -> datetime:
-        if unit == 'YEAR':
-            return self._safe_replace_date(dt, year=dt.year - n)
-        if unit == 'MONTH':
-            return self._add_months(dt, -n)
-        if unit == 'WEEK':
-            return dt - timedelta(weeks=n)
-        if unit == 'DAY':
-            return dt - timedelta(days=n)
+        """Return the date some units before another one, or the first one
+        that Baloo keeps."""
+        try:
+            if unit == 'YEAR':
+                date = self._safe_replace_date(dt, year=dt.year - n)
+            elif unit == 'MONTH':
+                date = self._add_months(dt, -n)
+            else:
+                date = dt - timedelta(days=n * 7 if unit == 'WEEK' else n)
+        except (ValueError, OverflowError):  # Before the year 1.
+            return _FIRST_DAY
+        return max(date, _FIRST_DAY)
 
     def parse_date(self, query):
+        """Return a query with its date expressions written as Baloo date
+        ranges. A quoted text is not one: title:"MODIFIED TODAY"."""
         # Quick exit: If the query doesn't contain 'MODIFIED ' (case sensitive),
         # we can skip the heavy regex processing entirely.
-        if not query or not any(word in query for word in self._KEYWORDS):
+        if not query or not any(word in query for word in KEYWORDS):
             return query
 
         self.today = datetime.now().replace(
             hour=0, minute=0, second=0, microsecond=0)
+        return "".join(part if quoted else self._replace_dates(part)
+                       for quoted, part in split_quoted(query))
+
+    def _replace_dates(self, query):
+        """Replace the date expressions of a text without quotes."""
         q = query
 
         # 1. Replacement of TODAY / YESTERDAY
@@ -220,18 +239,12 @@ class BagheeraQueryParser:
             n_val = self._number(n)
 
             # Rolling window: Now minus N units TO Now (exclusive of tomorrow)
-            if unit == 'DAY':
-                start = (self.today -
-                         timedelta(days=max(0, n_val - 1))).strftime(
-                             '%Y-%m-%d')
-            elif unit == 'WEEK':
-                start = (self.today -
-                         timedelta(days=max(0, (n_val * 7) - 1))).strftime(
-                             '%Y-%m-%d')
-
-            else:
-                start = self._subtract_units(
-                    self.today, unit, n_val).strftime('%Y-%m-%d')
+            if unit in ('DAY', 'WEEK'):
+                # Today is one of the days.
+                days = n_val * 7 if unit == 'WEEK' else n_val
+                unit, n_val = 'DAY', max(0, days - 1)
+            start = self._subtract_units(
+                self.today, unit, n_val).strftime('%Y-%m-%d')
 
             end = (self.today + timedelta(days=1)).strftime('%Y-%m-%d')
             return f"(modified>={start} AND modified<{end})"

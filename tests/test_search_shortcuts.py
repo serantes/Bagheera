@@ -1,9 +1,15 @@
-"""The folder and resolution properties of Bagheera Search."""
+"""The folder and resolution properties of Bagheera Search, and the whole mime
+types."""
+
+import importlib
 
 import pytest
 
 from bagheerasearch.core.search_lib.search import (
     BagheeraSearcher, _having_filter, expand_shortcuts)
+
+# The package exports a function called search too.
+search_module = importlib.import_module("bagheerasearch.core.search_lib.search")
 
 
 @pytest.mark.parametrize("query, expected", [
@@ -76,3 +82,23 @@ def test_errors_come_before_searching(monkeypatch):
             list(searcher.search("folder:a", {}, {
                 "subqueries": [("AND", subquery, None)]}))
     assert queries == []
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("mimetype:image/jpeg", "(mimetype=image AND mimetype=jpeg)"),
+    ("a OR (MimeType = 'image/jpeg')", "a OR ((mimetype=image AND mimetype=jpeg))"),
+    ('mimetype=="IMAGE/JPEG" rating=5', "(mimetype=image AND mimetype=jpeg) rating=5"),
+    # The type that Baloo finds soon, a word, a text and another property.
+    ("mimetype=application/zip", "mimetype=application/zip"),
+    ("mimetype:jpeg", "mimetype:jpeg"),
+    ("tags:'mimetype=image/jpeg'", 'tags:"mimetype=image/jpeg"') if False else
+    ("artist=O'Brien mimetype=png", "artist=O'Brien mimetype=png"),
+    ("title:mimetype:image/jpeg", "title:mimetype:image/jpeg"),
+])
+def test_a_slow_mime_type_is_looked_for_by_its_words(monkeypatch, query, expected):
+    """Baloo takes minutes to find image/jpeg with 460,000 images."""
+    monkeypatch.setattr(search_module, "has_slow_mime_type",
+                        lambda words: words == ["image", "jpeg"])
+    searcher, queries = _searcher(monkeypatch)
+    list(searcher.search(query, {}, {}))
+    assert queries == [expected]

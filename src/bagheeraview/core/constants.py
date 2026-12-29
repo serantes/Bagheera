@@ -25,6 +25,9 @@ import contextlib
 from PySide6.QtCore import Qt
 
 from bagheerainfo.core.files import replace_file
+from bagheerainfo.core.tagrenames import (
+    change_config_file, note_tag_rename, renamed_tag_list, renamed_tag_value,
+    unknown_tag_renames)
 from bagheerainfo.gui.i18n import set_language as set_info_language
 
 from .. import paths
@@ -40,7 +43,7 @@ if FORCE_X11:
 # --- CONFIGURATION ---
 PROG_NAME = "Bagheera Image Viewer"
 PROG_ID = "bagheeraview"
-PROG_VERSION = "2.0.0"
+PROG_VERSION = "2.1.0"
 PROG_AUTHOR = "Ignacio Serantes"
 PROG_FILE_NAME = "bagheeraview"  # Executable name for launching new instances
 PROG_ORGANIZATION_NAME = 'serantes'
@@ -52,13 +55,13 @@ CACHE_MAX_SIZE = 10000
 
 # Dynamic RAM limit for thumbnails to avoid swapping on low-end systems.
 try:
-    import psutil
-    _total_ram_bytes = psutil.virtual_memory().total
+    # Not with psutil: importing it delays the start of every application.
+    _total_ram_bytes = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     # Use 10% of system RAM, clamped between 128MB and 512MB
     CACHE_MAX_RAM_BYTES = int(max(128 * 1024 * 1024,
                                   min(512 * 1024 * 1024, _total_ram_bytes * 0.10)))
-except (ImportError, Exception):
-    # Fallback to a safe 256MB if psutil is missing or fails
+except (OSError, ValueError):
+    # Fallback to a safe 256MB if the system does not tell it
     CACHE_MAX_RAM_BYTES = 256 * 1024 * 1024
 
 # QPixmapCache limit for painted thumbnails, in KILOBYTES (the unit of
@@ -80,6 +83,9 @@ CONFIG_FILE = f"{PROG_ID}rc"
 # every data folder.
 CONFIG_DIR = paths.config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, CONFIG_FILE)
+
+# The settings of Bagheera Search, which also has searches with tags.
+SEARCH_CONFIG_PATH = os.path.join(CONFIG_DIR, "bagheeraguirc")
 
 APP_DATA_DIR = paths.data_dir()
 MODELS_DIR = paths.models_dir()
@@ -126,6 +132,10 @@ TAG_INFO_DB_PATH = os.path.join(APP_DATA_DIR, "tag_information")
 _SESSION_VALUES = {}
 _NOT_SAVED = object()
 
+# What this process last read from the configuration file or saved in it:
+# save_app_config() writes only what is different from this.
+_known_config = {}
+
 
 def set_session_value(key, value):
     """Set a configuration value for this session without saving it.
@@ -168,8 +178,24 @@ def rename_session_value(key, old, new):
                             new if saved == old else saved)
 
 
+def _read_saved_config():
+    """Return what the configuration file has now, or None."""
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as file:
+            config = json.load(file)
+    except (OSError, ValueError):
+        return None
+    return config if isinstance(config, dict) else None
+
+
 def save_app_config():
-    """Saves the main application configuration to the JSON file."""
+    """Save the values of the configuration that this process has changed.
+
+    The others stay as they are in the file: another window or application
+    may have changed them since this process read it.
+    """
+    global _known_config
+    follow_saved_tag_renames(APP_CONFIG)
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
         config_to_save = APP_CONFIG.copy()
@@ -182,10 +208,109 @@ def save_app_config():
         # Default values for session properties must be reset.
         # config_to_save["last_region_type"] = "Face"
         # config_to_save["last_region_name"] = ""
+        # As it is read from the file: without lists of other types.
+        known = config_to_save = json.loads(json.dumps(config_to_save))
+        saved_config = _read_saved_config()
+        if saved_config is not None:
+            for key in {*config_to_save, *_known_config}:
+                value = config_to_save.get(key, _NOT_SAVED)
+                if value != _known_config.get(key, _NOT_SAVED):
+                    if value is _NOT_SAVED:
+                        saved_config.pop(key, None)
+                    else:
+                        saved_config[key] = value
+            config_to_save = saved_config
         with replace_file(CONFIG_PATH) as f:
             json.dump(config_to_save, f, indent=4)
+        _known_config = known
     except Exception as e:
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")
+
+
+def change_saved_config(change):
+    """Change the configuration file, starting from what it has now.
+
+    For the applications that share the configuration of the viewer:
+    APP_CONFIG is what the file had when they started, and saving it whole
+    would undo what the viewer has saved meanwhile. APP_CONFIG is not
+    changed.
+
+    Args:
+        change (Callable[[dict], None]): Receives the configuration of the
+            file and changes it in place.
+
+    Returns:
+        bool: False when the file could not be read or written (logged); it
+        is as it was. Without a file there is nothing to change.
+    """
+    return change_config_file(CONFIG_PATH, change)
+
+
+# Configuration keys with the names used last in each type of region, kept in
+# the attribute of the same name of the main window.
+NAME_HISTORY_KEYS = (
+    "face_names_history", "pet_names_history", "body_names_history",
+    "object_names_history", "landmark_names_history")
+
+
+def rename_tag_values(config, old_tag, new_tag):
+    """Rename a tag in the values of a configuration that hold tags.
+
+    Args:
+        config (dict): The configuration, or a part of it, changed in place.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+    """
+    # Region settings only hold root tags: a root renamed into a hierarchy
+    # (e.g. "Person" -> "Family/Person") is kept as its new first level.
+    for key in REGION_ROOT_TAG_KEYS:
+        value = config.get(key)
+        if isinstance(value, str) and value:
+            config[key] = normalize_root_tags(", ".join(
+                renamed_tag_value(tag.strip(), old_tag, new_tag)
+                for tag in value.split(",")))
+    remove_duplicate_region_roots(config)
+
+    for key in (*NAME_HISTORY_KEYS, "mru_tags"):
+        if isinstance(config.get(key), list):
+            config[key] = renamed_tag_list(config[key], old_tag, new_tag)
+
+    # The second one is the tag that the thumbnails are grouped by.
+    for key in ("last_region_name", "view_mode_tag"):
+        if isinstance(config.get(key), str):
+            config[key] = renamed_tag_value(config[key], old_tag, new_tag)
+
+    if isinstance(config.get("history"), list):  # The recent searches.
+        from bagheerasearch.core.savedsearches import SearchRenamer
+        config["history"] = SearchRenamer(old_tag, new_tag).rename_all(
+            config["history"])
+
+
+def rename_tag_in_config(config, old_tag, new_tag, number=None):
+    """Rename a tag in a configuration and note it down there.
+
+    Args:
+        config (dict): The configuration, changed in place.
+        old_tag (str): The tag renamed.
+        new_tag (str): Its new name.
+        number (int | None): The number of the rename in another
+            configuration; a new one by default.
+
+    Returns:
+        int: The number of the rename.
+    """
+    rename_tag_values(config, old_tag, new_tag)
+    return note_tag_rename(config, old_tag, new_tag, number)
+
+
+def follow_saved_tag_renames(config):
+    """Apply the tag renames that other applications have noted in the file.
+
+    Args:
+        config (dict): The configuration in memory, changed in place.
+    """
+    for number, old_tag, new_tag in unknown_tag_renames(CONFIG_PATH, config):
+        rename_tag_in_config(config, old_tag, new_tag, number)
 
 
 # Configuration keys holding the root tags of each region type, with the
@@ -402,11 +527,15 @@ def migrate_library_config(config):
 
 def load_app_config():
     """Loads the main application configuration from the JSON file."""
+    global _known_config
+    _known_config = {}
     if not os.path.exists(CONFIG_PATH):
         return {}
     try:
         with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
             loaded_config = json.load(f)
+            # Before what is changed below, which is then saved.
+            _known_config = json.loads(json.dumps(loaded_config))
 
             # Default values for session properties must be restored.
             loaded_config["next_region_type"] = "Face"
@@ -461,12 +590,9 @@ KWINOUTPUTCONFIG_PATH = os.path.join(os.path.expanduser("~"),
 
 # --- EXTERNAL TOOLS ---
 # Command definitions for external search tools.
-try:
-    import bagheerasearch.core.search_lib.search  # noqa: F401
-    HAVE_BAGHEERASEARCH_LIB = True
-except ImportError:
-    HAVE_BAGHEERASEARCH_LIB = False
-    pass
+# Looked for, but not loaded: Bagheera Tags does not need it to start.
+HAVE_BAGHEERASEARCH_LIB = (
+    importlib.util.find_spec("bagheerasearch.core.search_lib") is not None)
 
 BALOOSEARCH_EXEC = shutil.which("baloosearch") or shutil.which("baloosearch6")
 SEARCH_CMD = [BALOOSEARCH_EXEC, "--type", "image"] \
@@ -498,7 +624,7 @@ SCANNER_SETTINGS_DEFAULTS = {
     "last_region_name": "",
     "similar_threshold": 65,  # Similarity percentage (50-100)
     "duplicate_ai_enabled": True,  # Combine FAISS/MediaPipe similarity with dHash
-    "duplicate_ai_threshold": 90,  # AI similarity percentage (70-100)
+    "duplicate_ai_threshold": 80,  # AI similarity percentage (70-100)
     "person_recognition_enabled": False,
     "unrecognized_person_tag": "Unrecognized",
     "unrecognized_person_action": "ask",
@@ -715,7 +841,7 @@ HAVE_FAISS_LIBS = all(
 
 # Default AI similarity threshold and number of nearest neighbours used when
 # comparing all image pairs during duplicate detection.
-DUPLICATE_AI_THRESHOLD_DEFAULT = 80
+DUPLICATE_AI_THRESHOLD_DEFAULT = SCANNER_SETTINGS_DEFAULTS["duplicate_ai_threshold"]
 DUPLICATE_AI_TOPK_DEFAULT = 10
 
 MAX_DHASH_DISTANCE = 64  # For 64-bit dHash

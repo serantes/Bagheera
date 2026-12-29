@@ -31,11 +31,12 @@ from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.backup import BackupError, read_backup
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import (
-    PERSON_KINDS, Entity, EntityIndex, decode_entity, implicit_person)
+    PERSON_KINDS, Entity, EntityIndex, entity_of_record, implicit_person)
 from bagheerainfo.core.files import replace_file
 from bagheerainfo.core.integrity import NOTE, find_problems
 from bagheerainfo.core.names import PERSON_ROLES, name_key, split_credits
-from bagheerainfo.core.store import TagInformationConflict, get_store
+from bagheerainfo.core.store import (
+    TagInformationConflict, entity_changes, get_store)
 from bagheerainfo.core.wikidata import apply_item, entity_links, get_item
 from bagheerainfo.gui.card import CardWidget, EntitySubject, TagSubject
 from bagheerainfo.gui.help import MANAGER, help_shortcut, show_about, show_manual
@@ -46,7 +47,7 @@ from .. import __version__
 from .backup_dialogs import (
     NAMES_PART, BusyDialog, ReportDialog, RestoreDialog, create_backup, error_text,
     run_restore)
-from .commands import SnapshotCommand
+from .commands import EntitiesCommand
 from .files import FilesPanel
 from .i18n import current_language, i18nc, i18ncp
 from .integrity_dialog import IntegrityDialog
@@ -56,7 +57,7 @@ from .model import (
 from .pickers import (
     CreditsDialog, MainNameDialog, PersonsFromTagsDialog, TagCandidate,
     ask_card_choice, choose_entity, choose_ignored_value, choose_tag,
-    person_tag_roots)
+    person_tag_roots, shown)
 from .sections import EntitySection, TagSection
 from .wikidata_dialog import WikidataDialog
 from .workers import CallWorker, HarvestWorker
@@ -71,6 +72,9 @@ EXPORT_VERSION = 1
 # Baloo index is waited for apart).
 LOADING_POLL_MS = 50
 LOADING_WAIT_MS = 60000
+# The files of more names than these are searched only when the user asks: the
+# query of all of them takes several seconds.
+MOST_NAMES_SEARCHED = 200
 
 
 def settings_path():
@@ -99,6 +103,41 @@ def grouped(term):
 def tag_query(tag):
     """Return the query of the files of a tag (as the viewer searches it)."""
     return f'tags="{tag}"' if tag and '"' not in tag else ""
+
+
+def exported_names(data):
+    """Return the names of a file written by ManagerWindow.export_entities.
+
+    Args:
+        data (object): What the file has.
+
+    Returns:
+        tuple[list[Entity], list[tuple[str, list[str]]], int]: The entities,
+        the values with their names, and how many records are damaged.
+
+    Raises:
+        ValueError: It is not a file of exported names.
+    """
+    records = data if isinstance(data, dict) else {}
+    entities, credits = records.get("entities", {}), records.get("credits", [])
+    if records.get("version") != EXPORT_VERSION or \
+            not isinstance(entities, dict) or not isinstance(credits, list):
+        raise ValueError(i18nc("@info", "This is not a file of exported names."))
+
+    def has_text(record, field):
+        return isinstance(record, dict) and \
+            isinstance(record.get(field), str) and bool(name_key(record[field]))
+
+    found = [entity_of_record(entity_id, record)
+             for entity_id, record in entities.items()
+             if has_text(record, "name")]
+    # Without the list of names, the value would credit nobody.
+    splits = [(credit["value"], [name for name in credit["names"]
+                                 if isinstance(name, str)])
+              for credit in credits if has_text(credit, "value")
+              and isinstance(credit.get("names"), list)]
+    return found, splits, (len(entities) - len(found)
+                           + len(credits) - len(splits))
 
 
 class SelectionPanel(QWidget):
@@ -178,6 +217,7 @@ class ManagerWindow(QMainWindow):
         self._harvest_worker = None
         self._card = None
         self._card_key = None
+        self._saved_card = None  # The card, when it has just been saved.
         self._selection_state = None
         self._restoring = False
         self._busy = False
@@ -192,6 +232,12 @@ class ManagerWindow(QMainWindow):
         self._integrity_timer.setInterval(300)
         self._integrity_timer.timeout.connect(self.check_names)
         self.undo_stack = QUndoStack(self)
+        self._undo_conflict = None
+        # Not while the card is still in its own signal.
+        self._card_saved_timer = QTimer(self)
+        self._card_saved_timer.setSingleShot(True)
+        self._card_saved_timer.setInterval(0)
+        self._card_saved_timer.timeout.connect(self._after_card_saved)
         self.setWindowTitle(f"{PROG_NAME} v{__version__}")
 
         self.left_tabs = QTabWidget()
@@ -203,8 +249,10 @@ class ManagerWindow(QMainWindow):
             widget.new_requested.connect(self.new_person)
             self.sections.append(widget)
             self.left_tabs.addTab(widget, section.title())
-        self.tag_section = TagSection(menu_extender=self._extend_tag_menu)
-        self.tag_section.current_tag_changed.connect(self._on_selection_changed)
+        self.tag_section = TagSection(
+            menu_extender=self._extend_tag_menu,
+            before_rename=lambda: self._settle_card() is not None)
+        self.tag_section.current_tag_changed.connect(self._on_tag_changed)
         self.tag_section.tag_activated.connect(self._show_info_tab)
         self.tag_section.tag_widget.tags_renamed.connect(self._on_tags_renamed)
         self.left_tabs.addTab(self.tag_section, QIcon.fromTheme("tag"),
@@ -306,10 +354,15 @@ class ManagerWindow(QMainWindow):
             self, i18nc("@action:inmenu", "Undo"))
         undo_action.setIcon(QIcon.fromTheme("edit-undo"))
         undo_action.setShortcut(QKeySequence.Undo)
+        # Through the window, which looks first at the card being written.
+        undo_action.triggered.disconnect()
+        undo_action.triggered.connect(self.undo)
         redo_action = self.undo_stack.createRedoAction(
             self, i18nc("@action:inmenu", "Redo"))
         redo_action.setIcon(QIcon.fromTheme("edit-redo"))
         redo_action.setShortcut(QKeySequence.Redo)
+        redo_action.triggered.disconnect()
+        redo_action.triggered.connect(self.redo)
         edit_menu.addAction(undo_action)
         edit_menu.addAction(redo_action)
         edit_menu.addSeparator()
@@ -398,11 +451,12 @@ class ManagerWindow(QMainWindow):
             self._set_status("")
             return
         self.harvest = harvest
-        if self._card is not None and self._card.has_unsaved_changes():
+        if self._writing_card():
             # Shown when the card is saved or left (see _check_generation).
             self._generation = None
         else:
             self.reload()
+        self.files_panel.refresh()
         self.tag_section.refresh()
         self._set_status(i18nc("@info:status", "Names read: %1 people and groups, %2 albums.",
                                len(self.catalog.persons), len(self.catalog.albums)))
@@ -488,9 +542,11 @@ class ManagerWindow(QMainWindow):
             return
         if generation == self._generation:
             return
-        if self._card is not None and self._card.has_unsaved_changes():
+        if self._writing_card():
             return
-        self.undo_stack.clear()
+        if self._generation is not None:
+            # Another window changed the names, not only the index read.
+            self.undo_stack.clear()
         self.reload()
 
     # --- Selection ---
@@ -499,25 +555,43 @@ class ManagerWindow(QMainWindow):
         widget = self.left_tabs.currentWidget()
         return widget if isinstance(widget, EntitySection) else None
 
-    def _selection_key(self):
+    def _selection_key(self, selected=None):
+        """Return the widget shown and the keys of what is selected in it.
+
+        Args:
+            selected (list[Selected] | None): What section.selected() gives,
+                when it is already known.
+        """
         section = self._current_section()
-        if section is not None:
-            return section, tuple(item.key for item in section.selected())
-        return self.tag_section, (self.tag_section.current_tag(),)
+        if section is None:
+            return self.tag_section, (self.tag_section.current_tag(),)
+        if selected is None:
+            selected = section.selected()
+        return section, tuple(item.key for item in selected)
 
     @Slot()
     def _on_left_tab_changed(self, _index):
         self._on_selection_changed()
 
     @Slot()
+    def _on_tag_changed(self, *_args):
+        # The tree also changes while another tab is shown.
+        if self.left_tabs.currentWidget() is self.tag_section:
+            self._on_selection_changed()
+
+    @Slot()
     def _on_selection_changed(self, *_args):
         if self._restoring:
             return
-        if self._card is not None and self._card.has_unsaved_changes():
-            if not self._card.maybe_save():
-                self._restore_selection()
-                return
+        writing = self._writing_card()
+        if writing and not self._card.maybe_save():
+            self._restore_selection()
+            return
         self._show_selection()
+        if writing:
+            # The index may have been read meanwhile. Not while the list is
+            # in its own signal.
+            QTimer.singleShot(0, self._check_generation)
 
     def _restore_selection(self):
         state = self._selection_state
@@ -534,37 +608,52 @@ class ManagerWindow(QMainWindow):
         finally:
             self._restoring = False
 
-    def _selected_items(self):
-        """Return what is selected: ("tag", tag) or (section, row) items."""
+    def _selected_items(self, selected=None):
+        """Return what is selected: ("tag", tag) or (section, row) items.
+
+        Args:
+            selected (list[Selected] | None): See _selection_key.
+        """
         section = self._current_section()
         if section is None:
             tag = self.tag_section.current_tag()
             return [("tag", tag)] if tag else []
         items = []
-        for selected in section.selected():
-            if selected.tag:
-                items.append(("tag", selected.tag))
+        for item in section.selected() if selected is None else selected:
+            if item.tag:
+                items.append(("tag", item.tag))
                 continue
-            row = (self.catalog.album(selected.entity_id)
+            row = (self.catalog.album(item.entity_id)
                    if section.section.is_albums
-                   else self.catalog.person(selected.entity_id))
+                   else self.catalog.person(item.entity_id))
             if row is not None:
                 items.append((section, row))
         return items
 
-    def _show_selection(self, rebuild_card=True):
-        """Show the card and the files of the selection."""
-        items = self._selected_items()
-        self._selection_state = self._selection_key()
+    def _show_selection(self, rebuild_card=True, saved=False):
+        """Show the card and the files of the selection.
+
+        Args:
+            rebuild_card (bool): Show the card again even when it has
+                changes that are not saved, which are lost.
+            saved (bool): The card has just been saved: it stays as it is.
+        """
+        section = self._current_section()
+        selected = section.selected() if section is not None else None
+        items = self._selected_items(selected)
+        self._selection_state = self._selection_key(selected)
+        keep_card = saved or not rebuild_card and self._writing_card()
+        if keep_card and [
+                self._item_key(item) for item in items] != [self._card_key]:
+            return  # Its row is not shown now: the text would be lost.
         if not items:
             self._set_card(None)
             self.info_stack.setCurrentWidget(self.placeholder)
-            self.files_panel.set_request("")
+            self.files_panel.set_request("", selected=0)
             return
-        queries = [self._query(item) for item in items]
         if len(items) == 1:
-            query, folder = queries[0]
-            self._show_card(items[0], rebuild_card)
+            query, folder = self._query(items[0])
+            self._show_card(items[0], keep_card)
             self.files_panel.set_request(query, folder)
             return
         self._set_card(None)
@@ -576,10 +665,18 @@ class ManagerWindow(QMainWindow):
         self.selection_panel.set_names(names, can_join,
                                        can_create=len(tags) == len(items))
         self.info_stack.setCurrentWidget(self.selection_panel)
-        terms = [query for query, _folder in queries if query]
-        query = terms[0] if len(terms) == 1 else " OR ".join(
+        if len(items) > MOST_NAMES_SEARCHED:
+            self.files_panel.postpone_request(
+                len(items), lambda: self._joined_query(items))
+            return
+        self.files_panel.set_request(self._joined_query(items),
+                                     selected=len(items))
+
+    def _joined_query(self, items):
+        """Return the query of the files of several selected items."""
+        terms = [query for query, _folder in map(self._query, items) if query]
+        return terms[0] if len(terms) == 1 else " OR ".join(
             grouped(term) for term in terms)
-        self.files_panel.set_request(query)
 
     def _query(self, item):
         """Return the query and folder of the files of a selected item."""
@@ -639,29 +736,76 @@ class ManagerWindow(QMainWindow):
                 for label, url in links))
         return "<br>".join(parts)
 
-    def _show_card(self, item, rebuild):
+    @staticmethod
+    def _item_key(item):
+        """Return what identifies the card of a selected item."""
         kind, value = item
-        if kind == "tag":
-            key = ("tag", value)
+        return ("tag", value) if kind == "tag" else ("entity", value.entity.id)
+
+    def _writing_card(self):
+        """Return whether the card shown has changes that are not saved."""
+        return self._card is not None and self._card.has_unsaved_changes()
+
+    def _settle_card(self, *entities):
+        """Ask for the changes of the card that are not saved.
+
+        Called before every action that shows the card again, and before
+        reading what the action starts from: the card may save it.
+
+        Args:
+            *entities (Entity): The entities of the action.
+
+        Returns:
+            list[Entity] | None: The entities as they are now (saving the
+            card stores an implicit one); None when the user cancelled.
+        """
+        if not self._writing_card():
+            return list(entities)
+        card, old_id = self._card, self._card.subject.key
+        if not card.maybe_save():
+            return None
+        new_id = card.subject.key
+        if self._card_saved_timer.isActive():
+            # Now: it clears the history, which the action is added to.
+            self._card_saved_timer.stop()
+            self._after_card_saved()
         else:
-            key = ("entity", value.entity.id)
-        if not rebuild and key == self._card_key and self._card is not None:
-            if self._card.has_unsaved_changes():
-                self.info_stack.setCurrentWidget(self._card)
-                return
+            self._show_selection()
+            # Waiting for the card to be saved or left.
+            self._check_generation()
+        ids = [new_id if entity.id == old_id else entity.id
+               for entity in entities]
+        return [self._entity(entity_id) or entity
+                for entity_id, entity in zip(ids, entities)]
+
+    def _show_card(self, item, keep):
+        """Show the card of a selected item.
+
+        Args:
+            item (tuple): The item (see _selected_items).
+            keep (bool): It is the one shown, and it stays: only what comes
+                from the files is shown again.
+        """
+        kind, value = item
+        if kind != "tag":
+            summary = self._summary(kind, value)
+            spellings = ([name for name, _count in value.spelling_counts()]
+                         if hasattr(value, "spelling_counts") else [])
+        if keep:
+            if kind != "tag":
+                self._card.set_summary(summary)
+                self._card.subject.set_extra_names(spellings)
+            self.info_stack.setCurrentWidget(self._card)
+            return
         if kind == "tag":
             subject = TagSubject(self.store, value)
         else:
-            row = value
-            entity = row.entity.copy()
-            spellings = ([name for name, _count in row.spelling_counts()]
-                         if hasattr(row, "spelling_counts") else [])
-            subject = EntitySubject(self.store, entity,
-                                    self._summary(kind, row), spellings)
+            subject = EntitySubject(self.store, value.entity.copy(), summary,
+                                    spellings)
         card = CardWidget(subject, self.store)
-        card.information_changed.connect(self._on_card_saved)
-        card.aliases_changed.connect(self._on_card_saved)
-        self._set_card(card, key)
+        card.information_changed.connect(self._on_information_changed)
+        card.aliases_changed.connect(self._on_aliases_changed)
+        self._set_card(card, self._item_key(item))
         self.info_stack.setCurrentWidget(card)
 
     def _set_card(self, card, key=None):
@@ -674,17 +818,24 @@ class ManagerWindow(QMainWindow):
             self.info_stack.removeWidget(old)
             old.deleteLater()
 
-    @Slot()
-    def _on_card_saved(self, *_args):
-        # Not while the card is still in its own signal.
-        QTimer.singleShot(0, self._after_card_saved)
+    @Slot(str, bool)
+    def _on_information_changed(self, _key, has_information):
+        # The card of a deleted information is shown again, as a new one.
+        self._saved_card = self._card if has_information else None
+        self._card_saved_timer.start()
+
+    @Slot(str)
+    def _on_aliases_changed(self, _key):
+        self._saved_card = self._card
+        self._card_saved_timer.start()
 
     @Slot()
     def _after_card_saved(self):
-        card = self._card
+        card, saved = self._card, self._card is self._saved_card
+        self._saved_card = None
         if card is None:
             return
-        # Saving a card is not undone; the snapshots before it would
+        # Saving a card is not undone; undoing what was done before would
         # bring back records that point to an older card.
         self.undo_stack.clear()
         subject = card.subject
@@ -698,28 +849,37 @@ class ManagerWindow(QMainWindow):
                 section.select_entities([subject.entity.id], emit=False)
         finally:
             self._restoring = False
-        if not card.has_unsaved_changes():
+        if saved:
+            # The user may go on writing where the cursor is.
+            if isinstance(subject, EntitySubject):
+                self._card_key = ("entity", subject.entity.id)
+            self._show_selection(saved=True)
+        elif not card.has_unsaved_changes():
             self._show_selection(rebuild_card=True)
 
     @Slot(str)
     def _show_info_tab(self, _tag=""):
         self.right_tabs.setCurrentWidget(self.info_stack)
 
-    @Slot(object)
-    def _on_files_count(self, count):
+    @Slot(object, bool)
+    def _on_files_count(self, count, more):
         title = i18nc("@title:tab", "Files")
         if count is not None:
-            title = i18nc("@title:tab %1 is a number of files", "Files (%1)", count)
+            title = i18nc("@title:tab %1 is a number of files", "Files (%1)",
+                          f"{count}+" if more else count)
         self.right_tabs.setTabText(self.right_tabs.indexOf(self.files_panel), title)
 
-    @Slot()
-    def _on_tags_renamed(self):
+    @Slot(str, str)
+    def _on_tags_renamed(self, old, new):
+        if self.harvest is not None:
+            # Its files have the new name before the index is read again.
+            self.harvest.rename_tag(old, new)
         self.undo_stack.clear()
         self.reload()
 
     # --- Actions ---
 
-    def run_action(self, text, function, undoable=True):
+    def run_action(self, text, function, undoable=True, follow=None):
         """Do an action on the entities, with undo, and show the result.
 
         Args:
@@ -727,36 +887,51 @@ class ManagerWindow(QMainWindow):
             function (Callable[[], object]): Writes the store.
             undoable (bool): False for actions that also change the cards
                 (they clear the history).
+            follow (str | None): The identifier of the only entity changed,
+                when the action ends on its own while the user does
+                something else: the selection does not move to it, and the
+                card being written stays.
 
         Returns:
             object: What the function returned, or None when it failed. The
             entities it returns (one or a list) are selected afterwards.
         """
-        before = self.store.snapshot_entities() if undoable else None
+        changes = {}
+        selects = follow is None or self._selection_key()[1] == (follow,)
+        place = self._place()
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             with self.store.batch():
+                before = self.store.snapshot_entities() if undoable else None
                 result = function()
+                if undoable:
+                    changes = entity_changes(
+                        before, self.store.snapshot_entities())
         except Exception as error:  # noqa: BLE001 - reported to the user
             QApplication.restoreOverrideCursor()
             logger.warning("Action failed: %s", text, exc_info=True)
             QMessageBox.warning(self, text, str(error))
             return None
         try:
-            if undoable:
-                after = self.store.snapshot_entities()
-                if after != before:
-                    self.undo_stack.push(SnapshotCommand(
-                        self.store, before, after, text, self._after_undo))
-            else:
+            if changes:
+                self.undo_stack.push(EntitiesCommand(
+                    self.store, changes, text, self._after_undo,
+                    self._on_undo_conflict))
+            elif not undoable:
                 self.undo_stack.clear()
+            if self._card_key == ("entity", follow) and self._writing_card():
+                # An implicit entity has another identifier once stored.
+                self._card.subject.entity.id = result.id
+                self._card_key = ("entity", result.id)
             self._restoring = True
             try:
                 self.reload(show=False)
-                self._select_result(result)
+                if selects:
+                    self._select_result(result)
+                    self._keep_place(place)
             finally:
                 self._restoring = False
-            self._show_selection()
+            self._show_selection(rebuild_card=follow is None)
         finally:
             QApplication.restoreOverrideCursor()
         return result
@@ -769,6 +944,52 @@ class ManagerWindow(QMainWindow):
         if ids and section is not None:
             section.refresh()
             section.select_entities(ids, emit=False)
+
+    def _place(self):
+        """Return the section shown and the first row selected in it."""
+        section = self._current_section()
+        return section, section.selected_row() if section is not None else -1
+
+    def _keep_place(self, place):
+        """Select another row if an action took the selected ones from the
+        list: the one now in their place, so that it can be gone through.
+
+        Args:
+            place (tuple[EntitySection | None, int]): The place before the
+                action (see _place).
+        """
+        section, row = place
+        if section is not None and section is self._current_section() and \
+                not section.selected():
+            section.select_row(row)
+
+    @Slot()
+    def undo(self):
+        """Undo the last action."""
+        self._step_history(self.undo_stack.undo)
+
+    @Slot()
+    def redo(self):
+        """Do the last action undone again."""
+        self._step_history(self.undo_stack.redo)
+
+    def _step_history(self, step):
+        """Undo or redo, and tell it when it is no longer possible."""
+        if self._settle_card() is None:
+            return
+        self._undo_conflict = None
+        place = self._place()
+        step()
+        self._keep_place(place)
+        if self._undo_conflict is not None:
+            QMessageBox.warning(
+                self, PROG_NAME,
+                i18nc("@info %1 is the name of an action", "'%1' can no longer be "
+                      "undone or redone: another window has changed the same names "
+                      "since.", self._undo_conflict))
+
+    def _on_undo_conflict(self, text):
+        self._undo_conflict = text
 
     def _after_undo(self):
         self.reload()
@@ -789,7 +1010,7 @@ class ManagerWindow(QMainWindow):
             return
         tags = [item.tag for item in selected if item.tag]
         if tags:
-            self._show_tag_rows_menu(section, tags, position)
+            self._show_tag_rows_menu(tags, position)
             return
         entities = [self._entity(item.entity_id) for item in selected]
         entities = [entity for entity in entities if entity is not None]
@@ -846,6 +1067,7 @@ class ManagerWindow(QMainWindow):
                     "@action:inmenu", "Forget Aliases and Links…"),
                     lambda: self.forget_entity(entity))
         menu.exec(position)
+        menu.deleteLater()
 
     def _add_name_actions(self, menu, entity, item):
         name = item.name
@@ -869,6 +1091,10 @@ class ManagerWindow(QMainWindow):
 
     def add_alias(self, entity):
         """Ask for an alias of an entity and save it."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
         text, ok = QInputDialog.getText(
             self, i18nc("@title:window", "Add Alias"),
             i18nc("@label:textbox", "Other name of '%1':", entity.name),
@@ -885,6 +1111,11 @@ class ManagerWindow(QMainWindow):
 
     def remove_alias(self, entity, name):
         """Remove an alias of an entity."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
+
         def save():
             entity.aliases = [alias for alias in entity.aliases if alias != name]
             if entity.real == name:
@@ -895,6 +1126,11 @@ class ManagerWindow(QMainWindow):
 
     def use_as_name(self, entity, name):
         """Make a name the name of the entity; its old name becomes an alias."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
+
         def save():
             aliases = [alias for alias in entity.aliases if alias != name]
             entity.aliases = [entity.name, *aliases]
@@ -905,6 +1141,11 @@ class ManagerWindow(QMainWindow):
 
     def toggle_real_name(self, entity, name):
         """Mark a name as the real name of the entity, or unmark it."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
+
         def save():
             if entity.real == name:
                 entity.real = None
@@ -918,6 +1159,10 @@ class ManagerWindow(QMainWindow):
 
     def set_kind(self, entities, kind):
         """Give some entities a kind."""
+        entities = self._settle_card(*entities)
+        if entities is None:
+            return
+
         def save():
             stored = []
             for entity in entities:
@@ -929,6 +1174,10 @@ class ManagerWindow(QMainWindow):
 
     def make_alias_of(self, entity):
         """Join an entity into another one chosen by the user."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
         target_id = choose_entity(
             self, self.catalog, i18nc("@title:window", "'%1' Is Alias of…", entity.name),
             exclude=[entity.id])
@@ -972,12 +1221,15 @@ class ManagerWindow(QMainWindow):
                 counts[name] = max(counts.get(name, 0), count)
         names = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold()))
         dialog = MainNameDialog(names, self)
-        if dialog.exec() != MainNameDialog.Accepted:
-            return
-        name = dialog.name()
-        entities = [row.entity.copy() for row in rows]
+        with shown(dialog) as accepted:
+            if not accepted:
+                return
+            name = dialog.name()
         # The stored entity with most files is kept (its card and links).
-        entities.sort(key=lambda entity: not entity.stored)
+        rows = sorted(rows, key=lambda row: (
+            not row.entity.stored,
+            -(len(row.files) if row.entity.is_album else row.total_count())))
+        entities = [row.entity.copy() for row in rows]
         target, sources = entities[0], entities[1:]
 
         def join():
@@ -994,6 +1246,10 @@ class ManagerWindow(QMainWindow):
 
     def link_tag_to(self, entity):
         """Link a tag chosen by the user to an entity."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
         tags = set(self.tag_section.tags()) | set(
             self.harvest.tags if self.harvest is not None else ())
         tag = choose_tag(self, tags, i18nc("@title:window", "Link Tag to '%1'", entity.name),
@@ -1012,6 +1268,10 @@ class ManagerWindow(QMainWindow):
         Returns:
             Entity | None: The stored entity; None when cancelled or failed.
         """
+        settled = self._settle_card(entity)
+        if settled is None:
+            return None
+        entity, = settled
         information = None
         if entity.info and self.store.has_info(tag) and \
                 self.store.get_info_key(tag) != entity.info:
@@ -1019,24 +1279,39 @@ class ManagerWindow(QMainWindow):
             if information is None:
                 return None
 
+        conflicts = []
+
         def link():
             try:
                 return self.store.link_tag(entity, tag, information)
-            except TagInformationConflict:
-                return self.store.link_tag(entity, tag, "tag")
+            except TagInformationConflict as conflict:
+                conflicts.append(conflict)
+                return None
 
         # Without a card of the entity only its record is written (the
         # entity takes the card of the tag, if any): it can be undone.
-        return self.run_action(text or i18nc("@action", "Link tag"), link,
-                               undoable=not entity.info)
+        stored = self.run_action(text or i18nc("@action", "Link tag"), link,
+                                 undoable=not entity.info)
+        if conflicts and self._entity(entity.id) is not None:
+            # Another window has just written one of the cards: ask now.
+            return self.link_tag(self._entity(entity.id), tag, text)
+        return stored
 
     def unlink_tag(self, entity, tag):
         """Unlink a tag from an entity."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
         self.run_action(i18nc("@action", "Unlink tag"),
                         lambda: self.store.unlink_tag(entity, tag))
 
     def edit_credits(self, row):
         """Change how the values of an entity are split into names."""
+        settled = self._settle_card(row.entity)
+        if settled is None:
+            return
+        row = self.catalog.person(settled[0].id) or row
         values = sorted({(value, role) for role, found in row.values.items()
                          for value in found}, key=lambda item: item[0].casefold())
         self._edit_credit_values(values)
@@ -1047,6 +1322,8 @@ class ManagerWindow(QMainWindow):
 
         No name has those values, so the menu of a name cannot reach them.
         """
+        if self._settle_card() is None:
+            return
         value = choose_ignored_value(self, self.catalog)
         if value is not None:
             self._edit_credit_values([value])
@@ -1058,9 +1335,10 @@ class ManagerWindow(QMainWindow):
             values (list[tuple[str, str]]): Each value with its property.
         """
         dialog = CreditsDialog(values, self.index, self)
-        if dialog.exec() != CreditsDialog.Accepted:
-            return
-        value, names = dialog.value(), dialog.names()
+        with shown(dialog) as accepted:
+            if not accepted:
+                return
+            value, names = dialog.value(), dialog.names()
         leftovers = self._split_leftovers(value, names)
         removed = [entity for entity in leftovers if entity.only_kind()]
         kept = [entity for entity in leftovers if not entity.only_kind()]
@@ -1102,8 +1380,8 @@ class ManagerWindow(QMainWindow):
             credited = names if names is not None else [
                 name for role in row.values or PERSON_ROLES
                 for name in split_credits(value, role)]
-            own = {name_key(name) for name in self.index.person_names(
-                entity, self.alias_index)}
+            own = {name_key(name)
+                   for name in self.index.person_names(entity)}
             if own.isdisjoint(name_key(name) for name in credited):
                 result.append(entity)
         return result
@@ -1111,9 +1389,10 @@ class ManagerWindow(QMainWindow):
     def identify_in_wikidata(self, entity):
         """Choose the Wikidata item of an entity and import its data."""
         dialog = WikidataDialog(entity.real or entity.name, self._languages(), self)
-        if dialog.exec() != WikidataDialog.Accepted or not dialog.item_id():
+        with shown(dialog) as accepted:
+            item_id = dialog.item_id() if accepted else None
+        if not item_id:
             return
-        item_id = dialog.item_id()
         languages = self._languages()
         self._set_status(i18nc("@info:status", "Reading %1 from Wikidata…", item_id))
         worker = CallWorker(lambda: get_item(item_id, [*languages, "es", "gl"]))
@@ -1123,14 +1402,33 @@ class ManagerWindow(QMainWindow):
         worker.start()
 
     def _apply_wikidata(self, entity, item):
-        current = self._entity(entity.id) or entity
+        """Save the data of an entity, which the user did not wait for."""
         self._set_status("")
+        entity = self._entity_now(entity)
         self.run_action(
             i18nc("@action", "Identify in Wikidata"),
-            lambda: self.store.save_entity(apply_item(current, item)))
+            lambda: self.store.save_entity(apply_item(entity, item)),
+            follow=entity.id)
+
+    def _entity_now(self, entity):
+        """Return an entity read some time ago as it is now.
+
+        Meanwhile it may have been stored, joined into another one or
+        forgotten: it is then looked for by its name.
+        """
+        stored = self.store.get_entity(entity.id) if entity.stored else None
+        if stored is None and not entity.is_album:
+            stored = next(iter(self.index.stored_for_name(entity.name)), None)
+            entity = stored.copy() if stored is not None \
+                else implicit_person(entity.name)
+        return stored or entity
 
     def forget_entity(self, entity):
         """Delete a stored entity: its names are implicit again."""
+        settled = self._settle_card(entity)
+        if settled is None:
+            return
+        entity, = settled
         answer = QMessageBox.question(
             self, i18nc("@title:window", "Forget"),
             i18nc("@info", "Forget the aliases, links, kind and Wikidata data of '%1'? "
@@ -1174,6 +1472,8 @@ class ManagerWindow(QMainWindow):
         Returns:
             Entity | None: The stored person; None when cancelled or failed.
         """
+        if self._settle_card() is None:
+            return None
         name = tag_person_name(tag, self.alias_index)
         rows = self.catalog.find_persons(name)
         if rows:
@@ -1220,6 +1520,8 @@ class ManagerWindow(QMainWindow):
             list[Entity] | None: The persons the tags were linked to; None
             when cancelled or failed.
         """
+        if self._settle_card() is None:
+            return None
         title = i18nc("@title:window", "Create Persons from Tags")
         tag_files = self.harvest.tags if self.harvest is not None else {}
         candidates = []
@@ -1236,9 +1538,10 @@ class ManagerWindow(QMainWindow):
                 "@info", "These tags are already linked to someone."))
             return None
         dialog = PersonsFromTagsDialog(candidates, self)
-        if dialog.exec() != QDialog.Accepted:
-            return None
-        chosen = dialog.chosen()
+        with shown(dialog) as accepted:
+            if not accepted:
+                return None
+            chosen = dialog.chosen()
         existing = {}
         groups = defaultdict(list)
         for candidate, entity_id in chosen:
@@ -1304,41 +1607,30 @@ class ManagerWindow(QMainWindow):
             return
         tags = [item.tag for item in section.selected() if item.tag]
         if tags:
-            self._from_tag_rows(section, lambda: self.create_persons_for_tags(tags))
+            self.create_persons_for_tags(tags)
 
-    def _show_tag_rows_menu(self, section, tags, position):
+    def _show_tag_rows_menu(self, tags, position):
         """Show the menu of the rows of tags linked to nobody (Persons)."""
         menu = QMenu(self)
         if len(tags) == 1:
             tag = tags[0]
             menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
                 "@action:inmenu", "Create Person from Tag"),
-                lambda: self._from_tag_rows(
-                    section, lambda: self.create_person_from_tag(tag)))
+                lambda: self.create_person_from_tag(tag))
             menu.addAction(QIcon.fromTheme("im-user"), i18nc(
                 "@action:inmenu", "Link to Person…"),
-                lambda: self._from_tag_rows(
-                    section, lambda: self.link_tag_to_entity(tag)))
+                lambda: self.link_tag_to_entity(tag))
         else:
             menu.addAction(QIcon.fromTheme("list-add-user"), i18nc(
                 "@action:inmenu", "Create Persons for the Tags…"),
-                lambda: self._from_tag_rows(
-                    section, lambda: self.create_persons_for_tags(tags)))
+                lambda: self.create_persons_for_tags(tags))
         menu.exec(position)
-
-    def _from_tag_rows(self, section, action):
-        """Do an action on rows of tags; then select the next row.
-
-        A tag linked by the action leaves the list: the row now in its place
-        is selected, so the list can be gone through.
-        """
-        row = section.current_row()
-        action()
-        if section.showing_tags() and not section.selected():
-            section.select_row(row)
+        menu.deleteLater()
 
     def link_tag_to_entity(self, tag):
         """Link a tag to an entity chosen by the user."""
+        if self._settle_card() is None:
+            return
         entity_id = choose_entity(
             self, self.catalog, i18nc("@title:window", "Link '%1' to…", tag),
             initial_filter=tag_name(tag))
@@ -1356,6 +1648,8 @@ class ManagerWindow(QMainWindow):
         Returns:
             Entity | None: The stored person; None when cancelled or failed.
         """
+        if self._settle_card() is None:
+            return None
         title = i18nc("@title:window", "New Person")
         text, ok = QInputDialog.getText(self, title, i18nc("@label:textbox", "Name:"),
                                         QLineEdit.Normal)
@@ -1400,14 +1694,10 @@ class ManagerWindow(QMainWindow):
                 "@info:status", "The tag '%1' is not in the list.", tag))
 
     def show_entity(self, *entity_ids):
-        """Show one or more entities in Persons."""
+        """Show one or more entities in Persons, whatever is filtered."""
         persons = self.sections[0]
         self.left_tabs.setCurrentWidget(persons)
-        persons.refresh()
-        if persons.kind_combo is not None:
-            persons.kind_combo.setCurrentIndex(
-                persons.kind_combo.findData("all"))
-        persons.select_entities(entity_ids)
+        persons.reveal_entities(entity_ids)
 
     # --- Integrity ---
 
@@ -1465,8 +1755,7 @@ class ManagerWindow(QMainWindow):
             albums = next(widget for widget in self.sections
                           if widget.section.is_albums)
             self.left_tabs.setCurrentWidget(albums)
-            albums.refresh()
-            albums.select_entities([entity_id])
+            albums.reveal_entities([entity_id])
 
     @Slot(object, bool)
     def dismiss_problems(self, problems, dismissed):
@@ -1494,11 +1783,8 @@ class ManagerWindow(QMainWindow):
             chosen (list[tuple[Problem, Fix]]): Each problem with its fix.
                 Those that ask something come alone.
         """
-        if self._card is not None and self._card.has_unsaved_changes():
-            if not self._card.maybe_save():
-                return
-            # The fix starts from what has just been saved.
-            self.reload(show=False)
+        if self._settle_card() is None:
+            return
         problem, fix = chosen[0]
         if fix.action == "join":
             self._join_rows([row for row in map(self.catalog.person, problem.entity_ids)
@@ -1569,6 +1855,8 @@ class ManagerWindow(QMainWindow):
 
     def import_entities(self):
         """Read entities and credits from a JSON file written by export."""
+        if self._settle_card() is None:
+            return
         path, _filter = QFileDialog.getOpenFileName(
             self, i18nc("@title:window", "Import Names"), os.path.expanduser("~"),
             i18nc("@item:inlistbox file type", "JSON files (*.json)"))
@@ -1576,34 +1864,32 @@ class ManagerWindow(QMainWindow):
             return
         try:
             with open(path, encoding="utf-8") as file:
-                data = json.load(file)
-            if not isinstance(data, dict) or data.get("version") != EXPORT_VERSION:
-                raise ValueError(i18nc("@info", "This is not a file of exported names."))
+                entities, credits, unreadable = exported_names(json.load(file))
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, i18nc("@title:window", "Import Names"), str(error))
             return
 
         def load():
-            count = 0
-            for entity_id, record in data.get("entities", {}).items():
-                entity = decode_entity(str(entity_id),
-                                       json.dumps(record).encode("utf-8"))
-                if entity is None:
-                    continue
+            for entity in entities:
                 if entity.info and self.store.get_entity_info(entity) is None:
                     entity.info = None  # The card is not in this store.
+                if not entity.info:
+                    # Written after the file was exported.
+                    known = self.store.get_entity(entity.id)
+                    entity.info = known.info if known is not None else None
                 self.store.save_entity(entity)
-                count += 1
-            for credit in data.get("credits", []):
-                if isinstance(credit, dict) and isinstance(credit.get("value"), str):
-                    self.store.set_credit(credit["value"],
-                                          [str(name) for name in credit.get("names", [])])
-            return count
+            for value, names in credits:
+                self.store.set_credit(value, names)
+            return True
 
-        count = self.run_action(i18nc("@action", "Import names"), load)
-        if count is not None:
-            self._set_status(i18ncp("@info:status", "%1 name imported.",
-                                    "%1 names imported.", count))
+        if self.run_action(i18nc("@action", "Import names"), load):
+            status = [i18ncp("@info:status", "%1 name imported.",
+                             "%1 names imported.", len(entities))]
+            if unreadable:
+                status.append(i18ncp(
+                    "@info:status", "%1 record could not be read.",
+                    "%1 records could not be read.", unreadable))
+            self._set_status(" ".join(status))
 
     # --- Backup ---
 
@@ -1747,6 +2033,7 @@ class ManagerWindow(QMainWindow):
         if self._harvest_worker is not None:
             self._harvest_worker.stop()
         self._integrity_timer.stop()
+        self._card_saved_timer.stop()
         if self._integrity_dialog is not None:
             self._integrity_dialog.close()
         self.files_panel.stop()

@@ -142,7 +142,7 @@ El espacio central muestra tus imágenes como miniaturas. Esta vista está virtu
 
 Situada en el borde inferior de la ventana, informa sobre la actividad de la aplicación:
 
-* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho: 39 imágenes" o avisos de error.
+* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho: 39 imágenes" o avisos de error. También indica cuántos archivos y carpetas no se muestran porque su nombre no es UTF-8, como puede ocurrir con los copiados de un disco antiguo: cámbiales el nombre para verlos.
 * **Progreso**: Un indicador circular muestra la evolución de las tareas en segundo plano, como el escaneo de imágenes, la búsqueda de duplicados o el mantenimiento de las cachés. Se vuelve verde al terminar y rojo si la búsqueda ha fallado.
 * **Indicador de supervisión de archivos**: Un pequeño icono de carpeta indica que se están vigilando los cambios en el disco.
 * **Contador de elementos filtrados**: Número de imágenes visibles tras aplicar los filtros de la pestaña **Filtro**. Sin filtros activos muestra "Filtrados: 0".
@@ -219,9 +219,69 @@ En la captura hay cuatro imágenes seleccionadas. Las etiquetas en *cursiva* sol
   * La barra de búsqueda encuentra las etiquetas por cualquiera de sus nombres, sin distinguir mayúsculas, acentos (*Kono* encuentra *Kōno*) ni katakana de hiragana.
   * Menú de una etiqueta: **Añadir alias...**, **Marcar como nombre real** o **Desmarcar como nombre real** (si la etiqueta tiene alias) y **Convertir en alias de...**, que fusiona la etiqueta con otra y conserva su nombre como alias. Menú de un alias: **Renombrar alias...**, **Eliminar alias**, **Marcar como nombre real** y **Usar como nombre de la etiqueta...**, que renombra la etiqueta al alias y conserva el nombre anterior como alias. Desde un alias también se puede buscar y editar la información de su etiqueta.
   * Al renombrar una etiqueta se ofrece **Conservar el nombre anterior como alias**. Renombrar sobre una etiqueta que ya existe fusiona las dos; si ambas tienen información distinta, se elige cuál conservar o se unen.
-  * **Editar la información de la etiqueta** muestra los alias, separados por punto y coma, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia pueden usar cualquiera de los nombres.
+  * Las búsquedas de los marcadores, del historial y de los diseños, y las que recuerda Bagheera Search, pasan a tener el nombre nuevo de una etiqueta renombrada. Una que solo tiene el final del nombre (`tags=Ana` por *Person/Ana*) no cambia si otras etiquetas también lo tienen.
+  * **Editar la información de la etiqueta** muestra los alias, separados por punto y coma, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia, y tus [plugins](#plugins-de-la-información-de-la-etiqueta), pueden usar cualquiera de los nombres.
   * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran las etiquetas por sus alias.
   * En las búsquedas, los alias de una etiqueta valen también para sus subetiquetas: si `Travel/Japón` tiene el alias `Nihon`, `tags=Nihon` encuentra las imágenes con la etiqueta `Travel/Japón/Kyoto`. Un alias sustituye un nombre completo, no un nivel de una ruta: `tags:"Travel/Nihon/Kyoto"` no las encuentra.
+
+#### Plugins de la información de la etiqueta
+
+El botón **Wikipedia** de la ficha busca el nombre en Wikipedia. Su flecha abre una lista con Wikipedia y tus plugins: programas propios, en cualquier lenguaje, que buscan el nombre en otros sitios.
+
+Un plugin es un archivo de la carpeta `~/.local/share/iserantes/bagheera/plugins`. Si la carpeta no existe, créala; con `--data-dir`, es la carpeta `plugins` de la que elijas. El archivo debe tener permiso de ejecución (`chmod +x`): un script sin él aparece en la lista, pero no se puede elegir. La primera línea de un script debe decir con qué se ejecuta, como `#!/usr/bin/env python3`. No hace falta reiniciar.
+
+* **Nombre**: el del archivo sin su extensión. `Open Library.sh` aparece como *Open Library*.
+* **Entrada**: el nombre que se busca, como único argumento. Es el mismo que usa **Buscar en la web**.
+* **Salida estándar**: el texto para la ficha, en Markdown y UTF-8. Las imágenes con una dirección `https://` se muestran.
+* **Salida de errores**: los errores y cualquier otro mensaje.
+* **Código de salida**: 0 si todo ha ido bien. Con cualquier otro, el plugin ha fallado y su texto no se usa.
+
+Un plugin se ejecuta en la carpeta de los plugins. Los archivos que necesite pueden estar en una subcarpeta, donde no se buscan plugins.
+
+Al elegir un plugin se abre una ventana que lo ejecuta y muestra lo que encuentra. En ella se puede detener, o cambiar el nombre y volver a buscar. No hay límite de tiempo, así que un plugin puede abrir su propia ventana, por ejemplo con `kdialog`, para elegir entre varios resultados. **Aceptar** copia el texto en la ficha, que no se guarda hasta que la guardes.
+
+Por ejemplo, este es `Open Library.sh`, que busca a un escritor y necesita `curl` y `jq`:
+
+```bash
+#!/bin/bash
+set -o pipefail
+curl -fsSG https://openlibrary.org/search/authors.json --data-urlencode "q=$1" -d limit=1 |
+jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
+       "Obra principal: *\(.top_work)*\n\n" +
+       "[Open Library](https://openlibrary.org/authors/\(.key))"'
+```
+
+Este ejemplo usa siempre el primer resultado. Las [plantillas](#plantillas-de-plugins) dejan elegir y explican los errores.
+
+Un plugin puede hacer todo lo que puedas hacer tú: instala solo los que sean de confianza.
+
+#### Plantillas de plugins
+
+Para hacer tu plugin, parte de una de estas plantillas. Las dos hacen lo mismo y funcionan tal como están: buscan a un escritor en Open Library, dejan elegir si hay varios y avisan de los errores.
+
+* [plugin_template.py](plugins/plugin_template.py), en Python. No necesita nada más.
+* [plugin_template.sh](plugins/plugin_template.sh), en Bash. Necesita `curl` y `jq`.
+
+1. Guarda una copia en la carpeta de los plugins, con el nombre que quieras ver en la lista, como `Open Library.py`.
+2. Dale permiso de ejecución: `chmod +x "Open Library.py"`.
+3. Cambia su primera parte, que tiene todo lo que depende del sitio: la dirección, la función `search`, que busca el nombre y da los resultados, y la función `card`, que da el texto del elegido. La segunda parte sirve para cualquier plugin.
+
+Para probarlo, abre una terminal en esa carpeta y ejecuta `./"Open Library.py" "Arthur C. Clarke"`. Después, `echo $?` muestra el código de salida.
+
+Esto es lo que debe hacer un plugin en cada caso, y lo que hacen las plantillas:
+
+| Qué ocurre | Qué hace el plugin | Código de salida | Qué muestra Bagheera |
+| --- | --- | --- | --- |
+| Hay un resultado | Escribe su texto | 0 | El texto |
+| Hay varios | Abre una ventana de `kdialog` y escribe el texto del elegido | 0 | El texto |
+| Hay varios y falta `kdialog` | Escribe el texto del primero, y un aviso en la salida de errores | 0 | El texto y el aviso |
+| No se elige ninguno | Escribe solo un mensaje en la salida de errores | 0 | «Sin resultados» y el mensaje |
+| No hay ninguno | No escribe nada | 0 | «Sin resultados» |
+| No hay conexión, el sitio tarda demasiado o da un error, o su respuesta no es la esperada | Escribe el motivo en la salida de errores | 1 | Que ha fallado, y el motivo |
+| `kdialog` falla o, en Bash, falta `curl` o `jq` | Escribe el motivo en la salida de errores | 1 | Que ha fallado, y el motivo |
+| Se ejecuta en una terminal sin un nombre | Escribe cómo se usa en la salida de errores | 2 | Nada: Bagheera siempre da un nombre |
+
+Al detener un plugin, él y los programas que haya abierto reciben la señal `SIGTERM`, y `SIGKILL` si siguen 2 segundos después. Si el tuyo crea archivos temporales, bórralos al recibir la primera.
 
 #### Información
 
@@ -374,7 +434,7 @@ La barra de estado inferior muestra la posición en la lista, las dimensiones de
 * **Iniciar Presentación Inversa** (`Mayús+F6`): Recorre las imágenes hacia atrás.
 * **Establecer Intervalo...**: Ajusta el tiempo de cada imagen en pantalla, de 1 a 3600 segundos (3 por defecto).
 
-Durante la presentación solo funcionan las teclas que la detienen, la pantalla completa y `Esc`. No está disponible al comparar varias imágenes.
+Durante la presentación solo funcionan las teclas que la detienen, la pantalla completa y `Esc`. Espera mientras hay un menú o un diálogo abierto. No está disponible al comparar varias imágenes.
 
 ### 4.5. Tira de miniaturas (Filmstrip)
 
@@ -432,7 +492,7 @@ Haz clic derecho sobre la selección para elegir:
 * **Búsqueda inversa de imágenes**: Como en el menú de las miniaturas (sección 5.1).
 * **Renombrar** (`F2`): Cambia el nombre del archivo de la imagen actual.
 * **Portapapeles**: Copia la imagen, la ruta del archivo o la de su carpeta.
-* **Mover a la papelera** (`Supr`) y **eliminar permanentemente** (`Mayús+Supr`): No están en el menú, pero los atajos de la ventana principal actúan sobre la imagen seleccionada en ella, que es la que muestra el visor.
+* **Mover a la papelera** (`Supr`) y **eliminar permanentemente** (`Mayús+Supr`): No están en el menú. Borran la imagen que muestra el visor (al comparar varias, la del panel activo), aunque en la ventana principal haya otras seleccionadas.
 
 ### 4.9. Diálogo de propiedades
 
@@ -501,6 +561,7 @@ Busca las imágenes que más se parecen a la elegida según un modelo de IA. Se 
 ![Bagheera Image Viewer - Imágenes similares](BagheeraView%20-%20similar%20images%20(es).png)
 
 * **Umbral de similitud**: Parecido mínimo de los resultados, del 40 al 100 % (65 % por defecto). Pulsa **Buscar de nuevo** tras cambiarlo.
+* **Buscar de nuevo**: Repite la búsqueda. Si has seleccionado otra imagen en la ventana principal, busca las similares a esa; si no, vuelve a usar la misma imagen o el mismo recorte. El título de la ventana muestra la imagen buscada.
 * **Buscar solo en las imágenes mostradas**: Marcada por defecto, busca en las imágenes de la cuadrícula. Si se desmarca, busca en la biblioteca (su ámbito activo, ver [Biblioteca](#76-biblioteca)).
 * **Resultados**: La tabla muestra el porcentaje de similitud de cada imagen. Al seleccionar una se ve a la derecha; los nombres largos se acortan y se muestran enteros al pasar el ratón.
 * **Menú contextual**: Ver o abrir la imagen, abrir su ubicación, compararla con la imagen buscada (ver sección 5.4), etiquetas rápidas, valoración, regiones, portapapeles, papelera, eliminar y propiedades.
@@ -539,8 +600,8 @@ Las primeras opciones abren cada pestaña del panel lateral (sección 3). Las de
 * **Detectar en todos los archivos ignorando la caché**: Recalcula las huellas de todas las imágenes de la biblioteca.
 * **Revisar parejas ignoradas**: Abre una ventana para gestionar las parejas marcadas previamente como ignoradas. En ella, el botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar parejas ignoradas**: Olvida todas las parejas ignoradas, tras confirmar. Se volverán a detectar en el próximo análisis.
-* **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Las parejas ignoradas de esas imágenes solo se eliminan si lo confirmas. También vuelve a calcular la similitud de las parejas guardadas al 100 % por versiones anteriores, que pueden ser dos fotos de una ráfaga; las ignoradas que ya no se detectarían (tampoco con la comparación por IA, si está activada) también se eliminan solo si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada; los de una carpeta borrada de una unidad que sigue conectada se eliminan.
-* **Limpiar hashes (N ítems, N MB en disco)**: Elimina por completo los datos de análisis de duplicados guardados. Esta acción no se puede deshacer.
+* **Mantenimiento de hashes**: Elimina los hashes, las parejas pendientes e ignoradas y los vectores de similitud de imágenes que ya no existen y reconstruye el árbol de búsqueda interno (*BK-Tree*). Si una imagen se movió con otro programa y aún no se ha detectado en su nueva carpeta, sus parejas se volverán a detectar. También vuelve a calcular la similitud de las parejas guardadas al 100 % por versiones anteriores, que pueden ser dos fotos de una ráfaga; las ignoradas que ya no se detectarían (tampoco con la comparación por IA, si está activada) se eliminan solo si lo confirmas. Se hace en segundo plano, con el progreso en la barra de estado. Se conservan los registros de archivos en carpetas no disponibles, como una unidad desconectada; los de una carpeta borrada de una unidad que sigue conectada se eliminan. Si la mayor parte del fichero de la base de datos es espacio libre, se reduce su tamaño.
+* **Limpiar hashes (N ítems, N MB en disco)**: Elimina todos los hashes y las parejas pendientes de revisar, que se volverán a calcular en las próximas detecciones. Las parejas ignoradas se conservan. Esta acción no se puede deshacer.
 
 #### 6.2.1. Gestor de duplicados
 
@@ -570,8 +631,8 @@ Controles en el modo superposición:
 
 Barra de acciones inferior:
 
-* **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera.
-* **Sobrescribir** (`W`): La imagen del panel activo toma el nombre de la otra y la sustituye (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
+* **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera. Sus parejas ignoradas se conservan hasta el próximo mantenimiento de hashes: siguen ignoradas si la imagen se restaura, con *Deshacer* o con otro programa. Las de una imagen borrada desde las miniaturas se olvidan, así que vuelven a aparecer.
+* **Sobrescribir** (`W`): La imagen del panel activo (en **Alternar**, la que se ve) toma el nombre de la otra y la sustituye (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
 * **Mantener Ambas (Ignorar)** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Mantener Ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
   * **Ctrl + clic** en *Mantener Ambas*: ignora de una vez todas las parejas de la lista.
   * **Ignorados deducidos**: si se conservan dos parejas que comparten una imagen (A-B y B-C), la tercera pareja (A-C) también se ignora, siempre que no sea más parecida que las otras dos ni un duplicado exacto. Cuentan también las parejas ignoradas en sesiones anteriores y las deducciones se encadenan. Un aviso bajo la lista indica cuántas parejas se han deducido; *Deshacer* las revierte junto con la pareja que las provocó. Se puede desactivar en las Opciones (ver sección 7.7).

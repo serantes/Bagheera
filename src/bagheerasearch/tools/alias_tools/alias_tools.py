@@ -10,18 +10,19 @@ Functions:
     expand_tag_aliases: Add to a Baloo query the tags of its aliases.
     load_alias_index: Read the aliases of the tag information store.
 """
-import logging
 import os
 import re
+import sys
 
 from bagheerainfo.core.aliases import (  # noqa: F401 - re-exported
-    FORBIDDEN_ALIAS_CHARACTERS, AliasError, AliasIndex, clean_alias,
+    ALIASES_DB_NAME, FORBIDDEN_ALIAS_CHARACTERS, AliasError, AliasIndex, clean_alias,
     clean_aliases, decode_aliases, encode_aliases, normalize_name,
     resolve_real_name, tag_name)
+from bagheerainfo.core.log import LazyLogger
 from bagheerainfo.core.paths import tag_info_path
-from bagheerainfo.core.store import ALIASES_DB_NAME, opened_store
+from bagheerainfo.core.store_lock import STORE_LOCK
 
-logger = logging.getLogger(__name__)
+logger = LazyLogger(__name__)
 
 #: Tag information store read when no other path is given (its data folder
 #: follows BAGHEERA_DATA_DIR, see bagheerainfo.core.paths).
@@ -29,11 +30,13 @@ DEFAULT_TAG_INFO_PATH = tag_info_path()
 
 
 # A tags term of a Baloo query ("tags:Anita", tags="Ana García"...). Quoted
-# texts are matched first, so a term inside another term's value is skipped.
+# texts are matched first, so a term inside another term's value is skipped. An
+# apostrophe only opens one where a value starts ("tags:O'Brien", see
+# quotes.starts_quote).
 _TAG_TERM_PATTERN = re.compile(
-    r"\"[^\"]*\"|'[^']*'|"
+    r"\"[^\"]*\"|(?<![^\s=!:<>(])'[^']*'|"
     r"\b(?P<prop>tags?)[ \t]*(?P<op>==|=|:)[ \t]*"
-    r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s()\"']+)",
+    r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s()\"]+)",
     re.IGNORECASE)
 
 
@@ -77,6 +80,17 @@ def expand_tag_aliases(query_text, alias_index):
     return _TAG_TERM_PATTERN.sub(expand, query_text)
 
 
+def opened_store(path):
+    """Return the tag information store that this process has open, or None.
+
+    Loading the store takes longer than many searches: when nobody has loaded
+    it, nobody has opened it either.
+    """
+    store = sys.modules.get("bagheerainfo.core.store")
+    find = getattr(store, "opened_store", None)
+    return find(path) if find is not None else None
+
+
 def load_alias_index(path=None):
     """Read the aliases of the tag information store.
 
@@ -94,11 +108,16 @@ def load_alias_index(path=None):
         read.
     """
     path = path or DEFAULT_TAG_INFO_PATH
-    store = opened_store(path)
-    if store is not None:
-        # This process already has the store open (a GUI application
-        # searching): LMDB does not allow opening it again.
-        return store.alias_index()
+    with STORE_LOCK:
+        store = opened_store(path)
+        if store is None:
+            return _read_alias_index(path)
+    # This process already has the store open (a GUI application searching):
+    # LMDB does not allow opening it again.
+    return store.alias_index()
+
+
+def _read_alias_index(path):
     if not os.path.isfile(os.path.join(path, "data.mdb")):
         return AliasIndex()
     try:

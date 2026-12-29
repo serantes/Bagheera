@@ -601,10 +601,24 @@ class EntityModel(QAbstractItemModel):
 
     def indexes_of(self, keys):
         """Return the index of each key (see sections.Selected.key) found."""
+        rows = {key: self.row_of_key(key) for key in keys}
+        return {key: self.index(row.position, 0)
+                for key, row in rows.items() if row is not None}
+
+    def row_of_key(self, key):
+        """Return the row with a key (see sections.Selected.key), or None."""
         if self._by_key is None:
             self._by_key = {row.key: row for row in self._all}
-        rows = {key: self._by_key[key] for key in keys if key in self._by_key}
-        return {key: self.index(row.position, 0) for key, row in rows.items()}
+        return self._by_key.get(key)
+
+    def row_of(self, index):
+        """Return the row of an index, and that of its entity."""
+        entity_id = index.internalId()
+        if entity_id == 0:
+            row = self._rows[index.row()]
+            return row, row
+        parent = self._all[entity_id - 1]
+        return self._children(parent)[index.row()], parent
 
     def _children(self, row):
         children = self._sorted_children.get(row.id)
@@ -625,9 +639,7 @@ class EntityModel(QAbstractItemModel):
                       reverse=order == Qt.DescendingOrder)
 
     def _row_of(self, index):
-        if index.internalId() == 0:
-            return self._rows[index.row()]
-        return self._children(self._all[index.internalId() - 1])[index.row()]
+        return self.row_of(index)[0]
 
     # --- Model ---
 
@@ -835,8 +847,12 @@ class SectionFilterProxy(QSortFilterProxyModel):
 
     def set_text(self, text):
         """Show the entities with a name containing a text."""
+        needle = name_key(text or "")
+        if needle == self._needle:
+            return
+
         def apply():
-            self._needle = name_key(text or "")
+            self._needle = needle
         self._changed(apply)
 
     def set_kinds(self, kinds):

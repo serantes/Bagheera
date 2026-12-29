@@ -114,6 +114,9 @@ def test_add_tag_uses_selected_tag_as_prefix_and_places_cursor_at_end(
         def textValue(self):
             return "Travel/Camboxa/NewTrip"
 
+        def deleteLater(self):
+            pass
+
     FakeInputDialog.TextInput = 0
     monkeypatch.setattr(widgets, "QInputDialog", FakeInputDialog)
 

@@ -1,7 +1,5 @@
 import pytest
-from bagheerasearch.core.search_lib.search import (
-    EvaluateExpression, analyze_query_properties
-)
+from bagheerasearch.core.search_lib.search import EvaluateExpression
 
 
 @pytest.fixture
@@ -15,6 +13,66 @@ def test_basic_equality(eval_expr):
     func = eval_expr.compile("mimetype=image/jpeg")
     assert func({"mimetype": "image/jpeg"}) is True
     assert func({"mimetype": "text/plain"}) is False
+
+
+# The words of the types, sorted, as the index has them.
+JPEG, SVG = ["image", "jpeg"], ["+", "image", "svg", "xml"]
+ZIP, EPUB = ["application", "zip"], ["+", "application", "epub", "zip"]
+
+
+@pytest.mark.parametrize(("expression", "accepted"), [
+    ("mimetype=image/jpeg", [JPEG]),
+    ("mimetype==image/jpeg", [JPEG]),
+    ("mimetype=IMAGE/JPEG", [JPEG]),
+    ("mimetype==IMAGE/JPEG", []),
+    # The whole type: not the ones that have more words.
+    ("mimetype=application/zip", [ZIP]),
+    ("mimetype='application/epub+zip'", [EPUB]),
+    ("mimetype=image/svg", []),
+    ("mimetype:application/zip", [ZIP, EPUB]),
+    ("mimetype:image/jp", [JPEG]),
+    ("mimetype:image/peg", []),
+    ("mimetype!=image/jpeg", [SVG, ZIP, EPUB, "Unknown", None]),
+    ("mimetype!:application/zip", [JPEG, SVG, "Unknown", None]),
+    # A single word is one of the words of the type.
+    ("mimetype=image", [JPEG, SVG]),
+    ("mimetype:jp", [JPEG]),
+    ("mimetype!=image", [ZIP, EPUB, "Unknown", None]),
+])
+def test_whole_mime_types(eval_expr, expression, accepted):
+    accepts = eval_expr.compile(expression, strict=True)
+    assert [value for value in (JPEG, SVG, ZIP, EPUB, "Unknown", None)
+            if accepts({"mimetype": value})] == accepted
+
+
+def test_a_number_is_not_found_by_its_digits(eval_expr):
+    """"rating:1" found the files rated 10 too: Baloo finds the number."""
+    for expression, accepted in (
+            ("rating:1", [1]), ("rating:10", [10]), ("rating!:1", [10, 7, None]),
+            ("rating:'1'", [1])):
+        accepts = eval_expr.compile(expression)
+        assert [value for value in (1, 10, 7, None)
+                if accepts({"rating": value})] == accepted, expression
+    # The digits of a text are still looked for.
+    assert eval_expr.compile("title:19")({"title": "1984 - 1994"})
+    assert eval_expr.compile("modified:2024")({"modified": "2024-03-01"})
+
+
+@pytest.mark.parametrize("written", ["María", "MARÍA", "maria", "Mari\u0301a", "màría"])
+def test_accents_are_ignored_as_in_baloo(eval_expr, written):
+    for stored in ("María Callas", "Mari\u0301a Callas", "Maria Callas"):
+        data = {"title": stored}
+        assert eval_expr.compile(f'title="{written} callas"')(data)
+        assert eval_expr.compile(f'title:"{written}"')(data)
+        assert not eval_expr.compile(f'title!="{written} callas"')(data)
+        assert not eval_expr.compile(f'title!:"{written}"')(data)
+        assert eval_expr.compile(f'title=="{written} Callas"')(data) is \
+            (stored == f"{written} Callas")
+
+
+def test_accents_do_not_change_the_order(eval_expr):
+    assert eval_expr.compile("title<f")({"title": "Élite"})
+    assert not eval_expr.compile("title>f")({"title": "Élite"})
 
 
 def test_not_equal(eval_expr):
@@ -109,7 +167,10 @@ def test_quoted_values_are_literal(eval_expr):
     data = {"tags": ["Location"], "location": "Vigo", "width": 3, "height": 2}
     assert eval_expr.compile('tags="Location"')(data) is True
     assert eval_expr.compile("tags='Location'")(data) is True
-    assert eval_expr.compile("tags=Location")(data) is False  # tags=Vigo
+    # A tag may be called as a property: the two are looked for.
+    assert eval_expr.compile("tags=Location")(data) is True
+    assert eval_expr.compile("tags=Location")({**data, "tags": ["Vigo"]}) is True
+    assert eval_expr.compile("tags='Location'")({**data, "tags": ["Vigo"]}) is False
     assert eval_expr.compile("width > height")(data) is True
     assert eval_expr.compile('width > "height"')(data) is False
 
@@ -324,70 +385,3 @@ def test_quoted_string_value(eval_expr):
 def test_double_quoted_string_value(eval_expr):
     func = eval_expr.compile('artist="Pink Floyd"')
     assert func({"artist": "Pink Floyd"}) is True
-
-
-# === analyze_query_properties ===
-
-def test_analyze_query_properties_dates():
-    result = analyze_query_properties("modified=2024-01-01")
-    assert result["dates"] == 1
-    assert result["mimetype"] == 0
-    assert result["property"] == 0
-    assert result["xattr"] == 0
-
-
-def test_analyze_query_properties_mimetype():
-    result = analyze_query_properties("type=Audio")
-    assert result["mimetype"] == 1
-
-    result2 = analyze_query_properties("mimetype=image")
-    assert result2["mimetype"] == 1
-
-
-def test_analyze_query_properties_xattr():
-    result = analyze_query_properties("rating=5")
-    assert result["xattr"] == 1
-
-    result2 = analyze_query_properties("tags=Vacaciones")
-    assert result2["xattr"] == 1
-
-    result3 = analyze_query_properties("usercomment=test")
-    assert result3["xattr"] == 1
-
-
-def test_analyze_query_properties_other():
-    result = analyze_query_properties("width > 800")
-    assert result["property"] == 1
-    assert result["dates"] == 0
-    assert result["mimetype"] == 0
-    assert result["xattr"] == 0
-
-
-def test_analyze_query_properties_mixed():
-    query = "type=Audio modified=2024-01-01 rating >= 4"
-    result = analyze_query_properties(query)
-    assert result["mimetype"] == 1
-    assert result["dates"] == 1
-    assert result["xattr"] == 1
-
-
-def test_analyze_query_properties_no_match():
-    result = analyze_query_properties("vacaciones")
-    assert result == {"dates": 0, "mimetype": 0, "property": 0, "xattr": 0}
-
-
-def test_analyze_query_properties_empty():
-    result = analyze_query_properties("")
-    assert result == {"dates": 0, "mimetype": 0, "property": 0, "xattr": 0}
-
-
-def test_analyze_query_properties_case_insensitive():
-    result = analyze_query_properties("MODIFIED=2024-01-01")
-    assert result["dates"] == 1
-
-
-def test_analyze_query_properties_quoted_values():
-    """Quoted values should not affect property detection."""
-    result = analyze_query_properties("artist=\"Pink Floyd\" type=Audio")
-    assert result["mimetype"] == 1
-    assert result["property"] == 1

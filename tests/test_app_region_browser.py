@@ -11,8 +11,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from bagheeraview.core import (
-    app, filesystemwatcher, imagelibrary, imagescanner, metadatamanager, regionindex,
-    regionutils)
+    app, constants, filesystemwatcher, imagelibrary, imagescanner, metadatamanager,
+    regionindex, regionutils)
 from bagheeraview.core.constants import (
     CACHE_WRITE_REGION_CROP_MARKER, CACHE_WRITE_REGIONS_MARKER)
 from bagheeraview.core.regionutils import (
@@ -190,10 +190,13 @@ def test_double_click_opens_a_viewer_that_navigates_regions(window, photos):
         # Filtering the images does not replace the viewer's region list.
         window.update_viewers_filter([paths[0]])
         assert viewer.controller.image_list == [row.path for row in rows]
+        # Neither does loading them again, nor those of another folder.
+        viewer.update_image_list(sorted([*paths, "/other.jpg"]))
+        assert viewer.controller.image_list == [row.path for row in rows]
+        assert viewer.focused_region()["x"] == pytest.approx(rows[2].region.x)
 
         # Deleting a file drops all its region entries.
-        viewer.refresh_after_delete(
-            [p for p in viewer.controller.image_list if p != paths[1]], 1)
+        viewer.forget_images([paths[1]])
         assert viewer.controller.image_list == [paths[0]]
         assert [path for path, _region in viewer.region_focus] == [paths[0]]
         assert viewer.region_keys == [row.rid for row in rows
@@ -449,14 +452,14 @@ def tag_editor(window, tmp_path, monkeypatch):
 
 def _disk_tags(path):
     raw = metadatamanager.XattrManager.get_attribute(
-        path, metadatamanager.XATTR_NAME) or ""
+        path, constants.XATTR_NAME) or ""
     return sorted(tag for tag in raw.split(",") if tag)
 
 
 def _write_tags(tags):
     for path, path_tags in tags.items():
         metadatamanager.XattrManager.set_attribute(
-            path, metadatamanager.XATTR_NAME, ",".join(path_tags))
+            path, constants.XATTR_NAME, ",".join(path_tags))
 
 
 def _check_tag(editor, tag):

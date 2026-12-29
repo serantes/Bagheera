@@ -99,9 +99,8 @@ Expand a name to see its other names:
 * **Filter…** shows the names that contain the text. It looks in all the names
   of each person, and ignores case and accents.
 * **The list of kinds**, in **Persons**, chooses what is shown. At start it is
-  **Persons and untyped**, which leaves out the groups and organizations: that
-  is why the screenshot says *13 of 15 names*. **Person tags linked to nobody**
-  shows tags instead of names (see
+  **All**. **Persons and untyped** leaves out the groups and organizations, and
+  **Person tags linked to nobody** shows tags instead of names (see
   [Persons and Tags](#7-persons-and-tags)).
 * **💡** shows only the names that may be the same as another one.
 
@@ -131,10 +130,13 @@ Viewer:
 * **Web Search**: searches the web for the name; its menu chooses the search
   engine and which of the names to search for.
 * **Wikipedia**: searches Wikipedia and copies the summary of an article to
-  the card.
+  the card. Its arrow opens a list with your plugins, programs of your own that
+  look for the name in other places: the
+  [Bagheera Image Viewer manual](Bagheera%20Image%20Viewer%20User%20Manual%20(en).md#plugins-of-the-tag-information)
+  explains how to make them.
 
-If you select another name without saving, Bagheera Manager asks what to do
-with the changes.
+If you select another name or change the names without saving, Bagheera Manager
+asks what to do with the changes to the card.
 
 ### 4.2. Files Tab
 
@@ -154,9 +156,11 @@ book he wrote is in **Authors**, and **Persons** shows all of them.
 * The context menu has **Open**, **Open Containing Folder**, **Baloo
   Information…** (what the index knows about the file, with a button to index
   it again) and **Copy Path**.
-* It lists 5000 files at most.
+* It lists 5000 files at most; the title of the tab is then **Files (5000+)**.
+  **Open** opens the first 20 files selected.
 
-Select several names, with Ctrl or Shift, to list the files of any of them.
+Select several names, with Ctrl or Shift, to list the files of any of them. With
+more than 200 names, the search starts when you press **Search Their Files**.
 
 ---
 
@@ -192,8 +196,8 @@ Albums cannot be joined.
 Right-click a name:
 
 * **Add Alias…**: adds another name.
-* **Kind**: person, group, organization or no kind. Groups and organizations
-  are not shown at start in **Persons**.
+* **Kind**: person, group, organization or no kind. The list of kinds of
+  **Persons** filters by it.
 * **Link Tag…** and **Unlink Tag**: see [Persons and Tags](#7-persons-and-tags).
 * **Split Credits…**: see below.
 * **Identify in Wikidata…**: see below.
@@ -375,11 +379,13 @@ explains the aliases of the tags.
   saving a card, renaming a tag, and joining, linking or forgetting names when
   their cards are affected. The list is also cleared when another Bagheera
   application changes the names.
+* Undoing only puts back the names that the change affected. If another window has
+  changed them since, Bagheera Manager says so and leaves them as they are.
 * **File > Export Names…** writes the names, aliases, links and splits to a JSON
   file, as a backup or to take them to another computer. **The cards are not
   included.**
 * **File > Import Names…** adds the names of one of those files to yours. A name
-  that came from the same export is replaced.
+  that came from the same export is replaced, but it keeps its card.
 
 ### Backups
 
@@ -391,7 +397,8 @@ because reading the files again does not recover it:
 * the dismissed problems of **Check Names**;
 * from Bagheera Image Viewer: bookmarks, layouts, history, ignored pairs of
   duplicates and the reference faces it uses to recognize people;
-* the settings of the applications.
+* the settings of the applications;
+* the plugins of the cards, with the other files of their folder.
 
 What Baloo knows (the files, their tags and their metadata), the thumbnails, the
 hashes and the other caches are not included.
@@ -409,6 +416,7 @@ in mind before giving it to somebody.
 * Another backup of what there is now is made first, in
   `~/.local/share/iserantes/bagheera/backups`: restoring cannot be undone with
   **Undo**, but that backup can be restored. These files are never deleted on their own.
+* The plugins are programs, so they are only restored if you check them.
 * **Close the other Bagheera applications first.** When they close, they replace the
   settings and the history.
 
@@ -478,8 +486,8 @@ finished indexing (`balooctl6 status`), and press **F5**. If a file is missing,
 check that its metadata has the name: **Baloo Information…** shows what the
 index knows about it.
 
-A group or an organization is not shown at start in **Persons**: choose **All**
-in the list of kinds.
+If a name is missing only in **Persons**, check that **All** is chosen in the
+list of kinds.
 
 ### The Files tab lists fewer files than the number of the name
 

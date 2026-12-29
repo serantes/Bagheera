@@ -13,7 +13,7 @@ import pytest
 from bagheerainfo.core.catalog import Catalog, Harvest
 from bagheerainfo.core.entities import EntityIndex
 from bagheerasearch.tools.baloo_tools.baloo_tools import PROPERTY_IDS_BY_LOWER
-from bagheerasearch.tools.harvest_tools import harvest_baloo
+from bagheerasearch.tools.harvest_tools import HarvestCancelled, harvest_baloo
 
 AUTHOR = PROPERTY_IDS_BY_LOWER["author"]
 ARTIST = PROPERTY_IDS_BY_LOWER["artist"]
@@ -34,12 +34,18 @@ def tools(tmp_path):
     with env.begin(write=True) as txn:
         documents = env.open_db(b"documentdatadb", txn=txn)
         postings = env.open_db(b"postingdb", txn=txn)
+        words = {}
         for file_id, data in ((1, {AUTHOR: "Arthur C. Clarke"}),
                               (2, {AUTHOR: "Arthur C. Clarke"}),
                               (3, {ARTIST: "Queen"}),
                               (4, {AUTHOR: "Arthur C. Clarke"}),
                               (5, {"1": 320})):
             txn.put(_key(file_id), json.dumps(data).encode(), db=documents)
+            for prop, value in data.items():
+                for word in str(value).lower().replace(".", "").split():
+                    words.setdefault(f"X{prop}-{word}", []).append(file_id)
+        for word, file_ids in words.items():
+            txn.put(word.encode(), _ids(*file_ids), db=postings)
         # A document, an audio (an audiobook), a video with sound and an
         # image; 5 is a document without names.
         txn.put(b"T5", _ids(1, 5), db=postings)
@@ -65,3 +71,57 @@ def test_harvest_reads_the_kinds_of_the_files(tools):
     catalog = Catalog(harvest, EntityIndex())
     assert catalog.kind_counts([1, 2, 3, 4]) == {
         "video": 1, "audio": 1, "document": 1, "other": 1}
+
+
+def _put(tools, file_id, data, *terms):
+    """Add a file to the index of the test."""
+    with tools.env.begin(write=True) as txn:
+        documents = tools.env.open_db(b"documentdatadb", txn=txn)
+        postings = tools.env.open_db(b"postingdb", txn=txn)
+        if data is not None:
+            txn.put(_key(file_id), data, db=documents)
+        for term in terms:
+            files = bytes(txn.get(term, db=postings) or b"") + _key(file_id)
+            txn.put(term, files, db=postings)
+
+
+def test_audio_files_are_read_without_words_in_their_names(tools):
+    # Baloo has no words of a name without letters nor digits.
+    _put(tools, 6, json.dumps({ARTIST: "!!!"}).encode(), b"T2")
+    assert harvest_baloo(tools).values["Artist"] == {"Queen": [3], "!!!": [6]}
+
+
+def test_files_come_in_the_order_of_their_identifiers(tools):
+    last = 2 ** 63 + 5
+    for file_id in (last, 300, 256):
+        _put(tools, file_id, json.dumps({AUTHOR: ["Lem", "Clarke"]}).encode(),
+             f"X{AUTHOR}-lem".encode(), f"X{AUTHOR}-clarke".encode())
+    authors = harvest_baloo(tools).values["Author"]
+    assert authors["Lem"] == authors["Clarke"] == [256, 300, last]
+    assert list(authors) == ["Arthur C. Clarke", "Lem", "Clarke"]
+
+
+def test_other_properties_and_damaged_files_are_ignored(tools):
+    # A property whose number starts with that of the author.
+    _put(tools, 6, json.dumps({f"{AUTHOR}0": "Nobody"}).encode(),
+         f"X{AUTHOR}0-nobody".encode())
+    # Gone from the index while it is read, and unreadable.
+    _put(tools, 7, None, f"X{AUTHOR}-gone".encode())
+    _put(tools, 8, b"{", f"X{AUTHOR}-damaged".encode())
+    assert harvest_baloo(tools).values == {
+        "Author": {"Arthur C. Clarke": [1, 2, 4]}, "Artist": {"Queen": [3]}}
+
+
+def test_reading_stops_when_asked(tools):
+    with pytest.raises(HarvestCancelled):
+        harvest_baloo(tools, should_stop=lambda: True)
+
+
+def test_harvest_is_saved_and_read_again(tools, tmp_path):
+    harvest = harvest_baloo(tools)
+    harvest.values["Author"]["Stanisław Lem"] = [9]
+    path = str(tmp_path / "names" / "harvest.json")
+    harvest.save(path)
+    assert Harvest.load(path) == harvest
+    with open(path, encoding="utf-8") as file:
+        assert "Stanisław" in file.read()

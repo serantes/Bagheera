@@ -17,19 +17,20 @@ from them.
 Classes:
     Harvest: What a reading of the index found.
     PersonRow, AlbumRow: An entity with its files.
+    PersonLookups: The lookups by name of a catalog.
     Catalog: The rows of every entity.
 """
 import json
-import logging
 import os
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field
 
 from .files import replace_file
+from .log import LazyLogger
 from .names import MUSIC_ROLES, PERSON_ROLES, name_key, variant_keys
+from .record import Record
 
-logger = logging.getLogger(__name__)
+logger = LazyLogger(__name__)
 
 HARVEST_VERSION = 3
 
@@ -38,8 +39,7 @@ HARVEST_VERSION = 3
 FILE_KINDS = ("video", "audio", "document")
 
 
-@dataclass
-class AlbumOccurrence:
+class AlbumOccurrence(Record):
     """An album as found in the files.
 
     Attributes:
@@ -53,16 +53,17 @@ class AlbumOccurrence:
         files (list[int]): Identifiers of its files.
     """
 
-    title: str
-    artist: str | None = None
-    artist_role: str | None = None
-    folder: str | None = None
-    year: str | None = None
-    files: list[int] = field(default_factory=list)
+    def __init__(self, title, artist=None, artist_role=None, folder=None,
+                 year=None, files=None):
+        self.title = title
+        self.artist = artist
+        self.artist_role = artist_role
+        self.folder = folder
+        self.year = year
+        self.files = [] if files is None else files
 
 
-@dataclass
-class Harvest:
+class Harvest(Record):
     """What a reading of the metadata index found.
 
     Attributes:
@@ -78,12 +79,14 @@ class Harvest:
         created (float): When it was read.
     """
 
-    values: dict = field(default_factory=dict)
-    albums: list = field(default_factory=list)
-    tags: dict = field(default_factory=dict)
-    kinds: dict = field(default_factory=dict)
-    index_mtime: float = 0.0
-    created: float = 0.0
+    def __init__(self, values=None, albums=None, tags=None, kinds=None,
+                 index_mtime=0.0, created=0.0):
+        self.values = {} if values is None else values
+        self.albums = [] if albums is None else albums
+        self.tags = {} if tags is None else tags
+        self.kinds = {} if kinds is None else kinds
+        self.index_mtime = index_mtime
+        self.created = created
 
     def to_json(self):
         """Return the harvest as a JSON object."""
@@ -133,18 +136,34 @@ class Harvest:
                            exc_info=True)
             return None
 
+    def rename_tag(self, old, new):
+        """Rename a tag and those below it, as was done in the files.
+
+        Args:
+            old (str): The full tag.
+            new (str): Its new name; when the tag exists, both are joined.
+        """
+        tags = {}
+        for tag, files in self.tags.items():
+            if tag == old or tag.startswith(old + "/"):
+                tag = new + tag[len(old):]
+            known = tags.get(tag)
+            tags[tag] = files if known is None else sorted({*known, *files})
+        self.tags = tags
+
     def save(self, path):
         """Write the harvest to a file, replacing it atomically."""
         folder = os.path.dirname(path) or "."
         os.makedirs(folder, exist_ok=True)
         if not self.created:
             self.created = time.time()
+        # At once: json.dump writes it in pieces, three times slower.
+        text = json.dumps(self.to_json(), ensure_ascii=False)
         with replace_file(path) as file:
-            json.dump(self.to_json(), file, ensure_ascii=False)
+            file.write(text)
 
 
-@dataclass
-class PersonRow:
+class PersonRow(Record):
     """An entity of the person properties with its files.
 
     Attributes:
@@ -158,11 +177,13 @@ class PersonRow:
         tag_files (dict[str, set[int]]): Each linked tag to its files.
     """
 
-    entity: object
-    role_files: dict = field(default_factory=lambda: defaultdict(set))
-    spellings: dict = field(default_factory=lambda: defaultdict(set))
-    values: dict = field(default_factory=lambda: defaultdict(set))
-    tag_files: dict = field(default_factory=dict)
+    def __init__(self, entity, role_files=None, spellings=None, values=None,
+                 tag_files=None):
+        self.entity = entity
+        self.role_files = defaultdict(set) if role_files is None else role_files
+        self.spellings = defaultdict(set) if spellings is None else spellings
+        self.values = defaultdict(set) if values is None else values
+        self.tag_files = {} if tag_files is None else tag_files
 
     def files(self, roles=None):
         """Return the files crediting the entity in some properties."""
@@ -200,8 +221,7 @@ class PersonRow:
         return len(self.files().union(*self.tag_files.values()))
 
 
-@dataclass
-class AlbumRow:
+class AlbumRow(Record):
     """An album with its files.
 
     Attributes:
@@ -214,16 +234,62 @@ class AlbumRow:
         titles (dict[str, int]): Titles found, with their number of files.
     """
 
-    entity: object
-    artist: str | None = None
-    artist_role: str | None = None
-    folder: str | None = None
-    year: str | None = None
-    files: set = field(default_factory=set)
-    titles: dict = field(default_factory=lambda: defaultdict(int))
+    def __init__(self, entity, artist=None, artist_role=None, folder=None,
+                 year=None, files=None, titles=None):
+        self.entity = entity
+        self.artist = artist
+        self.artist_role = artist_role
+        self.folder = folder
+        self.year = year
+        self.files = set() if files is None else files
+        self.titles = defaultdict(int) if titles is None else titles
 
 
-class Catalog:
+class PersonLookups:
+    """The rows of the names, whatever keeps them: this process (see Catalog)
+    or a file (see names_table).
+
+    Attributes:
+        persons: Rows of the person entities by entity identifier.
+        _by_spelling: name_key of a name to the identifiers of its entities.
+        _by_variant: Loose form of a name to the identifiers.
+    """
+
+    def person(self, entity_id):
+        """Return the row of a person entity, or None."""
+        return self.persons.get(entity_id)
+
+    def _rows(self, ids, role):
+        rows = (self.persons[entity_id] for entity_id in ids
+                if entity_id in self.persons)
+        return sorted((row for row in rows if role is None
+                       or row.role_files.get(role)
+                       or (row.entity.stored and row.entity.matches_role(role)
+                           and not row.role_files)),
+                      key=lambda row: row.entity.name.casefold())
+
+    def find_persons(self, name, role=None):
+        """Return the rows with a name (stored names, tags or spellings).
+
+        Args:
+            name (str): The name.
+            role (str | None): Only rows with files in that property (or
+                stored rows without files that can be credited in it).
+
+        Returns:
+            list[PersonRow]: The rows, sorted by name.
+        """
+        return self._rows(self._by_spelling.get(name_key(name), ()), role)
+
+    def variant_matches(self, name, role=None):
+        """Return the rows sharing a loose form with a name."""
+        ids = set()
+        for key in variant_keys(name):
+            ids |= self._by_variant.get(key, set())
+        return self._rows(ids, role)
+
+
+class Catalog(PersonLookups):
     """The rows of every entity: the harvest joined with the entities.
 
     Attributes:
@@ -320,42 +386,9 @@ class Catalog:
         counts["other"] = len(left)
         return counts
 
-    def person(self, entity_id):
-        """Return the row of a person entity, or None."""
-        return self.persons.get(entity_id)
-
     def album(self, entity_id):
         """Return the row of an album, or None."""
         return self.albums.get(entity_id)
-
-    def _rows(self, ids, role):
-        rows = (self.persons[entity_id] for entity_id in ids
-                if entity_id in self.persons)
-        return sorted((row for row in rows if role is None
-                       or row.role_files.get(role)
-                       or (row.entity.stored and row.entity.matches_role(role)
-                           and not row.role_files)),
-                      key=lambda row: row.entity.name.casefold())
-
-    def find_persons(self, name, role=None):
-        """Return the rows with a name (stored names, tags or spellings).
-
-        Args:
-            name (str): The name.
-            role (str | None): Only rows with files in that property (or
-                stored rows without files that can be credited in it).
-
-        Returns:
-            list[PersonRow]: The rows, sorted by name.
-        """
-        return self._rows(self._by_spelling.get(name_key(name), ()), role)
-
-    def variant_matches(self, name, role=None):
-        """Return the rows sharing a loose form with a name."""
-        ids = set()
-        for key in variant_keys(name):
-            ids |= self._by_variant.get(key, set())
-        return self._rows(ids, role)
 
     def suggestions(self, row):
         """Return the other rows that may be the same entity as a row."""

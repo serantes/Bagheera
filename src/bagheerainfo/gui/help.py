@@ -18,7 +18,6 @@ Functions:
     show_about: The About window of an application.
     menu_button: The "…" button of a menu.
 """
-import html
 import logging
 import os
 import re
@@ -259,6 +258,7 @@ def show_about(parent, name, version, description):
         version (str): Its version.
         description (str): What it is, already translated.
     """
+    import html  # Its table of entities is only needed here.
     credits = i18nc(
         "@info", "Vibe-coded by %1 (the AI did the typing), but mostly thanks to "
         "the work of the good people at KDE and Qt.", AUTHOR)

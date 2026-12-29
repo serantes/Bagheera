@@ -115,7 +115,8 @@ class DuplicateManagerDialog(QDialog):
         # "overwrite"), the "pairs" it removed from the list as
         # (original_index, pair) tuples and, for "trash", the trashed "path"
         # and whether it was deleted "permanently"; for "overwrite", the
-        # "source", "target" and "final" paths and the "mode" used.
+        # "source", "target" and "final" paths and the "mode" used. Both also
+        # hold the stored "ignored" pairs of the image sent to the trash.
         self._undo_history = []
         # Ignored pairs known to the dialog (``pair_key -> score``): those
         # stored before it opened plus those ignored while it is open. They
@@ -780,22 +781,6 @@ class DuplicateManagerDialog(QDialog):
             if rect.contains(pos):
                 return face
         return None
-
-    def _get_clicked_face(self, pos):
-        """
-        Returns the face region under the given active pane canvas position.
-
-        This method completes the ImagePane/ImageViewer API expected by the
-        FaceCanvas so that double-clicking a region can zoom to it.
-
-        Args:
-            pos (QPoint): Position in canvas coordinates.
-
-        Returns:
-            dict or None: The clicked face/pet region or ``None``.
-        """
-        pane = self.active_pane or self.left_pane
-        return self._get_clicked_face_for_pane(pane, pos)
 
     @property
     def zoom_manager(self):
@@ -1678,6 +1663,7 @@ class DuplicateManagerDialog(QDialog):
             lambda: self._show_properties(path, pane))
 
         menu.exec(pane.mapToGlobal(pos))
+        menu.deleteLater()
 
     def _menu_text(self, base_text, action=None):
         """
@@ -1815,26 +1801,43 @@ class DuplicateManagerDialog(QDialog):
                 and self.overlay_tabs.currentIndex() == OverlayCanvas.MODE_TOGGLE):
             self.overlay_canvas.toggle_layer()
 
-    def _active_pane_path(self):
+    def _shown_pane(self):
         """
-        Returns the path shown by the currently focused pane, if any.
+        Returns the pane of the image the keys act on.
+
+        The Toggle mode of the overlay shows one image at a time, which may
+        not be the one of the active pane.
 
         Returns:
-            str or None: The path of the active pane image.
+            ImagePane or None: The pane, if there is any.
         """
-        pane = self.active_pane or self.left_pane
+        if (self.main_tabs.currentIndex() == 1
+                and self.overlay_tabs.currentIndex() == OverlayCanvas.MODE_TOGGLE):
+            shows_left = \
+                self.overlay_canvas.shows_top != self.overlay_canvas.is_swapped
+            return self.left_pane if shows_left else self.right_pane
+        return self.active_pane or self.left_pane
+
+    def _active_pane_path(self):
+        """
+        Returns the path of the image the keys act on, if any.
+
+        Returns:
+            str or None: The path of the image.
+        """
+        pane = self._shown_pane()
         if pane is None:
             return None
         return pane.controller.get_current_path()
 
     def _shortcut_trash(self):
-        """Moves the image of the active pane to the trash."""
+        """Moves the image the keys act on to the trash."""
         path = self._active_pane_path()
         if path:
             self._handle_action(delete_path=path, permanent=False)
 
     def _shortcut_delete(self):
-        """Permanently deletes the image of the active pane."""
+        """Permanently deletes the image the keys act on."""
         path = self._active_pane_path()
         if path:
             self._handle_permanent_delete(path)
@@ -2032,7 +2035,7 @@ class DuplicateManagerDialog(QDialog):
         if self._current_index() is None:
             return
         source = self._active_pane_path()
-        if self.active_pane is self.right_pane:
+        if self._shown_pane() is self.right_pane:
             target = self.left_pane.controller.get_current_path()
         else:
             target = self.right_pane.controller.get_current_path()
@@ -2075,6 +2078,7 @@ class DuplicateManagerDialog(QDialog):
                     if d.path1 in (source, target) or d.path2 in (source, target)]
         for _index, p in affected:
             self.cache.mark_as_pending(p.path1, p.path2, False)
+        ignored = self.cache.get_ignored_records(target)
 
         try:
             mode = self.main_win.overwrite_image_file(source, target)
@@ -2083,6 +2087,7 @@ class DuplicateManagerDialog(QDialog):
             # be resolved later.
             for _index, p in affected:
                 self._restore_pending(p)
+            self.cache.restore_ignored_records(ignored)
             QMessageBox.critical(
                 self, i18nc("@title:window", "Error"),
                 i18nc("@info", "Could not overwrite the image: %1", e))
@@ -2091,11 +2096,13 @@ class DuplicateManagerDialog(QDialog):
         removed = {id(d) for _index, d in affected}
         self.duplicates = [d for d in self.duplicates if id(d) not in removed]
         self._push_undo("overwrite", affected, source=source, target=target,
-                        final=final, mode=mode)
+                        final=final, mode=mode, ignored=ignored)
         self._reselect_after_change(current_row)
 
     def _restore_pending(self, dup):
         """Marks a pair as pending again, keeping its stored scores."""
+        if self.review_mode:
+            return  # An ignored pair: see restore_ignored_records.
         self.cache.mark_as_pending(
             dup.path1, dup.path2, True,
             similarity=dup.similarity,
@@ -2211,7 +2218,7 @@ class DuplicateManagerDialog(QDialog):
             kind (str): "skip", "ignore", "unignore" or "trash".
             pairs (list): (original_index, pair) tuples the action removed
                 from the list.
-            **extra: Additional entry values ("path", "permanent").
+            **extra: Additional entry values ("path", "permanent"...).
         """
         entry = {"kind": kind, "pairs": list(pairs)}
         entry.update(extra)
@@ -2227,8 +2234,8 @@ class DuplicateManagerDialog(QDialog):
         the database: ignored pairs stop being exceptions and are pending
         again, a trashed image is restored from the trash to its place, and
         an overwrite gets the renamed image back to its name and the replaced
-        one back from the trash. An image deleted permanently cannot be
-        restored.
+        one back from the trash, both with their ignored pairs. An image
+        deleted permanently cannot be restored.
         """
         if not self._undo_history:
             QMessageBox.information(self, i18nc("@title:window", "Info"),
@@ -2267,6 +2274,8 @@ class DuplicateManagerDialog(QDialog):
                     self, i18nc("@title:window", "Warning"),
                     i18nc("@info", "Could not undo the overwrite:\n%1", exc))
                 return
+        if kind in ("trash", "overwrite"):
+            self.cache.restore_ignored_records(entry["ignored"])
 
         restored = []
         failed = False
@@ -2594,14 +2603,17 @@ class DuplicateManagerDialog(QDialog):
                 if APP_CONFIG.get("duplicate_confirm_delete", True):
                     reply = QMessageBox.question(
                         self, i18nc("@title:window", "Move to Trash"),
-                        i18nc("@info", "Do you want to move this image to the trash?"),
+                        i18nc("@info", "Do you want to move this image to the trash?")
+                        + "\n\n" + delete_path,
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if reply != QMessageBox.Yes:
                         return
 
             # Remove all pairs containing this path from the persistent pending DB
             # because the file will be gone.
-            self.main_win.delete_file_by_path(delete_path, permanent=permanent)
+            ignored = self.cache.get_ignored_records(delete_path)
+            self.main_win.delete_file_by_path(
+                delete_path, permanent=permanent, keep_ignored=True)
             if os.path.exists(delete_path):
                 QMessageBox.warning(
                     self, i18nc("@title:window", "Error"),
@@ -2616,7 +2628,8 @@ class DuplicateManagerDialog(QDialog):
             effective_permanent = permanent if permanent is not None \
                 else not APP_CONFIG.get("default_delete_to_trash", True)
             self._push_undo("trash", removed, path=delete_path,
-                            permanent=bool(effective_permanent))
+                            permanent=bool(effective_permanent),
+                            ignored=ignored)
 
             # Remove all pairs containing this path because it no longer exists
             self.duplicates = [d for d in self.duplicates

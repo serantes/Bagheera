@@ -6,7 +6,8 @@ images, and the tags, ratings and regions are in the images themselves. The
 rest would be lost: the bookmarks, the layouts, the pairs marked as not
 being duplicates, the reference faces (which face is whose, learned when the
 user names them), the history and the settings. This module writes them as
-text, and puts them back (see bagheerainfo.core.backup).
+text, and puts them back (see bagheerainfo.core.backup). It does the same
+with the plugins of the information cards (see bagheerainfo.core.plugins).
 
 The ignored pairs are written by the paths of their files, without hashes
 nor inodes: those of the current files are looked for when they are put
@@ -15,19 +16,25 @@ back.
 Other applications of the suite may be running: the databases allow it, but
 the viewer replaces the settings and the history when it closes.
 
+Classes:
+    Collected: What the user added, for a backup.
+
 Functions:
-    collect: Return the files of a backup.
+    collect: Return what the user added.
     parts_of: Return which parts a backup has.
     restore: Put back some parts of a backup.
 """
+import errno
 import json
 import logging
 import os
 import struct
 import time
+from dataclasses import dataclass, field
 
 import lmdb
 
+from bagheerainfo.core import plugins
 from bagheerainfo.core.backup import (
     ADDED, FAILED, REMOVED, TEXT, TEXTS, UNCHANGED, Result, change_status,
     check_record, is_text, json_text)
@@ -35,18 +42,21 @@ from bagheerainfo.core.files import replace_file
 
 from . import constants, personrecognition
 from .bookmarks import folder_path, is_folder_record
+from .pairrecords import (
+    have_same_files, join_pair, split_pair, store_ignored_pair)
 from .utils import call_abandonable
 
 logger = logging.getLogger(__name__)
 
 #: The parts of a backup, in the order they are restored: looking for the
 #: files of the pairs may take long, and can be stopped.
-PARTS = ("bookmarks", "layouts", "history", "settings", "faces", "pairs")
+PARTS = ("bookmarks", "layouts", "history", "settings", "plugins", "faces",
+         "pairs")
 
 #: Results of each part (Result.section).
 SECTIONS = {"bookmarks": "bookmark", "layouts": "layout",
             "history": "history", "settings": "settings",
-            "faces": "face", "pairs": "pair"}
+            "plugins": "plugin", "faces": "face", "pairs": "pair"}
 
 _BOOKMARKS = "bookmarks.json"
 _HISTORY = "history.json"
@@ -54,6 +64,7 @@ _FACES = "reference_faces.json"
 _PAIRS = "ignored_pairs.json"
 _LAYOUTS_DIR = "layouts"
 _SETTINGS_DIR = "settings"
+_PLUGINS_DIR = "plugins"
 _LAYOUT_SUFFIX = ".layout"
 _FILES = {"bookmarks": _BOOKMARKS, "history": _HISTORY, "faces": _FACES,
           "pairs": _PAIRS}
@@ -69,6 +80,29 @@ _PAIR_FIELDS = {"files": TEXTS}
 _FACE_FIELDS = {"id": TEXT, "tag": TEXT}
 # As in duplicatecache: an environment has the same size in every program.
 _PAIRS_MAP_SIZE = 50 * 1024 * 1024 * 1024
+
+
+@dataclass
+class Collected:
+    """What the user added, for a backup.
+
+    Attributes:
+        files (dict[str, str | bytes]): The files, by their path in the
+            backup.
+        executables (set[str]): Which of them can be run.
+        counts (dict[str, int]): How many records each part has.
+        unreadable (list[str]): The files that are damaged, left out.
+        left_out (list[str]): The files of the plugins that are too big or
+            cannot be read, left out too.
+        lost_pairs (int): How many ignored pairs do not say their files.
+    """
+
+    files: dict
+    counts: dict
+    executables: set = field(default_factory=set)
+    unreadable: list = field(default_factory=list)
+    left_out: list = field(default_factory=list)
+    lost_pairs: int = 0
 
 
 def _pretty(data):
@@ -162,12 +196,12 @@ def _open_pairs(create=False):
 
 
 def _read_pairs(env, pairs_db):
-    """Return the ignored pairs: key to the fields of its value."""
+    """Return the ignored pairs: key to its fields (see split_pair)."""
     pairs = {}
     with env.begin(db=pairs_db) as txn:
         for key, value in txn.cursor():
-            pairs[bytes(key)] = bytes(value).decode(
-                "utf-8", "surrogateescape").split("|")
+            pairs[bytes(key)] = split_pair(
+                bytes(value).decode("utf-8", "surrogateescape"))
     return pairs
 
 
@@ -209,13 +243,10 @@ def _collect_pairs():
 
 
 def collect():
-    """Return what the user added in the viewer, as text files.
+    """Return what the user added, as the files of a backup.
 
     Returns:
-        tuple[dict[str, str], dict[str, int], list[str], int]: The files by
-        their path in the backup, how many records each part has, the files
-        of the user that are damaged (they are left out) and how many
-        ignored pairs do not say their files.
+        Collected: The files and what is known of them.
 
     Raises:
         OSError, lmdb.Error: Something could not be read; a backup without
@@ -247,7 +278,13 @@ def collect():
             if text is not None:
                 files[f"{folder}/{name}"] = text
                 counts[part] += 1
-    return files, counts, unreadable, lost
+    contents, executables, left_out = plugins.read_files()
+    files.update((f"{_PLUGINS_DIR}/{name}", content)
+                 for name, content in contents.items())
+    counts["plugins"] = len(contents)
+    return Collected(
+        files, counts, {f"{_PLUGINS_DIR}/{name}" for name in executables},
+        unreadable, left_out, lost)
 
 
 def parts_of(backup):
@@ -255,7 +292,8 @@ def parts_of(backup):
     counts = {part: len(backup.lists[name]) for part, name in _FILES.items()
               if name in backup.lists}
     for part, folder in (("layouts", _LAYOUTS_DIR),
-                         ("settings", _SETTINGS_DIR)):
+                         ("settings", _SETTINGS_DIR),
+                         ("plugins", _PLUGINS_DIR)):
         count = len(backup.folder(folder))
         if count:
             counts[part] = count
@@ -409,6 +447,46 @@ def _restore_settings(backup, _remove_others, _should_stop):
             if f"{_SETTINGS_DIR}/{name}" in backup.files]
 
 
+def _restore_plugins(backup, remove_others, _should_stop):
+    """Put back the plugins and the files they use."""
+    contents, executables, _left_out = plugins.read_files()
+    results = []
+    names = set()
+    for path in backup.folder(_PLUGINS_DIR):
+        name = path.removeprefix(f"{_PLUGINS_DIR}/")
+        if plugins.is_ignored(name):
+            continue  # A copy left by an editor.
+        names.add(name)
+        old = ((contents[name], name in executables) if name in contents
+               else None)
+        new = (backup.files[path], path in backup.executables)
+        status = change_status(old, new)
+        try:
+            if status == ADDED and os.path.lexists(
+                    os.path.join(plugins.PLUGINS_DIR, name)):
+                # The backup made before this restoration does not have it.
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST))
+            if status != UNCHANGED:
+                plugins.write_file(name, *new)
+        except OSError as error:
+            results.append(Result("plugin", name, FAILED,
+                                  [("store_error", str(error))]))
+            continue
+        results.append(Result("plugin", name, status))
+    if remove_others:
+        for name in contents:
+            if name in names:
+                continue
+            try:
+                plugins.remove_file(name)
+            except OSError as error:
+                results.append(Result("plugin", name, FAILED,
+                                      [("store_error", str(error))]))
+            else:
+                results.append(Result("plugin", name, REMOVED))
+    return results
+
+
 def _restore_faces(backup, remove_others, _should_stop):
     """Put back the reference faces."""
     before = {record["face_id"]: record for record in _faces()}
@@ -496,10 +574,10 @@ def _pair_problem(record, files, states):
     return None
 
 
-def _pair_value(record, files, states):
-    """Return the stored value of a pair.
+def _pair_fields(record, files, states):
+    """Return the fields to store of a pair (see split_pair).
 
-    It has no digest of the contents: the viewer adds them the next time it
+    They have no digest of the contents: the viewer adds them the next time it
     looks for duplicates, as with the pairs of old versions.
     """
     similarity = record.get("similarity")
@@ -511,7 +589,7 @@ def _pair_value(record, files, states):
     when = int(when) if isinstance(when, (int, float)) else int(time.time())
     marks = [f"{state.st_dev},{state.st_ino},{state.st_mtime_ns},"
              f"{state.st_ctime_ns},{state.st_size}" for state in states]
-    return "|".join((*files, str(similarity), str(when), *marks)).encode("utf-8")
+    return [*files, similarity, when, *marks]
 
 
 def _restore_pairs(backup, remove_others, should_stop):
@@ -525,7 +603,7 @@ def _restore_pairs(backup, remove_others, should_stop):
         files = values.get("files") or []
         result = Result("pair", " | ".join(files), ADDED, notes)
         results.append(result)
-        if not notes and (len(files) != 2 or any("|" in path for path in files)):
+        if not notes and len(files) != 2:
             notes.append(("invalid_field", "files"))
         if notes:
             result.status = FAILED
@@ -553,14 +631,19 @@ def _restore_pairs(backup, remove_others, should_stop):
                     result.notes.append(problem)
                     continue
                 key = _pair_key(found)
+                fields = _pair_fields(record, files, found)
                 kept.add(key)
-                if key in before:  # Its digests are kept too.
-                    result.status = UNCHANGED
+                if key in before and (not before[key] or
+                                      have_same_files(before[key], fields)):
+                    result.status = UNCHANGED  # Its digests are kept too.
                 else:
-                    txn.put(key, _pair_value(record, files, found))
+                    store_ignored_pair(txn, pairs_db, key,
+                                       join_pair(fields).encode("utf-8"))
             if remove_others:
                 for key, fields in before.items():
-                    if key not in kept and frozenset(fields[:2]) not in in_backup:
+                    # Those whose files are not known are not in any backup.
+                    if fields and key not in kept and \
+                            frozenset(fields[:2]) not in in_backup:
                         txn.delete(key)
                         results.append(Result(
                             "pair", " | ".join(fields[:2]), REMOVED))
@@ -571,7 +654,8 @@ def _restore_pairs(backup, remove_others, should_stop):
 
 _RESTORERS = {"bookmarks": _restore_bookmarks, "layouts": _restore_layouts,
               "history": _restore_history, "settings": _restore_settings,
-              "faces": _restore_faces, "pairs": _restore_pairs}
+              "plugins": _restore_plugins, "faces": _restore_faces,
+              "pairs": _restore_pairs}
 
 
 def restore(backup, parts, remove_others=False, should_stop=lambda: False):

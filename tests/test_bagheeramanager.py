@@ -131,6 +131,16 @@ def test_sections_show_the_names_of_the_harvest(manager):
         ["A Kind of Magic", "Queen"]]
 
 
+def test_every_kind_is_shown_at_start(manager):
+    _store_queen(manager, kind="group")
+    persons = manager.sections[0]
+    persons.refresh()
+    assert persons.kind_combo.currentText() == "All"
+    assert "Queen" in _names(persons)
+    total = len(_names(persons))
+    assert persons.count_label.text() == f"{total} of {total} names"
+
+
 def test_counts_are_sorted_largest_first_and_columns_kept(manager):
     authors = manager.sections[1]
     manager.left_tabs.setCurrentWidget(authors)
@@ -262,10 +272,9 @@ def test_actions_are_undone(manager):
 
     queen = manager._entity(_id(persons, "Queen"))
     manager.set_kind([queen], "group")
-    # Groups are not shown by default in Persons.
-    assert not any(cells[0] == "Queen" for cells in _rows(persons).values())
-    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("all"))
     assert any(cells[0] == "Queen" for cells in _rows(persons).values())
+    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("people"))
+    assert not any(cells[0] == "Queen" for cells in _rows(persons).values())
 
 
 def test_join_selected_keeps_the_chosen_name(manager, monkeypatch):
@@ -350,6 +359,7 @@ def test_card_of_an_implicit_entity_stores_it(manager):
 
 def test_changes_of_other_windows_are_shown(manager):
     persons = manager.sections[0]
+    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("people"))
     other = manager._entity(_id(persons, "Queen"))
     other.kind = "group"
     manager.store.save_entity(other)
@@ -470,7 +480,8 @@ def test_export_and_import(manager, tmp_path, monkeypatch):
     assert data["credits"] == [{"value": "Arthur C. Clarke & Gentry Lee",
                                 "names": ["Arthur C. Clarke"]}]
     snapshot = manager.store.snapshot_entities()
-    manager.store.restore_entities({"entities": {}, "credits": {}})
+    manager.store.put_entity_changes(store_module.entity_changes(
+        manager.store.snapshot_entities(), {"entities": {}, "credits": {}}))
     manager.reload()
     assert manager.index.entities() == []
     manager.import_entities()
@@ -540,6 +551,9 @@ def test_dialogs_count_the_tagged_files_of_a_person(manager, monkeypatch):
 
         exec = reject
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(manager_pickers, "FilteredListDialog", Dialog)
     assert manager_pickers.choose_entity(manager, manager.catalog, "Title") is None
     # One file as author and four tagged: the first of the list.
@@ -563,6 +577,9 @@ def test_dialogs_count_the_tagged_files_of_a_person(manager, monkeypatch):
 
         def exec(self):
             return QDialog.Rejected
+
+        def deleteLater(self):
+            pass
 
     monkeypatch.setattr(manager_app, "PersonsFromTagsDialog", TagsDialog)
     assert manager.create_persons_for_tags(["Work/Gentry Lee"]) is None
@@ -626,11 +643,11 @@ def test_leaf_tags_and_person_tag_roots(monkeypatch):
     assert leaf_tags(tags) == ["People/Clarke", "People/Family/John", "Places/Madrid"]
     from bagheeraview.core.constants import APP_CONFIG
     monkeypatch.setitem(APP_CONFIG, "person_tags", "Gente/Familia, People")
-    monkeypatch.setitem(APP_CONFIG, "pet_tags", "Gals")
+    monkeypatch.setitem(APP_CONFIG, "pet_tags", "Persons")
     for key in ("body_tags", "object_tags", "landmark_tags"):
         monkeypatch.setitem(APP_CONFIG, key, "")
     # The roots of the settings, then the usual ones not used by other regions.
-    assert person_tag_roots() == ("Gente", "People", "Person", "Persons", "Trans")
+    assert person_tag_roots() == ("Gente", "People", "Person")
 
 
 def test_unlinked_person_tags_are_listed_and_gone_through(manager):
@@ -646,8 +663,7 @@ def test_unlinked_person_tags_are_listed_and_gone_through(manager):
     QApplication.processEvents()
     assert manager._card.subject.tag == "People/Family/John Doe"
     assert manager.files_panel.query == 'tags="People/Family/John Doe"'
-    manager._from_tag_rows(persons, lambda: manager.create_person_from_tag(
-        "People/Family/John Doe"))
+    manager.create_person_from_tag("People/Family/John Doe")
     # The tag leaves the list and the next one is selected.
     assert list(_tag_rows(persons)) == ["People/Clarke", "People/Gentry Lee"]
     assert [item.tag for item in persons.selected()] == ["People/Gentry Lee"]
@@ -738,7 +754,7 @@ def test_files_are_searched_as_in_bagheera_search(monkeypatch):
             yield {"path": "/m/a.mp3", "id": "1"}
 
     monkeypatch.setattr(search_module, "BagheeraSearcher", FakeSearcher)
-    worker = FileSearchWorker(3, 'artist:"꼬깔이"', None, 10, "aliases",
+    worker = FileSearchWorker(3, 'artist:"홍길동"', None, 10, "aliases",
                               entity_index="index", entity_catalog="catalog")
     found = []
     worker.found.connect(lambda *args: found.append(args))

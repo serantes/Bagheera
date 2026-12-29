@@ -139,7 +139,7 @@ O espazo central amosa as túas imaxes como miniaturas. Esta vista está virtual
 
 Situada no bordo inferior da xanela, informa sobre a actividade da aplicación:
 
-* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito: 39 imaxes" ou avisos de erro.
+* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito: 39 imaxes" ou avisos de erro. Tamén indica cantos ficheiros e cartafoles non se amosan porque o seu nome non é UTF-8, como pode ocorrer cos copiados dun disco antigo: cámbialles o nome para velos.
 * **Progreso**: Un indicador circular amosa a evolución das tarefas en segundo plano, como o escaneo de imaxes, a busca de duplicados ou o mantemento das cachés. Vólvese verde ao rematar e vermello se a busca fallou.
 * **Indicador de supervisión de ficheiros**: Unha pequena icona de cartafol indica que se están a vixiar os cambios no disco.
 * **Contador de elementos filtrados**: Número de imaxes visibles despois de aplicar os filtros da lapela **Filtro**. Sen filtros activos amosa "Filtrados: 0".
@@ -216,9 +216,69 @@ Na captura hai catro imaxes seleccionadas. As etiquetas en *cursiva* só están 
   * A barra de busca atopa as etiquetas por calquera dos seus nomes, sen distinguir maiúsculas, acentos (*Kono* atopa *Kōno*) nin katakana de hiragana.
   * Menú dunha etiqueta: **Engadir alias...**, **Marcar como nome real** ou **Desmarcar como nome real** (se a etiqueta ten alias) e **Converter en alias de...**, que fusiona a etiqueta con outra e conserva o seu nome como alias. Menú dun alias: **Renomear alias...**, **Eliminar alias**, **Marcar como nome real** e **Usar como nome da etiqueta...**, que renomea a etiqueta ao alias e conserva o nome anterior como alias. Desde un alias tamén se pode buscar e editar a información da súa etiqueta.
   * Ao renomear unha etiqueta ofrécese **Conservar o nome anterior como alias**. Renomear sobre unha etiqueta que xa existe fusiona as dúas; se ambas teñen información distinta, escóllese cal conservar ou xúntanse.
-  * **Editar a información da etiqueta** amosa os alias, separados por punto e coma, e o nome real enriba do texto. As buscas na web e na Wikipedia poden usar calquera dos nomes.
+  * As buscas dos marcadores, do historial e dos deseños, e as que lembra Bagheera Search, pasan a ter o nome novo dunha etiqueta renomeada. Unha que só ten o final do nome (`tags=Ana` por *Person/Ana*) non cambia se outras etiquetas tamén o teñen.
+  * **Editar a información da etiqueta** amosa os alias, separados por punto e coma, e o nome real enriba do texto. As buscas na web e na Wikipedia, e os teus [plugins](#plugins-da-información-da-etiqueta), poden usar calquera dos nomes.
   * Ao nomear unha cara, escribir un alias dá a súa etiqueta, e a lista ofrece *alias → nome*. A lapela **Rexións** e Bagheera Search tamén atopan as etiquetas polos seus alias.
   * Nas buscas, os alias dunha etiqueta valen tamén para as súas subetiquetas: se `Travel/Xapón` ten o alias `Nihon`, `tags=Nihon` atopa as imaxes coa etiqueta `Travel/Xapón/Kyoto`. Un alias substitúe un nome completo, non un nivel dunha ruta: `tags:"Travel/Nihon/Kyoto"` non as atopa.
+
+#### Plugins da información da etiqueta
+
+O botón **Wikipedia** da ficha busca o nome na Wikipedia. A súa frecha abre unha lista coa Wikipedia e os teus plugins: programas propios, en calquera linguaxe, que buscan o nome noutros sitios.
+
+Un plugin é un ficheiro do cartafol `~/.local/share/iserantes/bagheera/plugins`. Se o cartafol non existe, créao; con `--data-dir`, é o cartafol `plugins` do que escollas. O ficheiro debe ter permiso de execución (`chmod +x`): un script sen el aparece na lista, pero non se pode escoller. A primeira liña dun script debe dicir con que se executa, como `#!/usr/bin/env python3`. Non cómpre reiniciar.
+
+* **Nome**: o do ficheiro sen a súa extensión. `Open Library.sh` aparece como *Open Library*.
+* **Entrada**: o nome que se busca, como único argumento. É o mesmo que usa **Buscar na web**.
+* **Saída estándar**: o texto para a ficha, en Markdown e UTF-8. As imaxes cun enderezo `https://` amósanse.
+* **Saída de erros**: os erros e calquera outra mensaxe.
+* **Código de saída**: 0 se todo foi ben. Con calquera outro, o plugin fallou e o seu texto non se usa.
+
+Un plugin execútase no cartafol dos plugins. Os ficheiros que precise poden estar nun subcartafol, onde non se buscan plugins.
+
+Ao escoller un plugin ábrese unha xanela que o executa e amosa o que atopa. Nela pódese deter, ou cambiar o nome e volver buscar. Non hai límite de tempo, así que un plugin pode abrir a súa propia xanela, por exemplo con `kdialog`, para escoller entre varios resultados. **Aceptar** copia o texto na ficha, que non se garda ata que a gardes.
+
+Por exemplo, este é `Open Library.sh`, que busca un escritor e precisa `curl` e `jq`:
+
+```bash
+#!/bin/bash
+set -o pipefail
+curl -fsSG https://openlibrary.org/search/authors.json --data-urlencode "q=$1" -d limit=1 |
+jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
+       "Obra principal: *\(.top_work)*\n\n" +
+       "[Open Library](https://openlibrary.org/authors/\(.key))"'
+```
+
+Este exemplo usa sempre o primeiro resultado. Os [modelos](#modelos-de-plugins) deixan escoller e explican os erros.
+
+Un plugin pode facer todo o que poidas facer ti: instala só os que sexan de confianza.
+
+#### Modelos de plugins
+
+Para facer o teu plugin, parte dun destes modelos. Os dous fan o mesmo e funcionan tal como están: buscan un escritor en Open Library, deixan escoller se hai varios e avisan dos erros.
+
+* [plugin_template.py](plugins/plugin_template.py), en Python. Non precisa nada máis.
+* [plugin_template.sh](plugins/plugin_template.sh), en Bash. Precisa `curl` e `jq`.
+
+1. Garda unha copia no cartafol dos plugins, co nome que queiras ver na lista, como `Open Library.py`.
+2. Dálle permiso de execución: `chmod +x "Open Library.py"`.
+3. Cambia a súa primeira parte, que ten todo o que depende do sitio: o enderezo, a función `search`, que busca o nome e dá os resultados, e a función `card`, que dá o texto do escollido. A segunda parte serve para calquera plugin.
+
+Para probalo, abre un terminal nese cartafol e executa `./"Open Library.py" "Arthur C. Clarke"`. Despois, `echo $?` amosa o código de saída.
+
+Isto é o que debe facer un plugin en cada caso, e o que fan os modelos:
+
+| Que ocorre | Que fai o plugin | Código de saída | Que amosa Bagheera |
+| --- | --- | --- | --- |
+| Hai un resultado | Escribe o seu texto | 0 | O texto |
+| Hai varios | Abre unha xanela de `kdialog` e escribe o texto do escollido | 0 | O texto |
+| Hai varios e falta `kdialog` | Escribe o texto do primeiro, e un aviso na saída de erros | 0 | O texto e o aviso |
+| Non se escolle ningún | Escribe só unha mensaxe na saída de erros | 0 | «Sen resultados» e a mensaxe |
+| Non hai ningún | Non escribe nada | 0 | «Sen resultados» |
+| Non hai conexión, o sitio tarda demasiado ou dá un erro, ou a súa resposta non é a esperada | Escribe o motivo na saída de erros | 1 | Que fallou, e o motivo |
+| `kdialog` falla ou, en Bash, falta `curl` ou `jq` | Escribe o motivo na saída de erros | 1 | Que fallou, e o motivo |
+| Execútase nun terminal sen un nome | Escribe como se usa na saída de erros | 2 | Nada: Bagheera sempre dá un nome |
+
+Ao deter un plugin, el e os programas que abrise reciben o sinal `SIGTERM`, e `SIGKILL` se seguen 2 segundos despois. Se o teu crea ficheiros temporais, bórraos ao recibir o primeiro.
 
 #### Información
 
@@ -371,7 +431,7 @@ A barra de estado inferior amosa a posición na lista, as dimensións da imaxe, 
 * **Iniciar Presentación Inversa** (`Maiús+F6`): Percorre as imaxes cara atrás.
 * **Establecer Intervalo...**: Axusta o tempo de cada imaxe na pantalla, de 1 a 3600 segundos (3 por defecto).
 
-Durante a presentación só funcionan as teclas que a deteñen, a pantalla completa e `Esc`. Non está dispoñible ao comparar varias imaxes.
+Durante a presentación só funcionan as teclas que a deteñen, a pantalla completa e `Esc`. Agarda mentres hai un menú ou un diálogo aberto. Non está dispoñible ao comparar varias imaxes.
 
 ### 4.5. Tira de miniaturas (Filmstrip)
 
@@ -429,7 +489,7 @@ Fai clic dereito sobre a selección para escoller:
 * **Busca inversa de imaxes**: Como no menú das miniaturas (sección 5.1).
 * **Renomear** (`F2`): Cambia o nome do ficheiro da imaxe actual.
 * **Portapapeis**: Copia a imaxe, a ruta do ficheiro ou a do seu cartafol.
-* **Mover á papeleira** (`Supr`) e **eliminar permanentemente** (`Maiús+Supr`): Non están no menú, pero os atallos da xanela principal actúan sobre a imaxe seleccionada nela, que é a que amosa o visor.
+* **Mover á papeleira** (`Supr`) e **eliminar permanentemente** (`Maiús+Supr`): Non están no menú. Borran a imaxe que amosa o visor (ao comparar varias, a do panel activo), aínda que na xanela principal haxa outras seleccionadas.
 
 ### 4.9. Diálogo de propiedades
 
@@ -498,6 +558,7 @@ Busca as imaxes que máis se parecen á escollida segundo un modelo de IA. Ábre
 ![Bagheera Image Viewer - Imaxes similares](BagheeraView%20-%20similar%20images%20(gl).png)
 
 * **Umbral de similitude**: Parecido mínimo dos resultados, do 40 ao 100 % (65 % por defecto). Preme **Buscar de novo** despois de cambialo.
+* **Buscar de novo**: Repite a busca. Se seleccionaches outra imaxe na xanela principal, busca as similares a esa; se non, volve usar a mesma imaxe ou o mesmo recorte. O título da xanela amosa a imaxe buscada.
 * **Buscar só nas imaxes mostradas**: Marcada por defecto, busca nas imaxes da grella. Se se desmarca, busca na biblioteca (o seu ámbito activo, ver [Biblioteca](#76-biblioteca)).
 * **Resultados**: A táboa amosa a porcentaxe de similitude de cada imaxe. Ao seleccionar unha, vese á dereita; os nomes longos acúrtanse e amósanse enteiros ao pasar o rato.
 * **Menú contextual**: Ver ou abrir a imaxe, abrir a súa localización, comparala coa imaxe buscada (ver sección 5.4), etiquetas rápidas, valoración, rexións, portapapeis, papeleira, eliminar e propiedades.
@@ -536,8 +597,8 @@ As primeiras opcións abren cada lapela do panel lateral (sección 3). As demais
 * **Detectar en todos os ficheiros ignorando a caché**: Recalcula as pegadas de todas as imaxes da biblioteca.
 * **Revisar parellas ignoradas**: Abre unha xanela para xestionar as parellas marcadas previamente como ignoradas. Nela, o botón *Omitir* pasa a ser **Eliminar de ignorados**.
 * **Borrar todas as parellas ignoradas**: Esquece todas as parellas ignoradas, despois de confirmar. Volveranse detectar na próxima análise.
-* **Mantemento de hashes**: Elimina os hashes, as parellas pendentes e os vectores de similitude de imaxes que xa non existen e reconstrúe a árbore de busca interna (*BK-Tree*). As parellas ignoradas desas imaxes só se eliminan se o confirmas. Tamén volve calcular a similitude das parellas gardadas ao 100 % por versións anteriores, que poden ser dúas fotos dunha ráfaga; as ignoradas que xa non se detectarían (tampouco coa comparación por IA, se está activada) tamén se eliminan só se o confirmas. Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada; os dun cartafol borrado dunha unidade que segue conectada elimínanse.
-* **Limpar hashes (N elementos, N MB en disco)**: Elimina por completo os datos de análise de duplicados gardados. Esta acción non se pode desfacer.
+* **Mantemento de hashes**: Elimina os hashes, as parellas pendentes e ignoradas e os vectores de similitude de imaxes que xa non existen e reconstrúe a árbore de busca interna (*BK-Tree*). Se unha imaxe se moveu con outro programa e aínda non se detectou no seu novo cartafol, as súas parellas volveranse detectar. Tamén volve calcular a similitude das parellas gardadas ao 100 % por versións anteriores, que poden ser dúas fotos dunha ráfaga; as ignoradas que xa non se detectarían (tampouco coa comparación por IA, se está activada) elimínanse só se o confirmas. Faise en segundo plano, co progreso na barra de estado. Consérvanse os rexistros de ficheiros en cartafoles non dispoñibles, como unha unidade desconectada; os dun cartafol borrado dunha unidade que segue conectada elimínanse. Se a maior parte do ficheiro da base de datos é espazo libre, redúcese o seu tamaño.
+* **Limpar hashes (N elementos, N MB en disco)**: Elimina todos os hashes e as parellas pendentes de revisar, que se volverán calcular nas próximas deteccións. As parellas ignoradas consérvanse. Esta acción non se pode desfacer.
 
 #### 6.2.1. Xestor de duplicados
 
@@ -567,8 +628,8 @@ Controis no modo superposición:
 
 Barra de accións inferior:
 
-* **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira.
-* **Sobrescribir** (`W`): A imaxe do panel activo toma o nome da outra e substitúea (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
+* **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira. As súas parellas ignoradas consérvanse ata o próximo mantemento de hashes: seguen ignoradas se a imaxe se restaura, con *Desfacer* ou con outro programa. As dunha imaxe borrada desde as miniaturas esquécense, así que volven aparecer.
+* **Sobrescribir** (`W`): A imaxe do panel activo (en **Alternar**, a que se ve) toma o nome da outra e substitúea (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
 * **Manter Ambas (Ignorar)** (`O`) e **Omitir** (`P`): Dan por resolta a parella de imaxes actual e avanzan á seguinte. *Manter Ambas* marca a parella como ignorada para que non volva aparecer en análises posteriores.
   * **Ctrl + clic** en *Manter Ambas*: ignora dunha vez todas as parellas da lista.
   * **Ignorados deducidos**: se se conservan dúas parellas que comparten unha imaxe (A-B e B-C), a terceira parella (A-C) tamén se ignora, sempre que non sexa máis parecida que as outras dúas nin un duplicado exacto. Contan tamén as parellas ignoradas en sesións anteriores e as deducións encadéanse. Un aviso baixo a lista indica cantas parellas se deduciron; *Desfacer* revérteas xunto coa parella que as provocou. Pódese desactivar nas Opcións (ver sección 7.7).

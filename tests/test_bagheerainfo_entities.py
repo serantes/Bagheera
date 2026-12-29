@@ -1,17 +1,18 @@
 """Tests for the names, entities and entity operations of bagheerainfo."""
 import pytest
 
+from bagheerainfo.core.catalog import Harvest
 from bagheerainfo.core.entities import (
     Entity, EntityIndex, album_key, decode_entity, implicit_person)
 from bagheerainfo.core.names import (
     is_ignored_name, name_key, split_credits, variant_keys)
 from bagheerainfo.core.store import (
-    TagInformationConflict, TagInformationStore)
+    TagInformationConflict, TagInformationStore, entity_changes)
 
 
 def test_name_key_folds_letters_without_decomposition():
     assert name_key("Stanisław Lem") == name_key("Stanislaw Lem")
-    assert name_key("HIROYUKI  YOSHIDA") == name_key("Hiroyuki Yoshida")
+    assert name_key("TARO  YAMADA") == name_key("Taro Yamada")
     assert name_key("Philip José Farmer") == name_key("Philip Jose Farmer")
     assert name_key("J.R.R. Tolkien") != name_key("J. R. R. Tolkien")
 
@@ -23,8 +24,8 @@ def test_variant_keys_join_spellings_of_one_name():
     assert "walter m miller" in variant_keys("Walter M. Miller Jr.")
     # A name of initials only keeps its words.
     assert variant_keys("J. R. R. Tolkien") == {"j r r tolkien"}
-    assert "yoshida hiroyuki" in variant_keys("Hiroyuki Yoshida", eastern=True)
-    assert "yoshida hiroyuki" not in variant_keys("Hiroyuki Yoshida")
+    assert "yamada taro" in variant_keys("Taro Yamada", eastern=True)
+    assert "yamada taro" not in variant_keys("Taro Yamada")
 
 
 def test_split_credits_by_kind_of_property():
@@ -244,7 +245,40 @@ def test_credits_and_snapshots(store):
     _entities, credits = store.entity_records()
     assert list(credits.values()) == [
         ("Arkadi y Boris Strugatski", ["Arkadi S.", "Boris S."])]
-    store.restore_entities(snapshot)
+    changes = entity_changes(snapshot, store.snapshot_entities())
+    store.put_entity_changes(changes, undo=True)
     entities, credits = store.entity_records()
     assert entities == []
     assert credits[name_key("AA. VV.")] == ("AA. VV.", [])
+
+
+def test_entities_are_compared_by_their_values():
+    entity = Entity("a", "Ana G.", aliases=["Ana"])
+    assert entity == Entity(id="a", name="Ana G.", aliases=["Ana"])
+    assert entity != Entity("a", "Ana G.") and entity != "a"
+    assert entity != Harvest()
+    # Nothing is shared by those made without values.
+    assert Entity("a", "A").tags is not Entity("b", "B").tags
+    assert Harvest().values is not Harvest().values
+    with pytest.raises(TypeError):
+        hash(entity)
+    assert repr(Harvest(created=1.0)) == (
+        "Harvest(values={}, albums=[], tags={}, kinds={}, index_mtime=0.0,"
+        " created=1.0)")
+
+
+def test_a_copy_of_an_entity_shares_nothing_with_it():
+    entity = Entity("a", "Ana G.", "person", "Ana García", ["Ana"],
+                    {"wikidata": ["A. G."]}, {"wikidata": "Q1"}, "card",
+                    ["People/Ana"], ["Author"], "Queen", "/music", "A writer")
+    copy = entity.copy()
+    assert copy == entity and copy.to_record() == entity.to_record()
+    copy.aliases.append("x")
+    copy.imported["wikidata"].append("x")
+    copy.ids["isfdb"] = "1"
+    copy.tags.append("x")
+    copy.roles.append("Artist")
+    assert entity == Entity(
+        "a", "Ana G.", "person", "Ana García", ["Ana"],
+        {"wikidata": ["A. G."]}, {"wikidata": "Q1"}, "card", ["People/Ana"],
+        ["Author"], "Queen", "/music", "A writer")

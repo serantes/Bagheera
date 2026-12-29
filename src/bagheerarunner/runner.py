@@ -362,8 +362,10 @@ class Runner(dbus.service.Object):
 
             GLib.timeout_add(500, show)
         elif data.startswith(GUI):
-            subprocess.Popen([sys.executable, "-m", "bagheeragui", "--query",
-                              unquote(data[len(GUI):])], start_new_session=True)
+            # In one argument: a query may start with a hyphen.
+            subprocess.Popen([sys.executable, "-m", "bagheeragui",
+                              f"--query={unquote(data[len(GUI):])}"],
+                             start_new_session=True)
         elif data == HELP_WINDOW:
             subprocess.Popen([sys.executable, "-m", "bagheerarunner.help"],
                              start_new_session=True)

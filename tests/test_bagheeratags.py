@@ -1,6 +1,7 @@
 """Bagheera Tags: the file list, the tag editor on the checked files and
 the window buttons."""
 import os
+import threading
 
 import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
@@ -13,6 +14,7 @@ from bagheeraview.core.constants import XATTR_NAME
 from bagheeraview.core.metadatamanager import XattrManager
 from bagheeraview.paths import CONFIG_DIR_ENV
 from bagheeratags.gui import app as tags_app
+from bagheeratags.gui import filelist
 from bagheeratags.gui.filelist import (
     CHECK_COLUMN, PATH_COLUMN, TAGS_COLUMN, FileListModel, normalize_path,
     split_existing)
@@ -61,6 +63,8 @@ def window(files, tmp_path, monkeypatch):
     # Not the tags of the user's Baloo index: one that no file has.
     monkeypatch.setattr(widgets.TagEditWidget, "load_available_tags",
                         lambda self: setattr(self, "available_tags", [PARTY]))
+    # The files are always read in time, also in a busy computer.
+    monkeypatch.setattr(tags_app, "READ_WAIT_SECONDS", 60)
     created = []
 
     def make(paths=None):
@@ -96,6 +100,21 @@ def test_paths_are_absolute_and_file_urls_are_accepted(tmp_path, monkeypatch):
     assert normalize_path("x.jpg") == str(tmp_path / "x.jpg")
     assert normalize_path("file:///tmp/My%20Photo.jpg") == "/tmp/My Photo.jpg"
     assert normalize_path("~/x.jpg") == os.path.expanduser("~/x.jpg")
+
+
+@pytest.mark.parametrize("url, path", [
+    ("file://localhost/tmp/a.jpg", "/tmp/a.jpg"),
+    # Not encoded, as some programs write them.
+    ("file:///tmp/Trip #2.jpg", "/tmp/Trip #2.jpg"),
+    ("file:///tmp/Where?.jpg", "/tmp/Where?.jpg"),
+    ("file:///tmp/a;b.jpg", "/tmp/a;b.jpg"),
+    ("file:///tmp/Trip%20%232%3F.jpg", "/tmp/Trip #2?.jpg"),
+    ("file:///tmp/%C3%A1rbol.jpg", "/tmp/\u00e1rbol.jpg"),
+    ("file:///tmp/\u00e1rbol.jpg", "/tmp/\u00e1rbol.jpg"),
+    # A name that is not UTF-8.
+    ("file:///tmp/%E1rbol.jpg", os.fsdecode(b"/tmp/\xe1rbol.jpg"))])
+def test_file_urls_give_the_name_of_the_file(url, path):
+    assert normalize_path(url) == path
 
 
 def test_missing_and_repeated_files_are_separated(files):
@@ -257,6 +276,74 @@ def test_apply_keeps_the_window_open(window, files, xattrs):
     assert win.tag_widget.manually_changed == set()
 
 
+def test_ok_does_not_close_while_a_file_cannot_be_saved(
+        window, files, xattrs, monkeypatch):
+    win = window()
+    win.show()
+    shown = []
+    monkeypatch.setattr(tags_app.QMessageBox, "warning",
+                        lambda _parent, _title, text: shown.append(text))
+    write = XattrManager.set_attribute
+
+    def fail(path, name, value):
+        if path == files["c.jpg"]:
+            raise OSError("Read-only file system")
+        write(path, name, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(XattrManager, "set_attribute", staticmethod(fail))
+        _check(win.tag_widget, PARTY)
+        for tries in (1, 2):
+            win.btn_ok.click()
+            assert win.isVisible() and len(shown) == tries
+            assert files["c.jpg"] in shown[-1]
+    assert PARTY in _tags(xattrs, files["A.jpg"])
+    win.btn_ok.click()
+    assert not win.isVisible()
+    assert _tags(xattrs, files["c.jpg"]) == {PARTY}
+
+
+def test_ok_without_changes_does_not_touch_the_files(window, monkeypatch):
+    win = window()
+    win.show()
+    monkeypatch.setattr(win.tag_widget, "save_changes",
+                        lambda: pytest.fail("Nothing to save"))
+    win.btn_ok.click()
+    assert not win.isVisible()
+
+
+def test_ok_without_files_does_not_lose_the_changes(
+        window, files, xattrs, monkeypatch):
+    win = window()
+    win.show()
+    shown = []
+    monkeypatch.setattr(tags_app.QMessageBox, "warning",
+                        lambda _parent, _title, text: shown.append(text))
+    _check(win.tag_widget, "Family", False)
+    _check(win.tag_widget, PARTY)
+    win.files_model.check_none()
+    win.btn_ok.click()
+    assert win.isVisible()
+    assert shown == [
+        "The changes have not been applied because no file is selected."]
+
+    win.files_model.check_all()
+    win.btn_ok.click()
+    assert not win.isVisible() and len(shown) == 1
+    assert _tags(xattrs, files["A.jpg"]) == {PARTY}
+    assert _tags(xattrs, files["b.jpg"]) == {PARTY, "Places/Beach"}
+
+
+def test_ok_without_files_nor_changes_closes(window, monkeypatch):
+    win = window()
+    win.show()
+    monkeypatch.setattr(tags_app.QMessageBox, "warning",
+                        lambda *_args: pytest.fail("Nothing to tell"))
+    win.files_model.check_none()
+    win.btn_ok.click()
+    assert not win.isVisible()
+
+
 def test_added_files_are_checked_and_shown(window, files, tmp_path, xattrs):
     win = window([files["A.jpg"]])
     assert win.files_model.paths() == [files["A.jpg"]]
@@ -389,3 +476,147 @@ def test_menu_button_shows_the_handbook_and_about(window, monkeypatch):
     assert shown == [tags_app.TAGS]
     assert about[0][0] == "Bagheera Tags"
     assert about[0][2] == "A tag manager for files, part of the Bagheera Suite."
+
+
+# --- Tags of the index until the files are read ---
+
+@pytest.fixture
+def slow_disk(xattrs, files, monkeypatch):
+    """A disk that does not answer until it is told to, and a Baloo index
+    where A.jpg has an old tag and c.jpg is missing."""
+    disk = threading.Event()
+    read = XattrManager.get_attribute
+
+    def get_attribute(path, name, default_value=""):
+        value = read(path, name, default_value)
+        # The window must not wait for the disk.
+        waits = threading.current_thread() is not threading.main_thread()
+        assert disk.wait(60 if waits else 0)
+        return value
+
+    monkeypatch.setattr(XattrManager, "get_attribute", staticmethod(get_attribute))
+    index = {files["A.jpg"]: {"Old"}, files["b.jpg"]: {"Family", "Places/Beach"}}
+    monkeypatch.setattr(filelist, "indexed_tags", lambda paths: {
+        path: set(index[path]) for path in paths if path in index})
+    yield disk
+    disk.set()
+
+
+@pytest.fixture
+def slow_window(slow_disk, window, monkeypatch):
+    monkeypatch.setattr(tags_app, "READ_WAIT_SECONDS", 0)
+    return window
+
+
+def _read_everything(win, disk):
+    disk.set()
+    assert all(reading.wait(60) for reading in win._readings)
+    win._show_read_tags()  # Instead of waiting for the timer.
+
+
+def test_the_tags_of_the_index_are_shown_until_the_files_are_read(
+        slow_window, slow_disk, files):
+    win = slow_window()
+    model = win.files_model
+    assert model.tags(files["A.jpg"]) == {"Old"}
+    assert model.tags(files["c.jpg"]) == set()
+    assert set(win.tag_widget.initial_states) == {"Old", "Family", "Places/Beach"}
+    assert win._reading_timer.isActive()
+    win._show_read_tags()  # Nothing yet.
+    assert model.tags(files["A.jpg"]) == {"Old"}
+
+    _read_everything(win, slow_disk)
+    assert model.tags(files["A.jpg"]) == {"Family"}
+    assert set(win.tag_widget.initial_states) == {"Family", "Places/Beach"}
+    assert not win._reading_timer.isActive() and not win._readings
+
+
+def test_the_tree_is_not_touched_when_the_index_was_right(
+        slow_window, slow_disk, files, monkeypatch):
+    win = slow_window([files["b.jpg"]])
+    monkeypatch.setattr(win.tag_widget, "set_files_data",
+                        lambda *_args, **_kwargs: pytest.fail("Nothing changed"))
+    _read_everything(win, slow_disk)
+    assert not win._readings
+
+
+def test_changes_made_before_the_files_are_read_are_kept(
+        slow_window, slow_disk, files, xattrs):
+    win = slow_window()
+    xattrs[(files["c.jpg"], XATTR_NAME)] = PARTY  # The index does not know it.
+    _check(win.tag_widget, PARTY)
+    win.tag_widget.item_mapping["Old"][0].setCheckState(Qt.Unchecked)
+    _read_everything(win, slow_disk)
+    # It is only in one of the files: adding it to the others is still a change.
+    assert win.tag_widget.pending_changes() == {PARTY: True}
+    assert win.apply()
+    assert _tags(xattrs, files["A.jpg"]) == {"Family", PARTY}
+    assert _tags(xattrs, files["b.jpg"]) == {"Family", "Places/Beach", PARTY}
+
+
+def test_a_file_saved_while_it_was_read_shows_what_was_saved(
+        slow_window, slow_disk, files, xattrs):
+    win = slow_window()
+    _check(win.tag_widget, PARTY)
+    assert win.apply()  # Before the tags read earlier are taken.
+    for name, tags in (("A.jpg", {"Family", PARTY}), ("c.jpg", {PARTY})):
+        assert _tags(xattrs, files[name]) == tags
+        assert win.files_model.tags(files[name]) == tags
+    _read_everything(win, slow_disk)
+    assert win.files_model.tags(files["A.jpg"]) == {"Family", PARTY}
+    assert win.tag_widget.item_mapping["Family"][0].font().italic()
+
+
+def test_a_rename_waits_for_the_files(slow_window, slow_disk, files, monkeypatch):
+    win = slow_window()
+    seen = []
+
+    class Rename(widgets.TagRenameDialog):
+        def exec(self):
+            seen.extend(self.found_files)
+            return widgets.QDialog.Rejected
+
+    monkeypatch.setattr(widgets, "TagRenameDialog", Rename)
+    threading.Timer(0.1, slow_disk.set).start()
+    win.tag_widget.on_rename_viewed_requested("Family")
+    # The index did not have that tag in A.jpg.
+    assert sorted(seen) == sorted([files["A.jpg"], files["b.jpg"]])
+    assert not win._readings
+
+
+def test_closing_does_not_wait_for_the_disk(slow_window, slow_disk):
+    win = slow_window()
+    reading, = win._readings
+    win.show()
+    win.close()
+    assert not win._reading_timer.isActive()
+    assert not reading.is_finished()  # It is waiting for the disk.
+    slow_disk.set()
+    assert reading.wait(60) and len(reading.take()) == 1  # It reads no more.
+
+
+def test_files_are_read_without_an_index(window, slow_disk, files, monkeypatch, caplog):
+    def broken(_paths):
+        raise OSError("There is no index")
+
+    monkeypatch.setattr(filelist, "indexed_tags", broken)
+    monkeypatch.setattr(tags_app, "READ_WAIT_SECONDS", 0)
+    win = window()
+    assert win.tag_widget.initial_states == {}
+    _read_everything(win, slow_disk)
+    assert set(win.tag_widget.initial_states) == {"Family", "Places/Beach"}
+
+
+def test_adding_a_tag_that_a_new_file_has_is_still_a_change(window, files, xattrs):
+    win = window()
+    model = win.files_model
+    row = model.paths().index(files["b.jpg"])
+    model.set_checked([row], False)
+    win.refresh_tags()
+    _check(win.tag_widget, "Places/Beach")
+    model.set_checked([row], True)  # The only one that has it.
+    win.refresh_tags()
+    assert win.tag_widget.pending_changes() == {"Places/Beach": True}
+    assert not win.tag_widget.item_mapping["Places/Beach"][0].font().italic()
+    assert win.apply()
+    assert all("Places/Beach" in _tags(xattrs, path) for path in files.values())

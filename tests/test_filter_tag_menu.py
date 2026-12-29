@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 
 from bagheeraview.core import app as app_module
 from bagheeraview.core.app import MainWindow
+from bagheeraview.core.constants import REGION_TAG_TYPES
 
 SHOW = "Show Regions of 'Ana'"
 FILES = ["Add tag to files", "Remove tag from files"]
@@ -43,6 +44,9 @@ class _Window:
 @pytest.fixture
 def open_menu(monkeypatch):
     QApplication.instance() or QApplication([])
+    # Not the root tags of the settings of the user.
+    for key, root in REGION_TAG_TYPES:
+        monkeypatch.setitem(app_module.APP_CONFIG, key, root)
 
     def open_menu(tag, selected=(), choose=None, regions=False):
         entries = []
