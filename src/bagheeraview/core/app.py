@@ -869,6 +869,24 @@ def _clean_deleted_files(window, deleted=(), external=None):
     cleaner.start()
 
 
+def _release_finished_thread(window, name):
+    """Forget the background thread of an attribute, as one has ended.
+
+    The end of a thread is told a moment later, when another one may have
+    taken its place. That one is left alone: destroying a thread that is
+    running aborts the application.
+
+    Args:
+        window (MainWindow): The main window.
+        name (str): The attribute that holds the thread.
+    """
+    thread = getattr(window, name, None)
+    if thread is None or thread.isRunning():
+        return
+    setattr(window, name, None)
+    thread.deleteLater()
+
+
 def _get_item_data(window, path):
     """The found_items_data tuple for `path`, or None."""
     index = _find_item_data_index(window, path)
@@ -4259,10 +4277,7 @@ class MainWindow(QMainWindow):
 
     def _on_hashes_maintenance_worker_finished(self):
         """Release the hashes maintenance thread once it has exited."""
-        worker = getattr(self, "hashes_maintenance_worker", None)
-        self.hashes_maintenance_worker = None
-        if worker is not None:
-            worker.deleteLater()
+        _release_finished_thread(self, "hashes_maintenance_worker")
 
     def clean_duplicate_hashes(self, notify_user: bool = True):
         if self.duplicate_cache:
@@ -4382,10 +4397,7 @@ class MainWindow(QMainWindow):
 
     def _on_ignored_pairs_loader_finished(self):
         """Release the loader thread once it has exited."""
-        loader = getattr(self, "ignored_pairs_loader", None)
-        self.ignored_pairs_loader = None
-        if loader is not None:
-            loader.deleteLater()
+        _release_finished_thread(self, "ignored_pairs_loader")
 
     def _show_ignored_duplicates(self, ignored):
         """Open the duplicate manager on the ignored pairs."""
@@ -4634,7 +4646,7 @@ class MainWindow(QMainWindow):
 
     def _on_cache_cleaner_finished(self):
         """Clears the cleaner reference only when the thread has truly exited."""
-        self.cache_cleaner = None
+        _release_finished_thread(self, "cache_cleaner")
 
     def person_recognition_maintenance(self):
         """Delete the reference faces whose image no longer exists.
@@ -4700,10 +4712,7 @@ class MainWindow(QMainWindow):
 
     def _on_recognition_checker_finished(self):
         """Release the maintenance thread once it has exited."""
-        checker = getattr(self, "recognition_checker", None)
-        self.recognition_checker = None
-        if checker is not None:
-            checker.deleteLater()
+        _release_finished_thread(self, "recognition_checker")
 
     def load_more_images(self):
         """Requests the scanner to load the next batch of images."""
