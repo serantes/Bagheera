@@ -4028,12 +4028,13 @@ class MainWindow(QMainWindow):
         # --- Language Menu ---
         language_menu = menu.addMenu(QIcon.fromTheme("preferences-desktop-locale"),
                                      i18nc("@title:menu", "Language"))
-        lang_group = QActionGroup(self)
+        # The entries go with the menu, which is made again each time.
+        lang_group = QActionGroup(language_menu)
         lang_group.setExclusive(True)
         lang_group.triggered.connect(self._on_language_changed)
 
         for code, name in SUPPORTED_LANGUAGES.items():
-            action = QAction(name, self, checkable=True)
+            action = QAction(name, language_menu, checkable=True)
             action.setData(code)
             if code == APP_CONFIG.get("language", DEFAULT_LANGUAGE):
                 action.setChecked(True)
@@ -4057,6 +4058,7 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self.show_about_dialog)
 
         menu.exec(self.menu_btn.mapToGlobal(QPoint(0, self.menu_btn.height())))
+        menu.deleteLater()
 
     def _add_library_scope_menu(self, menu):
         """Add the submenu that chooses the active library scope."""
@@ -7558,6 +7560,7 @@ class MainWindow(QMainWindow):
             i18nc("@action:inmenu", "Remove tag from selected files"),
             False, selected)
         menu.exec(self.tags_list.viewport().mapToGlobal(position))
+        menu.deleteLater()
 
     def on_tag_changed(self, item):
         """Handles checkbox changes in the tag filter list."""
@@ -9207,8 +9210,6 @@ class MainWindow(QMainWindow):
     # --- Context Menu ---
     def show_context_menu(self, pos):
         """Shows the context menu for the thumbnail view."""
-        menu = QMenu(self)
-
         # Check if clicked on a header (which isn't usually selectable)
         index_at_pos = self.thumbnail_view.indexAt(pos)
         if index_at_pos.isValid() and \
@@ -9220,6 +9221,7 @@ class MainWindow(QMainWindow):
            self.proxy_model.data(index_at_pos, ITEM_TYPE_ROLE) == 'header':
             group_name = self.proxy_model.data(index_at_pos, GROUP_NAME_ROLE)
             if group_name:
+                menu = QMenu(self)
                 action_toggle = menu.addAction(i18nc("@action:inmenu", "Collapse/Expand Group"))
                 action_toggle.triggered.connect(
                     lambda: self.toggle_group_collapse(group_name))
@@ -9243,8 +9245,8 @@ class MainWindow(QMainWindow):
                     lambda: self._select_group_thumbnails(
                         group_name, QItemSelectionModel.Toggle))
                 menu.exec(self.thumbnail_view.mapToGlobal(pos))
+                menu.deleteLater()
                 return
-        menu.setStyleSheet("QMenu { border: 1px solid #555; }")
 
         selected_indexes = self.thumbnail_view.selectedIndexes()
         selected_indexes = [
@@ -9252,6 +9254,9 @@ class MainWindow(QMainWindow):
             if self.proxy_model.data(index, ITEM_TYPE_ROLE) == 'thumbnail']
         if not selected_indexes:
             return
+
+        menu = QMenu(self)
+        menu.setStyleSheet("QMenu { border: 1px solid #555; }")
 
         def add_action_with_shortcut(target_menu, text, icon_name, action_name, slot):
             shortcut_str = ""
@@ -9435,6 +9440,7 @@ class MainWindow(QMainWindow):
         action_props.triggered.connect(self.show_properties)
 
         menu.exec(self.thumbnail_view.mapToGlobal(pos))
+        menu.deleteLater()
 
     def add_thumbnail_quick_tags_menu(self, menu, paths):
         """Add the image viewer's quick-tag actions for selected thumbnails."""
@@ -9590,6 +9596,7 @@ class MainWindow(QMainWindow):
                 menu, "go-previous", i18nc("@action:inmenu", "Previous folder"),
                 "previous_folder", lambda: self.open_sibling_folder(-1))
         menu.exec(self.thumbnail_view.mapToGlobal(pos))
+        menu.deleteLater()
 
     def is_parent_folder_shown(self):
         """Return whether the view has the thumbnail of the parent folder."""

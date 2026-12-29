@@ -1662,6 +1662,7 @@ class DuplicateManagerDialog(QDialog):
             lambda: self._show_properties(path, pane))
 
         menu.exec(pane.mapToGlobal(pos))
+        menu.deleteLater()
 
     def _menu_text(self, base_text, action=None):
         """

@@ -704,6 +704,7 @@ class OverlayCanvas(QWidget):
 
         menu = self._build_context_menu()
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
     def _build_context_menu(self):
         """

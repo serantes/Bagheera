@@ -71,6 +71,9 @@ class FakeMenu:
     def exec(self, *_args):
         self.instances.append(self)
 
+    def deleteLater(self):
+        pass
+
 
 def test_similar_image_context_menu_starts_with_view(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])

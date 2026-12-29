@@ -2290,3 +2290,4 @@ class RegionBrowser(QObject):
             lambda: QGuiApplication.clipboard().setText(row.path))
         menu.addAction(action)
         menu.exec(self.view.viewport().mapToGlobal(position))
+        menu.deleteLater()

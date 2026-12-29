@@ -350,6 +350,9 @@ def test_pane_context_menu_starts_with_view(dialog, monkeypatch):
         def exec(self, *_args):
             self.instances.append(self)
 
+        def deleteLater(self):
+            pass
+
     FakeMenu.instances.clear()
     monkeypatch.setattr(
         duplicate_dialog_module, "QMenu", FakeMenu)

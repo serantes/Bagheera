@@ -1,5 +1,4 @@
 from types import SimpleNamespace
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -120,6 +119,9 @@ def test_face_context_menu_offers_person_recognition_removal(
         def exec(self, *_args):
             return menu_actions[-1]
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(imageviewer_module, "QMenu", FakeMenu)
     event = Mock()
     event.globalPos.return_value = object()
@@ -155,6 +157,9 @@ def test_closing_region_menu_does_nothing(monkeypatch):
 
         def exec(self, *_args):
             return None
+
+        def deleteLater(self):
+            pass
 
     monkeypatch.setattr(imageviewer_module, "QMenu", FakeMenu)
     event = Mock()

@@ -360,6 +360,7 @@ class FastTagManager:
             if first_action:
                 menu.setActiveAction(first_action)
         menu.exec(QCursor.pos())
+        menu.deleteLater()
 
     def _fill_plain_menu(self, menu, unassigned, current_tags):
         """Quick tags, then "Add tag", then the image's tags, by full name."""
@@ -882,6 +883,7 @@ class FilmStripWidget(QListView):
         action_copy_dir.triggered.connect(self._copy_dir_to_clipboard)
 
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
     def _copy_image_to_clipboard(self):
         """Copies the currently selected image to the system clipboard."""
@@ -1560,6 +1562,7 @@ class FaceCanvas(QLabel):
                     action_landmark = menu.addAction(i18nc("@action:inmenu", "Landmark"))
                     # Show menu at mouse release position
                     res = menu.exec(event.globalPosition().toPoint())
+                    menu.deleteLater()
                     if res == action_pet:
                         region_type = "Pet"
                     elif res == action_body:
@@ -3323,6 +3326,7 @@ class ImageViewer(QWidget):
         cancel_action = menu.addAction(i18nc("@action:inmenu", "Close"))
 
         res = menu.exec(global_pos)
+        menu.deleteLater()
         if res == save_action:
             self.save_cropped_image()
         elif similar_action is not None and res == similar_action:
@@ -3681,6 +3685,7 @@ class ImageViewer(QWidget):
                 i18nc("@action:inmenu", "Show All Regions of '%1'",
                       face_tag.rsplit('/', 1)[-1]))
         res = menu.exec(event.globalPos())
+        menu.deleteLater()
         if res is None:
             # Closed without a choice; the optional actions are None too.
             return True
@@ -4036,6 +4041,7 @@ class ImageViewer(QWidget):
         """Creates and shows the general viewer context menu."""
         menu = self._create_viewer_context_menu()
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
     def _calculate_iou(self, boxA, boxB):
         """Calculates Intersection over Union for two face boxes."""
