@@ -190,6 +190,10 @@ def test_double_click_opens_a_viewer_that_navigates_regions(window, photos):
         # Filtering the images does not replace the viewer's region list.
         window.update_viewers_filter([paths[0]])
         assert viewer.controller.image_list == [row.path for row in rows]
+        # Neither does loading them again, nor those of another folder.
+        viewer.update_image_list(sorted([*paths, "/other.jpg"]))
+        assert viewer.controller.image_list == [row.path for row in rows]
+        assert viewer.focused_region()["x"] == pytest.approx(rows[2].region.x)
 
         # Deleting a file drops all its region entries.
         viewer.forget_images([paths[1]])

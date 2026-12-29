@@ -3097,6 +3097,9 @@ class ImageViewer(QWidget):
     def update_image_list(self, new_list):
         """Updates the controller's image list ensuring the current image remains
         selected."""
+        if self.region_focus is not None:
+            # Navigates the regions it was opened with, not the images.
+            return
         current_path = self.controller.get_current_path()
 
         # If controller is empty but we have a new list, perform initial load logic

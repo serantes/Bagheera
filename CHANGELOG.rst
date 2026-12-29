@@ -227,6 +227,9 @@ Version 2.1.0
   deleted or moved to the trash give way to the next one, and the renamed,
   edited or tagged ones are updated. All the images of a comparison do it, not
   only the active one.
+- A viewer opened from the region browser goes on with its regions when the main
+  window loads its images again or opens another folder. It went on with the
+  images of the folder, with regions of other images marked in them.
 
 Version 2.0.0
 =============
