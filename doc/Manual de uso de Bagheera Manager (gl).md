@@ -101,9 +101,8 @@ quizais sexa o mesmo ca outro (ver [Unir nomes](#5-unir-nomes)).
 * **Filtrar…** amosa os nomes que conteñen o texto. Busca en todos os nomes de cada
   persoa e non distingue maiúsculas nin acentos.
 * **A lista de tipos**, en **Persoas**, escolle que se amosa. Ao principio é
-  **Persoas e sen tipo**, que deixa fóra os grupos e as organizacións: por iso a
-  captura di *13 de 15 nomes*. **Etiquetas de persoas sen vincular** amosa
-  etiquetas no lugar de nomes (ver
+  **Todos**. **Persoas e sen tipo** deixa fóra os grupos e as organizacións, e
+  **Etiquetas de persoas sen vincular** amosa etiquetas no lugar de nomes (ver
   [Persoas e etiquetas](#7-persoas-e-etiquetas)).
 * **💡** amosa só os nomes que quizais sexan o mesmo ca outro.
 
@@ -198,8 +197,8 @@ Os álbums non se poden unir.
 Fai clic dereito nun nome:
 
 * **Engadir alias…**: engade outro nome.
-* **Tipo**: persoa, grupo, organización ou sen tipo. Os grupos e as organizacións
-  non se amosan ao principio en **Persoas**.
+* **Tipo**: persoa, grupo, organización ou sen tipo. A lista de tipos de
+  **Persoas** filtra por el.
 * **Vincular etiqueta…** e **Desvincular etiqueta**: ver
   [Persoas e etiquetas](#7-persoas-e-etiquetas).
 * **Partir créditos…**: ver máis abaixo.
@@ -491,8 +490,8 @@ Os nomes saen do índice de **Baloo**. Comproba que **Baloo** está activado e r
 de indexar (`balooctl6 status`), e preme **F5**. Se falta un ficheiro, comproba que os
 seus metadatos teñen o nome: **Información de Baloo…** amosa o que o índice sabe del.
 
-Un grupo ou unha organización non se amosa ao principio en **Persoas**: escolle
-**Todos** na lista de tipos.
+Se un nome falta só en **Persoas**, comproba que na lista de tipos está escollido
+**Todos**.
 
 ### A lapela Ficheiros amosa menos ficheiros ca o número do nome
 
