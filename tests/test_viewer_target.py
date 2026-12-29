@@ -1,16 +1,17 @@
 """What is done from a viewer is done to the image that it shows."""
 import os
+import sys
 from types import SimpleNamespace
 
 import pytest
 import shiboken6
-from PySide6.QtCore import QItemSelectionModel, QPoint, Qt
+from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QMessageBox
 
 from bagheeraview.core import (
-    app, filesystemwatcher, imagescanner, metadatamanager)
+    app, filesystemwatcher, imagescanner, imageviewer, metadatamanager)
 from bagheeraview.core.imageviewer import ImageViewer
 
 
@@ -251,3 +252,55 @@ def test_the_slideshow_waits_for_an_open_menu(viewer, paths):
 
     slideshow._on_timeout()
     assert current(viewer) == paths[3]
+
+
+def test_nothing_is_left_to_do_in_a_viewer_already_deleted(
+        viewer, paths, monkeypatch):
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *args: errors.append(args))
+    viewer.filmstrip.show()
+    viewer.populate_filmstrip()
+    assert viewer.filmstrip.model().paths == paths
+    viewer.close()
+    viewer.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QTest.qWait(20)
+    assert errors == []
+
+
+# --- Files that cannot be written ---
+
+@pytest.fixture
+def messages(monkeypatch):
+    result = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda _parent, title, text:
+                        result.append((title, text)))
+    return result
+
+
+def test_a_rating_that_cannot_be_saved_is_told(viewer, paths, messages):
+    os.remove(paths[2])
+    for action in ("rating_5", "delete_rating"):
+        messages.clear()
+        viewer._execute_action(action)
+        (title, text), = messages
+        assert title == "Error"
+        assert paths[2] in text
+
+
+def test_a_new_tag_that_cannot_be_saved_is_told(
+        viewer, paths, messages, monkeypatch):
+    added = []
+    viewer.main_win = SimpleNamespace(add_to_mru_tags=added.append)
+    monkeypatch.setattr(imageviewer, "TagSelectorDialog", lambda: SimpleNamespace(
+        exec=lambda: QDialog.Accepted, get_selected_tag=lambda: "Beach"))
+    tags = imageviewer.FastTagManager(viewer)
+    try:
+        os.remove(paths[2])
+        tags.show_quick_tag_add_tag_dialog()
+        assert added == []
+        (title, text), = messages
+        assert title == "Error"
+        assert "No such file" in text
+    finally:
+        viewer.main_win = None

@@ -194,6 +194,9 @@ Version 2.1.0
 - With thumbnails of more than 128 pixels, rotating or flipping an image from the
   main window no longer leaves its thumbnail blurred, and neither that nor the
   filmstrip keeps a processor busy.
+- Bagheera Image Viewer tells why an image cannot be rated, shows the images
+  whose tags, rating or comment are not valid UTF-8, and keeps the marks of the
+  comments that look like HTML, such as "<i>", when they are edited.
 
 Version 2.0.0
 =============

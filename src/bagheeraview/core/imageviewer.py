@@ -470,7 +470,12 @@ class FastTagManager:
         if dialog.exec() == QDialog.Accepted:
             new_tag = dialog.get_selected_tag()
             if new_tag:
-                self.viewer.controller.toggle_tag(new_tag, True)
+                try:
+                    self.viewer.controller.toggle_tag(new_tag, True)
+                except OSError as e:
+                    QMessageBox.critical(
+                        self.viewer, i18nc("@title:window", "Error"), str(e))
+                    return
                 self.viewer.main_win.add_to_mru_tags(new_tag)
                 if self.viewer.canvas:
                     self.viewer.canvas.update()
@@ -2647,11 +2652,10 @@ class ImageViewer(QWidget):
             "detect_bodies": self.run_body_detection,
             "fast_tag": self.show_fast_tag_menu,
             **{
-                f"rating_{rating}": (
-                    lambda rating=rating: self.controller.set_rating(rating))
+                f"rating_{rating}": lambda rating=rating: self.set_rating(rating)
                 for rating in range(1, 11)
             },
-            "delete_rating": lambda: self.controller.set_rating(None),
+            "delete_rating": lambda: self.set_rating(None),
             "rotate_right": lambda: self.apply_rotation(90, True),
             "rotate_left": lambda: self.apply_rotation(-90, True),
             "zoom_in": lambda: self.zoom_manager.zoom(1.1),
@@ -2681,6 +2685,13 @@ class ImageViewer(QWidget):
                 )
             )[-1],
         }
+
+    def set_rating(self, rating):
+        """Rate the current image, or remove its rating with None."""
+        try:
+            self.controller.set_rating(rating)
+        except OSError as e:
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def _execute_action(self, action):
         """Executes the method corresponding to the action name."""
@@ -2723,7 +2734,7 @@ class ImageViewer(QWidget):
         # Defer selection sync to ensure the view has updated its layout
         # and bounds, fixing issues where the wrong item seems selected or scrolled to.
         QTimer.singleShot(
-            0, lambda: self.sync_filmstrip_selection(self.controller.index))
+            0, self, lambda: self.sync_filmstrip_selection(self.controller.index))
 
     def _filmstrip_load_radius(self):
         """Rows loaded on each side, so that the window fits in memory."""

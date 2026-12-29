@@ -195,7 +195,8 @@ class XattrManager:
         if path_or_fd is None or path_or_fd == "":
             return default_value
         try:
-            return os.getxattr(path_or_fd, attr_name).decode('utf-8')
+            # Only to be shown: what is written starts from read_attribute().
+            return os.getxattr(path_or_fd, attr_name).decode('utf-8', 'replace')
         except (OSError, AttributeError):
             return default_value
 

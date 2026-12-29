@@ -481,13 +481,11 @@ class SimilarImagesDialog(QDialog):
                 self._menu_text(rating_menu_label(rating), action_name))
             action.setToolTip(str(rating))
             action.triggered.connect(
-                lambda _checked=False, value=rating:
-                    self.preview_pane.controller.set_rating(value))
+                lambda _checked=False, value=rating: self._set_rating(value))
         rating_menu.addSeparator()
         delete_rating = rating_menu.addAction(
             self._menu_text(i18nc("@label", "Delete rating"), "delete_rating"))
-        delete_rating.triggered.connect(
-            lambda: self.preview_pane.controller.set_rating(None))
+        delete_rating.triggered.connect(lambda: self._set_rating(None))
 
         # 3. Region management
         region_menu = menu.addMenu(
@@ -801,10 +799,8 @@ class SimilarImagesDialog(QDialog):
         }
         for rating in range(1, 11):
             self._menu_handlers[f"rating_{rating}"] = (
-                lambda value=rating:
-                    self.preview_pane.controller.set_rating(value))
-        self._menu_handlers["delete_rating"] = (
-            lambda: self.preview_pane.controller.set_rating(None))
+                lambda value=rating: self._set_rating(value))
+        self._menu_handlers["delete_rating"] = lambda: self._set_rating(None)
         # Reverse map used as a keyPressEvent fallback (same lookup that the
         # ImageViewer uses), so the shortcuts keep working even if the widget
         # that holds the focus forwards the key event to the dialog.
@@ -826,6 +822,13 @@ class SimilarImagesDialog(QDialog):
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(handler)
             self._shortcut_objects.append(shortcut)
+
+    def _set_rating(self, rating):
+        """Rate the previewed image, or remove its rating with None."""
+        try:
+            self.preview_pane.controller.set_rating(rating)
+        except OSError as e:
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def _show_properties_current(self):
         """Shows the properties dialog for the currently previewed image."""

@@ -4296,7 +4296,7 @@ class CommentWidget(QWidget):
         comment = comments[0] if comments else ""
         self._mixed_comment = len(set(comments)) > 1
         self._original_comment = comment
-        self.comment_edit.setText(comment)
+        self.comment_edit.setPlainText(comment)
         self.comment_edit.blockSignals(False)
         self.comment_edit.setStyleSheet(
             "QTextEdit { color: #d32f2f; }" if self._mixed_comment else "")
