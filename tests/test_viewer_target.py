@@ -211,9 +211,71 @@ def test_the_viewer_stays_on_its_image_when_others_are_deleted(
     viewer.controller.index = position
     remaining = [path for path in paths
                  if os.path.basename(path)[0] not in gone]
-    viewer.refresh_after_delete(remaining)
+    viewer.forget_images(set(paths) - set(remaining))
     assert viewer.controller.image_list == remaining
     assert os.path.basename(current(viewer)) == f"{expected}.png"
+
+
+def _shown(viewer):
+    """The letters of the images that the panes show."""
+    for pane in viewer.panes:
+        assert pane.controller._loaded_path == pane.controller.get_current_path()
+        assert not pane.controller.pixmap_original.isNull()
+    return "".join(os.path.basename(pane.controller.get_current_path())[0]
+                   for pane in viewer.panes)
+
+
+@pytest.mark.parametrize("gone, expected", [
+    ("c", "bd"), ("b", "cc"), ("bc", "dd"), ("a", "bc"), ("ad", "bc"),
+    ("cdef", "bb")])
+@pytest.mark.parametrize("active", [0, 1])
+def test_every_image_of_a_comparison_follows_the_deletions(
+        viewer, paths, gone, expected, active):
+    viewer.controller.index = 1
+    viewer.load_and_fit_image()
+    viewer.set_comparison_mode(2)
+    QApplication.processEvents()
+    viewer.set_active_pane(viewer.panes[active])
+    assert _shown(viewer) == "bc"
+    viewer.forget_images(
+        {path for path in paths if os.path.basename(path)[0] in gone})
+    assert _shown(viewer) == expected
+    for pane in viewer.panes:
+        assert [os.path.basename(path)[0] for path in pane.controller.image_list
+                ] == [letter for letter in "abcdef" if letter not in gone]
+    position = viewer.controller.index + 1
+    assert viewer.sb_index_label.text() == f"[{position}/{6 - len(gone)}]"
+    assert viewer.isVisible()
+
+
+@pytest.mark.parametrize("active", [0, 1])
+def test_an_image_of_a_comparison_without_any_left_shows_another_one(
+        viewer, paths, active):
+    """A filter only changes the list of the active one."""
+    viewer.set_comparison_mode(2)
+    QApplication.processEvents()
+    viewer.set_active_pane(viewer.panes[active])
+    viewer.panes[1].controller.update_list([paths[3]], 0)
+    viewer.forget_images([paths[3]])
+    assert _shown(viewer) == "cc"
+    viewer.panes[1].controller.update_list([paths[4]], 0)
+    viewer.panes[1].load_and_fit_image()
+    # Every pane shows another image: they are fitted together.
+    viewer.forget_images([paths[2], paths[4]])
+    assert _shown(viewer) == "ff"
+    assert "f.png" in viewer.windowTitle()
+    viewer.forget_images(paths)
+    assert not viewer.isVisible()
+
+
+def test_a_deletion_in_the_main_window_changes_every_image_of_a_comparison(
+        window, paths, deleted):
+    viewer = window.open_viewer_for_paths(paths, 1)
+    viewer.set_comparison_mode(2)
+    QApplication.processEvents()
+    select(window, paths[2])
+    window.delete_file_by_path(paths[2], permanent=True)
+    assert _shown(viewer) == "bd"
 
 
 def test_a_filter_does_not_change_the_image_of_a_viewer_of_its_own(

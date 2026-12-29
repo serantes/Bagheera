@@ -192,8 +192,7 @@ def test_double_click_opens_a_viewer_that_navigates_regions(window, photos):
         assert viewer.controller.image_list == [row.path for row in rows]
 
         # Deleting a file drops all its region entries.
-        viewer.refresh_after_delete(
-            [p for p in viewer.controller.image_list if p != paths[1]], 1)
+        viewer.forget_images([paths[1]])
         assert viewer.controller.image_list == [paths[0]]
         assert [path for path, _region in viewer.region_focus] == [paths[0]]
         assert viewer.region_keys == [row.rid for row in rows

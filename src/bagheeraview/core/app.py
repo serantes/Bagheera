@@ -137,6 +137,7 @@ from .metadatamanager import (
 )
 from .xmpmanager import XmpManager, notify_regions_saved
 from .filesystemwatcher import FileSystemWatcher
+from .viewerswatcher import ViewersWatcher
 from . import trash
 from .trash import restore_from_trash
 from .section_scrubber import SectionScrubber, build_sections
@@ -615,6 +616,17 @@ def _viewers_showing(window, paths):
         except RuntimeError:  # Its window was deleted.
             continue
     return viewers
+
+
+def _forget_in_viewers(paths):
+    """Take the images that no longer exist out of the open viewers."""
+    for viewer in QApplication.topLevelWidgets():
+        try:
+            # Those being closed are not visible.
+            if isinstance(viewer, ImageViewer) and viewer.isVisible():
+                viewer.forget_images(paths)
+        except RuntimeError:  # Its window was deleted.
+            continue
 
 
 def _refresh_viewers_metadata(window, paths):
@@ -3161,6 +3173,9 @@ class MainWindow(QMainWindow):
 
         # Initialize FileSystemWatcher
         self.fs_watcher = FileSystemWatcher()
+        # The images that only the viewers show. It hears of each change
+        # before the window, to know which images the latter had.
+        self.viewers_watcher = ViewersWatcher(self)
         self.fs_watcher.file_created.connect(self.on_fs_file_created)
         self.fs_watcher.file_deleted.connect(self.on_fs_file_deleted)
         self.fs_watcher.file_modified.connect(self.on_fs_file_modified)
@@ -4880,6 +4895,7 @@ class MainWindow(QMainWindow):
                     widget.close()
 
         self.fs_watcher.stop()
+        self.viewers_watcher.stop()
         # 1. Stop all worker threads interacting with the cache
 
         # Signal all threads to stop first. The scanner is waited for below,
@@ -5567,20 +5583,7 @@ class MainWindow(QMainWindow):
         # The faces recognized from these images can no longer be checked.
         remove_face_sources(paths)
 
-        # Notify open viewers of the deletion, once per viewer
-        for w in QApplication.topLevelWidgets():
-            if not isinstance(w, ImageViewer) or not w.isVisible():
-                continue
-            old_list = w.controller.image_list
-            deleted_idx = next(
-                (i for i, p in enumerate(old_list) if p in paths), None)
-            if deleted_idx is None:
-                continue
-            try:
-                w.refresh_after_delete(
-                    [p for p in old_list if p not in paths], deleted_idx)
-            except (ValueError, RuntimeError):
-                pass  # Viewer might be closing or list out of sync
+        _forget_in_viewers(paths)
 
         rows = []
         for path in paths:
@@ -5803,17 +5806,7 @@ class MainWindow(QMainWindow):
                     _notify_region_browser(
                         self, "notify_rename", path, new_path)
 
-                    # Notify open viewers of the deletion
-                    for w in QApplication.topLevelWidgets():
-                        if isinstance(w, ImageViewer):
-                            if path in w.controller.image_list:
-                                try:
-                                    deleted_idx = w.controller.image_list.index(path)
-                                    new_list = list(w.controller.image_list)
-                                    new_list.remove(path)
-                                    w.refresh_after_delete(new_list, deleted_idx)
-                                except (ValueError, RuntimeError):
-                                    pass
+                    _forget_in_viewers([path])
 
                     # Remove from model using persistent index for efficiency
                     if path in self._path_to_model_index:
@@ -6208,6 +6201,7 @@ class MainWindow(QMainWindow):
         self._scanned_levels = effective_scan_max_level
         for folder in self._scanned_folders:
             self.fs_watcher.add_path(folder, recursive=watch_recursively)
+        self.viewers_watcher.schedule_update()
 
         self.scanner.progress_percent.connect(
             lambda value: self.update_progress_bar(value)
@@ -8114,6 +8108,7 @@ class MainWindow(QMainWindow):
         # This signal is emitted when viewer.controller.index changes
         viewer.index_changed.connect(sync_selection_from_viewer)
         viewer.activated.connect(sync_selection_from_viewer)
+        self.viewers_watcher.add_viewer(viewer)
         viewer.filmstrip.viewport_changed.connect(self._schedule_thumbnail_priority)
 
     def open_viewer(self, proxy_index, persistent=False):
@@ -10298,17 +10293,7 @@ class MainWindow(QMainWindow):
         _notify_region_browser(self, "notify_forget", paths)
         _clean_deleted_files(self, external=identities)
 
-        # Update any open viewers, once per viewer
-        for w in QApplication.topLevelWidgets():
-            if isinstance(w, ImageViewer):
-                try:
-                    old_list = w.controller.image_list
-                    deleted = [i for i, p in enumerate(old_list) if p in paths]
-                    if deleted:
-                        new_list = [p for p in old_list if p not in paths]
-                        w.refresh_after_delete(new_list, deleted[0])
-                except (ValueError, RuntimeError):
-                    pass
+        _forget_in_viewers(paths)
 
         # Invalidate caches that might hold references to the deleted paths
         self._visible_paths_cache = None
@@ -10339,7 +10324,10 @@ class MainWindow(QMainWindow):
                 # It replaced another image that is shown too.
                 self.on_fs_file_deleted(old_path)
                 self.on_fs_file_created(new_path)
-            elif old_path in self._known_paths and _is_in_view(self, new_path):
+            elif old_path in self._known_paths and (
+                    _is_in_view(self, new_path) or not self._scanned_folders
+                    and not trash.is_trashed(new_path)):
+                # The images of a search are not looked for again.
                 self.propagate_rename(old_path, new_path, defer=True)
             elif old_path in self._known_paths:
                 # Like one that leaves the watched folders, but its data

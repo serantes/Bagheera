@@ -163,8 +163,8 @@ Version 2.1.0
   any language that get the name and write the text to add. They are the files
   that can be run in ~/.local/share/iserantes/bagheera/plugins; the manual of
   Bagheera Image Viewer explains how to make them, with a template in Python and
-  another one in Bash. The backups of Bagheera Manager have them, and only restore
-  them if they are checked.
+  another one in Bash. The backups of Bagheera Manager have them, and only
+  restore them if they are checked.
 - Bagheera Image Viewer: Delete and Shift+Delete in a viewer delete the image it
   shows. They deleted those selected in the main window, which may be others.
   With the focus on the history or on the tags of the Filter tab, or in a window
@@ -194,15 +194,15 @@ Version 2.1.0
   searches, the windows of duplicates, similar images and settings, and the
   menus. Making the thumbnails larger works after closing any viewer: some of
   them left the grid as it was.
-- With thumbnails of more than 128 pixels, rotating or flipping an image from the
-  main window no longer leaves its thumbnail blurred, and neither that nor the
-  filmstrip keeps a processor busy.
+- With thumbnails of more than 128 pixels, rotating or flipping an image from
+  the main window no longer leaves its thumbnail blurred, and neither that nor
+  the filmstrip keeps a processor busy.
 - Bagheera Image Viewer tells why an image cannot be rated, shows the images
   whose tags, rating or comment are not valid UTF-8, and keeps the marks of the
   comments that look like HTML, such as "<i>", when they are edited.
-- Deleting in Bagheera Image Viewer one of the names of an image that has several
-  (hard or symbolic links) no longer forgets its ignored pairs, and its pending
-  pairs are still shown when that name is deleted with another program.
+- Deleting in Bagheera Image Viewer one of the names of an image that has
+  several (hard or symbolic links) no longer forgets its ignored pairs, and its
+  pending pairs are still shown when that name is deleted with another program.
 - An image sent to the trash from the windows of duplicates, ignored pairs or
   comparison is still ignored with the same images when it is restored, with
   Undo or with another program. Undo in the window of ignored pairs made them
@@ -222,6 +222,11 @@ Version 2.1.0
   were not seen until the images were loaded again.
 - Bagheera Image Viewer follows the changes of a folder opened by a symbolic
   link when the subfolders are not loaded.
+- The viewers follow what other programs do to their images, also when the main
+  window has gone to another folder and with the images of a search: those
+  deleted or moved to the trash give way to the next one, and the renamed,
+  edited or tagged ones are updated. All the images of a comparison do it, not
+  only the active one.
 
 Version 2.0.0
 =============

@@ -851,7 +851,7 @@ def test_direct_viewer_filmstrip_loads_and_prioritizes_visible_thumbnails(
         model.discard_thumbnail(paths[0])
         viewer._on_filmstrip_thumb_loaded(0, paths[1], image)
         assert not model.is_loaded(0)
-        viewer.refresh_after_delete(paths[1:], 0)
+        viewer.forget_images(paths[:1])
         assert [model.path(i) for i in range(len(paths) - 1)] == paths[1:]
     finally:
         release_first.set()

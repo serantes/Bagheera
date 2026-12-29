@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from pathlib import Path
@@ -230,3 +231,46 @@ def test_stop_does_not_wait_for_a_stuck_schedule(watcher, tmp_path, monkeypatch)
     # Stopping the observer would wait for the lock the walk holds.
     assert not observer.stopped
     observer.release.set()
+
+
+def test_is_watching_follows_the_recursion_of_each_watch(watcher, tmp_path):
+    folder, album = tmp_path / "folder", tmp_path / "album"
+    watcher.add_path(str(folder), recursive=False)
+    watcher.add_path(str(album))
+    assert watcher.is_watching(str(folder))
+    assert not watcher.is_watching(str(folder / "beach"))
+    assert watcher.is_watching(str(album / "beach" / "sea"))
+    assert not watcher.is_watching(str(tmp_path / "album2"))
+    assert not watcher.is_watching(str(tmp_path))
+    watcher.remove_path(str(album))
+    assert not watcher.is_watching(str(album / "beach"))
+
+
+def test_the_files_are_checked_after_watching_their_folder(watcher, tmp_path):
+    names = ("same", "written", "deleted", "unknown")
+    files = {str(tmp_path / name): None for name in names}
+    for path in files:
+        with open(path, "wb"):
+            files[path] = os.stat(path).st_mtime_ns
+    files[str(tmp_path / "unknown")] = None
+    os.utime(tmp_path / "written", (5, 5))
+    os.remove(tmp_path / "deleted")
+    events = []
+    schedule = watcher._observer.schedule
+
+    def record(*args, **kwargs):
+        events.append("watched")
+        return schedule(*args, **kwargs)
+
+    watcher._observer.schedule = record
+    watcher.file_deleted.connect(
+        lambda path: events.append(("deleted", os.path.basename(path))))
+    watcher.file_modified.connect(
+        lambda path: events.append(("modified", os.path.basename(path))))
+
+    watcher.add_path(str(tmp_path), recursive=False)
+    watcher.check_files(files)
+    _settle(watcher)
+
+    assert events == [
+        "watched", ("modified", "written"), ("deleted", "deleted")]
