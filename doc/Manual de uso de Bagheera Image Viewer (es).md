@@ -631,7 +631,7 @@ Controles en el modo superposición:
 
 Barra de acciones inferior:
 
-* **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera.
+* **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera. Sus parejas ignoradas se conservan hasta el próximo mantenimiento de hashes: siguen ignoradas si la imagen se restaura, con *Deshacer* o con otro programa. Las de una imagen borrada desde las miniaturas se olvidan, así que vuelven a aparecer.
 * **Sobrescribir** (`W`): La imagen del panel activo (en **Alternar**, la que se ve) toma el nombre de la otra y la sustituye (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
 * **Mantener Ambas (Ignorar)** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Mantener Ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
   * **Ctrl + clic** en *Mantener Ambas*: ignora de una vez todas las parejas de la lista.

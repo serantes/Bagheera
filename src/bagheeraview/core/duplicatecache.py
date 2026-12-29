@@ -1902,6 +1902,45 @@ class DuplicateCache(QObject):
         for key in doomed:
             txn.delete(key, db=self._exceptions_db)
 
+    def get_ignored_records(self, path):
+        """Return the ignored pairs of a file as they are stored.
+
+        Args:
+            path (str): The file, which must exist.
+
+        Returns:
+            dict[bytes, bytes]: Key to value, for restore_ignored_records.
+        """
+        if not self._lmdb_env or self._exceptions_db is None:
+            return {}
+        path = os.path.abspath(os.path.normpath(path))
+        dev, inode = self._get_inode_info(path)
+        file_ids = {self._get_lmdb_key(dev, inode)} if inode else set()
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                return {key: txn.get(key, db=self._exceptions_db)
+                        for key, _fields in self._pairs_of_files(
+                            txn, self._exceptions_db, {path}, file_ids)}
+
+    def restore_ignored_records(self, records):
+        """Store again the ignored pairs of a file that has come back.
+
+        Those that are still there may have newer paths: they are not changed.
+
+        Args:
+            records (Mapping[bytes, bytes]): See get_ignored_records.
+        """
+        if not records or not self._lmdb_env or self._exceptions_db is None:
+            return
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                for key, value in records.items():
+                    if not self._is_about(
+                            txn.get(key, db=self._exceptions_db),
+                            split_pair(value.decode('utf-8', 'replace'))):
+                        store_ignored_pair(
+                            txn, self._exceptions_db, key, value)
+
     @staticmethod
     def _pairs_of_files(txn, db_handle, paths, file_ids=frozenset()):
         """Yield the pairs of some files, as their key and fields.

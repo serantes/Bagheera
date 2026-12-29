@@ -54,7 +54,7 @@ class FakeMainWindow(QWidget):
         self.shortcut_controller = None
         self.show_faces = False
 
-    def delete_file_by_path(self, path, permanent=False):
+    def delete_file_by_path(self, path, permanent=False, keep_ignored=False):
         """No-op stand-in for the real deletion flow."""
 
     def update_metadata_for_path(self, path, metadata=None):
@@ -665,7 +665,7 @@ class TrashingMainWindow(FakeMainWindow):
         self.trash_dir = trash_dir
         self.restored = []
 
-    def delete_file_by_path(self, path, permanent=False):
+    def delete_file_by_path(self, path, permanent=False, keep_ignored=False):
         if permanent:
             os.remove(path)
         else:

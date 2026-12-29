@@ -628,7 +628,7 @@ Controis no modo superposición:
 
 Barra de accións inferior:
 
-* **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira.
+* **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira. As súas parellas ignoradas consérvanse ata o próximo mantemento de hashes: seguen ignoradas se a imaxe se restaura, con *Desfacer* ou con outro programa. As dunha imaxe borrada desde as miniaturas esquécense, así que volven aparecer.
 * **Sobrescribir** (`W`): A imaxe do panel activo (en **Alternar**, a que se ve) toma o nome da outra e substitúea (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
 * **Manter Ambas (Ignorar)** (`O`) e **Omitir** (`P`): Dan por resolta a parella de imaxes actual e avanzan á seguinte. *Manter Ambas* marca a parella como ignorada para que non volva aparecer en análises posteriores.
   * **Ctrl + clic** en *Manter Ambas*: ignora dunha vez todas as parellas da lista.

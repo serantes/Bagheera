@@ -5382,7 +5382,7 @@ class MainWindow(QMainWindow):
             self._mark_path_as_app_modified(path)
         return deleted, errors
 
-    def delete_file_by_path(self, path, permanent=None):
+    def delete_file_by_path(self, path, permanent=None, keep_ignored=False):
         """
         Deletes a file and updates the application state.
         Logic extracted from delete_current_image for reuse.
@@ -5393,6 +5393,8 @@ class MainWindow(QMainWindow):
                                         sends to trash. If None, uses the
                                         'default_delete_to_trash' setting.
                                         Defaults to None.
+            keep_ignored (bool): Keep the ignored pairs of a file sent to the
+                                 trash, in case it is restored.
         """
         _permanent = permanent if permanent is not None \
             else not APP_CONFIG.get("default_delete_to_trash", True)
@@ -5409,6 +5411,9 @@ class MainWindow(QMainWindow):
                     raise OSError(result.stderr.strip()
                                   or f"gio trash failed for {path}")
             self._mark_path_as_app_modified(path)
+            if keep_ignored and not _permanent:
+                # The file goes on in the trash, like one with another name.
+                names_left.setdefault(os.path.abspath(path), None)
             self._forget_path(path, names_left)
         except Exception as e:
             QMessageBox.critical(
