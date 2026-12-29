@@ -1,10 +1,16 @@
 """
-Background cleanup of the data kept about deleted files.
+Cleanup of the data kept about deleted files.
 
 Classes:
     DeletedFilesCleaner: Background thread removing that data.
+
+Functions:
+    find_names_left: Find the files that remain after deleting some paths.
 """
+import collections
 import logging
+import os
+import stat
 import threading
 
 from PySide6.QtCore import QThread
@@ -13,6 +19,60 @@ from .embeddingcache import forget_embeddings
 from .utils import call_abandonable, check_paths, stop_thread
 
 logger = logging.getLogger(__name__)
+
+
+def find_names_left(paths, shown=()):
+    """Find the files that remain after deleting some paths.
+
+    A file is only deleted with the last of its names (hard links), and never
+    with a symbolic link to it. What was decided about it, such as its ignored
+    pairs, is still valid then. Call it before deleting the paths.
+
+    Args:
+        paths (Iterable[str]): The absolute paths to delete.
+        shown (Iterable[tuple[str, int, int]]): The files where another name
+            is looked for, with their device and inode. They are only read
+            when a file remains.
+
+    Returns:
+        dict[str, str | None]: The paths whose file remains, to another name
+        of it, or None when it is not known.
+    """
+    paths = set(paths)
+    deleted = collections.Counter()  # (device, inode) -> names to delete
+    links = []  # (path, (device, inode), names of the file, target)
+    for path in paths:
+        try:
+            info, target = os.lstat(path), None
+            if stat.S_ISLNK(info.st_mode):
+                info, target = os.stat(path), os.path.realpath(path)
+        except OSError:
+            continue  # Not found, or a link to nothing.
+        identity = (info.st_dev, info.st_ino)
+        if target is None:
+            deleted[identity] += 1
+        if target is not None or info.st_nlink > 1:
+            links.append((path, identity, info.st_nlink, target))
+    left = {path: (identity, target) for path, identity, count, target in links
+            if count > deleted[identity]}
+    if not left:
+        return {}
+    wanted = {identity for identity, _target in left.values()}
+    names = {}
+    for path, device, inode in shown:
+        # Nor the symbolic links to a deleted name.
+        if (device, inode) in wanted and path not in paths and \
+                os.path.realpath(path) not in paths:
+            try:
+                info = os.stat(path)
+            except OSError:
+                continue
+            # The list may be older than the file.
+            if (info.st_dev, info.st_ino) == (device, inode):
+                names[device, inode] = path
+    return {path: target if target and target not in paths
+            else names.get(identity)
+            for path, (identity, target) in left.items()}
 
 
 class DeletedFilesCleaner(QThread):

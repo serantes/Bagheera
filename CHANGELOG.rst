@@ -197,6 +197,9 @@ Version 2.1.0
 - Bagheera Image Viewer tells why an image cannot be rated, shows the images
   whose tags, rating or comment are not valid UTF-8, and keeps the marks of the
   comments that look like HTML, such as "<i>", when they are edited.
+- Deleting in Bagheera Image Viewer one of the names of an image that has several
+  (hard or symbolic links) no longer forgets its ignored pairs, and its pending
+  pairs are still shown when that name is deleted with another program.
 
 Version 2.0.0
 =============

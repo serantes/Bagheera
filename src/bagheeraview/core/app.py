@@ -108,7 +108,7 @@ from .imagescanner import (CacheBusyError, CacheCleaner, ImageScanner, Thumbnail
                            _apply_exif_orientation, folder_image_path,
                            generate_thumbnail, show_hidden_folders,
                            uses_bagheera_engine)
-from .deletedfiles import DeletedFilesCleaner
+from .deletedfiles import DeletedFilesCleaner, find_names_left
 from .mounts import remember_mount_points
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
@@ -795,6 +795,50 @@ def _file_identities(window, paths):
         if item[0] in identities and len(item) > 6:
             identities[item[0]] = (item[6], item[5])
     return identities
+
+
+def _find_names_left(window, paths):
+    """Find the files that remain after deleting some paths.
+
+    See deletedfiles.find_names_left.
+
+    Args:
+        window (MainWindow): The main window.
+        paths (Iterable[str]): The paths, which are not deleted yet.
+
+    Returns:
+        dict[str, str | None]: The paths whose file has another name, to that
+        name, or None when it is not known.
+    """
+    return find_names_left(
+        map(os.path.abspath, paths),
+        ((item[0], item[6], item[5])
+         for item in getattr(window, "found_items_data", ())
+         if len(item) > 6))
+
+
+def _forget_duplicate_data(cache, files, names_left):
+    """Remove what the duplicate detection stored about some deleted files.
+
+    The pairs of a file that has another name go on with that name. When it
+    is not known, its ignored pairs wait for the detection that finds it.
+
+    Args:
+        cache (DuplicateCache): The duplicate cache.
+        files (dict[str, tuple | None]): The deleted paths, with the identity
+            of their files (see _file_identities).
+        names_left (Mapping[str, str | None]): See _find_names_left.
+    """
+    moved = {path: name for path, name in names_left.items()
+             if name and path in files}
+    if moved:
+        cache.rename_entries(moved)
+    waiting = {path: files[path] for path, name in names_left.items()
+               if not name and path in files}
+    if waiting:
+        cache.forget_files(waiting, keep_ignored=True)
+    cache.forget_files({path: identity for path, identity in files.items()
+                        if path not in names_left})
 
 
 def _clean_deleted_files(window, deleted=(), external=None):
@@ -5277,8 +5321,9 @@ class MainWindow(QMainWindow):
 
         self.thumbnail_view.setUpdatesEnabled(False)
         try:
+            names_left = _find_names_left(self, paths)
             deleted, errors = self._delete_files(paths, _permanent)
-            self._forget_paths(deleted)
+            self._forget_paths(deleted, names_left)
         finally:
             self.thumbnail_view.setUpdatesEnabled(True)
             self.rebuild_view()
@@ -5341,6 +5386,7 @@ class MainWindow(QMainWindow):
         _permanent = permanent if permanent is not None \
             else not APP_CONFIG.get("default_delete_to_trash", True)
         try:
+            names_left = _find_names_left(self, [path])
             self._mark_path_as_app_modified(path)
             if _permanent:
                 os.remove(path)
@@ -5352,7 +5398,7 @@ class MainWindow(QMainWindow):
                     raise OSError(result.stderr.strip()
                                   or f"gio trash failed for {path}")
             self._mark_path_as_app_modified(path)
-            self._forget_path(path)
+            self._forget_path(path, names_left)
         except Exception as e:
             QMessageBox.critical(
                 self, i18nc("@title:window", "System Error"), i18nc("@info", "Error trying to delete file:\n%1", e))
@@ -5378,7 +5424,7 @@ class MainWindow(QMainWindow):
         self._fs_created_queue.add(path)
         self._fs_created_timer.start()
 
-    def _forget_path(self, path):
+    def _forget_path(self, path, names_left=None):
         """
         Removes every internal reference to a path without touching the disk.
 
@@ -5388,10 +5434,11 @@ class MainWindow(QMainWindow):
 
         Args:
             path (str): The path being removed from the application state.
+            names_left (Mapping[str, str | None] | None): See _forget_paths.
         """
-        self._forget_paths([path])
+        self._forget_paths([path], names_left)
 
-    def _forget_paths(self, paths):
+    def _forget_paths(self, paths, names_left=None):
         """
         Removes every internal reference to several paths at once.
 
@@ -5403,6 +5450,8 @@ class MainWindow(QMainWindow):
 
         Args:
             paths (Iterable[str]): The paths being removed.
+            names_left (Mapping[str, str | None] | None): Those whose file
+                has another name (see _find_names_left).
         """
         paths = {os.path.abspath(path) for path in paths}
         if not paths:
@@ -5448,7 +5497,8 @@ class MainWindow(QMainWindow):
         identities = _file_identities(self, paths)
         self.cache.forget_files(identities)
         if self.duplicate_cache:
-            self.duplicate_cache.forget_files(identities)
+            _forget_duplicate_data(
+                self.duplicate_cache, identities, names_left or {})
         _clean_deleted_files(self, deleted=paths)
         for path in paths:
             self._known_paths.discard(path)

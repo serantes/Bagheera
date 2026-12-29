@@ -2697,8 +2697,40 @@ class DuplicateCache(QObject):
                         exceptions.add(frozenset((id1, id2)))
         return exceptions
 
+    @staticmethod
+    def _scanned_paths(key, paths, scanned_files):
+        """Return the paths with which a scan has the files of a pair.
+
+        They are looked for by their identity: a pair is stored with one name
+        of each file, and a file with several names (links) may be scanned
+        with another one, for instance when the first one was deleted.
+
+        Args:
+            key (bytes): The key of the pair.
+            paths (tuple[str, str]): The paths stored in it.
+            scanned_files (Mapping[tuple[int, int], str]): The device and
+                inode of the scanned files, to their path.
+
+        Returns:
+            Sequence[str]: The paths, in the order of ``paths``; those same
+            ones when the scan does not have both files.
+        """
+        key_parts = key.split(b'-')
+        if len(key_parts) != 4:
+            return paths
+        found = [scanned_files.get(
+            (int(dev), *struct.unpack('Q', bytes.fromhex(inode.decode('ascii')))))
+            for dev, inode in (key_parts[:2], key_parts[2:])]
+        if None in found:
+            return paths
+        # The key has its files sorted, not in the order of the paths.
+        if found[0] == paths[1] or found[1] == paths[0]:
+            found.reverse()
+        return found
+
     @classmethod
-    def _validate_pending_snapshot(cls, entries, scan_paths, canonical_paths, stopped):
+    def _validate_pending_snapshot(cls, entries, scan_paths, canonical_paths, stopped,
+                                   scanned_files=None):
         if canonical_paths is None and scan_paths is not None:
             realpaths = _realpath_map(scan_paths, stopped)
             if realpaths is None:
@@ -2715,6 +2747,8 @@ class DuplicateCache(QObject):
                     if sim is None:
                         continue
                     method, ai_sim = DUPLICATE_METHOD_HASH, None
+                if scanned_files:
+                    raw1, raw2 = cls._scanned_paths(key, (raw1, raw2), scanned_files)
                 p1, p2 = Path(raw1).resolve(), Path(raw2).resolve()
                 if canonical_paths is not None and (
                         str(p1) not in canonical_paths or str(p2) not in canonical_paths):
@@ -2740,14 +2774,15 @@ class DuplicateCache(QObject):
                 elif scan_paths is None:
                     deletions.append(key)
             except (UnicodeDecodeError, ValueError, TypeError, IndexError, OSError,
-                    RuntimeError) as exc:
+                    RuntimeError, struct.error) as exc:
                 logger.warning("Cannot read pending pair %r: %s", key, exc)
                 deletions.append(key)
         return results, deletions
 
     def get_all_pending_duplicates(self, scan_paths=None, include_legacy=True,
                                    canonical_scan_paths=None,
-                                   refresh_exceptions=True, should_stop=None):
+                                   refresh_exceptions=True, should_stop=None,
+                                   scanned_files=None):
         """Retrieves all pending duplicate pairs from the database.
 
         Args:
@@ -2758,6 +2793,10 @@ class DuplicateCache(QObject):
             refresh_exceptions (bool): Revalidate ignored pairs first. Callers
                 that just refreshed them may skip this.
             should_stop (Callable | None): Return None when cancellation is requested.
+            scanned_files (Mapping[tuple[int, int], str] | None): The device
+                and inode of the files of ``scan_paths``, to their path. With
+                it, a pair is found whatever the name it was stored with (see
+                _scanned_paths).
         """
         if not self._lmdb_env or self._pending_db is None:
             return []
@@ -2784,11 +2823,13 @@ class DuplicateCache(QObject):
                                         bool(txn.get(key, db=self._exceptions_db))))
             if should_stop is None:
                 checked = self._validate_pending_snapshot(
-                    entries, scan_paths, canonical_scan_paths, lambda: False)
+                    entries, scan_paths, canonical_scan_paths, lambda: False,
+                    scanned_files)
             else:
                 completed, checked = call_abandonable(
                     lambda stopped, _progress: DuplicateCache._validate_pending_snapshot(
-                        entries, scan_paths, canonical_scan_paths, stopped),
+                        entries, scan_paths, canonical_scan_paths, stopped,
+                        scanned_files),
                     should_stop, name="DuplicatePendingValidation", wait_for_slot=True)
                 if not completed or checked is None or should_stop():
                     return None
@@ -4813,7 +4854,8 @@ class DuplicateDetector(QThread):
             pending = self.duplicate_cache.get_all_pending_duplicates(
                 self.scan_paths_set, include_legacy=False,
                 canonical_scan_paths=set(self._realpaths.values()),
-                refresh_exceptions=False, should_stop=lambda: not self._is_running)
+                refresh_exceptions=False, should_stop=lambda: not self._is_running,
+                scanned_files=canonical_paths)
             if pending is None or not self._is_running:
                 self._discard_unsafe_scan_record()
                 self.detection_finished.emit()

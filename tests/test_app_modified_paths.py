@@ -83,7 +83,7 @@ def test_delete_marks_path_again_after_operation_completes(monkeypatch, tmp_path
     removed_paths = []
     window = SimpleNamespace(
         _mark_path_as_app_modified=marked_paths.append,
-        _forget_path=forgotten_paths.append,
+        _forget_path=lambda path, _names_left: forgotten_paths.append(path),
     )
     monkeypatch.setattr(
         app_module.os, "remove", lambda target: removed_paths.append(target))
