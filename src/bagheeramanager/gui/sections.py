@@ -109,6 +109,8 @@ class EntitySection(QWidget):
             self.kind_combo = QComboBox()
             for key, _kinds in self.KIND_CHOICES:
                 self.kind_combo.addItem(self._kind_choice_title(key), key)
+            # Groups and organizations too, so no name seems to be missing.
+            self.kind_combo.setCurrentIndex(self.kind_combo.findData("all"))
             self.kind_combo.setToolTip(i18nc("@info:tooltip", "Kinds of entity shown"))
             bar.addWidget(self.kind_combo)
         self.new_button = None

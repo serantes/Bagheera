@@ -105,10 +105,9 @@ nombre que quizá sea el mismo que otro (ver [Unir nombres](#5-unir-nombres)).
 * **Filtrar…** muestra los nombres que contienen el texto. Busca en todos los
   nombres de cada persona y no distingue mayúsculas ni acentos.
 * **La lista de tipos**, en **Personas**, elige qué se muestra. Al principio es
-  **Personas y sin tipo**, que deja fuera los grupos y las organizaciones: por
-  eso la captura dice *13 de 15 nombres*. **Etiquetas de personas sin vincular**
-  muestra etiquetas en lugar de nombres (ver
-  [Personas y etiquetas](#7-personas-y-etiquetas)).
+  **Todos**. **Personas y sin tipo** deja fuera los grupos y las organizaciones,
+  y **Etiquetas de personas sin vincular** muestra etiquetas en lugar de nombres
+  (ver [Personas y etiquetas](#7-personas-y-etiquetas)).
 * **💡** muestra solo los nombres que quizá sean el mismo que otro.
 
 ---
@@ -205,8 +204,8 @@ Los álbumes no se pueden unir.
 Haz clic derecho en un nombre:
 
 * **Añadir alias…**: añade otro nombre.
-* **Tipo**: persona, grupo, organización o sin tipo. Los grupos y las
-  organizaciones no se muestran al principio en **Personas**.
+* **Tipo**: persona, grupo, organización o sin tipo. La lista de tipos de
+  **Personas** filtra por él.
 * **Vincular etiqueta…** y **Desvincular etiqueta**: ver
   [Personas y etiquetas](#7-personas-y-etiquetas).
 * **Partir créditos…**: ver más abajo.
@@ -510,8 +509,8 @@ ha terminado de indexar (`balooctl6 status`), y pulsa **F5**. Si falta un archiv
 comprueba que sus metadatos tienen el nombre: **Información de Baloo…** muestra lo
 que el índice sabe de él.
 
-Un grupo o una organización no se muestra al principio en **Personas**: elige
-**Todos** en la lista de tipos.
+Si un nombre falta solo en **Personas**, comprueba que en la lista de tipos está
+elegido **Todos**.
 
 ### La pestaña Archivos muestra menos archivos que el número del nombre
 

@@ -233,6 +233,8 @@ Version 2.1.0
 - Renaming or deleting an image during the hashes maintenance no longer freezes
   the window (6 seconds with 145,000 hashes), and the maintenance rebuilds the
   index of the hashes six times faster.
+- The Persons tab of Bagheera Manager shows all the names at start, also the
+  groups and organizations. It started with "Persons and untyped".
 
 Version 2.0.0
 =============

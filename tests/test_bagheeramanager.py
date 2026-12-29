@@ -131,6 +131,16 @@ def test_sections_show_the_names_of_the_harvest(manager):
         ["A Kind of Magic", "Queen"]]
 
 
+def test_every_kind_is_shown_at_start(manager):
+    _store_queen(manager, kind="group")
+    persons = manager.sections[0]
+    persons.refresh()
+    assert persons.kind_combo.currentText() == "All"
+    assert "Queen" in _names(persons)
+    total = len(_names(persons))
+    assert persons.count_label.text() == f"{total} of {total} names"
+
+
 def test_counts_are_sorted_largest_first_and_columns_kept(manager):
     authors = manager.sections[1]
     manager.left_tabs.setCurrentWidget(authors)
@@ -262,10 +272,9 @@ def test_actions_are_undone(manager):
 
     queen = manager._entity(_id(persons, "Queen"))
     manager.set_kind([queen], "group")
-    # Groups are not shown by default in Persons.
-    assert not any(cells[0] == "Queen" for cells in _rows(persons).values())
-    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("all"))
     assert any(cells[0] == "Queen" for cells in _rows(persons).values())
+    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("people"))
+    assert not any(cells[0] == "Queen" for cells in _rows(persons).values())
 
 
 def test_join_selected_keeps_the_chosen_name(manager, monkeypatch):
@@ -350,6 +359,7 @@ def test_card_of_an_implicit_entity_stores_it(manager):
 
 def test_changes_of_other_windows_are_shown(manager):
     persons = manager.sections[0]
+    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("people"))
     other = manager._entity(_id(persons, "Queen"))
     other.kind = "group"
     manager.store.save_entity(other)

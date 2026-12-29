@@ -99,9 +99,8 @@ Expand a name to see its other names:
 * **Filter…** shows the names that contain the text. It looks in all the names
   of each person, and ignores case and accents.
 * **The list of kinds**, in **Persons**, chooses what is shown. At start it is
-  **Persons and untyped**, which leaves out the groups and organizations: that
-  is why the screenshot says *13 of 15 names*. **Person tags linked to nobody**
-  shows tags instead of names (see
+  **All**. **Persons and untyped** leaves out the groups and organizations, and
+  **Person tags linked to nobody** shows tags instead of names (see
   [Persons and Tags](#7-persons-and-tags)).
 * **💡** shows only the names that may be the same as another one.
 
@@ -197,8 +196,8 @@ Albums cannot be joined.
 Right-click a name:
 
 * **Add Alias…**: adds another name.
-* **Kind**: person, group, organization or no kind. Groups and organizations
-  are not shown at start in **Persons**.
+* **Kind**: person, group, organization or no kind. The list of kinds of
+  **Persons** filters by it.
 * **Link Tag…** and **Unlink Tag**: see [Persons and Tags](#7-persons-and-tags).
 * **Split Credits…**: see below.
 * **Identify in Wikidata…**: see below.
@@ -487,8 +486,8 @@ finished indexing (`balooctl6 status`), and press **F5**. If a file is missing,
 check that its metadata has the name: **Baloo Information…** shows what the
 index knows about it.
 
-A group or an organization is not shown at start in **Persons**: choose **All**
-in the list of kinds.
+If a name is missing only in **Persons**, check that **All** is chosen in the
+list of kinds.
 
 ### The Files tab lists fewer files than the number of the name
 

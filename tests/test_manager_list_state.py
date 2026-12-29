@@ -104,7 +104,7 @@ def test_the_list_does_not_move_after_an_action(manager):
 
 def test_the_next_name_is_selected_when_one_leaves_the_list(manager):
     persons = _persons(manager)
-    assert persons.kind_combo.currentData() == "people"
+    persons.kind_combo.setCurrentIndex(persons.kind_combo.findData("people"))
     names = _names(persons)
     persons.select_row(1)
     QApplication.processEvents()
