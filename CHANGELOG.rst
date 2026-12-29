@@ -163,8 +163,8 @@ Version 2.1.0
   any language that get the name and write the text to add. They are the files
   that can be run in ~/.local/share/iserantes/bagheera/plugins; the manual of
   Bagheera Image Viewer explains how to make them, with a template in Python and
-  another one in Bash. The backups of Bagheera Manager have them, and only restore
-  them if they are checked.
+  another one in Bash. The backups of Bagheera Manager have them, and only
+  restore them if they are checked.
 - Bagheera Image Viewer: Delete and Shift+Delete in a viewer delete the image it
   shows. They deleted those selected in the main window, which may be others.
   With the focus on the history or on the tags of the Filter tab, or in a window
@@ -184,19 +184,55 @@ Version 2.1.0
   no longer lost when the other one saves its own.
 - A file whose name is not valid UTF-8 no longer makes the duplicate detection
   and the search for similar images fail: it is left out, and the log says so.
+  Bagheera Image Viewer does not show it either, as it could not open, tag or
+  delete it, and the status bar tells how many there are.
 - Tagging, rating, editing, moving or deleting an image during the AI comparison
   no longer discards the whole duplicate detection or search for similar images.
   Only the images whose file has changed are read again.
 - Bagheera Image Viewer frees the memory of the viewers closed (100 MB for a
-  photo of 24 megapixels), the thumbnails of the previous search and the windows
-  of duplicates, similar images and settings. Making the thumbnails larger works
-  after closing any viewer: some of them left the grid as it was.
-- With thumbnails of more than 128 pixels, rotating or flipping an image from the
-  main window no longer leaves its thumbnail blurred, and neither that nor the
-  filmstrip keeps a processor busy.
+  photo of 24 megapixels), the thumbnails and the list of images of the previous
+  searches, the windows of duplicates, similar images and settings, and the
+  menus. Making the thumbnails larger works after closing any viewer: some of
+  them left the grid as it was.
+- With thumbnails of more than 128 pixels, rotating or flipping an image from
+  the main window no longer leaves its thumbnail blurred, and neither that nor
+  the filmstrip keeps a processor busy.
 - Bagheera Image Viewer tells why an image cannot be rated, shows the images
   whose tags, rating or comment are not valid UTF-8, and keeps the marks of the
   comments that look like HTML, such as "<i>", when they are edited.
+- Deleting in Bagheera Image Viewer one of the names of an image that has
+  several (hard or symbolic links) no longer forgets its ignored pairs, and its
+  pending pairs are still shown when that name is deleted with another program.
+- An image sent to the trash from the windows of duplicates, ignored pairs or
+  comparison is still ignored with the same images when it is restored, with
+  Undo or with another program. Undo in the window of ignored pairs made them
+  pending. The pairs of an image deleted from the thumbnails show up again, as
+  before.
+- The desktop shows the names of the applications in the Spanish of any country,
+  not only of Spain, and that of Bagheera Image Viewer in Galician.
+- Bagheera Image Viewer: an image moved to another folder that is shown too goes
+  on in the main window, in its new folder. It disappeared until the images were
+  loaded again, also when it was moved to its own folder. Moving a symbolic link
+  to the folder of its image, with the same name, no longer replaces the image.
+- Bagheera Image Viewer no longer shows the images that other programs create in
+  hidden folders, such as the trash of a disk, or in subfolders deeper than
+  those loaded. They disappeared when the images were loaded again.
+- Bagheera Image Viewer shows what other programs do to an image in the 10
+  seconds after changing it there, and the date assigned in its properties. They
+  were not seen until the images were loaded again.
+- Bagheera Image Viewer follows the changes of a folder opened by a symbolic
+  link when the subfolders are not loaded.
+- The viewers follow what other programs do to their images, also when the main
+  window has gone to another folder and with the images of a search: those
+  deleted or moved to the trash give way to the next one, and the renamed,
+  edited or tagged ones are updated. All the images of a comparison do it, not
+  only the active one.
+- A viewer opened from the region browser goes on with its regions when the main
+  window loads its images again or opens another folder. It went on with the
+  images of the folder, with regions of other images marked in them.
+- Renaming or deleting an image during the hashes maintenance no longer freezes
+  the window (6 seconds with 145,000 hashes), and the maintenance rebuilds the
+  index of the hashes six times faster.
 
 Version 2.0.0
 =============

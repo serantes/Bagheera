@@ -34,10 +34,11 @@ class FakeMainWindow(QWidget):
     def update_metadata_for_path(self, path, metadata=None):
         pass
 
-    def delete_file_by_path(self, path, permanent=None):
+    def delete_file_by_path(self, path, permanent=None, keep_ignored=False):
         stat = os.stat(path)
         shutil.move(path, self.trash)
-        self.duplicate_cache.forget_files({path: (stat.st_dev, stat.st_ino)})
+        self.duplicate_cache.forget_files(
+            {path: (stat.st_dev, stat.st_ino)}, keep_ignored=keep_ignored)
 
     def restore_trashed_file(self, path):
         shutil.move(os.path.join(self.trash, os.path.basename(path)), path)

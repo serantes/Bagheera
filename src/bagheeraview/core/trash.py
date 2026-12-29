@@ -10,6 +10,7 @@ another mount (``$topdir/.Trash/$uid`` or ``$topdir/.Trash-$uid``) stores
 them relative to that top directory.
 
 Functions:
+    is_trashed: Tells whether a path is in a trash directory.
     restore_from_trash: Moves the last trashed copy of a path back.
 """
 import logging
@@ -27,6 +28,18 @@ def _home_trash_dir():
     data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(
         os.path.expanduser("~"), ".local", "share")
     return os.path.join(data_home, "Trash")
+
+
+def is_trashed(path):
+    """
+    Returns whether a path is in a trash directory.
+
+    Args:
+        path (str): The absolute path, which may not exist.
+    """
+    return path.startswith(_home_trash_dir() + os.sep) or any(
+        name == ".Trash" or name.startswith(".Trash-")
+        for name in path.split(os.sep))
 
 
 def _mount_top(path):

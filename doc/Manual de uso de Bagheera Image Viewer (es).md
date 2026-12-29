@@ -142,7 +142,7 @@ El espacio central muestra tus imágenes como miniaturas. Esta vista está virtu
 
 Situada en el borde inferior de la ventana, informa sobre la actividad de la aplicación:
 
-* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho: 39 imágenes" o avisos de error.
+* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho: 39 imágenes" o avisos de error. También indica cuántos archivos y carpetas no se muestran porque su nombre no es UTF-8, como puede ocurrir con los copiados de un disco antiguo: cámbiales el nombre para verlos.
 * **Progreso**: Un indicador circular muestra la evolución de las tareas en segundo plano, como el escaneo de imágenes, la búsqueda de duplicados o el mantenimiento de las cachés. Se vuelve verde al terminar y rojo si la búsqueda ha fallado.
 * **Indicador de supervisión de archivos**: Un pequeño icono de carpeta indica que se están vigilando los cambios en el disco.
 * **Contador de elementos filtrados**: Número de imágenes visibles tras aplicar los filtros de la pestaña **Filtro**. Sin filtros activos muestra "Filtrados: 0".
@@ -631,7 +631,7 @@ Controles en el modo superposición:
 
 Barra de acciones inferior:
 
-* **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera.
+* **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera. Sus parejas ignoradas se conservan hasta el próximo mantenimiento de hashes: siguen ignoradas si la imagen se restaura, con *Deshacer* o con otro programa. Las de una imagen borrada desde las miniaturas se olvidan, así que vuelven a aparecer.
 * **Sobrescribir** (`W`): La imagen del panel activo (en **Alternar**, la que se ve) toma el nombre de la otra y la sustituye (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
 * **Mantener Ambas (Ignorar)** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Mantener Ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
   * **Ctrl + clic** en *Mantener Ambas*: ignora de una vez todas las parejas de la lista.

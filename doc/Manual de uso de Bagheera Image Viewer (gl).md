@@ -139,7 +139,7 @@ O espazo central amosa as túas imaxes como miniaturas. Esta vista está virtual
 
 Situada no bordo inferior da xanela, informa sobre a actividade da aplicación:
 
-* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito: 39 imaxes" ou avisos de erro.
+* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito: 39 imaxes" ou avisos de erro. Tamén indica cantos ficheiros e cartafoles non se amosan porque o seu nome non é UTF-8, como pode ocorrer cos copiados dun disco antigo: cámbialles o nome para velos.
 * **Progreso**: Un indicador circular amosa a evolución das tarefas en segundo plano, como o escaneo de imaxes, a busca de duplicados ou o mantemento das cachés. Vólvese verde ao rematar e vermello se a busca fallou.
 * **Indicador de supervisión de ficheiros**: Unha pequena icona de cartafol indica que se están a vixiar os cambios no disco.
 * **Contador de elementos filtrados**: Número de imaxes visibles despois de aplicar os filtros da lapela **Filtro**. Sen filtros activos amosa "Filtrados: 0".
@@ -628,7 +628,7 @@ Controis no modo superposición:
 
 Barra de accións inferior:
 
-* **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira.
+* **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira. As súas parellas ignoradas consérvanse ata o próximo mantemento de hashes: seguen ignoradas se a imaxe se restaura, con *Desfacer* ou con outro programa. As dunha imaxe borrada desde as miniaturas esquécense, así que volven aparecer.
 * **Sobrescribir** (`W`): A imaxe do panel activo (en **Alternar**, a que se ve) toma o nome da outra e substitúea (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
 * **Manter Ambas (Ignorar)** (`O`) e **Omitir** (`P`): Dan por resolta a parella de imaxes actual e avanzan á seguinte. *Manter Ambas* marca a parella como ignorada para que non volva aparecer en análises posteriores.
   * **Ctrl + clic** en *Manter Ambas*: ignora dunha vez todas as parellas da lista.

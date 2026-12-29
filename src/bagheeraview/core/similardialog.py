@@ -579,6 +579,7 @@ class SimilarImagesDialog(QDialog):
         action_props.triggered.connect(lambda: self._show_properties(path))
 
         menu.exec(global_pos)
+        menu.deleteLater()
 
     def _show_region_context_menu(self, global_pos):
         """
@@ -615,6 +616,7 @@ class SimilarImagesDialog(QDialog):
             action_remove_recognition = menu.addAction(
                 i18nc("@action:inmenu", "Delete person recognition data"))
         res = menu.exec(global_pos)
+        menu.deleteLater()
         if res is None:
             # Closed without a choice; the optional actions are None too.
             return True

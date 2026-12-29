@@ -2936,6 +2936,7 @@ class HistoryWidget(QWidget):
         delete_action = menu.addAction(QIcon.fromTheme("edit-delete"),
                                        i18nc("@action:inmenu", "Delete"))
         action = menu.exec(self.table.mapToGlobal(pos))
+        menu.deleteLater()
 
         if action == delete_action:
             self.table.setCurrentItem(item)

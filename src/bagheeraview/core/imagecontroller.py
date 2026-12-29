@@ -383,6 +383,27 @@ class ImageController(QObject):
         self._initial_image_future = None
         self._left_image = None
 
+    @property
+    def loaded_mtime(self):
+        """The modification time of the file when the image was loaded.
+
+        In nanoseconds, or None if the current image could not be loaded.
+        """
+        if self._loaded_path is None or \
+                self._loaded_path != self.get_current_path():
+            return None
+        return self._loaded_mtime
+
+    def is_outdated(self):
+        """Return whether the file of the current image was written again.
+
+        What the application writes in a file keeps its modification time,
+        and the images it rotates are loaded again (see forget_image).
+        """
+        path = self.get_current_path()
+        mtime = _mtime_ns(path) if path else None
+        return mtime is not None and mtime != self.loaded_mtime
+
     def _forget_preloaded_image(self):
         """Free the image read ahead and its metadata."""
         self._cached_next_image = None

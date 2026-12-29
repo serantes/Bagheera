@@ -1551,48 +1551,87 @@ class DuplicateCache(QObject):
                             candidates.append(child_hash)
         return results
 
-    def regenerate_bktree(self, progress_callback=None):
+    def _read_hashes(self, txn):
+        """Return the ``(hash, file id)`` of every entry of the hashes."""
+        entries = []
+        for file_id_bytes, value_bytes in txn.cursor(db=self._hash_db):
+            try:
+                hash_bytes = self._hash_str_to_bytes(
+                    value_bytes.split(b'|', 1)[0])
+            except (ValueError, struct.error) as e:
+                logger.error(f"Error re-indexing {file_id_bytes}: {e}")
+                continue
+            entries.append((hash_bytes, file_id_bytes))
+        return entries
+
+    @classmethod
+    def _bktree_records(cls, hashes):
+        """Build in memory the BK-tree of some hashes.
+
+        It is the one that _persistent_bktree_add makes with them, one by
+        one.
+
+        Args:
+            hashes (Iterable[bytes]): The hashes, in the order they are added.
+
+        Returns:
+            list[tuple[bytes, bytes]]: The records of the database, sorted.
+        """
+        values = iter(dict.fromkeys(map(int.from_bytes, hashes)))
+        root = next(values, None)
+        if root is None:
+            return []
+        nodes = {}  # Their children, by the distance.
+        for value in values:
+            node = root
+            while True:  # The values are all different.
+                distance = (node ^ value).bit_count()
+                child = nodes.setdefault(node, {}).setdefault(distance, value)
+                if child == value:
+                    break
+                node = child
+        pack = struct.Struct('>Q').pack
+        records = [
+            (pack(node), cls._encode_children(
+                {distance: pack(child) for distance, child in children.items()}))
+            for node, children in nodes.items()]
+        records.append((b'__root__', pack(root)))
+        records.sort()
+        return records
+
+    def regenerate_bktree(self):
         """
         Regenerates the BK-Tree and reverse index from the hashes database.
         Useful if index corruption is suspected.
+
+        They are built in memory without holding the lock, which the window
+        needs to rename or delete an image, and written at once.
         """
         if not self._lmdb_env:
             return False
 
         with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                version = txn.id()
+                entries = self._read_hashes(txn)
+        records = self._bktree_records(hash_bytes for hash_bytes, _ in entries)
+
+        with QMutexLocker(self._db_lock):
+            if not self._lmdb_env:
+                return False  # Closed meanwhile.
             with self._lmdb_env.begin(write=True) as txn:
-                # 1. Clear existing indices (keeps handles valid)
-                txn.drop(self._bktree_db, delete=False)
+                if txn.id() != version + 1:
+                    # Something was written meanwhile, seldom the hashes.
+                    previous, entries = entries, self._read_hashes(txn)
+                    if entries != previous:
+                        records = self._bktree_records(
+                            hash_bytes for hash_bytes, _ in entries)
                 self._bk_index = None
-                txn.drop(self._hash_to_files_db, delete=False)
-
-                # 2. Iterate hashes and rebuild
-                cursor = txn.cursor(db=self._hash_db)
-                count = 0
-                total = txn.stat(db=self._hash_db)['entries']
-                hashes_added_to_tree = set()
-
-                for file_id_bytes, value_bytes in cursor:
-                    try:
-                        val_str = value_bytes.decode('utf-8')
-                        parts = val_str.split('|')
-                        if not parts:
-                            continue
-
-                        hash_str = parts[0]
-                        hash_bytes = self._hash_str_to_bytes(hash_str)
-
-                        if hash_bytes not in hashes_added_to_tree:
-                            self._persistent_bktree_add(txn, hash_bytes)
-                            hashes_added_to_tree.add(hash_bytes)
-
-                        txn.put(hash_bytes, file_id_bytes, db=self._hash_to_files_db)
-
-                        count += 1
-                        if progress_callback and count % 100 == 0:
-                            progress_callback(count, total)
-                    except Exception as e:
-                        logger.error(f"Error re-indexing {file_id_bytes}: {e}")
+                for db, items in ((self._bktree_db, records),
+                                  (self._hash_to_files_db, sorted(entries))):
+                    # Clears the database and keeps its handle valid.
+                    txn.drop(db, delete=False)
+                    txn.cursor(db=db).putmulti(items)
         return True
 
     def get_hashed_paths(self):
@@ -1848,7 +1887,7 @@ class DuplicateCache(QObject):
                 unknown.add(path)
         if unknown:
             identities.update(self._identities_by_path(unknown))
-        if not identities:
+        if not identities and keep_ignored:
             return 0
 
         removed = []
@@ -1877,7 +1916,9 @@ class DuplicateCache(QObject):
                 if self._pending_db is not None:
                     self._remove_pending_for_identities(txn, file_ids)
                 if self._exceptions_db is not None and not keep_ignored:
-                    self._forget_ignored_locked(txn, set(identities), file_ids)
+                    # Also those of the files that have no hash.
+                    self._forget_ignored_locked(
+                        txn, unknown.union(identities), file_ids)
         if removed:
             with QWriteLocker(self._hash_cache_lock):
                 for identity in removed:
@@ -1901,6 +1942,45 @@ class DuplicateCache(QObject):
             txn, self._exceptions_db, paths, file_ids)]
         for key in doomed:
             txn.delete(key, db=self._exceptions_db)
+
+    def get_ignored_records(self, path):
+        """Return the ignored pairs of a file as they are stored.
+
+        Args:
+            path (str): The file, which must exist.
+
+        Returns:
+            dict[bytes, bytes]: Key to value, for restore_ignored_records.
+        """
+        if not self._lmdb_env or self._exceptions_db is None:
+            return {}
+        path = os.path.abspath(os.path.normpath(path))
+        dev, inode = self._get_inode_info(path)
+        file_ids = {self._get_lmdb_key(dev, inode)} if inode else set()
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=False) as txn:
+                return {key: txn.get(key, db=self._exceptions_db)
+                        for key, _fields in self._pairs_of_files(
+                            txn, self._exceptions_db, {path}, file_ids)}
+
+    def restore_ignored_records(self, records):
+        """Store again the ignored pairs of a file that has come back.
+
+        Those that are still there may have newer paths: they are not changed.
+
+        Args:
+            records (Mapping[bytes, bytes]): See get_ignored_records.
+        """
+        if not records or not self._lmdb_env or self._exceptions_db is None:
+            return
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                for key, value in records.items():
+                    if not self._is_about(
+                            txn.get(key, db=self._exceptions_db),
+                            split_pair(value.decode('utf-8', 'replace'))):
+                        store_ignored_pair(
+                            txn, self._exceptions_db, key, value)
 
     @staticmethod
     def _pairs_of_files(txn, db_handle, paths, file_ids=frozenset()):
@@ -2697,8 +2777,40 @@ class DuplicateCache(QObject):
                         exceptions.add(frozenset((id1, id2)))
         return exceptions
 
+    @staticmethod
+    def _scanned_paths(key, paths, scanned_files):
+        """Return the paths with which a scan has the files of a pair.
+
+        They are looked for by their identity: a pair is stored with one name
+        of each file, and a file with several names (links) may be scanned
+        with another one, for instance when the first one was deleted.
+
+        Args:
+            key (bytes): The key of the pair.
+            paths (tuple[str, str]): The paths stored in it.
+            scanned_files (Mapping[tuple[int, int], str]): The device and
+                inode of the scanned files, to their path.
+
+        Returns:
+            Sequence[str]: The paths, in the order of ``paths``; those same
+            ones when the scan does not have both files.
+        """
+        key_parts = key.split(b'-')
+        if len(key_parts) != 4:
+            return paths
+        found = [scanned_files.get(
+            (int(dev), *struct.unpack('Q', bytes.fromhex(inode.decode('ascii')))))
+            for dev, inode in (key_parts[:2], key_parts[2:])]
+        if None in found:
+            return paths
+        # The key has its files sorted, not in the order of the paths.
+        if found[0] == paths[1] or found[1] == paths[0]:
+            found.reverse()
+        return found
+
     @classmethod
-    def _validate_pending_snapshot(cls, entries, scan_paths, canonical_paths, stopped):
+    def _validate_pending_snapshot(cls, entries, scan_paths, canonical_paths, stopped,
+                                   scanned_files=None):
         if canonical_paths is None and scan_paths is not None:
             realpaths = _realpath_map(scan_paths, stopped)
             if realpaths is None:
@@ -2715,6 +2827,8 @@ class DuplicateCache(QObject):
                     if sim is None:
                         continue
                     method, ai_sim = DUPLICATE_METHOD_HASH, None
+                if scanned_files:
+                    raw1, raw2 = cls._scanned_paths(key, (raw1, raw2), scanned_files)
                 p1, p2 = Path(raw1).resolve(), Path(raw2).resolve()
                 if canonical_paths is not None and (
                         str(p1) not in canonical_paths or str(p2) not in canonical_paths):
@@ -2740,14 +2854,15 @@ class DuplicateCache(QObject):
                 elif scan_paths is None:
                     deletions.append(key)
             except (UnicodeDecodeError, ValueError, TypeError, IndexError, OSError,
-                    RuntimeError) as exc:
+                    RuntimeError, struct.error) as exc:
                 logger.warning("Cannot read pending pair %r: %s", key, exc)
                 deletions.append(key)
         return results, deletions
 
     def get_all_pending_duplicates(self, scan_paths=None, include_legacy=True,
                                    canonical_scan_paths=None,
-                                   refresh_exceptions=True, should_stop=None):
+                                   refresh_exceptions=True, should_stop=None,
+                                   scanned_files=None):
         """Retrieves all pending duplicate pairs from the database.
 
         Args:
@@ -2758,6 +2873,10 @@ class DuplicateCache(QObject):
             refresh_exceptions (bool): Revalidate ignored pairs first. Callers
                 that just refreshed them may skip this.
             should_stop (Callable | None): Return None when cancellation is requested.
+            scanned_files (Mapping[tuple[int, int], str] | None): The device
+                and inode of the files of ``scan_paths``, to their path. With
+                it, a pair is found whatever the name it was stored with (see
+                _scanned_paths).
         """
         if not self._lmdb_env or self._pending_db is None:
             return []
@@ -2784,11 +2903,13 @@ class DuplicateCache(QObject):
                                         bool(txn.get(key, db=self._exceptions_db))))
             if should_stop is None:
                 checked = self._validate_pending_snapshot(
-                    entries, scan_paths, canonical_scan_paths, lambda: False)
+                    entries, scan_paths, canonical_scan_paths, lambda: False,
+                    scanned_files)
             else:
                 completed, checked = call_abandonable(
                     lambda stopped, _progress: DuplicateCache._validate_pending_snapshot(
-                        entries, scan_paths, canonical_scan_paths, stopped),
+                        entries, scan_paths, canonical_scan_paths, stopped,
+                        scanned_files),
                     should_stop, name="DuplicatePendingValidation", wait_for_slot=True)
                 if not completed or checked is None or should_stop():
                     return None
@@ -4813,7 +4934,8 @@ class DuplicateDetector(QThread):
             pending = self.duplicate_cache.get_all_pending_duplicates(
                 self.scan_paths_set, include_legacy=False,
                 canonical_scan_paths=set(self._realpaths.values()),
-                refresh_exceptions=False, should_stop=lambda: not self._is_running)
+                refresh_exceptions=False, should_stop=lambda: not self._is_running,
+                scanned_files=canonical_paths)
             if pending is None or not self._is_running:
                 self._discard_unsafe_scan_record()
                 self.detection_finished.emit()

@@ -12,7 +12,7 @@ pytest.importorskip("imagehash")
 
 from bagheeraview.core import (  # noqa: E402
     app, duplicatecache, filesystemwatcher, imagescanner, metadatamanager)
-from bagheeraview.core.mounts import remember_mount_points
+from bagheeraview.core.mounts import remember_mount_points  # noqa: E402
 
 
 @pytest.fixture
@@ -263,6 +263,44 @@ def test_hashes_that_cannot_be_cleared_are_told(window, monkeypatch):
     window.clear_duplicate_hashes()
     assert len(warnings) == 1 and "could not be deleted" in warnings[0]
     assert window.status_lbl.text() != "Duplicate hash cache cleared."
+
+
+@pytest.mark.parametrize("name, kind, start", [
+    ("cache_cleaner", app.CacheCleaner, app.MainWindow.cache_maintenance),
+    ("hashes_maintenance_worker", app.HashesMaintenance,
+     app.MainWindow.hashes_maintenance),
+    ("ignored_pairs_loader", app.IgnoredPairsLoader,
+     app.MainWindow.review_ignored_duplicates),
+    ("recognition_checker", app.ReferenceFaceChecker,
+     app.MainWindow.person_recognition_maintenance)])
+def test_a_thread_started_just_as_another_ends_is_kept(
+        window, monkeypatch, name, kind, start):
+    """The window forgot the new one, which was running: it was destroyed."""
+    release = threading.Event()
+    runs = []
+
+    def run(_self):
+        runs.append(None)
+        if len(runs) > 1:
+            release.wait(10)
+
+    monkeypatch.setattr(kind, "run", run)
+    monkeypatch.setattr(app, "stored_person_recognition_db", object)
+    try:
+        start(window)
+        assert getattr(window, name).wait(5000)
+        # The window has not been told yet that it has ended.
+        start(window)
+        second = getattr(window, name)
+        QApplication.processEvents()
+        assert getattr(window, name) is second
+        assert second.isRunning()
+        start(window)  # Nor is a third one started meanwhile.
+        assert getattr(window, name) is second
+    finally:
+        release.set()
+    _wait_until(lambda: getattr(window, name) is None)
+    assert len(runs) == 2
 
 
 def test_shutdown_does_not_wait_forever_for_a_blocked_thread(

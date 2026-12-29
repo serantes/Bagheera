@@ -106,9 +106,10 @@ else:
 from .imagescanner import (CacheBusyError, CacheCleaner, ImageScanner, ThumbnailCache,
                            ThumbnailGenerator, ThreadPoolManager,
                            _apply_exif_orientation, folder_image_path,
-                           generate_thumbnail, show_hidden_folders,
+                           generate_thumbnail, is_scanned, show_hidden_folders,
                            uses_bagheera_engine)
-from .deletedfiles import DeletedFilesCleaner
+from .deletedfiles import DeletedFilesCleaner, find_names_left
+from .embeddingcache import is_encodable
 from .mounts import remember_mount_points
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
@@ -136,6 +137,7 @@ from .metadatamanager import (
 )
 from .xmpmanager import XmpManager, notify_regions_saved
 from .filesystemwatcher import FileSystemWatcher
+from .viewerswatcher import ViewersWatcher
 from . import trash
 from .trash import restore_from_trash
 from .section_scrubber import SectionScrubber, build_sections
@@ -519,7 +521,7 @@ def _sibling_folder(folder, step, by_date=False, descending=False):
             names.update(
                 entry.name for entry in entries
                 if (include_hidden or not entry.name.startswith("."))
-                and entry.is_dir())
+                and is_encodable(entry.name) and entry.is_dir())
     except OSError as exc:
         logger.warning("Could not list the folders of %s: %s", parent, exc)
         return folder
@@ -614,6 +616,17 @@ def _viewers_showing(window, paths):
         except RuntimeError:  # Its window was deleted.
             continue
     return viewers
+
+
+def _forget_in_viewers(paths):
+    """Take the images that no longer exist out of the open viewers."""
+    for viewer in QApplication.topLevelWidgets():
+        try:
+            # Those being closed are not visible.
+            if isinstance(viewer, ImageViewer) and viewer.isVisible():
+                viewer.forget_images(paths)
+        except RuntimeError:  # Its window was deleted.
+            continue
 
 
 def _refresh_viewers_metadata(window, paths):
@@ -743,6 +756,89 @@ def _request_thread_stop(thread):
         thread.stop()
 
 
+def _show_loaded_message(window, message):
+    """Tell in the status bar that the images are loaded.
+
+    The files and folders left out are told too (see
+    ImageScanner.unshown_paths).
+
+    Args:
+        window (MainWindow): The main window.
+        message (str): The message.
+    """
+    scanner = getattr(window, "scanner", None)
+    unshown = len(getattr(scanner, "unshown_paths", ()))
+    if unshown:
+        message = message.rstrip(".") + ". " + i18ncp(
+            "@info:status",
+            "%1 file or folder is not shown: its name is not UTF-8",
+            "%1 files or folders are not shown: their names are not UTF-8",
+            unshown)
+    window.status_lbl.setText(message)
+
+
+def _is_in_view(window, path):
+    """Return whether loading the folders of the view again shows an image.
+
+    Args:
+        window (MainWindow): The main window.
+        path (str): The absolute path of the image.
+    """
+    folders = getattr(window, "_scanned_folders", None)
+    # The stand-ins used by the tests may not have any.
+    return folders is None or is_scanned(path, folders, window._scanned_levels)
+
+
+def _is_app_change(window, path, new_path=None):
+    """Return whether an event may come from a change of the application.
+
+    Another program may have changed the file too, so that it is looked at
+    when the events are no longer ignored (see _check_ignored_events).
+
+    Args:
+        window (MainWindow): The main window.
+        path (str): The file of the event.
+        new_path (str | None): The new path of a file that was moved.
+    """
+    if path not in window._paths_being_modified_by_app:
+        return False
+    moves = getattr(window, "_ignored_fs_events", {}).setdefault(path, [])
+    if new_path is not None:
+        moves.append(new_path)
+    return True
+
+
+def _check_ignored_events(window, path):
+    """Show what other programs did to a file while its events were ignored.
+
+    Args:
+        window (MainWindow): The main window.
+        path (str): The file, whose events are handled again.
+    """
+    moves = getattr(window, "_ignored_fs_events", {}).pop(path, None)
+    if moves is None or getattr(window, "_is_shutting_down", False):
+        return
+    item = _get_item_data(window, path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        if item is not None and moves:
+            window.on_fs_file_moved(path, moves.pop())
+        elif item is not None:
+            window.on_fs_file_deleted(path)
+    else:
+        if item is None:
+            window.on_fs_file_created(path)
+        else:
+            data = load_common_metadata(path)
+            if item[2:7] != (info.st_mtime, data.tags, data.rating,
+                             info.st_ino, info.st_dev):
+                window.on_fs_file_modified(path)
+    for new_path in moves:
+        if new_path not in window._known_paths:
+            window.on_fs_file_created(new_path)
+
+
 def _queue_moved_file(window, old_path, new_path):
     """Remember a moved file for the reference faces and the duplicate cache.
 
@@ -797,6 +893,50 @@ def _file_identities(window, paths):
     return identities
 
 
+def _find_names_left(window, paths):
+    """Find the files that remain after deleting some paths.
+
+    See deletedfiles.find_names_left.
+
+    Args:
+        window (MainWindow): The main window.
+        paths (Iterable[str]): The paths, which are not deleted yet.
+
+    Returns:
+        dict[str, str | None]: The paths whose file has another name, to that
+        name, or None when it is not known.
+    """
+    return find_names_left(
+        map(os.path.abspath, paths),
+        ((item[0], item[6], item[5])
+         for item in getattr(window, "found_items_data", ())
+         if len(item) > 6))
+
+
+def _forget_duplicate_data(cache, files, names_left):
+    """Remove what the duplicate detection stored about some deleted files.
+
+    The pairs of a file that has another name go on with that name. When it
+    is not known, its ignored pairs wait for the detection that finds it.
+
+    Args:
+        cache (DuplicateCache): The duplicate cache.
+        files (dict[str, tuple | None]): The deleted paths, with the identity
+            of their files (see _file_identities).
+        names_left (Mapping[str, str | None]): See _find_names_left.
+    """
+    moved = {path: name for path, name in names_left.items()
+             if name and path in files}
+    if moved:
+        cache.rename_entries(moved)
+    waiting = {path: files[path] for path, name in names_left.items()
+               if not name and path in files}
+    if waiting:
+        cache.forget_files(waiting, keep_ignored=True)
+    cache.forget_files({path: identity for path, identity in files.items()
+                        if path not in names_left})
+
+
 def _clean_deleted_files(window, deleted=(), external=None):
     """Remove in the background the data kept about deleted files.
 
@@ -823,6 +963,24 @@ def _clean_deleted_files(window, deleted=(), external=None):
     window.deleted_files_cleaner = cleaner
     cleaner.finished.connect(window._on_deleted_files_cleaner_finished)
     cleaner.start()
+
+
+def _release_finished_thread(window, name):
+    """Forget the background thread of an attribute, as one has ended.
+
+    The end of a thread is told a moment later, when another one may have
+    taken its place. That one is left alone: destroying a thread that is
+    running aborts the application.
+
+    Args:
+        window (MainWindow): The main window.
+        name (str): The attribute that holds the thread.
+    """
+    thread = getattr(window, name, None)
+    if thread is None or thread.isRunning():
+        return
+    setattr(window, name, None)
+    thread.deleteLater()
 
 
 def _get_item_data(window, path):
@@ -2675,7 +2833,12 @@ class MainWindow(QMainWindow):
         self._visible_paths_cache = None  # Cache for visible image paths
         self._path_to_model_index = {}
         self._paths_being_modified_by_app = set()  # For ignoring FS events
+        # The files whose events were ignored: path -> its new paths, if any.
+        self._ignored_fs_events = {}
         self._app_modified_path_timers = {}
+        # What the last scan reads (see _is_in_view).
+        self._scanned_folders = []
+        self._scanned_levels = 0
         self._gps_status_cache = {}
         self._gps_status_versions = defaultdict(int)
         self._gps_status_pending = set()
@@ -3010,6 +3173,9 @@ class MainWindow(QMainWindow):
 
         # Initialize FileSystemWatcher
         self.fs_watcher = FileSystemWatcher()
+        # The images that only the viewers show. It hears of each change
+        # before the window, to know which images the latter had.
+        self.viewers_watcher = ViewersWatcher(self)
         self.fs_watcher.file_created.connect(self.on_fs_file_created)
         self.fs_watcher.file_deleted.connect(self.on_fs_file_deleted)
         self.fs_watcher.file_modified.connect(self.on_fs_file_modified)
@@ -3984,12 +4150,13 @@ class MainWindow(QMainWindow):
         # --- Language Menu ---
         language_menu = menu.addMenu(QIcon.fromTheme("preferences-desktop-locale"),
                                      i18nc("@title:menu", "Language"))
-        lang_group = QActionGroup(self)
+        # The entries go with the menu, which is made again each time.
+        lang_group = QActionGroup(language_menu)
         lang_group.setExclusive(True)
         lang_group.triggered.connect(self._on_language_changed)
 
         for code, name in SUPPORTED_LANGUAGES.items():
-            action = QAction(name, self, checkable=True)
+            action = QAction(name, language_menu, checkable=True)
             action.setData(code)
             if code == APP_CONFIG.get("language", DEFAULT_LANGUAGE):
                 action.setChecked(True)
@@ -4013,6 +4180,7 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self.show_about_dialog)
 
         menu.exec(self.menu_btn.mapToGlobal(QPoint(0, self.menu_btn.height())))
+        menu.deleteLater()
 
     def _add_library_scope_menu(self, menu):
         """Add the submenu that chooses the active library scope."""
@@ -4213,10 +4381,7 @@ class MainWindow(QMainWindow):
 
     def _on_hashes_maintenance_worker_finished(self):
         """Release the hashes maintenance thread once it has exited."""
-        worker = getattr(self, "hashes_maintenance_worker", None)
-        self.hashes_maintenance_worker = None
-        if worker is not None:
-            worker.deleteLater()
+        _release_finished_thread(self, "hashes_maintenance_worker")
 
     def clean_duplicate_hashes(self, notify_user: bool = True):
         if self.duplicate_cache:
@@ -4336,10 +4501,7 @@ class MainWindow(QMainWindow):
 
     def _on_ignored_pairs_loader_finished(self):
         """Release the loader thread once it has exited."""
-        loader = getattr(self, "ignored_pairs_loader", None)
-        self.ignored_pairs_loader = None
-        if loader is not None:
-            loader.deleteLater()
+        _release_finished_thread(self, "ignored_pairs_loader")
 
     def _show_ignored_duplicates(self, ignored):
         """Open the duplicate manager on the ignored pairs."""
@@ -4588,7 +4750,7 @@ class MainWindow(QMainWindow):
 
     def _on_cache_cleaner_finished(self):
         """Clears the cleaner reference only when the thread has truly exited."""
-        self.cache_cleaner = None
+        _release_finished_thread(self, "cache_cleaner")
 
     def person_recognition_maintenance(self):
         """Delete the reference faces whose image no longer exists.
@@ -4654,10 +4816,7 @@ class MainWindow(QMainWindow):
 
     def _on_recognition_checker_finished(self):
         """Release the maintenance thread once it has exited."""
-        checker = getattr(self, "recognition_checker", None)
-        self.recognition_checker = None
-        if checker is not None:
-            checker.deleteLater()
+        _release_finished_thread(self, "recognition_checker")
 
     def load_more_images(self):
         """Requests the scanner to load the next batch of images."""
@@ -4736,6 +4895,7 @@ class MainWindow(QMainWindow):
                     widget.close()
 
         self.fs_watcher.stop()
+        self.viewers_watcher.stop()
         # 1. Stop all worker threads interacting with the cache
 
         # Signal all threads to stop first. The scanner is waited for below,
@@ -5277,8 +5437,9 @@ class MainWindow(QMainWindow):
 
         self.thumbnail_view.setUpdatesEnabled(False)
         try:
+            names_left = _find_names_left(self, paths)
             deleted, errors = self._delete_files(paths, _permanent)
-            self._forget_paths(deleted)
+            self._forget_paths(deleted, names_left)
         finally:
             self.thumbnail_view.setUpdatesEnabled(True)
             self.rebuild_view()
@@ -5326,7 +5487,7 @@ class MainWindow(QMainWindow):
             self._mark_path_as_app_modified(path)
         return deleted, errors
 
-    def delete_file_by_path(self, path, permanent=None):
+    def delete_file_by_path(self, path, permanent=None, keep_ignored=False):
         """
         Deletes a file and updates the application state.
         Logic extracted from delete_current_image for reuse.
@@ -5337,10 +5498,13 @@ class MainWindow(QMainWindow):
                                         sends to trash. If None, uses the
                                         'default_delete_to_trash' setting.
                                         Defaults to None.
+            keep_ignored (bool): Keep the ignored pairs of a file sent to the
+                                 trash, in case it is restored.
         """
         _permanent = permanent if permanent is not None \
             else not APP_CONFIG.get("default_delete_to_trash", True)
         try:
+            names_left = _find_names_left(self, [path])
             self._mark_path_as_app_modified(path)
             if _permanent:
                 os.remove(path)
@@ -5352,7 +5516,10 @@ class MainWindow(QMainWindow):
                     raise OSError(result.stderr.strip()
                                   or f"gio trash failed for {path}")
             self._mark_path_as_app_modified(path)
-            self._forget_path(path)
+            if keep_ignored and not _permanent:
+                # The file goes on in the trash, like one with another name.
+                names_left.setdefault(os.path.abspath(path), None)
+            self._forget_path(path, names_left)
         except Exception as e:
             QMessageBox.critical(
                 self, i18nc("@title:window", "System Error"), i18nc("@info", "Error trying to delete file:\n%1", e))
@@ -5378,7 +5545,7 @@ class MainWindow(QMainWindow):
         self._fs_created_queue.add(path)
         self._fs_created_timer.start()
 
-    def _forget_path(self, path):
+    def _forget_path(self, path, names_left=None):
         """
         Removes every internal reference to a path without touching the disk.
 
@@ -5388,10 +5555,11 @@ class MainWindow(QMainWindow):
 
         Args:
             path (str): The path being removed from the application state.
+            names_left (Mapping[str, str | None] | None): See _forget_paths.
         """
-        self._forget_paths([path])
+        self._forget_paths([path], names_left)
 
-    def _forget_paths(self, paths):
+    def _forget_paths(self, paths, names_left=None):
         """
         Removes every internal reference to several paths at once.
 
@@ -5403,6 +5571,8 @@ class MainWindow(QMainWindow):
 
         Args:
             paths (Iterable[str]): The paths being removed.
+            names_left (Mapping[str, str | None] | None): Those whose file
+                has another name (see _find_names_left).
         """
         paths = {os.path.abspath(path) for path in paths}
         if not paths:
@@ -5413,20 +5583,7 @@ class MainWindow(QMainWindow):
         # The faces recognized from these images can no longer be checked.
         remove_face_sources(paths)
 
-        # Notify open viewers of the deletion, once per viewer
-        for w in QApplication.topLevelWidgets():
-            if not isinstance(w, ImageViewer) or not w.isVisible():
-                continue
-            old_list = w.controller.image_list
-            deleted_idx = next(
-                (i for i, p in enumerate(old_list) if p in paths), None)
-            if deleted_idx is None:
-                continue
-            try:
-                w.refresh_after_delete(
-                    [p for p in old_list if p not in paths], deleted_idx)
-            except (ValueError, RuntimeError):
-                pass  # Viewer might be closing or list out of sync
+        _forget_in_viewers(paths)
 
         rows = []
         for path in paths:
@@ -5448,7 +5605,8 @@ class MainWindow(QMainWindow):
         identities = _file_identities(self, paths)
         self.cache.forget_files(identities)
         if self.duplicate_cache:
-            self.duplicate_cache.forget_files(identities)
+            _forget_duplicate_data(
+                self.duplicate_cache, identities, names_left or {})
         _clean_deleted_files(self, deleted=paths)
         for path in paths:
             self._known_paths.discard(path)
@@ -5620,13 +5778,18 @@ class MainWindow(QMainWindow):
         try:
             for path in paths:
                 new_path = os.path.join(target_dir, os.path.basename(path))
-                if os.path.exists(new_path):
+                replaces = os.path.exists(new_path)
+                if replaces and os.path.samefile(path, new_path):
+                    continue  # It is already there.
+                if replaces:
                     reply = QMessageBox.question(
                         self, i18nc("@title:window", "Confirm Overwrite"),
                         i18nc("@info", "File already exists in destination:\n%1\n\nDo you want to overwrite it?", new_path),
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if reply != QMessageBox.Yes:
                         continue
+                names_left = \
+                    _find_names_left(self, [new_path]) if replaces else {}
 
                 self._mark_path_as_app_modified(path)
                 self._mark_path_as_app_modified(new_path)
@@ -5634,19 +5797,16 @@ class MainWindow(QMainWindow):
                 try:
                     shutil.move(path, new_path)
                     moved_count += 1
+                    if replaces:
+                        self._forget_path(new_path, names_left)
+                    if _is_in_view(self, new_path):
+                        self.propagate_rename(path, new_path, defer=True)
+                        continue
                     _queue_moved_file(self, path, new_path)
+                    _notify_region_browser(
+                        self, "notify_rename", path, new_path)
 
-                    # Notify open viewers of the deletion
-                    for w in QApplication.topLevelWidgets():
-                        if isinstance(w, ImageViewer):
-                            if path in w.controller.image_list:
-                                try:
-                                    deleted_idx = w.controller.image_list.index(path)
-                                    new_list = list(w.controller.image_list)
-                                    new_list.remove(path)
-                                    w.refresh_after_delete(new_list, deleted_idx)
-                                except (ValueError, RuntimeError):
-                                    pass
+                    _forget_in_viewers([path])
 
                     # Remove from model using persistent index for efficiency
                     if path in self._path_to_model_index:
@@ -6032,11 +6192,16 @@ class MainWindow(QMainWindow):
 
         # Add directories to file system watcher
         watch_recursively = configured_scan_max_level != 0
-        for p in paths:
-            if os.path.isdir(os.path.abspath(os.path.expanduser(p))):
-                self.fs_watcher.add_path(
-                    os.path.abspath(os.path.expanduser(p)),
-                    recursive=watch_recursively)
+        if navigation_root is not None:
+            # The events must have the paths that the scan gives.
+            folders = [os.path.realpath(navigation_root)]
+        else:
+            folders = [os.path.abspath(os.path.expanduser(p)) for p in paths]
+        self._scanned_folders = [p for p in folders if os.path.isdir(p)]
+        self._scanned_levels = effective_scan_max_level
+        for folder in self._scanned_folders:
+            self.fs_watcher.add_path(folder, recursive=watch_recursively)
+        self.viewers_watcher.schedule_update()
 
         self.scanner.progress_percent.connect(
             lambda value: self.update_progress_bar(value)
@@ -6171,7 +6336,8 @@ class MainWindow(QMainWindow):
             self.status_lbl.setText(
                 i18nc("@info:status", "Search error: %1", search_error))
         else:
-            self.status_lbl.setText(i18nc("@info:status", "Done: %1 images", n))
+            _show_loaded_message(
+                self, i18nc("@info:status", "Done: %1 images", n))
         self.setFocus()
         self._scan_all = False
 
@@ -7508,6 +7674,7 @@ class MainWindow(QMainWindow):
             i18nc("@action:inmenu", "Remove tag from selected files"),
             False, selected)
         menu.exec(self.tags_list.viewport().mapToGlobal(position))
+        menu.deleteLater()
 
     def on_tag_changed(self, item):
         """Handles checkbox changes in the tag filter list."""
@@ -7941,6 +8108,7 @@ class MainWindow(QMainWindow):
         # This signal is emitted when viewer.controller.index changes
         viewer.index_changed.connect(sync_selection_from_viewer)
         viewer.activated.connect(sync_selection_from_viewer)
+        self.viewers_watcher.add_viewer(viewer)
         viewer.filmstrip.viewport_changed.connect(self._schedule_thumbnail_priority)
 
     def open_viewer(self, proxy_index, persistent=False):
@@ -8494,18 +8662,24 @@ class MainWindow(QMainWindow):
             self.cache, paths, size, self.thread_pool_manager,
             force_thumbnail_refresh=force_thumbnail_refresh,
             known_files=known_files)
-        generator = self.thumbnail_generator
-        generator.prioritize(self._priority_thumbnail_paths())
-        generator.generation_complete.connect(
+        self.thumbnail_generator.prioritize(self._priority_thumbnail_paths())
+
+        def is_current():
+            """Return whether this generator is the last one, with thumbnails.
+
+            It must not refer to the generator itself: what is connected to
+            its signals goes away with it, so neither would ever be freed.
+            """
+            return (self._thumbnail_generation == generation
+                    and self.thumbnail_generator.generated_count)
+
+        self.thumbnail_generator.generation_complete.connect(
             lambda: self.on_high_res_generation_finished()
-            if self._thumbnail_generation == generation and
-            generator.generated_count else None)
-        generator.progress.connect(
+            if is_current() else None)
+        self.thumbnail_generator.progress.connect(
             lambda p, t: self.status_lbl.setText(
                 i18nc("@info:status", "Generating %1 px thumbnails: %2/%3", size, p, t))
-            if self._thumbnail_generation == generation and
-            generator.generated_count else None
-        )
+            if is_current() else None)
         self.thumbnail_generator.start()
         self._thumbnail_priority_timer.start()
 
@@ -8532,7 +8706,8 @@ class MainWindow(QMainWindow):
 
     def on_high_res_generation_finished(self):
         """Slot called when the background thumbnail generation is complete."""
-        self.status_lbl.setText(i18nc("@label", "High-res thumbnails generated."))
+        _show_loaded_message(
+            self, i18nc("@label", "High-res thumbnails generated."))
         self.thumbnail_view.viewport().update()
 
     def refresh_content(self):
@@ -9157,8 +9332,6 @@ class MainWindow(QMainWindow):
     # --- Context Menu ---
     def show_context_menu(self, pos):
         """Shows the context menu for the thumbnail view."""
-        menu = QMenu(self)
-
         # Check if clicked on a header (which isn't usually selectable)
         index_at_pos = self.thumbnail_view.indexAt(pos)
         if index_at_pos.isValid() and \
@@ -9170,6 +9343,7 @@ class MainWindow(QMainWindow):
            self.proxy_model.data(index_at_pos, ITEM_TYPE_ROLE) == 'header':
             group_name = self.proxy_model.data(index_at_pos, GROUP_NAME_ROLE)
             if group_name:
+                menu = QMenu(self)
                 action_toggle = menu.addAction(i18nc("@action:inmenu", "Collapse/Expand Group"))
                 action_toggle.triggered.connect(
                     lambda: self.toggle_group_collapse(group_name))
@@ -9193,8 +9367,8 @@ class MainWindow(QMainWindow):
                     lambda: self._select_group_thumbnails(
                         group_name, QItemSelectionModel.Toggle))
                 menu.exec(self.thumbnail_view.mapToGlobal(pos))
+                menu.deleteLater()
                 return
-        menu.setStyleSheet("QMenu { border: 1px solid #555; }")
 
         selected_indexes = self.thumbnail_view.selectedIndexes()
         selected_indexes = [
@@ -9202,6 +9376,9 @@ class MainWindow(QMainWindow):
             if self.proxy_model.data(index, ITEM_TYPE_ROLE) == 'thumbnail']
         if not selected_indexes:
             return
+
+        menu = QMenu(self)
+        menu.setStyleSheet("QMenu { border: 1px solid #555; }")
 
         def add_action_with_shortcut(target_menu, text, icon_name, action_name, slot):
             shortcut_str = ""
@@ -9385,6 +9562,7 @@ class MainWindow(QMainWindow):
         action_props.triggered.connect(self.show_properties)
 
         menu.exec(self.thumbnail_view.mapToGlobal(pos))
+        menu.deleteLater()
 
     def add_thumbnail_quick_tags_menu(self, menu, paths):
         """Add the image viewer's quick-tag actions for selected thumbnails."""
@@ -9540,6 +9718,7 @@ class MainWindow(QMainWindow):
                 menu, "go-previous", i18nc("@action:inmenu", "Previous folder"),
                 "previous_folder", lambda: self.open_sibling_folder(-1))
         menu.exec(self.thumbnail_view.mapToGlobal(pos))
+        menu.deleteLater()
 
     def is_parent_folder_shown(self):
         """Return whether the view has the thumbnail of the parent folder."""
@@ -9964,11 +10143,13 @@ class MainWindow(QMainWindow):
     def on_fs_file_created(self, path):
         """Handles a new file being created in a monitored directory."""
         path = os.path.abspath(path)
-        if path in self._paths_being_modified_by_app:
+        if _is_app_change(self, path):
             return
         if path in self._known_paths and path not in self._pending_fs_deletes:
             # Replaced with another file, as many programs do to save.
             self.on_fs_file_modified(path)
+            return
+        if not _is_in_view(self, path):
             return
         # Add to batch queue and (re)start the debounce timer
         self._fs_created_queue.add(path)
@@ -10032,7 +10213,7 @@ class MainWindow(QMainWindow):
     def on_fs_file_deleted(self, path):
         """Handles a file being deleted from a monitored directory."""
         path = os.path.abspath(path)
-        if path in self._paths_being_modified_by_app:
+        if _is_app_change(self, path):
             return
         if path not in self._known_paths:
             return  # Not a file we're tracking
@@ -10112,17 +10293,7 @@ class MainWindow(QMainWindow):
         _notify_region_browser(self, "notify_forget", paths)
         _clean_deleted_files(self, external=identities)
 
-        # Update any open viewers, once per viewer
-        for w in QApplication.topLevelWidgets():
-            if isinstance(w, ImageViewer):
-                try:
-                    old_list = w.controller.image_list
-                    deleted = [i for i, p in enumerate(old_list) if p in paths]
-                    if deleted:
-                        new_list = [p for p in old_list if p not in paths]
-                        w.refresh_after_delete(new_list, deleted[0])
-                except (ValueError, RuntimeError):
-                    pass
+        _forget_in_viewers(paths)
 
         # Invalidate caches that might hold references to the deleted paths
         self._visible_paths_cache = None
@@ -10141,7 +10312,7 @@ class MainWindow(QMainWindow):
         old_path = os.path.abspath(old_path)
         new_path = os.path.abspath(new_path)
 
-        if old_path in self._paths_being_modified_by_app:
+        if _is_app_change(self, old_path, new_path):
             return
 
         is_old_img = os.path.splitext(old_path)[1].lower() in IMAGE_EXTENSIONS
@@ -10153,8 +10324,17 @@ class MainWindow(QMainWindow):
                 # It replaced another image that is shown too.
                 self.on_fs_file_deleted(old_path)
                 self.on_fs_file_created(new_path)
-            elif old_path in self._known_paths:
+            elif old_path in self._known_paths and (
+                    _is_in_view(self, new_path) or not self._scanned_folders
+                    and not trash.is_trashed(new_path)):
+                # The images of a search are not looked for again.
                 self.propagate_rename(old_path, new_path, defer=True)
+            elif old_path in self._known_paths:
+                # Like one that leaves the watched folders, but its data
+                # follows it, unless it may be restored.
+                if not trash.is_trashed(new_path):
+                    _queue_moved_file(self, old_path, new_path)
+                self.on_fs_file_deleted(old_path)
             else:
                 self.on_fs_file_created(new_path)
         elif is_old_img:
@@ -10181,7 +10361,7 @@ class MainWindow(QMainWindow):
             return  # Not a file we're tracking
 
         # If this modification was initiated by the app, ignore it
-        if path in self._paths_being_modified_by_app:
+        if _is_app_change(self, path):
             return
 
         # External modification: refresh thumbnail, metadata, name
@@ -10263,19 +10443,17 @@ class MainWindow(QMainWindow):
 
     def _mark_path_as_app_modified(self, path):
         """Marks a path as being modified by the application to ignore FS events."""
-        abs_path = os.path.abspath(path)
-        parent_path = os.path.dirname(abs_path)
-        for modified_path in {abs_path, parent_path}:
-            self._paths_being_modified_by_app.add(modified_path)
-            timer = self._app_modified_path_timers.get(modified_path)
-            if timer is None:
-                timer = QTimer(self)
-                timer.setSingleShot(True)
-                timer.setInterval(10000)
-                timer.timeout.connect(
-                    lambda p=modified_path: self._expire_app_modified_path(p))
-                self._app_modified_path_timers[modified_path] = timer
-            timer.start()
+        path = os.path.abspath(path)
+        self._paths_being_modified_by_app.add(path)
+        timer = self._app_modified_path_timers.get(path)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(10000)
+            timer.timeout.connect(
+                lambda: self._expire_app_modified_path(path))
+            self._app_modified_path_timers[path] = timer
+        timer.start()
 
     def _expire_app_modified_path(self, path):
         """Stop suppressing watcher events after the final app mutation."""
@@ -10283,6 +10461,7 @@ class MainWindow(QMainWindow):
         if timer is not None:
             timer.deleteLater()
         self._paths_being_modified_by_app.discard(path)
+        _check_ignored_events(self, path)
 
     def on_fs_watcher_status_changed(self, is_monitoring):
         """Updates the UI indicator for the FileSystemWatcher."""
@@ -10295,11 +10474,6 @@ class MainWindow(QMainWindow):
 
     def on_fs_directory_modified(self, path):
         """Handles a directory being modified (e.g., new subfolder, mass changes)."""
-        path = os.path.abspath(path)
-
-        if path in self._paths_being_modified_by_app:
-            return
-
         # Trigger a debounced full refresh. This is useful for syncing large
         # external changes (bulk operations, directory deletions) that are
         # more robustly handled by a full scan than incremental updates.

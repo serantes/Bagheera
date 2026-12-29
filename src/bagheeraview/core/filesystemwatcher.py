@@ -31,6 +31,7 @@ except ImportError:
     HAVE_WATCHDOG = False
 from PySide6.QtCore import QObject, Signal, Slot, QTimer
 from .constants import IMAGE_EXTENSIONS
+from .embeddingcache import is_encodable
 from .utils import THREAD_STOP_WAIT_MS
 
 logger = logging.getLogger(__name__)
@@ -62,14 +63,16 @@ class FileSystemWatcher(QObject):
     # Internal, from the jobs thread: undo the bookkeeping of a failed job.
     _undo_requested = Signal(object)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, quiet=False):
         """
         Initializes the FileSystemWatcher.
 
         Args:
             parent (QObject, optional): The parent object. Defaults to None.
+            quiet (bool): Do not print the folders being watched.
         """
         super().__init__(parent)
+        self._quiet = quiet
         # Debounce queues {path: QTimer}; per instance, not shared by class.
         self._modified_events_queue = {}
         self._written_files = set()  # Those of the queue with new content.
@@ -170,6 +173,23 @@ class FileSystemWatcher(QObject):
             self._modified_events_queue[path].deleteLater()
             del self._modified_events_queue[path]
 
+    def _print(self, message):
+        if not self._quiet:
+            print(message)
+
+    def is_watching(self, path):
+        """
+        Returns whether the changes of the files of a directory are watched.
+
+        Args:
+            path (str): The directory path.
+        """
+        path = os.path.normpath(os.path.abspath(path))
+        return any(
+            path == watched or self._recursive_watches.get(watched, True)
+            and path.startswith(watched.rstrip(os.sep) + os.sep)
+            for watched in self._watched_directories)
+
     def add_path(self, path, recursive=True):
         """
         Adds a directory to be monitored.
@@ -219,7 +239,7 @@ class FileSystemWatcher(QObject):
                         for child in covered_children}
             self._watched_directories.difference_update(children)
             self._consolidate(abs_path, children)
-            print(f"Consolidated monitoring at parent: {abs_path}")
+            self._print(f"Consolidated monitoring at parent: {abs_path}")
         else:
             self._recursive_watches[abs_path] = recursive
             token = self._pending[abs_path] = object()
@@ -227,10 +247,34 @@ class FileSystemWatcher(QObject):
                 lambda: self._schedule(abs_path, recursive),
                 lambda: self._forget(abs_path, token),
                 f"Error scheduling watchdog for {abs_path}")
-            print(f"Monitoring: {abs_path}")
+            self._print(f"Monitoring: {abs_path}")
 
         if not old_monitoring_state and self._watched_directories:
             self.monitoring_status_changed.emit(True)
+
+    def check_files(self, files):
+        """
+        Tells what happened to some files before they were watched.
+
+        They are looked at in the jobs thread, once the watches requested
+        until now are applied.
+
+        Args:
+            files (dict[str, int | None]): The modification times that the
+                files had, in nanoseconds, by their paths. None if they are
+                not known.
+        """
+        def check():
+            for path, mtime in files.items():
+                try:
+                    changed = os.stat(path).st_mtime_ns != mtime
+                    if changed and mtime is not None:
+                        self.file_modified.emit(path)
+                except FileNotFoundError:
+                    self.file_deleted.emit(path)
+
+        if files:
+            self._submit(check, None, "Error checking the files")
 
     def _replace_mode(self, path, recursive, previous):
         """Change the recursion of a watch; the old one stays if that fails."""
@@ -390,7 +434,7 @@ class FileSystemWatcher(QObject):
                          f"Error unscheduling watchdog for {abs_path}")
             self._watched_directories.remove(abs_path)
             self._recursive_watches.pop(abs_path, None)
-            print(f"Stopped monitoring: {abs_path}")
+            self._print(f"Stopped monitoring: {abs_path}")
             if HAVE_WATCHDOG and old_monitoring_state and not self._watched_directories:
                 self.monitoring_status_changed.emit(False)
 
@@ -408,7 +452,7 @@ class FileSystemWatcher(QObject):
         self._pending.clear()
         self._watched_directories.clear()
         self._recursive_watches.clear()
-        print("Cleared all monitored paths.")
+        self._print("Cleared all monitored paths.")
         if old_monitoring_state:
             self.monitoring_status_changed.emit(False)
 
@@ -441,7 +485,7 @@ class FileSystemWatcher(QObject):
             timer.stop()
 
         if HAVE_WATCHDOG:
-            print("FileSystemWatcher stopped.")
+            self._print("FileSystemWatcher stopped.")
 
     if HAVE_WATCHDOG:
         class _Handler(FileSystemEventHandler):
@@ -481,7 +525,13 @@ class FileSystemWatcher(QObject):
                     self.watcher._directory_modified_from_handler.emit(event.src_path)
                     self.watcher._directory_modified_from_handler.emit(event.dest_path)
                     return
-                if self._is_image_file(event.src_path) or \
+                # A name that is not UTF-8 would arrive changed.
+                if not is_encodable(event.dest_path):
+                    self.on_deleted(event)
+                elif not is_encodable(event.src_path):
+                    if self._is_image_file(event.dest_path):
+                        self.watcher.file_created.emit(event.dest_path)
+                elif self._is_image_file(event.src_path) or \
                         self._is_image_file(event.dest_path):
                     self.watcher.file_moved.emit(event.src_path, event.dest_path)
 
@@ -501,9 +551,10 @@ class FileSystemWatcher(QObject):
 
             def _is_image_file(self, path):
                 """
-                Checks if a given path has a supported image extension.
+                Checks if a given path is an image that the window can show.
 
                 Args:
                     path (str): The file path to check.
                 """
-                return os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS
+                return os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS \
+                    and is_encodable(path)

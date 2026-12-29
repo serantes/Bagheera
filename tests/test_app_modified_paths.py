@@ -1,4 +1,3 @@
-import os
 from types import SimpleNamespace
 
 from bagheeraview.core import app as app_module
@@ -33,7 +32,8 @@ class FakeTimer:
         self.deleted = True
 
 
-def test_app_modified_directory_timeout_restarts_for_each_file(monkeypatch, tmp_path):
+def test_the_time_of_a_modified_path_restarts_with_each_change(
+        monkeypatch, tmp_path):
     FakeTimer.instances = []
     monkeypatch.setattr(app_module, "QTimer", FakeTimer)
     window = SimpleNamespace(
@@ -42,38 +42,23 @@ def test_app_modified_directory_timeout_restarts_for_each_file(monkeypatch, tmp_
     )
     window._expire_app_modified_path = lambda path: (
         MainWindow._expire_app_modified_path(window, path))
-    first_path = str(tmp_path / "first.jpg")
-    second_path = str(tmp_path / "second.jpg")
+    path = str(tmp_path / "first.jpg")
+    other_path = str(tmp_path / "second.jpg")
 
-    MainWindow._mark_path_as_app_modified(window, first_path)
-    directory_timer = window._app_modified_path_timers[str(tmp_path)]
-    MainWindow._mark_path_as_app_modified(window, second_path)
+    MainWindow._mark_path_as_app_modified(window, path)
+    timer = window._app_modified_path_timers[path]
+    MainWindow._mark_path_as_app_modified(window, other_path)
+    MainWindow._mark_path_as_app_modified(window, path)
 
-    assert directory_timer.start_count == 2
-    assert str(tmp_path) in window._paths_being_modified_by_app
+    assert timer.start_count == 2
+    # Not their folder, which other programs may move or delete.
+    assert window._paths_being_modified_by_app == {path, other_path}
 
-    directory_timer.timeout.callback()
+    timer.timeout.callback()
 
-    assert str(tmp_path) not in window._paths_being_modified_by_app
-    assert str(tmp_path) not in window._app_modified_path_timers
-    assert directory_timer.deleted
-
-
-def test_directory_event_is_ignored_while_app_modification_is_pending(tmp_path):
-    directory = os.path.abspath(tmp_path)
-    refresh_timer = SimpleNamespace(start_count=0)
-    refresh_timer.start = lambda: setattr(
-        refresh_timer, "start_count", refresh_timer.start_count + 1)
-    window = SimpleNamespace(
-        _paths_being_modified_by_app={directory},
-        _is_loading=False,
-        is_cleaning=False,
-        _fs_dir_refresh_timer=refresh_timer,
-    )
-
-    MainWindow.on_fs_directory_modified(window, directory)
-
-    assert refresh_timer.start_count == 0
+    assert window._paths_being_modified_by_app == {other_path}
+    assert set(window._app_modified_path_timers) == {other_path}
+    assert timer.deleted
 
 
 def test_delete_marks_path_again_after_operation_completes(monkeypatch, tmp_path):
@@ -83,7 +68,7 @@ def test_delete_marks_path_again_after_operation_completes(monkeypatch, tmp_path
     removed_paths = []
     window = SimpleNamespace(
         _mark_path_as_app_modified=marked_paths.append,
-        _forget_path=forgotten_paths.append,
+        _forget_path=lambda path, _names_left: forgotten_paths.append(path),
     )
     monkeypatch.setattr(
         app_module.os, "remove", lambda target: removed_paths.append(target))

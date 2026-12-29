@@ -8,7 +8,7 @@ from PySide6.QtCore import QDateTime
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from bagheeraview.core import propertiesdialog
+from bagheeraview.core import propertiesdialog, xattrmanager
 from bagheeraview.core.propertiesdialog import PropertiesDialog
 from bagheeraview.core.i18n import i18nc
 
@@ -79,7 +79,7 @@ def test_assign_exiv_date_sets_mtime_and_hides_controls(tmp_path, monkeypatch):
     mark_modified = []
     checked = []
     monkeypatch.setattr(
-        propertiesdialog, "mark_app_modified", mark_modified.append)
+        xattrmanager, "_app_modified_callback", mark_modified.append)
     monkeypatch.setattr(
         propertiesdialog, "warn_without_baloo", lambda: checked.append(True))
 
@@ -88,7 +88,8 @@ def test_assign_exiv_date_sets_mtime_and_hides_controls(tmp_path, monkeypatch):
     stat_result = path.stat()
     assert stat_result.st_atime_ns == original_atime_ns
     assert stat_result.st_mtime_ns == assigned_timestamp * 1_000_000_000
-    assert mark_modified == [str(path)]
+    # The main window must not ignore the change, to show the new date.
+    assert mark_modified == []
     assert checked == [True]
     assert dialog.exiv_datetime_edit.isHidden()
     assert dialog.assign_exiv_date_button.isHidden()

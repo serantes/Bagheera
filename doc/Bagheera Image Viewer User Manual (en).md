@@ -218,7 +218,9 @@ At the bottom of the window, the status bar provides feedback on application
 activity:
 
 * **Status Label**: Displays messages like "Ready", "Loading...", "Done: 39
-  images", or error messages.
+  images", or error messages. It also tells how many files and folders are not
+  shown because their names are not UTF-8, as those copied from an old disk may
+  be: rename them to see them.
 * **Progress**: A circular indicator shows the progress of the background tasks,
   such as scanning, duplicate detection (including AI vector generation, which
   reuses the cached vectors) or cache maintenance. It turns green when they
@@ -1065,6 +1067,9 @@ Overlay navigation:
 Bottom action bar (always visible):
 
 * **Trash Left / Trash Right** (U / I): sends the image of the pane to trash.
+  Its ignored pairs are kept until the next hashes maintenance: they are still
+  ignored if the image is restored, with Undo or with another program. Those of
+  an image deleted from the thumbnails are forgotten, so they show up again.
 * **Overwrite** (W): renames the image of the active pane (in **Toggle**, the one
   shown) to the name of the other one,
   replacing it (a copy is used when the rename is not possible). The replaced

@@ -725,6 +725,9 @@ def test_crop_search_menu_uses_original_selected_pixels(qapp, monkeypatch):
                 i18nc("@label", "Close")]
             return self.actions[1][1]
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(imageviewer, "QMenu", Menu)
     monkeypatch.setattr(imageviewer, "HAVE_IMAGEHASH", True)
 

@@ -1126,6 +1126,7 @@ class BagheeraSearchWindow(QMainWindow):
             lambda: cb.setText(QUrl.fromLocalFile(path).toString()))
 
         menu.exec(self.results_table.viewport().mapToGlobal(pos))
+        menu.deleteLater()
 
     def _show_baloo_info(self, path):
         """Show what the Baloo index knows about a file, as balooshow -x."""

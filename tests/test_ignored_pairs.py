@@ -606,6 +606,22 @@ def test_deleting_an_image_deletes_its_pairs_with_any_key(cache, images):
     assert _pairs(cache) == {(b, c)}
 
 
+def test_deleting_an_image_without_a_hash_deletes_its_pairs(cache, images):
+    a, b, c, d = images
+    for score, pair in enumerate(((a, b), (b, c), (b, d)), 91):
+        assert cache.mark_as_exception(*pair, True, similarity=score)
+    assert cache.clear_hashes()
+    identity = _identity(c)
+    for path in (a, c):
+        os.remove(path)
+    cache.forget_files({a: None}, keep_ignored=True)
+    assert len(_pairs(cache)) == 3
+    cache.forget_files({a: None})
+    assert _pairs(cache) == {(b, c), (b, d)}
+    cache.forget_files({a: None, c: identity})
+    assert _pairs(cache) == {(b, d)}
+
+
 def test_a_pair_of_the_first_versions_is_found_by_its_key(cache, images):
     a, b, c, d = images
     for pair in ((a, b), (c, d)):

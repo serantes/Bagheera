@@ -360,6 +360,7 @@ class FastTagManager:
             if first_action:
                 menu.setActiveAction(first_action)
         menu.exec(QCursor.pos())
+        menu.deleteLater()
 
     def _fill_plain_menu(self, menu, unassigned, current_tags):
         """Quick tags, then "Add tag", then the image's tags, by full name."""
@@ -882,6 +883,7 @@ class FilmStripWidget(QListView):
         action_copy_dir.triggered.connect(self._copy_dir_to_clipboard)
 
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
     def _copy_image_to_clipboard(self):
         """Copies the currently selected image to the system clipboard."""
@@ -1560,6 +1562,7 @@ class FaceCanvas(QLabel):
                     action_landmark = menu.addAction(i18nc("@action:inmenu", "Landmark"))
                     # Show menu at mouse release position
                     res = menu.exec(event.globalPosition().toPoint())
+                    menu.deleteLater()
                     if res == action_pet:
                         region_type = "Pet"
                     elif res == action_body:
@@ -2018,6 +2021,7 @@ class ImagePane(QWidget):
                 self, restore_config, resize_win=True)
         else:
             self.viewer.load_and_fit_image_for_pane(self, restore_config)
+        self.viewer.image_shown.emit()
 
     def update_view(self, resize_win=False):
         """Updates this pane's view."""
@@ -2133,8 +2137,10 @@ class ImageViewer(QWidget):
 
     Signals:
         index_changed(int): Emitted when the current image index changes.
+        image_shown(): Emitted when a pane loads an image.
     """
     index_changed = Signal(int)
+    image_shown = Signal()
     activated = Signal()
 
     def __init__(self, cache, image_list, current_index, initial_tags=None,
@@ -2968,6 +2974,24 @@ class ImageViewer(QWidget):
             should_resize = True
         return available_w, available_h, should_resize
 
+    def refresh_changed_images(self, paths, written=()):
+        """Show what other programs did to the images shown.
+
+        Args:
+            paths (Collection[str]): The files that may have changed.
+            written (Collection[str]): Those of them that have to be loaded
+                again even if they keep their date.
+        """
+        for pane in self.panes:
+            path = pane.controller.get_current_path()
+            if path not in paths:
+                continue
+            if path in written or pane.controller.is_outdated():
+                pane.controller.forget_image(path)
+                self.load_and_fit_image_for_pane(pane, keep_view=True)
+            else:
+                pane.refresh_metadata(regions=True)
+
     def reload_changed_image(self, path):
         """Show again an image whose file changed on disk.
 
@@ -3073,6 +3097,9 @@ class ImageViewer(QWidget):
     def update_image_list(self, new_list):
         """Updates the controller's image list ensuring the current image remains
         selected."""
+        if self.region_focus is not None:
+            # Navigates the regions it was opened with, not the images.
+            return
         current_path = self.controller.get_current_path()
 
         # If controller is empty but we have a new list, perform initial load logic
@@ -3323,6 +3350,7 @@ class ImageViewer(QWidget):
         cancel_action = menu.addAction(i18nc("@action:inmenu", "Close"))
 
         res = menu.exec(global_pos)
+        menu.deleteLater()
         if res == save_action:
             self.save_cropped_image()
         elif similar_action is not None and res == similar_action:
@@ -3681,6 +3709,7 @@ class ImageViewer(QWidget):
                 i18nc("@action:inmenu", "Show All Regions of '%1'",
                       face_tag.rsplit('/', 1)[-1]))
         res = menu.exec(event.globalPos())
+        menu.deleteLater()
         if res is None:
             # Closed without a choice; the optional actions are None too.
             return True
@@ -4036,6 +4065,7 @@ class ImageViewer(QWidget):
         """Creates and shows the general viewer context menu."""
         menu = self._create_viewer_context_menu()
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
     def _calculate_iou(self, boxA, boxB):
         """Calculates Intersection over Union for two face boxes."""
@@ -4460,42 +4490,56 @@ class ImageViewer(QWidget):
                 super().keyPressEvent(event)
 
     # --- Delete Management ---
-    def refresh_after_delete(self, new_list, deleted_idx=-1):
-        """
-        Refreshes the viewer after an image has been deleted from the main window.
+    def forget_images(self, paths):
+        """Take the images that no longer exist out of the list of every pane.
+
+        A pane that shows one of them goes on to the next one. The viewer is
+        closed when there are no more.
 
         Args:
-            new_list (list): The updated list of image paths.
-            deleted_idx (int): The index of the deleted image in the old list.
+            paths (Collection[str]): The images.
         """
-        # Stay on the current image, or go to the next one if it was deleted:
-        # the images deleted before it move its position.
-        remaining = set(new_list)
-        new_index = sum(
-            path in remaining for path in
-            self.controller.image_list[:max(self.controller.index, 0)])
+        paths = set(paths)
+        panes = [pane for pane in self.panes
+                 if not paths.isdisjoint(pane.controller.image_list)]
+        if not panes:
+            return
         if getattr(self, "region_focus", None) is not None:
             # Keep the region entries aligned with the image list: every
             # entry of a deleted path goes away.
             keep = [i for i, (path, _region) in enumerate(self.region_focus)
-                    if path in remaining]
+                    if path not in paths]
             self.region_focus = [self.region_focus[i] for i in keep]
             if self.region_keys is not None:
                 self.region_keys = [self.region_keys[i] for i in keep]
-            new_list = [self.region_focus[i][0] for i in range(len(keep))]
-        self.controller.update_list(new_list, new_index)
-        if not self.controller.image_list:
+        for pane in panes:
+            controller = pane.controller
+            old_list = controller.image_list
+            # The images deleted before the current one move its position.
+            controller.update_list(
+                [path for path in old_list if path not in paths],
+                sum(path not in paths
+                    for path in old_list[:max(controller.index, 0)]))
+        left = next((pane.controller for pane in self.panes
+                     if pane.controller.image_list), None)
+        if left is None:
             self.close()
             return
 
+        for pane in panes:
+            if not pane.controller.image_list:
+                # The panes of a comparison may have different lists.
+                pane.controller.update_list(list(left.image_list), left.index)
+        for pane in panes:  # Fitting one may fit the others too.
+            # Loads the image only if it is not the one shown.
+            pane.load_and_fit_image()
         self.populate_filmstrip()
-
-        # Reload image in case the current one was deleted or index changed
-        self.load_and_fit_image()
+        self.update_status_bar()
 
         # Notify the main window that the image (and possibly index) has changed
         # so it can update its selection.
-        self.index_changed.emit(self.controller.index)
+        if self.active_pane in panes:
+            self.index_changed.emit(self.controller.index)
 
     # --- Region navigation ---
 
