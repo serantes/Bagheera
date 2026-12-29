@@ -137,7 +137,10 @@ Image Viewer:
 * **Buscar en la web**: busca el nombre en la web; su menú elige el buscador y
   cuál de los nombres se busca.
 * **Wikipedia**: busca en Wikipedia y copia el resumen de un artículo en la
-  ficha.
+  ficha. Su flecha abre una lista con tus plugins, programas propios que buscan el
+  nombre en otros sitios: el
+  [manual de Bagheera Image Viewer](Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(es).md#plugins-de-la-información-de-la-etiqueta)
+  explica cómo hacerlos.
 
 Si seleccionas otro nombre o cambias los nombres sin guardar, Bagheera Manager
 pregunta qué hacer con los cambios de la ficha.
@@ -418,7 +421,8 @@ perdería porque no se recupera leyendo los archivos de nuevo:
 * los problemas descartados en **Comprobar nombres**;
 * de Bagheera Image Viewer: marcadores, disposiciones, historial, parejas ignoradas
   de duplicados y las caras de referencia con las que reconoce a las personas;
-* la configuración de las aplicaciones.
+* la configuración de las aplicaciones;
+* los plugins de las fichas, con los demás archivos de su carpeta.
 
 No se incluye lo que ya sabe Baloo (los archivos, sus etiquetas y sus metadatos), ni
 las miniaturas, los hashes y las demás cachés.
@@ -436,6 +440,7 @@ imágenes: téngalo en cuenta antes de dárselo a alguien.
 * Antes se hace otra copia de lo que hay ahora, en
   `~/.local/share/iserantes/bagheera/backups`: la restauración no se puede anular con
   **Deshacer**, pero esa copia sí se puede restaurar. Estos archivos nunca se borran solos.
+* Los plugins son programas, así que solo se restauran si los marca.
 * **Cierre primero las demás aplicaciones de Bagheera.** Al cerrarse reemplazan la
   configuración y el historial.
 

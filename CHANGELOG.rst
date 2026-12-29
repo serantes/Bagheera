@@ -158,7 +158,12 @@ Version 2.1.0
   to read a folder.
 - The information of tags and people shows the images of any site, not only
   those of Wikimedia, which were the only ones downloaded. An image that fails
-  is tried again the next time the text is shown.
+  is told below the text, and tried again the next time it is shown.
+- The Wikipedia button of that information has a list with plugins: programs in
+  any language that get the name and write the text to add. They are the files
+  that can be run in ~/.local/share/iserantes/bagheera/plugins; the manual of
+  Bagheera Image Viewer explains how to make them. The backups of Bagheera
+  Manager have them, and only restore them if they are checked.
 
 Version 2.0.0
 =============

@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
+from bagheerainfo.core import plugins
 from bagheerainfo.core import store as store_module
 from bagheerainfo.core.backup import (
     ADDED, FAILED, REMOVED, REPLACED, UNCHANGED, Backup, BackupError,
@@ -50,6 +51,7 @@ def user_files(tmp_path, monkeypatch):
     monkeypatch.setattr(personrecognition, "PERSON_RECOGNITION_PATH",
                         str(folder / "faces"))
     monkeypatch.setattr(backup_dialogs, "data_dir", lambda: str(folder))
+    monkeypatch.setattr(plugins, "PLUGINS_DIR", str(folder / "plugins"))
     yield folder
     database = personrecognition.PersonRecognitionDB._instance
     if database is not None:
@@ -377,6 +379,102 @@ def test_viewer_round_trip(make_store, user_files, tmp_path, monkeypatch):
     assert [result.status for result in results] == [UNCHANGED] * 7
 
 
+def _fill_plugins(folder):
+    """Write a plugin and the files it uses; return their contents."""
+    contents = {"Movies.py": b"#!/usr/bin/env python3\n# \xe9 is not UTF-8\r\n",
+                "lib/common.py": b"import json\n", "logo.png": b"\x89PNG\x00\xff"}
+    for name, content in contents.items():
+        path = folder / "plugins" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    (folder / "plugins" / "Movies.py").chmod(0o750)
+    # None of these is wanted.
+    for name in (".cache", "Movies.py~", "__pycache__/common.pyc"):
+        path = folder / "plugins" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"x")
+    return contents
+
+
+def _statuses(results):
+    return {result.name: result.status for result in results}
+
+
+def test_plugins_round_trip(make_store, user_files, tmp_path):
+    contents = _fill_plugins(user_files)
+    path = str(tmp_path / "b.tar.gz")
+    backup = _viewer_backup(make_store, path)
+    assert userdata.parts_of(backup)["plugins"] == 3
+    assert {name: backup.files[f"plugins/{name}"] for name in contents} == contents
+    assert backup.executables == {"plugins/Movies.py"}
+    folder = user_files / "plugins"
+    for name in contents:
+        (folder / name).unlink()
+
+    results = userdata.restore(backup, {"plugins"})
+    assert _statuses(results) == dict.fromkeys(contents, ADDED)
+    assert {name: (folder / name).read_bytes() for name in contents} == contents
+    assert [plugin.name for plugin in plugins.list_plugins()] == ["Movies"]
+    assert not os.access(folder / "logo.png", os.X_OK)
+
+    # What the plugin is, and whether it can be run, are both compared.
+    (folder / "Movies.py").chmod(0o640)
+    (folder / "logo.png").write_bytes(b"other")
+    (folder / "New.sh").write_text("#!/bin/sh\n")
+    results = userdata.restore(backup, {"plugins"}, remove_others=True)
+    assert _statuses(results) == {
+        "Movies.py": REPLACED, "lib/common.py": UNCHANGED, "logo.png": REPLACED,
+        "New.sh": REMOVED}
+    assert os.access(folder / "Movies.py", os.X_OK)
+    assert (folder / "logo.png").read_bytes() == contents["logo.png"]
+    # What a backup leaves out would not come back.
+    assert (folder / "Movies.py~").exists() and (folder / ".cache").exists()
+
+
+def test_restoring_a_plugin_changes_nothing_out_of_its_folder(
+        make_store, user_files, tmp_path):
+    (user_files / "plugins").mkdir()
+    outside = tmp_path / "work.sh"
+    outside.write_text("#!/bin/sh\necho old\n")
+    link = user_files / "plugins" / "Work.sh"
+    link.symlink_to(outside)
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    # The same as it was: the link is kept.
+    (result,) = userdata.restore(backup, {"plugins"})
+    assert result.status == UNCHANGED and link.is_symlink()
+    outside.write_text("#!/bin/sh\necho new\n")
+    (result,) = userdata.restore(backup, {"plugins"})
+    assert result.status == REPLACED and not link.is_symlink()
+    assert "old" in link.read_text() and "new" in outside.read_text()
+
+
+def test_the_plugins_that_are_not_saved_are_told_and_kept(
+        make_store, user_files, tmp_path, monkeypatch):
+    contents = _fill_plugins(user_files)
+    backup = _viewer_backup(make_store, str(tmp_path / "b.tar.gz"))
+    monkeypatch.setattr(plugins, "MAX_BACKUP_SIZE", 100)
+    folder = user_files / "plugins"
+    (folder / "Movies.py").write_bytes(b"#" * 101)
+    (folder / "linked").symlink_to(tmp_path)
+    summary = backup_dialogs.create_backup(
+        make_store(), str(tmp_path / "c.tar.gz"), [])
+    assert summary.counts["plugins"] == 2
+    assert sorted(problem.partition(" ")[0] for problem in summary.problems) == [
+        str(folder / "Movies.py"), str(folder / "linked")]
+    # The big one is not in the backup made before restoring: it stays.
+    results = userdata.restore(backup, {"plugins"}, remove_others=True)
+    assert _statuses(results) == {**dict.fromkeys(contents, UNCHANGED), "Movies.py": FAILED}
+    assert backup_dialogs.report_text(backup_dialogs.Report(results), backup)
+    assert (folder / "Movies.py").stat().st_size == 101
+
+    for number in range(20):
+        (folder / f"big {number:02}").write_bytes(b"#" * 101)
+    summary = backup_dialogs.create_backup(
+        make_store(), str(tmp_path / "d.tar.gz"), [])
+    assert len(summary.problems) == 11
+    assert summary.problems[-1].startswith("12 more files of the plugins")
+
+
 def test_pairs_with_the_separator_of_their_records(
         make_store, user_files, tmp_path, monkeypatch):
     folder = user_files / "x|"
@@ -629,6 +727,15 @@ def test_restore_dialog_offers_what_the_backup_has():
         check.setChecked(False)
     assert not dialog.restore_button.isEnabled()
     dialog.deleteLater()
+
+
+def test_plugins_are_only_restored_if_the_user_asks_for_it():
+    backup = Backup(files={"plugins/Movies.py": b"#!/usr/bin/env python3\n"},
+                    lists={"history.json": [{}]})
+    dialog = backup_dialogs.RestoreDialog(backup)
+    assert dialog.parts() == {"names", "history"}
+    dialog.part_checks["plugins"].setChecked(True)
+    assert dialog.parts() == {"names", "history", "plugins"}
 
 
 def test_the_busy_dialog_is_not_closed_by_the_user():

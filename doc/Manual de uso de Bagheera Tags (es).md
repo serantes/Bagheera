@@ -191,6 +191,12 @@ que muestra y edita Bagheera Image Viewer.
 con doble clic en una etiqueta que ya tiene información (su nombre aparece
 subrayado).
 
+Su botón **Wikipedia** copia el resumen de un artículo, y la flecha del botón
+abre una lista con tus plugins, programas propios que buscan el nombre en otros
+sitios. El
+[manual de Bagheera Image Viewer](Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(es).md#plugins-de-la-información-de-la-etiqueta)
+explica cómo hacerlos.
+
 ### 3.6. Alias
 
 Cualquier etiqueta puede tener otros nombres: un apodo, un nombre anterior,

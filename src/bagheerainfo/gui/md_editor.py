@@ -23,6 +23,7 @@ and nothing is shown until ``main()`` is called.
 import base64
 import os
 import re
+import shlex
 import sys
 from typing import Callable, List, Optional
 from urllib.parse import quote
@@ -40,20 +41,25 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
+    QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
+    QSizePolicy,
     QStackedWidget,
     QTextBrowser,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 if __package__:
     from ..core.files import replace_file
+    from ..core.plugins import list_plugins
     from .background import BackgroundCall
-    from .i18n import i18nc
+    from .i18n import i18nc, i18ncp
     from .wikipedia_summary import (
         WikipediaError,
         fetch_image,
@@ -61,8 +67,9 @@ if __package__:
     )
 else:
     from bagheerainfo.core.files import replace_file
+    from bagheerainfo.core.plugins import list_plugins
     from background import BackgroundCall
-    from i18n import i18nc
+    from i18n import i18nc, i18ncp
     from wikipedia_summary import (
         WikipediaError,
         fetch_image,
@@ -643,12 +650,7 @@ class MarkdownEditorWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
 
         self.text_area = DualModeMarkdownWidget()
-        self.text_area.image_load_failed.connect(
-            lambda error: self.status_message.emit(
-                i18nc("@info:status", "Could not load the image: %1",
-                      error), 5000
-            )
-        )
+        self.text_area.image_load_failed.connect(self._on_image_failed)
         self.toolbar = self._create_toolbar()
         self.toolbar.setVisible(show_toolbar)
 
@@ -661,6 +663,18 @@ class MarkdownEditorWidget(QWidget):
         else:
             self.format_toolbar = self.toolbar
         layout.addWidget(self.text_area)
+
+        # A host may not show status_message, as the information cards.
+        self.image_notice = QLabel(self)
+        self.image_notice.setTextFormat(Qt.TextFormat.PlainText)
+        self.image_notice.setWordWrap(True)
+        self.image_notice.setContentsMargins(8, 4, 8, 4)
+        # A long address must not make the window wider.
+        policy = self.image_notice.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+        self.image_notice.setSizePolicy(policy)
+        layout.addWidget(self.image_notice)
+        self._clear_image_notice()
 
         if auto_load:
             self.load_file()
@@ -706,6 +720,11 @@ class MarkdownEditorWidget(QWidget):
         self.wikipedia_action.triggered.connect(
             lambda _checked=False: self._search_wikipedia()
         )
+        # The button opens Wikipedia; its arrow, the list with the plugins.
+        self.sources_menu = QMenu(self)
+        self.sources_menu.setToolTipsVisible(True)
+        self.sources_menu.aboutToShow.connect(self._list_sources)
+        self.wikipedia_action.setMenu(self.sources_menu)
         toolbar.addAction(self.wikipedia_action)
 
         self._format_actions: List[QAction] = []
@@ -859,7 +878,29 @@ class MarkdownEditorWidget(QWidget):
         Args:
             text: The new Markdown source.
         """
+        self._clear_image_notice()
         self.text_area.set_markdown_text(text)
+
+    def _clear_image_notice(self):
+        """Forget the images that failed: the text is going to be shown."""
+        self._failed_images = 0
+        self.image_notice.clear()
+        self.image_notice.hide()
+
+    def _on_image_failed(self, error: str):
+        """Tell that an image of the text could not be loaded.
+
+        Args:
+            error: Why, with its address.
+        """
+        self._failed_images += 1
+        notice = i18ncp(
+            "@info:status %2 is an error", "Could not load the image: %2",
+            "Could not load %1 images. The last error is: %2",
+            self._failed_images, error)
+        self.image_notice.setText(notice)
+        self.image_notice.show()
+        self.status_message.emit(notice, 5000)
 
     def toggle_mode(self) -> bool:
         """Toggle between view and edit modes and update the toolbar.
@@ -867,6 +908,7 @@ class MarkdownEditorWidget(QWidget):
         Returns:
             True if the editor is now in edit mode, False otherwise.
         """
+        self._clear_image_notice()
         is_editing = self.text_area.toggle_mode()
         self.mode_btn.setChecked(is_editing)
         self._set_format_enabled(is_editing)
@@ -886,13 +928,63 @@ class MarkdownEditorWidget(QWidget):
         self.mode_changed.emit(is_editing)
         return is_editing
 
+    def _list_sources(self):
+        """Fill the list of where to look for the name.
+
+        It is made again each time, so new plugins need no restart.
+        """
+        self.sources_menu.clear()
+        self.sources_menu.addAction("Wikipedia", self._search_wikipedia)
+        plugins = list_plugins()
+        if plugins:
+            self.sources_menu.addSeparator()
+        for plugin in plugins:
+            name = plugin.name.replace("&", "&&")
+            if plugin.runnable:
+                action = self.sources_menu.addAction(name)
+                action.setToolTip(plugin.path)
+                action.triggered.connect(
+                    lambda _checked=False, chosen=plugin:
+                        self._search_plugin(chosen)
+                )
+                continue
+            action = self.sources_menu.addAction(i18nc(
+                "@action:inmenu %1 is a program",
+                "%1 (without execution permission)", name))
+            action.setToolTip(i18nc(
+                "@info:tooltip %1 is a command", "To use it, run: %1",
+                f"chmod +x {shlex.quote(plugin.path)}"))
+            action.setEnabled(False)
+
     def _search_wikipedia(self):
         """Insert the selected Wikipedia article into the document."""
-        markdown = select_wikipedia_summary(
+        self._insert_found("Wikipedia", select_wikipedia_summary(
             self.wikipedia_query, parent=self
-        )
+        ))
+
+    def _search_plugin(self, plugin):
+        """Insert what a plugin finds into the document.
+
+        Args:
+            plugin: The ``Plugin`` chosen in the list.
+        """
+        # Here: its dialog shows the text with the widget of this module.
+        from bagheerainfo.gui.plugin_dialog import select_plugin_text
+        self._insert_found(plugin.name, select_plugin_text(
+            plugin, self.wikipedia_query, parent=self
+        ))
+
+    def _insert_found(self, source: str, markdown: Optional[str]):
+        """Insert a text found, asking what to do with the current one.
+
+        Args:
+            source: Where it was found, for the question.
+            markdown: The text accepted, or None.
+        """
         if not markdown or not markdown.strip():
             return
+        if not isValid(self):
+            return  # The host replaced the editor during the search.
 
         current_text = self.get_markdown_text()
         if not current_text.strip():
@@ -901,10 +993,11 @@ class MarkdownEditorWidget(QWidget):
 
         message_box = QMessageBox(self)
         message_box.setIcon(QMessageBox.Icon.Question)
-        message_box.setWindowTitle("Wikipedia")
+        message_box.setWindowTitle(source)
         message_box.setText(i18nc(
             "@info",
-            "The editor already contains text. What would you like to do with the Wikipedia content?"))
+            "The editor already contains text. What would you like to do with the content of %1?",
+            source))
         overwrite_button = message_box.addButton(
             i18nc("@label", "Overwrite"), QMessageBox.ButtonRole.AcceptRole
         )

@@ -22,6 +22,7 @@ Functions:
     tag_info_path: The tag information store.
     harvest_path: The cache of the names read from the Baloo index.
     names_table_path: The names of the entities and the harvest, by name.
+    plugins_dir: Folder of the plugins of the information cards.
 """
 import os
 import sys
@@ -167,3 +168,8 @@ def harvest_path():
 def names_table_path():
     """Return the cache of the names that Bagheera Search looks for."""
     return os.path.join(data_dir(), "names_table.mdb")
+
+
+def plugins_dir():
+    """Return the folder of the plugins of the information cards."""
+    return os.path.join(data_dir(), "plugins")
