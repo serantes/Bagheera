@@ -139,7 +139,7 @@ O espazo central amosa as túas imaxes como miniaturas. Esta vista está virtual
 
 Situada no bordo inferior da xanela, informa sobre a actividade da aplicación:
 
-* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito: 39 imaxes" ou avisos de erro.
+* **Estado actual**: Amosa mensaxes informativas como "Listo", "Cargando...", "Feito: 39 imaxes" ou avisos de erro. Tamén indica cantos ficheiros e cartafoles non se amosan porque o seu nome non é UTF-8, como pode ocorrer cos copiados dun disco antigo: cámbialles o nome para velos.
 * **Progreso**: Un indicador circular amosa a evolución das tarefas en segundo plano, como o escaneo de imaxes, a busca de duplicados ou o mantemento das cachés. Vólvese verde ao rematar e vermello se a busca fallou.
 * **Indicador de supervisión de ficheiros**: Unha pequena icona de cartafol indica que se están a vixiar os cambios no disco.
 * **Contador de elementos filtrados**: Número de imaxes visibles despois de aplicar os filtros da lapela **Filtro**. Sen filtros activos amosa "Filtrados: 0".

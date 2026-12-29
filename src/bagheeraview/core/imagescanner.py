@@ -57,6 +57,7 @@ from .constants import (
     CACHE_WRITE_REGIONS_MARKER, CACHE_WRITE_REGION_CROP_MARKER,
     CACHE_FORGET_FILES_MARKER
 )
+from .embeddingcache import is_encodable
 from .i18n import i18nc
 
 from .imageviewer import ImageViewer
@@ -3866,6 +3867,8 @@ class ImageScanner(QThread):
         self.thread_pool_manager = thread_pool_manager
         self._viewers = viewers
         self._seen_files = set()
+        # The files and folders left out (see _can_be_shown).
+        self.unshown_paths = set()
         self._is_file_list = is_file_list
         self._scan_max_level = scan_max_level
         self._directory_navigation = directory_navigation
@@ -3874,7 +3877,8 @@ class ImageScanner(QThread):
             for p in paths:
                 if os.path.isfile(p):
                     p_str = str(p)
-                    if p_str not in self._seen_files:
+                    if p_str not in self._seen_files and \
+                            self._can_be_shown(p_str):
                         self.all_files.append(p_str)
                         self._seen_files.add(p_str)
                     path = os.path.dirname(p)
@@ -3917,6 +3921,21 @@ class ImageScanner(QThread):
 
         logger.info(f"ImageScanner initialized with {len(paths)} paths")
 
+    def _can_be_shown(self, path):
+        """Return whether the window can show a file or a folder.
+
+        Qt replaces the characters that are not UTF-8, as those of a name
+        from an old disk may be: the window would have the path of a file
+        that does not exist. They are remembered, to tell the user.
+
+        Args:
+            path (str): The path of the file or of the folder.
+        """
+        if is_encodable(path):
+            return True
+        self.unshown_paths.add(path)
+        return False
+
     def set_auto_load(self, enabled):
         """Enable or disable automatic loading of all subsequent images."""
         self._auto_load_enabled = enabled
@@ -3946,6 +3965,10 @@ class ImageScanner(QThread):
         except Exception:
             # The files found until now are still shown.
             logger.exception("Could not list every file to show")
+        if self.unshown_paths:
+            logger.warning(
+                "%d files or folders are not shown, as their names are not "
+                "UTF-8: %r...", len(self.unshown_paths), min(self.unshown_paths))
 
         while self._is_running:
             self.mutex.lock()
@@ -3996,7 +4019,8 @@ class ImageScanner(QThread):
                             return
                         hidden = child.name.startswith(".")
                         if child.is_dir():
-                            if include_hidden or not hidden:
+                            if (include_hidden or not hidden) and \
+                                    self._can_be_shown(child.path):
                                 directories.append(child.path)
                             continue
                         if (hidden and not self._scan_hidden_files
@@ -4008,7 +4032,8 @@ class ImageScanner(QThread):
                             path = os.path.realpath(child.path)
                         else:
                             path = os.path.join(real_directory, child.name)
-                        if path not in self._seen_files:
+                        if path not in self._seen_files and \
+                                self._can_be_shown(path):
                             self.all_files.append(path)
                             self._seen_files.add(path)
             except OSError as exc:
@@ -4069,7 +4094,8 @@ class ImageScanner(QThread):
                     p = Path(os.path.abspath(expanded_path))
                     if p.is_file() and (self._scan_hidden_files or not p.name.startswith(".")):
                         p_str = str(p)
-                        if p_str not in self._seen_files:
+                        if p_str not in self._seen_files and \
+                                self._can_be_shown(p_str):
                             self.all_files.append(p_str)
                             self._seen_files.add(p_str)
                     elif p.is_dir() and (self._scan_hidden_dirs or not p.name.startswith(".")):
@@ -4105,7 +4131,8 @@ class ImageScanner(QThread):
                 for p in cached_files:
                     if (p and (self._scan_hidden_files
                                or not os.path.basename(p).startswith("."))
-                            and p not in self._seen_files):
+                            and p not in self._seen_files
+                            and self._can_be_shown(p)):
                         self.all_files.append(p)
                         self._seen_files.add(p)
 
@@ -4120,7 +4147,8 @@ class ImageScanner(QThread):
                                     return
                                 if item.is_dir() and (
                                         self._scan_hidden_dirs
-                                        or not item.name.startswith(".")):
+                                        or not item.name.startswith(".")) \
+                                        and self._can_be_shown(item.path):
                                     self._scan_directory(
                                         Path(item.path), current_depth + 1)
                     except (PermissionError, OSError):
@@ -4141,7 +4169,8 @@ class ImageScanner(QThread):
                     p = os.path.abspath(item.path)
                     if (self._scan_hidden_files
                             or not item.name.startswith(".")) \
-                            and p not in self._seen_files:
+                            and p not in self._seen_files \
+                            and self._can_be_shown(p):
                         self.all_files.append(p)
                         self._seen_files.add(p)
                         self._update_viewers()
@@ -4149,7 +4178,8 @@ class ImageScanner(QThread):
                     # reuse the directory listing without hiding them forever.
                     files_in_dir.append(p)
                 elif item.is_dir() and (
-                        self._scan_hidden_dirs or not item.name.startswith(".")):
+                        self._scan_hidden_dirs or not item.name.startswith(".")) \
+                        and self._can_be_shown(item.path):
                     self._scan_directory(Path(item.path), current_depth + 1)
 
             # Cache findings for this directory

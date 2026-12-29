@@ -109,6 +109,7 @@ from .imagescanner import (CacheBusyError, CacheCleaner, ImageScanner, Thumbnail
                            generate_thumbnail, is_scanned, show_hidden_folders,
                            uses_bagheera_engine)
 from .deletedfiles import DeletedFilesCleaner, find_names_left
+from .embeddingcache import is_encodable
 from .mounts import remember_mount_points
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
@@ -519,7 +520,7 @@ def _sibling_folder(folder, step, by_date=False, descending=False):
             names.update(
                 entry.name for entry in entries
                 if (include_hidden or not entry.name.startswith("."))
-                and entry.is_dir())
+                and is_encodable(entry.name) and entry.is_dir())
     except OSError as exc:
         logger.warning("Could not list the folders of %s: %s", parent, exc)
         return folder
@@ -741,6 +742,27 @@ def _request_thread_stop(thread):
         request_stop()
     else:
         thread.stop()
+
+
+def _show_loaded_message(window, message):
+    """Tell in the status bar that the images are loaded.
+
+    The files and folders left out are told too (see
+    ImageScanner.unshown_paths).
+
+    Args:
+        window (MainWindow): The main window.
+        message (str): The message.
+    """
+    scanner = getattr(window, "scanner", None)
+    unshown = len(getattr(scanner, "unshown_paths", ()))
+    if unshown:
+        message = message.rstrip(".") + ". " + i18ncp(
+            "@info:status",
+            "%1 file or folder is not shown: its name is not UTF-8",
+            "%1 files or folders are not shown: their names are not UTF-8",
+            unshown)
+    window.status_lbl.setText(message)
 
 
 def _is_in_view(window, path):
@@ -6320,7 +6342,8 @@ class MainWindow(QMainWindow):
             self.status_lbl.setText(
                 i18nc("@info:status", "Search error: %1", search_error))
         else:
-            self.status_lbl.setText(i18nc("@info:status", "Done: %1 images", n))
+            _show_loaded_message(
+                self, i18nc("@info:status", "Done: %1 images", n))
         self.setFocus()
         self._scan_all = False
 
@@ -8688,7 +8711,8 @@ class MainWindow(QMainWindow):
 
     def on_high_res_generation_finished(self):
         """Slot called when the background thumbnail generation is complete."""
-        self.status_lbl.setText(i18nc("@label", "High-res thumbnails generated."))
+        _show_loaded_message(
+            self, i18nc("@label", "High-res thumbnails generated."))
         self.thumbnail_view.viewport().update()
 
     def refresh_content(self):

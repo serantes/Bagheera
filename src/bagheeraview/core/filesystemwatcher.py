@@ -31,6 +31,7 @@ except ImportError:
     HAVE_WATCHDOG = False
 from PySide6.QtCore import QObject, Signal, Slot, QTimer
 from .constants import IMAGE_EXTENSIONS
+from .embeddingcache import is_encodable
 from .utils import THREAD_STOP_WAIT_MS
 
 logger = logging.getLogger(__name__)
@@ -481,7 +482,13 @@ class FileSystemWatcher(QObject):
                     self.watcher._directory_modified_from_handler.emit(event.src_path)
                     self.watcher._directory_modified_from_handler.emit(event.dest_path)
                     return
-                if self._is_image_file(event.src_path) or \
+                # A name that is not UTF-8 would arrive changed.
+                if not is_encodable(event.dest_path):
+                    self.on_deleted(event)
+                elif not is_encodable(event.src_path):
+                    if self._is_image_file(event.dest_path):
+                        self.watcher.file_created.emit(event.dest_path)
+                elif self._is_image_file(event.src_path) or \
                         self._is_image_file(event.dest_path):
                     self.watcher.file_moved.emit(event.src_path, event.dest_path)
 
@@ -501,9 +508,10 @@ class FileSystemWatcher(QObject):
 
             def _is_image_file(self, path):
                 """
-                Checks if a given path has a supported image extension.
+                Checks if a given path is an image that the window can show.
 
                 Args:
                     path (str): The file path to check.
                 """
-                return os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS
+                return os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS \
+                    and is_encodable(path)

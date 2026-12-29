@@ -218,7 +218,9 @@ At the bottom of the window, the status bar provides feedback on application
 activity:
 
 * **Status Label**: Displays messages like "Ready", "Loading...", "Done: 39
-  images", or error messages.
+  images", or error messages. It also tells how many files and folders are not
+  shown because their names are not UTF-8, as those copied from an old disk may
+  be: rename them to see them.
 * **Progress**: A circular indicator shows the progress of the background tasks,
   such as scanning, duplicate detection (including AI vector generation, which
   reuses the cached vectors) or cache maintenance. It turns green when they

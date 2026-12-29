@@ -142,7 +142,7 @@ El espacio central muestra tus imágenes como miniaturas. Esta vista está virtu
 
 Situada en el borde inferior de la ventana, informa sobre la actividad de la aplicación:
 
-* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho: 39 imágenes" o avisos de error.
+* **Estado actual**: Muestra mensajes informativos como "Listo", "Cargando...", "Hecho: 39 imágenes" o avisos de error. También indica cuántos archivos y carpetas no se muestran porque su nombre no es UTF-8, como puede ocurrir con los copiados de un disco antiguo: cámbiales el nombre para verlos.
 * **Progreso**: Un indicador circular muestra la evolución de las tareas en segundo plano, como el escaneo de imágenes, la búsqueda de duplicados o el mantenimiento de las cachés. Se vuelve verde al terminar y rojo si la búsqueda ha fallado.
 * **Indicador de supervisión de archivos**: Un pequeño icono de carpeta indica que se están vigilando los cambios en el disco.
 * **Contador de elementos filtrados**: Número de imágenes visibles tras aplicar los filtros de la pestaña **Filtro**. Sin filtros activos muestra "Filtrados: 0".

@@ -184,6 +184,8 @@ Version 2.1.0
   no longer lost when the other one saves its own.
 - A file whose name is not valid UTF-8 no longer makes the duplicate detection
   and the search for similar images fail: it is left out, and the log says so.
+  Bagheera Image Viewer does not show it either, as it could not open, tag or
+  delete it, and the status bar tells how many there are.
 - Tagging, rating, editing, moving or deleting an image during the AI comparison
   no longer discards the whole duplicate detection or search for similar images.
   Only the images whose file has changed are read again.

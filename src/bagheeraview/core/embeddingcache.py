@@ -28,7 +28,7 @@ def ensure_generation_table(conn):
 
 
 def is_encodable(path):
-    """Return whether SQLite can hold a path (names that are not UTF-8 cannot)."""
+    """Return whether a path is UTF-8, as SQLite and Qt need."""
     try:
         path.encode("utf-8")
     except UnicodeEncodeError:
