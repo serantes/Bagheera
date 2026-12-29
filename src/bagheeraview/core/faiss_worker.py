@@ -26,7 +26,7 @@ from .constants import (APP_CONFIG, MODELS_DIR, IMAGE_EXTENSIONS,
                         DUPLICATE_AI_TOPK_DEFAULT, SCANNER_SETTINGS_DEFAULTS,
                         FAISS_EMBEDDINGS_DB_PATH)
 from .imagelibrary import iter_library_images_background, parse_folder_list
-from .embeddingcache import ensure_generation_table
+from .embeddingcache import ensure_generation_table, is_encodable
 from .i18n import i18nc
 from .modeldownload import (ModelOperationCancelled, download_model,
                             model_is_valid_cancellable)
@@ -158,9 +158,41 @@ def _only_ctime_changed(stored, current):
     return stored == current
 
 
+class _EmbeddingChangedError(RuntimeError):
+    """An image was changed, moved or deleted during the analysis."""
+
+
+# Times that an analysis is repeated because an image changed meanwhile. Some
+# network mounts show every file as changed each time.
+_MAX_RETRIES = 10
+
+
 def _embedding_changed(path):
-    return RuntimeError(i18nc(
+    return _EmbeddingChangedError(i18nc(
         "@info", "Image changed during similarity analysis; retry: %1", path))
+
+
+def _repeat_if_changed(analyze):
+    """Run an analysis, and again each time that an image changes meanwhile.
+
+    The vectors are kept in the database: only those of the images that
+    changed are calculated again.
+
+    Args:
+        analyze (Callable[[], object]): The analysis, from the beginning.
+
+    Returns:
+        object: What the analysis returns.
+
+    Raises:
+        _EmbeddingChangedError: The images did not stop changing.
+    """
+    for _retry in range(_MAX_RETRIES):
+        try:
+            return analyze()
+        except _EmbeddingChangedError as error:
+            logger.info("Analyzing the images again: %s", error)
+    return analyze()
 
 
 def _read_embedding_stamps(paths, stopped, progress=None):
@@ -228,6 +260,8 @@ def _load_current_embeddings(conn, paths, is_running_callback=None,
                              include_vectors=True, progress_callback=None):
     """Load only records whose stored file identity still matches.
 
+    The change time may be another one: the user may tag and rate the images
+    during the analysis (see _only_ctime_changed).
     ``progress_callback`` is called with the paths done and their total.
     """
     records = []
@@ -253,7 +287,9 @@ def _load_current_embeddings(conn, paths, is_running_callback=None,
         for path, embedding, stored_stamp, generation in rows:
             if is_running_callback is not None and not is_running_callback():
                 return None
-            if stored_stamp != stamps[path]:
+            if stored_stamp != stamps[path] and (
+                    stored_stamp is None
+                    or not _only_ctime_changed(stored_stamp, stamps[path])):
                 raise _embedding_changed(path)
             remaining.discard(path)
             records.append((path, embedding, stored_stamp, generation))
@@ -860,7 +896,7 @@ class FaissPairSearcher:
         """
         self.neighbor_snapshot = None
         try:
-            return self._run()
+            return _repeat_if_changed(self._run)
         except _EmbeddingDatabaseCancelled:
             return []
 
@@ -1211,142 +1247,14 @@ class FAISSSimilarSearchWorker(QThread):
         """
         Executes the similar-image search pipeline in the worker thread.
 
-        The pipeline scans the filesystem for allowed images, evicts stale
-        cache entries, embeds the new or modified images with the MediaPipe
-        model, builds a FAISS inner-product index (GPU accelerated when an
-        NVIDIA device is available) and emits the results whose similarity is
-        above the configured threshold.
+        It is repeated if an image changes in the middle of it.
         """
         conn = None
         try:
             conn = _open_embeddings_db(lambda: self._is_running)
-            # 1. Scan filesystem for allowed images
-            self.progress_update.emit(0, 0, i18nc(
-                "@info:status", "Listing the library images..."))
-            disk_images = self._get_all_images()
-            if not self._is_running:
-                return
-            disk_images_set = set(disk_images)
-
-            # Ensure target image is in the set to be indexed
-            if self.target_path not in disk_images_set:
-                target_path = self.target_path
-                completed, exists = call_abandonable(
-                    lambda _stopped, _progress: os.path.exists(target_path),
-                    lambda: not self._is_running, name="SimilarTargetPath")
-                if not completed or not self._is_running:
-                    return
-                if exists:
-                    disk_images.append(target_path)
-                    disk_images_set.add(target_path)
-
-            # 2-5. Refresh the embedding cache (prunes deleted files and
-            # generates vectors for new/modified images).
-            _refresh_embeddings(
-                conn, disk_images,
-                progress_callback=lambda cur, total, msg:
-                self.progress_update.emit(cur, total, msg),
-                is_running_callback=lambda: self._is_running,
-                check_progress_callback=self._report_checked,
-                download_callback=self._report_download)
-            if not self._is_running:
-                return
-
-            # 6. Load the embeddings from DB to build FAISS index. When the
-            # search is restricted to the displayed thumbnails, only the
-            # entries belonging to that scope are taken into the index.
-            selected_paths = (disk_images_set & self.visible_paths_set
-                              if self.visible_paths_set else disk_images_set)
-            validated_paths = set(selected_paths)
-            if self.query_image is None and self.target_path in disk_images_set:
-                validated_paths.add(self.target_path)
-            # Only the stamps are read here; the vectors are read when the
-            # index of this scope has to be built again.
-            all_db_records = _load_current_embeddings(
-                conn, validated_paths, lambda: self._is_running,
-                include_vectors=False,
-                progress_callback=self._report_cache_read)
-            if all_db_records is None:
-                return
-            versions = {path: (stamp, generation)
-                        for path, _embedding, stamp, generation in all_db_records}
-            signature = {path: version for path, version in versions.items()
-                         if path in selected_paths}
-            entry = _cached_similar_index(signature)
-            if entry is None:
-                records = _load_embedding_vectors(
-                    conn, signature, lambda: self._is_running,
-                    self._report_vectors_loaded)
-                if records is None:
-                    return
-                self._report_searching()
-                entry = _build_similar_index(signature, records)
-                del records
-                _remember_similar_index(entry)
-            if not self._is_running:
-                return
-
-            self._report_searching()
-            target_emb = None
-            if self.query_image is not None:
-                target_emb = _embed_single_image(
-                    self.target_path, self.query_image,
-                    is_running_callback=lambda: self._is_running,
-                    download_callback=self._report_download)
-                if target_emb is None:
-                    raise ValueError("Could not calculate selection embedding")
-            else:
-                target_emb = entry.vector(self.target_path)
-                if target_emb is None and self.target_path in versions:
-                    target_records = _load_embedding_vectors(
-                        conn, {self.target_path: versions[self.target_path]},
-                        lambda: self._is_running)
-                    if target_records is None:
-                        return
-                    emb_bytes = target_records[0][1]
-                    if emb_bytes:
-                        emb = np.frombuffer(emb_bytes, dtype=np.float32)
-                        if emb.shape[0] == _EMBEDDING_DIM:
-                            target_emb = emb
-                if target_emb is None and self.target_path in disk_images_set:
-                    # Calculate query target embedding if not already cached.
-                    # The connection is not safe to share across threads, so
-                    # the helper reopens the cache on its own; the query
-                    # vector is still inserted by _refresh_embeddings above
-                    # for new images.
-                    target_emb = _embed_single_image(
-                        self.target_path,
-                        is_running_callback=lambda: self._is_running,
-                        download_callback=self._report_download)
-
-            paths_list = entry.paths
-            results = []
-            if target_emb is not None and entry.index is not None:
-                query_emb = target_emb.reshape(1, 1024).astype(np.float32)
-                faiss.normalize_L2(query_emb)
-
-                # Search all of them
-                k = len(paths_list)
-                distances, indexes = entry.search(query_emb, k)
-
-                for dist, idx in zip(distances[0], indexes[0]):
-                    if idx < 0 or idx >= len(paths_list):
-                        continue
-                    matched_path = paths_list[idx]
-                    if self.query_image is None and matched_path == self.target_path:
-                        continue
-
-                    # Convert cosine similarity (-1 to 1) to percentage (0 to 100)
-                    sim_pct = int(max(0.0, min(1.0, dist)) * 100)
-                    if sim_pct >= self.threshold:
-                        results.append((matched_path, sim_pct))
-
-            results.sort(key=lambda x: x[1], reverse=True)
-            if not _check_embedding_snapshot(
-                    conn, all_db_records, lambda: self._is_running,
-                    self._report_verified):
-                return
-            self.results_found.emit(results)
+            results = _repeat_if_changed(lambda: self._search(conn))
+            if results is not None:
+                self.results_found.emit(results)
 
         except Exception as e:
             if self._is_running:
@@ -1356,3 +1264,151 @@ class FAISSSimilarSearchWorker(QThread):
             if conn:
                 conn.close()
             self.finished.emit()
+
+    def _search(self, conn):
+        """
+        Searches the images that are similar to the target.
+
+        It scans the filesystem for allowed images, evicts stale cache
+        entries, embeds the new or modified images with the MediaPipe model
+        and builds a FAISS inner-product index (GPU accelerated when an
+        NVIDIA device is available).
+
+        Args:
+            conn (sqlite3.Connection): Open connection to the embedding cache.
+
+        Returns:
+            list | None: The ``(path, similarity)`` results at or above the
+                configured threshold, or None when stopped.
+        """
+        # 1. Scan filesystem for allowed images. The database cannot hold
+        # the names that are not UTF-8.
+        self.progress_update.emit(0, 0, i18nc(
+            "@info:status", "Listing the library images..."))
+        disk_images = [path for path in self._get_all_images()
+                       if is_encodable(path)]
+        if not self._is_running:
+            return
+        disk_images_set = set(disk_images)
+
+        # Ensure target image is in the set to be indexed
+        if self.target_path not in disk_images_set:
+            target_path = self.target_path
+            completed, exists = call_abandonable(
+                lambda _stopped, _progress: os.path.exists(target_path),
+                lambda: not self._is_running, name="SimilarTargetPath")
+            if not completed or not self._is_running:
+                return
+            if exists and is_encodable(target_path):
+                disk_images.append(target_path)
+                disk_images_set.add(target_path)
+
+        # 2-5. Refresh the embedding cache (prunes deleted files and
+        # generates vectors for new/modified images).
+        _refresh_embeddings(
+            conn, disk_images,
+            progress_callback=lambda cur, total, msg:
+            self.progress_update.emit(cur, total, msg),
+            is_running_callback=lambda: self._is_running,
+            check_progress_callback=self._report_checked,
+            download_callback=self._report_download)
+        if not self._is_running:
+            return
+
+        # 6. Load the embeddings from DB to build FAISS index. When the
+        # search is restricted to the displayed thumbnails, only the
+        # entries belonging to that scope are taken into the index.
+        selected_paths = (disk_images_set & self.visible_paths_set
+                          if self.visible_paths_set else disk_images_set)
+        validated_paths = set(selected_paths)
+        if self.query_image is None and self.target_path in disk_images_set:
+            validated_paths.add(self.target_path)
+        # Only the stamps are read here; the vectors are read when the
+        # index of this scope has to be built again.
+        all_db_records = _load_current_embeddings(
+            conn, validated_paths, lambda: self._is_running,
+            include_vectors=False,
+            progress_callback=self._report_cache_read)
+        if all_db_records is None:
+            return
+        versions = {path: (stamp, generation)
+                    for path, _embedding, stamp, generation in all_db_records}
+        signature = {path: version for path, version in versions.items()
+                     if path in selected_paths}
+        entry = _cached_similar_index(signature)
+        if entry is None:
+            records = _load_embedding_vectors(
+                conn, signature, lambda: self._is_running,
+                self._report_vectors_loaded)
+            if records is None:
+                return
+            self._report_searching()
+            entry = _build_similar_index(signature, records)
+            del records
+            _remember_similar_index(entry)
+        if not self._is_running:
+            return
+
+        self._report_searching()
+        target_emb = None
+        if self.query_image is not None:
+            target_emb = _embed_single_image(
+                self.target_path, self.query_image,
+                is_running_callback=lambda: self._is_running,
+                download_callback=self._report_download)
+            if target_emb is None:
+                raise ValueError("Could not calculate selection embedding")
+        else:
+            target_emb = entry.vector(self.target_path)
+            if target_emb is None and self.target_path in versions:
+                target_records = _load_embedding_vectors(
+                    conn, {self.target_path: versions[self.target_path]},
+                    lambda: self._is_running)
+                if target_records is None:
+                    return
+                emb_bytes = target_records[0][1]
+                if emb_bytes:
+                    emb = np.frombuffer(emb_bytes, dtype=np.float32)
+                    if emb.shape[0] == _EMBEDDING_DIM:
+                        target_emb = emb
+            if target_emb is None and (
+                    self.target_path in disk_images_set
+                    or not is_encodable(self.target_path)):
+                # Calculate query target embedding if not already cached.
+                # The connection is not safe to share across threads, so
+                # the helper reopens the cache on its own; the query
+                # vector is still inserted by _refresh_embeddings above
+                # for new images.
+                target_emb = _embed_single_image(
+                    self.target_path,
+                    is_running_callback=lambda: self._is_running,
+                    download_callback=self._report_download)
+
+        paths_list = entry.paths
+        results = []
+        if target_emb is not None and entry.index is not None:
+            query_emb = target_emb.reshape(1, 1024).astype(np.float32)
+            faiss.normalize_L2(query_emb)
+
+            # Search all of them
+            k = len(paths_list)
+            distances, indexes = entry.search(query_emb, k)
+
+            for dist, idx in zip(distances[0], indexes[0]):
+                if idx < 0 or idx >= len(paths_list):
+                    continue
+                matched_path = paths_list[idx]
+                if self.query_image is None and matched_path == self.target_path:
+                    continue
+
+                # Convert cosine similarity (-1 to 1) to percentage (0 to 100)
+                sim_pct = int(max(0.0, min(1.0, dist)) * 100)
+                if sim_pct >= self.threshold:
+                    results.append((matched_path, sim_pct))
+
+        results.sort(key=lambda x: x[1], reverse=True)
+        if not _check_embedding_snapshot(
+                conn, all_db_records, lambda: self._is_running,
+                self._report_verified):
+            return
+        return results

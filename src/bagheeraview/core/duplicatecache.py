@@ -48,8 +48,8 @@ from .constants import (
 )
 from .i18n import i18nc
 from .embeddingcache import (
-    ensure_generation_table, forget_embeddings, stored_embedding_paths,
-    stored_pair_similarities)
+    ensure_generation_table, forget_embeddings, is_encodable,
+    stored_embedding_paths, stored_pair_similarities)
 from .imagelibrary import iter_library_images_background
 from .pairrecords import (
     detached_key, have_same_files, join_pair, split_pair, store_ignored_pair)
@@ -4450,8 +4450,14 @@ class DuplicateDetector(QThread):
         if self.library is not None and not self._list_library():
             return
         # Ensure all paths are absolute and normalized at the start
-        self.paths_to_scan = [os.path.abspath(os.path.normpath(p))
-                              for p in self.paths_to_scan]
+        paths = [os.path.abspath(os.path.normpath(p))
+                 for p in self.paths_to_scan]
+        self.paths_to_scan = [path for path in paths if is_encodable(path)]
+        if len(self.paths_to_scan) < len(paths):
+            logger.warning(
+                "%d images are left out, as their names are not UTF-8: %r...",
+                len(paths) - len(self.paths_to_scan),
+                next(path for path in paths if not is_encodable(path)))
 
         self.scan_paths_set = set(self.paths_to_scan)
         # Resolve every path once; several later steps need the real paths and

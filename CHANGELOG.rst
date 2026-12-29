@@ -182,6 +182,11 @@ Version 2.1.0
 - With Bagheera Image Viewer open twice, as when several images are opened from
   Dolphin, the settings, the bookmarks and the history changed in a window are
   no longer lost when the other one saves its own.
+- A file whose name is not valid UTF-8 no longer makes the duplicate detection
+  and the search for similar images fail: it is left out, and the log says so.
+- Tagging, rating, editing, moving or deleting an image during the AI comparison
+  no longer discards the whole duplicate detection or search for similar images.
+  Only the images whose file has changed are read again.
 
 Version 2.0.0
 =============
