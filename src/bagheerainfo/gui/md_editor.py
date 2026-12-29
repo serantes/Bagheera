@@ -25,9 +25,9 @@ import os
 import re
 import sys
 from typing import Callable, List, Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote
 
-from PySide6.QtCore import QEvent, QObject, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QMimeDatabase, QObject, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QDesktopServices,
@@ -324,9 +324,22 @@ class PlainTextEdit(QPlainTextEdit):
         self.setTextCursor(cursor)
 
 
-# Downloaded Wikimedia images by URL, shared by every editor (bounded).
+# Downloaded images by URL, shared by every editor (bounded).
 _IMAGE_CACHE = {}
 _IMAGE_CACHE_MAX = 64
+
+# A Markdown image from the web: ![text](url), ![text](<url>) and an optional
+# title. The address may have balanced parentheses, as in "Cat_(2).jpg".
+_WEB_IMAGE = re.compile(
+    r"!\[([^\]]*)\]\(\s*"
+    r"(?:<(https://[^<>\n]+)>|(https://(?:[^\s()<>]|\([^\s()<>]*\))+))"
+    r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?\s*\)")
+
+
+def _image_mime_type(data):
+    """Return the MIME type of an image from its content, "" if it is not one."""
+    name = QMimeDatabase().mimeTypeForData(data).name()
+    return name if name.startswith("image/") else ""
 
 
 def _fetch_images(urls):
@@ -334,9 +347,16 @@ def _fetch_images(urls):
     images, errors = {}, []
     for url in urls:
         try:
-            images[url] = fetch_image(url)
-        except WikipediaError as exception:
+            # Addresses copied from a browser may have spaces or letters that
+            # are not ASCII, which a request does not admit.
+            data = fetch_image(quote(url, safe="%/:=&?~#+!$,;'@()*[]"))
+        except (WikipediaError, ValueError) as exception:
             errors.append(str(exception))
+            continue
+        if _image_mime_type(data):
+            images[url] = data
+        else:
+            errors.append(f"Not an image: {url}")
     return images, errors
 
 
@@ -368,6 +388,10 @@ class DualModeMarkdownWidget(QStackedWidget):
         super().__init__(parent)
         self.raw_markdown = ""
         self.edit_mode = False
+        # Images being downloaded, and those that failed since the view was
+        # last shown: these are tried again the next time it is.
+        self._fetching_urls = set()
+        self._failed_urls = set()
 
         edit_font = QFontDatabase.systemFont(
             QFontDatabase.SystemFont.FixedFont
@@ -425,10 +449,11 @@ class DualModeMarkdownWidget(QStackedWidget):
         self._release_selection_and_focus()
 
         self.edit_mode = False
+        self._failed_urls.clear()
         self.viewer.setMarkdown(self._markdown_for_view(self.raw_markdown))
         self.setCurrentWidget(self.viewer)
 
-    def _on_images_fetched(self, _urls, result, error):
+    def _on_images_fetched(self, urls, result, error):
         """Caches downloaded images and re-renders the view with them."""
         images, errors = result or ({}, [str(error)])
         for url, data in images.items():
@@ -437,47 +462,36 @@ class DualModeMarkdownWidget(QStackedWidget):
             _IMAGE_CACHE[url] = data
         for message in errors:
             self.image_load_failed.emit(message)
-        self._fetching_urls.difference_update(images)
+        self._fetching_urls.difference_update(urls)
+        self._failed_urls.update(set(urls) - set(images))
         if images and not self.edit_mode:
             self.viewer.setMarkdown(self._markdown_for_view(self.raw_markdown))
 
     def _markdown_for_view(self, markdown: str) -> str:
-        """Embed Wikimedia images in rendered Markdown without editing source."""
-        image_pattern = re.compile(r"!\[([^\]]*)\]\((https://[^)\s]+)\)")
-        if not hasattr(self, "_fetching_urls"):
-            self._fetching_urls = set()
+        """Embed the web images in rendered Markdown without editing source."""
         missing = []
 
         def embed_image(match: re.Match) -> str:
-            url = match.group(2)
-            host = (urlsplit(url).hostname or "").lower()
-            if not (host == "wikimedia.org" or host.endswith(".wikimedia.org")):
-                return match.group(0)
-
+            url = match.group(2) or match.group(3)
             image_data = _IMAGE_CACHE.get(url)
             if image_data is None:
                 # Downloaded in the background; the view is re-rendered then
-                if url not in self._fetching_urls:
+                if (url not in self._fetching_urls
+                        and url not in self._failed_urls):
                     missing.append(url)
                 return match.group(0)
 
-            extension = urlsplit(url).path.lower().rsplit(".", 1)[-1]
-            mime_type = {
-                "jpg": "image/jpeg",
-                "jpeg": "image/jpeg",
-                "webp": "image/webp",
-            }.get(extension, "image/png")
             image_src = (
-                f"data:{mime_type};base64,"
+                f"data:{_image_mime_type(image_data)};base64,"
                 f"{base64.b64encode(image_data).decode('ascii')}"
             )
             return f"![{match.group(1)}]({image_src})"
 
-        rendered = image_pattern.sub(embed_image, markdown)
+        rendered = _WEB_IMAGE.sub(embed_image, markdown)
         if missing:
             self._fetching_urls.update(missing)
             urls = list(dict.fromkeys(missing))
-            call = BackgroundCall(lambda: _fetch_images(urls))
+            call = BackgroundCall(lambda: _fetch_images(urls), urls)
             call.done.connect(self._on_images_fetched)
             call.start()
         return rendered
@@ -631,7 +645,7 @@ class MarkdownEditorWidget(QWidget):
         self.text_area = DualModeMarkdownWidget()
         self.text_area.image_load_failed.connect(
             lambda error: self.status_message.emit(
-                i18nc("@info:status", "Could not load Wikipedia image: %1",
+                i18nc("@info:status", "Could not load the image: %1",
                       error), 5000
             )
         )

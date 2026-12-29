@@ -174,3 +174,71 @@ def test_wikipedia_selector_ui_is_translated(language, ui_language, qapp):
         i18nc("@title:column", "Language"),
         i18nc("@title:column", "Title"),
     ]
+
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+    "/x8AAwMCAO+/r9sAAAAASUVORK5CYII=")
+
+
+def _wait_until(condition):
+    for _ in range(200):
+        if condition():
+            return
+        QTest.qWait(10)
+    assert condition()
+
+
+@pytest.mark.parametrize("target, url", [
+    ("https://example.com/a.jpg", "https://example.com/a.jpg"),
+    ("<https://example.com/a.jpg>", "https://example.com/a.jpg"),
+    ("https://example.com/a_(2).jpg", "https://example.com/a_(2).jpg"),
+    ('https://example.com/a.jpg "Title"', "https://example.com/a.jpg"),
+    ("<https://example.com/a b.jpg>", "https://example.com/a%20b.jpg"),
+    ("https://example.com/ñ%20.jpg", "https://example.com/%C3%B1%20.jpg"),
+])
+def test_images_of_any_site_are_loaded(qapp, monkeypatch, target, url):
+    calls = []
+    monkeypatch.setattr(
+        md_editor, "fetch_image", lambda asked: calls.append(asked) or PNG)
+    monkeypatch.setattr(md_editor, "_IMAGE_CACHE", {})
+    editor = md_editor.MarkdownEditorWidget(
+        template_text=f"![Photo]({target})")
+
+    _wait_until(lambda: "data:image/png;base64,"
+                in editor.text_area.viewer.toHtml())
+    assert calls == [url]
+
+
+def test_a_failed_image_is_reported_and_tried_again(qapp, monkeypatch):
+    answers = {
+        "https://example.com/good.png": [PNG],
+        "https://example.com/page.png": [b"<html>Denied</html>", PNG],
+        "https://example.com/bad.png": [
+            md_editor.WikipediaError("HTTP 403"), PNG],
+    }
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        answer = answers[url].pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(md_editor, "fetch_image", fetch)
+    monkeypatch.setattr(md_editor, "_IMAGE_CACHE", {})
+    area = md_editor.DualModeMarkdownWidget()
+    errors = []
+    area.image_load_failed.connect(errors.append)
+    area.set_markdown_text("\n\n".join(f"![x]({url})" for url in answers))
+
+    _wait_until(lambda: len(errors) == 2)
+    QTest.qWait(50)
+    # The render that follows the good one does not ask for the others.
+    assert len(calls) == 3
+    assert area.viewer.toHtml().count("data:image/png") == 1
+
+    area.set_view_mode()
+    _wait_until(lambda: area.viewer.toHtml().count("data:image/png") == 3)
+    assert len(calls) == 5

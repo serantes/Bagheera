@@ -347,8 +347,8 @@ msgstr ""
 
 #: src/bagheerainfo/gui/md_editor.py:634
 msgctxt "@info:status"
-msgid "Could not load Wikipedia image: %1"
-msgstr "No se pudo cargar la imagen de Wikipedia: %1"
+msgid "Could not load the image: %1"
+msgstr "No se pudo cargar la imagen: %1"
 
 #: src/bagheerainfo/gui/md_editor.py:665
 msgctxt "@info:tooltip"
