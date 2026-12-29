@@ -178,6 +178,12 @@ Bagheera Image Viewer shows and edits.
 Open it with **Edit tag information** in the context menu, or double-click a
 tag that already has information (its name is underlined).
 
+Its **Wikipedia** button copies the summary of an article, and the arrow of the
+button opens a list with your plugins, programs of your own that look for the
+name in other places. The
+[Bagheera Image Viewer manual](Bagheera%20Image%20Viewer%20User%20Manual%20(en).md#plugins-of-the-tag-information)
+explains how to make them.
+
 ### 3.6. Aliases
 
 Any tag can have other names: a nickname, a former name, a name in another

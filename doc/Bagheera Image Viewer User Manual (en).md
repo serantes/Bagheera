@@ -353,8 +353,8 @@ some of them, and those shown in blue have changes that will be saved with
     the end of the name (`tags=Ana` for *Person/Ana*) is not changed if other tags
     have it too.
   * **Edit tag information** shows the aliases, separated by semicolons, and the
-    real name above the text. The web and Wikipedia searches can use any of
-    the names.
+    real name above the text. The web and Wikipedia searches, and your
+    [plugins](#plugins-of-the-tag-information), can use any of the names.
   * When naming a face, typing an alias gives its tag, and the list offers
     *alias → name*. The **Regions** tab and Bagheera Search find tags by their
     aliases too.
@@ -362,6 +362,52 @@ some of them, and those shown in blue have changes that will be saved with
     `Travel/Japan` has the alias `Nihon`, `tags=Nihon` finds the images tagged
     `Travel/Japan/Kyoto`. An alias stands for a whole name, not for a level of
     a path: `tags:"Travel/Nihon/Kyoto"` does not find them.
+
+#### Plugins of the Tag Information
+
+The **Wikipedia** button of the tag information looks for the name in
+Wikipedia. Its arrow opens a list with Wikipedia and your plugins: programs of
+your own, in any language, that look for the name in other places.
+
+A plugin is a file of the folder `~/.local/share/iserantes/bagheera/plugins`.
+Create the folder if it does not exist; with `--data-dir`, it is the folder
+`plugins` of the one chosen. The file must have execution permission
+(`chmod +x`): a script without it is shown in the list, but cannot be chosen.
+The first line of a script must say what runs it, as in
+`#!/usr/bin/env python3`. No restart is needed.
+
+* **Name**: that of the file without its extension. `Open Library.sh` is shown
+  as *Open Library*.
+* **Input**: the name to look for, as the only argument. It is the same one that
+  **Web Search** uses.
+* **Standard output**: the text for the tag information, in Markdown and UTF-8.
+  Images with an `https://` address are shown.
+* **Standard error**: the errors and any other message.
+* **Exit code**: 0 if everything went well. With any other one the plugin has
+  failed, and its text is not used.
+
+A plugin runs in the folder of the plugins. The files it needs can be in a
+subfolder, where no plugins are looked for.
+
+Choosing a plugin opens a window that runs it and shows what it finds. You can
+stop it there, or change the name and search again. There is no time limit, so a
+plugin can open a window of its own, with `kdialog` for example, to choose among
+several results. **Accept** copies the text to the tag information, which is not
+saved until you save it.
+
+For example, this is `Open Library.sh`, which looks for a writer and needs `curl`
+and `jq`:
+
+```bash
+#!/bin/bash
+set -o pipefail
+curl -fsSG https://openlibrary.org/search/authors.json --data-urlencode "q=$1" -d limit=1 |
+jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
+       "Best known for: *\(.top_work)*\n\n" +
+       "[Open Library](https://openlibrary.org/authors/\(.key))"'
+```
+
+A plugin can do anything that you can do: install only those you trust.
 
 #### Information
 

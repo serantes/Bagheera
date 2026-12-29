@@ -220,9 +220,38 @@ En la captura hay cuatro imágenes seleccionadas. Las etiquetas en *cursiva* sol
   * Menú de una etiqueta: **Añadir alias...**, **Marcar como nombre real** o **Desmarcar como nombre real** (si la etiqueta tiene alias) y **Convertir en alias de...**, que fusiona la etiqueta con otra y conserva su nombre como alias. Menú de un alias: **Renombrar alias...**, **Eliminar alias**, **Marcar como nombre real** y **Usar como nombre de la etiqueta...**, que renombra la etiqueta al alias y conserva el nombre anterior como alias. Desde un alias también se puede buscar y editar la información de su etiqueta.
   * Al renombrar una etiqueta se ofrece **Conservar el nombre anterior como alias**. Renombrar sobre una etiqueta que ya existe fusiona las dos; si ambas tienen información distinta, se elige cuál conservar o se unen.
   * Las búsquedas de los marcadores, del historial y de los diseños, y las que recuerda Bagheera Search, pasan a tener el nombre nuevo de una etiqueta renombrada. Una que solo tiene el final del nombre (`tags=Ana` por *Person/Ana*) no cambia si otras etiquetas también lo tienen.
-  * **Editar la información de la etiqueta** muestra los alias, separados por punto y coma, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia pueden usar cualquiera de los nombres.
+  * **Editar la información de la etiqueta** muestra los alias, separados por punto y coma, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia, y tus [plugins](#plugins-de-la-información-de-la-etiqueta), pueden usar cualquiera de los nombres.
   * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran las etiquetas por sus alias.
   * En las búsquedas, los alias de una etiqueta valen también para sus subetiquetas: si `Travel/Japón` tiene el alias `Nihon`, `tags=Nihon` encuentra las imágenes con la etiqueta `Travel/Japón/Kyoto`. Un alias sustituye un nombre completo, no un nivel de una ruta: `tags:"Travel/Nihon/Kyoto"` no las encuentra.
+
+#### Plugins de la información de la etiqueta
+
+El botón **Wikipedia** de la ficha busca el nombre en Wikipedia. Su flecha abre una lista con Wikipedia y tus plugins: programas propios, en cualquier lenguaje, que buscan el nombre en otros sitios.
+
+Un plugin es un archivo de la carpeta `~/.local/share/iserantes/bagheera/plugins`. Si la carpeta no existe, créala; con `--data-dir`, es la carpeta `plugins` de la que elijas. El archivo debe tener permiso de ejecución (`chmod +x`): un script sin él aparece en la lista, pero no se puede elegir. La primera línea de un script debe decir con qué se ejecuta, como `#!/usr/bin/env python3`. No hace falta reiniciar.
+
+* **Nombre**: el del archivo sin su extensión. `Open Library.sh` aparece como *Open Library*.
+* **Entrada**: el nombre que se busca, como único argumento. Es el mismo que usa **Buscar en la web**.
+* **Salida estándar**: el texto para la ficha, en Markdown y UTF-8. Las imágenes con una dirección `https://` se muestran.
+* **Salida de errores**: los errores y cualquier otro mensaje.
+* **Código de salida**: 0 si todo ha ido bien. Con cualquier otro, el plugin ha fallado y su texto no se usa.
+
+Un plugin se ejecuta en la carpeta de los plugins. Los archivos que necesite pueden estar en una subcarpeta, donde no se buscan plugins.
+
+Al elegir un plugin se abre una ventana que lo ejecuta y muestra lo que encuentra. En ella se puede detener, o cambiar el nombre y volver a buscar. No hay límite de tiempo, así que un plugin puede abrir su propia ventana, por ejemplo con `kdialog`, para elegir entre varios resultados. **Aceptar** copia el texto en la ficha, que no se guarda hasta que la guardes.
+
+Por ejemplo, este es `Open Library.sh`, que busca a un escritor y necesita `curl` y `jq`:
+
+```bash
+#!/bin/bash
+set -o pipefail
+curl -fsSG https://openlibrary.org/search/authors.json --data-urlencode "q=$1" -d limit=1 |
+jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
+       "Obra principal: *\(.top_work)*\n\n" +
+       "[Open Library](https://openlibrary.org/authors/\(.key))"'
+```
+
+Un plugin puede hacer todo lo que puedas hacer tú: instala solo los que sean de confianza.
 
 #### Información
 

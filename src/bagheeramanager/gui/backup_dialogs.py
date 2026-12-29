@@ -26,7 +26,8 @@ from PySide6.QtCore import Qt, Slot
 from PySide6.QtGui import QFontDatabase, QIcon
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QLabel,
-    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout)
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QStyle,
+    QVBoxLayout)
 
 from bagheerainfo.core.backup import (
     ADDED, FAILED, REMOVED, REPLACED, UNCHANGED, Report, restore_backup,
@@ -40,6 +41,11 @@ from .i18n import i18nc, i18ncp
 
 #: The part of the store; the others are those of userdata.PARTS.
 NAMES_PART = "names"
+#: The part with programs, which is only restored if the user asks for it.
+PLUGINS_PART = "plugins"
+# Most files of the plugins told one by one when they are not saved: the
+# folder may have thousands of them.
+_MAX_LEFT_OUT = 10
 
 
 @dataclass
@@ -70,6 +76,7 @@ def part_title(part):
         "layouts": i18nc("@option:check", "Layouts"),
         "history": i18nc("@option:check", "History"),
         "settings": i18nc("@option:check", "Settings"),
+        PLUGINS_PART: i18nc("@option:check", "Plugins of the cards"),
         "faces": i18nc("@option:check", "Reference faces"),
         "pairs": i18nc("@option:check", "Ignored pairs of duplicates"),
     }[part]
@@ -87,6 +94,7 @@ def section_title(section):
         "layout": i18nc("@item restored record", "Layout"),
         "history": i18nc("@item restored record", "History"),
         "settings": i18nc("@item restored record", "Settings"),
+        "plugin": i18nc("@item restored record", "Plugin"),
         "face": i18nc("@item restored record", "Reference face"),
         "pair": i18nc("@item restored record", "Ignored pair"),
     }[section]
@@ -187,6 +195,7 @@ def _readme():
         "layouts/                 Layouts\n"
         "history.json             History\n"
         "settings/                Settings of each application\n"
+        "plugins/                 Plugins of the information cards\n"
         "reference_faces.json     Faces that Bagheera learned to recognize\n"
         "ignored_pairs.json       Pairs of images that are not duplicates\n\n"
         "\"card\" is the file of the card: to add one, write its file in cards/ and\n"
@@ -208,22 +217,31 @@ def create_backup(store, path, dismissed):
         OSError, lmdb.Error: Something could not be read or written.
     """
     data = store.read_all()
-    extra, counts, unreadable, lost_pairs = userdata.collect()
-    write_backup(path, data, dismissed, extra, __version__, _readme())
+    extra = userdata.collect()
+    write_backup(path, data, dismissed, extra.files, __version__, _readme(),
+                 extra.executables)
     problems = [i18nc("@info %1 is a file", "%1 is damaged.", name)
-                for name in unreadable]
+                for name in extra.unreadable]
+    problems += [i18nc("@info %1 is a file",
+                       "%1 is not saved: it is too big, cannot be read or is a linked folder.",
+                       name) for name in extra.left_out[:_MAX_LEFT_OUT]]
+    if len(extra.left_out) > _MAX_LEFT_OUT:
+        others = len(extra.left_out) - _MAX_LEFT_OUT
+        problems.append(i18ncp(
+            "@info", "%1 more file of the plugins is not saved either.",
+            "%1 more files of the plugins are not saved either.", others))
     if data["unreadable"]:
         problems.append(i18ncp(
             "@info", "%1 damaged record of the names.",
             "%1 damaged records of the names.", len(data["unreadable"])))
-    if lost_pairs:
+    if extra.lost_pairs:
         problems.append(i18ncp(
             "@info", "%1 pair of images marked with an old version, without its files.",
             "%1 pairs of images marked with an old version, without their files.",
-            lost_pairs))
+            extra.lost_pairs))
     names = (len(data["entities"]) + len(data["credits"])
              + len({*data["aliases"], *data["tag_cards"]}))
-    return BackupSummary(path, {NAMES_PART: names, **counts}, problems)
+    return BackupSummary(path, {NAMES_PART: names, **extra.counts}, problems)
 
 
 def names_count(backup):
@@ -406,10 +424,20 @@ class RestoreDialog(QDialog):
             check = QCheckBox(i18nc(
                 "@option:check %1 is a kind of data, %2 how many there are",
                 "%1 (%2)", part_title(part), counts[part]))
-            check.setChecked(True)
+            check.setChecked(part != PLUGINS_PART)
             check.toggled.connect(self._update_button)
             group_layout.addWidget(check)
             self.part_checks[part] = check
+            if part == PLUGINS_PART:
+                warning = QLabel(i18nc(
+                    "@info", "They are programs: restore them only if you know where the "
+                    "backup comes from."))
+                warning.setWordWrap(True)
+                # Below the text of the check box.
+                warning.setIndent(self.style().pixelMetric(
+                    QStyle.PM_IndicatorWidth) + self.style().pixelMetric(
+                    QStyle.PM_CheckBoxLabelSpacing))
+                group_layout.addWidget(warning)
         layout.addWidget(group)
         self.remove_check = QCheckBox(i18nc(
             "@option:check", "Remove what the backup does not have"))

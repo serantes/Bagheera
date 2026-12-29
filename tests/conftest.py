@@ -50,6 +50,11 @@ constants.HISTORY_PATH = os.path.join(_USER_DATA_DIR.name, "history.json")
 constants.LAYOUTS_DIR = os.path.join(_USER_DATA_DIR.name, "layouts")
 constants.SEARCH_CONFIG_PATH = os.path.join(_USER_DATA_DIR.name, "bagheeraguirc")
 
+# Nor do they see the plugins of the user, which are programs.
+from bagheerainfo.core import plugins  # noqa: E402
+
+plugins.PLUGINS_DIR = os.path.join(_USER_DATA_DIR.name, "plugins")
+
 # Nor do they add thumbnails to those of the desktop of the user.
 from bagheeragui.gui import thumbnails  # noqa: E402
 

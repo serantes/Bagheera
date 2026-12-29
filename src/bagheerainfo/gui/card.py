@@ -392,7 +392,7 @@ class CardWidget(QWidget):
         self._refresh_real_name_choices(self._saved_real_name)
         self.aliases_edit.textChanged.connect(
             lambda _text: self._refresh_real_name_choices(self._current_real_name()))
-        # The name looked for on the web and in Wikipedia.
+        # The name looked for on the web, in Wikipedia and with the plugins.
         self._search_name = self._saved_real_name or subject.own_name
 
         self.editor = MarkdownEditorWidget(
@@ -574,7 +574,7 @@ class CardWidget(QWidget):
             )
 
     def _set_search_name(self, name):
-        """Search the web and Wikipedia for one of the names of the tag."""
+        """Look for one of the names of the tag from now on."""
         self._search_name = name
         self.editor.wikipedia_query = name
 

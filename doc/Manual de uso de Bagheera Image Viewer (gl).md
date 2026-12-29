@@ -217,9 +217,38 @@ Na captura hai catro imaxes seleccionadas. As etiquetas en *cursiva* só están 
   * Menú dunha etiqueta: **Engadir alias...**, **Marcar como nome real** ou **Desmarcar como nome real** (se a etiqueta ten alias) e **Converter en alias de...**, que fusiona a etiqueta con outra e conserva o seu nome como alias. Menú dun alias: **Renomear alias...**, **Eliminar alias**, **Marcar como nome real** e **Usar como nome da etiqueta...**, que renomea a etiqueta ao alias e conserva o nome anterior como alias. Desde un alias tamén se pode buscar e editar a información da súa etiqueta.
   * Ao renomear unha etiqueta ofrécese **Conservar o nome anterior como alias**. Renomear sobre unha etiqueta que xa existe fusiona as dúas; se ambas teñen información distinta, escóllese cal conservar ou xúntanse.
   * As buscas dos marcadores, do historial e dos deseños, e as que lembra Bagheera Search, pasan a ter o nome novo dunha etiqueta renomeada. Unha que só ten o final do nome (`tags=Ana` por *Person/Ana*) non cambia se outras etiquetas tamén o teñen.
-  * **Editar a información da etiqueta** amosa os alias, separados por punto e coma, e o nome real enriba do texto. As buscas na web e na Wikipedia poden usar calquera dos nomes.
+  * **Editar a información da etiqueta** amosa os alias, separados por punto e coma, e o nome real enriba do texto. As buscas na web e na Wikipedia, e os teus [plugins](#plugins-da-información-da-etiqueta), poden usar calquera dos nomes.
   * Ao nomear unha cara, escribir un alias dá a súa etiqueta, e a lista ofrece *alias → nome*. A lapela **Rexións** e Bagheera Search tamén atopan as etiquetas polos seus alias.
   * Nas buscas, os alias dunha etiqueta valen tamén para as súas subetiquetas: se `Travel/Xapón` ten o alias `Nihon`, `tags=Nihon` atopa as imaxes coa etiqueta `Travel/Xapón/Kyoto`. Un alias substitúe un nome completo, non un nivel dunha ruta: `tags:"Travel/Nihon/Kyoto"` non as atopa.
+
+#### Plugins da información da etiqueta
+
+O botón **Wikipedia** da ficha busca o nome na Wikipedia. A súa frecha abre unha lista coa Wikipedia e os teus plugins: programas propios, en calquera linguaxe, que buscan o nome noutros sitios.
+
+Un plugin é un ficheiro do cartafol `~/.local/share/iserantes/bagheera/plugins`. Se o cartafol non existe, créao; con `--data-dir`, é o cartafol `plugins` do que escollas. O ficheiro debe ter permiso de execución (`chmod +x`): un script sen el aparece na lista, pero non se pode escoller. A primeira liña dun script debe dicir con que se executa, como `#!/usr/bin/env python3`. Non cómpre reiniciar.
+
+* **Nome**: o do ficheiro sen a súa extensión. `Open Library.sh` aparece como *Open Library*.
+* **Entrada**: o nome que se busca, como único argumento. É o mesmo que usa **Buscar na web**.
+* **Saída estándar**: o texto para a ficha, en Markdown e UTF-8. As imaxes cun enderezo `https://` amósanse.
+* **Saída de erros**: os erros e calquera outra mensaxe.
+* **Código de saída**: 0 se todo foi ben. Con calquera outro, o plugin fallou e o seu texto non se usa.
+
+Un plugin execútase no cartafol dos plugins. Os ficheiros que precise poden estar nun subcartafol, onde non se buscan plugins.
+
+Ao escoller un plugin ábrese unha xanela que o executa e amosa o que atopa. Nela pódese deter, ou cambiar o nome e volver buscar. Non hai límite de tempo, así que un plugin pode abrir a súa propia xanela, por exemplo con `kdialog`, para escoller entre varios resultados. **Aceptar** copia o texto na ficha, que non se garda ata que a gardes.
+
+Por exemplo, este é `Open Library.sh`, que busca un escritor e precisa `curl` e `jq`:
+
+```bash
+#!/bin/bash
+set -o pipefail
+curl -fsSG https://openlibrary.org/search/authors.json --data-urlencode "q=$1" -d limit=1 |
+jq -r '.docs[0] // empty | "# \(.name)\n\n\(.birth_date // "")\n\n" +
+       "Obra principal: *\(.top_work)*\n\n" +
+       "[Open Library](https://openlibrary.org/authors/\(.key))"'
+```
+
+Un plugin pode facer todo o que poidas facer ti: instala só os que sexan de confianza.
 
 #### Información
 

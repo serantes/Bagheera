@@ -131,7 +131,10 @@ Viewer:
 * **Web Search**: searches the web for the name; its menu chooses the search
   engine and which of the names to search for.
 * **Wikipedia**: searches Wikipedia and copies the summary of an article to
-  the card.
+  the card. Its arrow opens a list with your plugins, programs of your own that
+  look for the name in other places: the
+  [Bagheera Image Viewer manual](Bagheera%20Image%20Viewer%20User%20Manual%20(en).md#plugins-of-the-tag-information)
+  explains how to make them.
 
 If you select another name or change the names without saving, Bagheera Manager
 asks what to do with the changes to the card.
@@ -395,7 +398,8 @@ because reading the files again does not recover it:
 * the dismissed problems of **Check Names**;
 * from Bagheera Image Viewer: bookmarks, layouts, history, ignored pairs of
   duplicates and the reference faces it uses to recognize people;
-* the settings of the applications.
+* the settings of the applications;
+* the plugins of the cards, with the other files of their folder.
 
 What Baloo knows (the files, their tags and their metadata), the thumbnails, the
 hashes and the other caches are not included.
@@ -413,6 +417,7 @@ in mind before giving it to somebody.
 * Another backup of what there is now is made first, in
   `~/.local/share/iserantes/bagheera/backups`: restoring cannot be undone with
   **Undo**, but that backup can be restored. These files are never deleted on their own.
+* The plugins are programs, so they are only restored if you check them.
 * **Close the other Bagheera applications first.** When they close, they replace the
   settings and the history.
 

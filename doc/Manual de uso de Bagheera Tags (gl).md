@@ -186,6 +186,12 @@ amosa e edita Bagheera Image Viewer.
 dobre clic nunha etiqueta que xa ten información (o seu nome aparece
 subliñado).
 
+O seu botón **Wikipedia** copia o resumo dun artigo, e a frecha do botón abre
+unha lista cos teus plugins, programas propios que buscan o nome noutros sitios.
+O
+[manual de Bagheera Image Viewer](Manual%20de%20uso%20de%20Bagheera%20Image%20Viewer%20(gl).md#plugins-da-información-da-etiqueta)
+explica como facelos.
+
 ### 3.6. Alias
 
 Calquera etiqueta pode ter outros nomes: un alcume, un nome anterior, un nome
