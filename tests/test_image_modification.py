@@ -318,3 +318,21 @@ def test_regions_follow_the_image(window, tmp_path, extension, action, expected)
     assert region["name"] == "Ana"
     assert [region[key] for key in "xywh"] == pytest.approx(expected)
     assert os.stat(path).st_mtime_ns == before.st_mtime_ns
+
+
+@pytest.mark.parametrize("shown_tier, requested", [(128, False), (512, True)])
+def test_the_thumbnail_of_the_size_shown_is_made_again(
+        window, tmp_path, shown_tier, requested):
+    """Only the smallest one is made at once."""
+    window.path = str(tmp_path / "image.png")
+    Image.new("RGB", (40, 20), "red").save(window.path)
+    window.current_thumb_size = 300
+    window._get_tier_for_size = {300: shown_tier}.get
+    window._queue_thumbnail_refresh = Mock()
+
+    _edit(window, "rotate")
+
+    assert not window.warnings
+    assert window.cache.set_thumbnail.call_args.args[3] == 128
+    assert window._queue_thumbnail_refresh.call_args_list == (
+        [((window.path,),)] if requested else [])

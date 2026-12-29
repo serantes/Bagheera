@@ -27,7 +27,7 @@ def ensure_generation_table(conn):
     """)
 
 
-def _is_encodable(path):
+def is_encodable(path):
     """Return whether SQLite can hold a path (names that are not UTF-8 cannot)."""
     try:
         path.encode("utf-8")
@@ -87,7 +87,7 @@ def forget_embeddings(paths, should_stop=None):
     Raises:
         sqlite3.Error: The database cannot be changed.
     """
-    parameters = [(path,) for path in paths if _is_encodable(path)]
+    parameters = [(path,) for path in paths if is_encodable(path)]
     if not parameters or not os.path.exists(FAISS_EMBEDDINGS_DB_PATH):
         return True
     deadline = time.monotonic() + _LOCK_WAIT_SECONDS
@@ -130,7 +130,7 @@ def stored_pair_similarities(pairs):
 
     pairs = list(pairs)
     paths = sorted({path for pair in pairs for path in pair
-                    if _is_encodable(path)})
+                    if is_encodable(path)})
     vectors = {}
     if paths and os.path.exists(FAISS_EMBEDDINGS_DB_PATH):
         with closing(sqlite3.connect(FAISS_EMBEDDINGS_DB_PATH,

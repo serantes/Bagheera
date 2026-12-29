@@ -148,3 +148,23 @@ def test_rescan_is_ignored_while_searching(main_window, open_dialog):
     dialog.rescan()
     assert dialog.target_path == "/a.png"
     assert len(dialog.searches) == 1
+
+
+def test_a_rating_that_cannot_be_saved_is_reported(
+        main_window, open_dialog, monkeypatch):
+    """Neither the keys nor the menu said anything."""
+    dialog = open_dialog("/a.png")
+    reported, rated = [], []
+    monkeypatch.setattr(similardialog.QMessageBox, "critical",
+                        lambda parent, _title, text: reported.append((parent, text)))
+
+    def set_rating(rating):
+        rated.append(rating)
+        raise PermissionError(13, "Permission denied", "/a.png")
+
+    monkeypatch.setattr(dialog.preview_pane.controller, "set_rating", set_rating)
+    for action in ("rating_7", "delete_rating"):
+        dialog._menu_handlers[action]()
+    assert rated == [7, None]
+    assert reported == [
+        (dialog, "[Errno 13] Permission denied: '/a.png'")] * 2

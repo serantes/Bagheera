@@ -103,6 +103,20 @@ def _collect_garbage_on_main_thread():
     gc.collect()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _wait_for_threads():
+    """Wait for the threads that the closed windows left to finish alone.
+
+    The settings dialog leaves the check of the models running, for example.
+    Like the application (see application_exit), the process must not end
+    before them: it aborted now and then, after passing all the tests.
+    """
+    yield
+    utils = sys.modules.get("bagheeraview.core.utils")
+    for thread in utils.lingering_threads() if utils is not None else ():
+        thread.wait(10000)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_search_settings(monkeypatch):
     """Keep the windows of Bagheera Search from reading the user's settings.

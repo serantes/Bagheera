@@ -333,11 +333,12 @@ _TREE_KEEPS_MODIFIERS = (
 
 
 def _is_bare_key(key, modifiers):
-    """Return whether a shortcut is a bare key that a tree view uses itself.
+    """Return whether a shortcut is a bare key that a tree or table uses itself.
 
-    Tree views search their rows as the user types and move with Home, End,
-    the page keys and Delete, so those keys (with or without Shift) belong to
-    them. Function keys and combinations with Ctrl, Alt or Meta do not.
+    Trees and tables search their rows as the user types and move with Home,
+    End, the page keys and Delete, so those keys (with or without Shift)
+    belong to them. Function keys and combinations with Ctrl, Alt or Meta do
+    not.
     """
     modifier_value = int(getattr(modifiers, "value", modifiers))
     if modifier_value & int(_TREE_KEEPS_MODIFIERS.value):
@@ -347,8 +348,9 @@ def _is_bare_key(key, modifiers):
 
 
 def _tree_view_owns_key(focus_widget, key, modifiers):
-    """Return whether a focused tree view should get a key, not a shortcut."""
-    return isinstance(focus_widget, QTreeView) and _is_bare_key(key, modifiers)
+    """Return whether a focused tree or table should get a key, not a shortcut."""
+    return isinstance(focus_widget, (QTreeView, QTableWidget)) \
+        and _is_bare_key(key, modifiers)
 
 
 def _is_visible_viewer(viewer):
@@ -636,6 +638,26 @@ def _reload_viewers_image(window, paths):
             viewer.reload_changed_image(path)
 
 
+def _forget_when_closed(window, viewer):
+    """Take a viewer out of the list of its window when it is destroyed.
+
+    The signal gives a QObject of its own, which is not the viewer of the
+    list: it took the place of the viewer when the latter was the default
+    value of an argument, and the viewers closed were never forgotten.
+
+    Args:
+        window (MainWindow): The window with the list of ``viewers``.
+        viewer (ImageViewer): The viewer just added to it.
+    """
+    viewers = window.viewers
+
+    def forget(_destroyed=None):
+        if viewer in viewers:
+            viewers.remove(viewer)
+
+    viewer.destroyed.connect(forget)
+
+
 def _transform_selected_image(window, transform, orientations):
     """Rotate or flip the file of the selected image and show the result.
 
@@ -674,13 +696,13 @@ def _transform_selected_image(window, transform, orientations):
     # Invalidate all cached thumbnails for this path. They will be regenerated
     # on demand.
     window.cache.invalidate_path(path)
+    smallest_size = min(SCANNER_GENERATE_SIZES) \
+        if SCANNER_GENERATE_SIZES else THUMBNAIL_SIZES[0]
     try:
         full_img = read_image(path)
         if not full_img.isNull():
             # Regenerate the smallest thumbnail for immediate UI update
             info = os.stat(path)
-            smallest_size = min(SCANNER_GENERATE_SIZES) \
-                if SCANNER_GENERATE_SIZES else THUMBNAIL_SIZES[0]
             thumb_img = full_img.scaled(smallest_size, smallest_size,
                                         Qt.KeepAspectRatio, Qt.SmoothTransformation)
             window.cache.set_thumbnail(path, thumb_img, info.st_mtime, smallest_size,
@@ -700,6 +722,10 @@ def _transform_selected_image(window, transform, orientations):
                     inode=info.st_ino, dev=info.st_dev)
     except Exception:
         logger.exception("Could not update the thumbnail of %s", path)
+    # A larger one, if that is the size shown, is made in the background.
+    shown_size = getattr(window, "current_thumb_size", 0)
+    if shown_size and window._get_tier_for_size(shown_size) != smallest_size:
+        window._queue_thumbnail_refresh(path)
 
     _notify_region_browser(window, "notify_file_modified", path)
     _reload_viewers_image(window, [path])
@@ -1221,10 +1247,8 @@ class AppShortcutController(QObject):
             "save_layout": self.main_win.save_layout,
             "load_layout": self.main_win.load_layout_dialog,
             "open_folder": self.main_win.open_current_folder,
-            "move_to_trash": lambda: self._unless_region_view(
-                lambda: self.main_win.delete_current_image(permanent=None)),
-            "delete_permanently": lambda: self._unless_region_view(
-                lambda: self.main_win.delete_current_image(permanent=True)),
+            "move_to_trash": lambda: self._delete_images(None),
+            "delete_permanently": lambda: self._delete_images(True),
             "rename_image": self._rename_image,
             "hard_refresh_content": self.main_win.hard_refresh_content,
             "refresh_content": self.main_win.refresh_content,
@@ -1308,7 +1332,7 @@ class AppShortcutController(QObject):
             active_window is not None and
             getattr(active_window, "handles_own_shortcuts", False))
         enabled = not is_typing and not handles_own_shortcuts
-        in_tree = isinstance(focus_widget, QTreeView)
+        in_tree = isinstance(focus_widget, (QTreeView, QTableWidget))
         bare = getattr(self, "_bare_native_shortcuts", ())
         for shortcut in self._native_shortcuts:
             shortcut.setEnabled(
@@ -1399,6 +1423,26 @@ class AppShortcutController(QObject):
                 "@info:status", "This action is not available in the region view."))
             return
         action()
+
+    def _delete_images(self, permanent):
+        """Delete the image of the active viewer, else the selected ones.
+
+        The selection of the main window can be another image than the one
+        shown by the viewer, or several. Keys pressed in any other window,
+        such as an information card, delete nothing.
+        """
+        viewer = self._active_viewer()
+        if viewer is not None:
+            path = viewer.controller.get_current_path()
+            if path:
+                self.main_win.delete_current_image(
+                    permanent=permanent, paths=[path])
+            return
+        active_window = QApplication.activeWindow()
+        if active_window is not None and active_window is not self.main_win:
+            return
+        self._unless_region_view(
+            lambda: self.main_win.delete_current_image(permanent=permanent))
 
     def _quit_app(self):
         self.main_win.perform_shutdown()
@@ -3197,6 +3241,8 @@ class MainWindow(QMainWindow):
             self._old_delegate = self.delegate
             self._old_proxy_model.deleteLater()
             self._old_proxy_model.clear_cache()
+            self._old_thumbnail_model.deleteLater()
+            self._old_delegate.deleteLater()
 
         self.thumbnail_model = QStandardItemModel(self)
         self._navigation_row_count = 0  # directory rows in thumbnail_model
@@ -3702,9 +3748,7 @@ class MainWindow(QMainWindow):
 
                 self._setup_viewer_sync(viewer)
                 self.viewers.append(viewer)
-                viewer.destroyed.connect(
-                    lambda obj=viewer: self.viewers.remove(obj)
-                    if obj in self.viewers else None)
+                _forget_when_closed(self, viewer)
                 viewer.show()
 
         if wayland_windows:
@@ -4308,6 +4352,7 @@ class MainWindow(QMainWindow):
             return
         dialog = DuplicateManagerDialog(
             ignored, self.duplicate_cache, self, review_mode=True)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
 
     def show_handbook(self):
@@ -4336,6 +4381,7 @@ class MainWindow(QMainWindow):
         if library:
             dlg.settings_tabs.setCurrentWidget(dlg.library_tab)
         accepted = dlg.exec()
+        dlg.deleteLater()
         # Before taking the quick tags of the dialog, which has followed them.
         follow_tag_renames(self)
         if accepted:
@@ -5192,9 +5238,17 @@ class MainWindow(QMainWindow):
             self.activateWindow()
             self.setFocus()
 
-    def delete_current_image(self, permanent=False):
-        """Deletes the selected image(s), either to trash or permanently."""
-        paths = self.get_selected_paths()
+    def delete_current_image(self, permanent=False, paths=None):
+        """Deletes the selected image(s), either to trash or permanently.
+
+        Args:
+            permanent (bool | None): Delete permanently; None uses the
+                'default_delete_to_trash' setting.
+            paths (list[str] | None): The images to delete instead of the
+                selected ones.
+        """
+        if paths is None:
+            paths = self.get_selected_paths()
 
         if not paths:
             return
@@ -7807,7 +7861,10 @@ class MainWindow(QMainWindow):
                     # Current image not in list.
                     # Check if it was explicitly filtered out (known but hidden) or
                     # just not loaded yet.
-                    is_filtered = current_path in self._known_paths
+                    # A persistent viewer keeps its image, which is not loaded
+                    # again below: its list must not move to another one.
+                    is_filtered = (current_path in self._known_paths
+                                   and not w._is_persistent)
 
                     if is_filtered and target_list:
                         # Filtered out: Move to nearest available neighbor
@@ -7922,8 +7979,7 @@ class MainWindow(QMainWindow):
 
         self._setup_viewer_sync(viewer)
         self.viewers.append(viewer)
-        viewer.destroyed.connect(
-            lambda: self.viewers.remove(viewer) if viewer in self.viewers else None)
+        _forget_when_closed(self, viewer)
         viewer.show()
         return viewer
 
@@ -7962,9 +8018,7 @@ class MainWindow(QMainWindow):
             viewer.set_region_focus(region_focus, region_keys)
         self._setup_viewer_sync(viewer)
         self.viewers.append(viewer)
-        viewer.destroyed.connect(
-            lambda obj=viewer: self.viewers.remove(obj)
-            if obj in self.viewers else None)
+        _forget_when_closed(self, viewer)
         viewer.show()
         return viewer
 
@@ -8032,15 +8086,18 @@ class MainWindow(QMainWindow):
         return self.open_viewer_for_paths(paths, current_index)
 
     def load_full_history(self):
-        """Loads the persistent browsing/search history from its JSON file."""
-        if os.path.exists(HISTORY_PATH):
-            try:
-                with open(HISTORY_PATH, 'r') as f:
-                    self.full_history = json.load(f)
-            except Exception:
-                self.full_history = []
-        else:
+        """Loads the persistent browsing/search history from its JSON file.
+
+        It is also read again before each change: another window may have
+        saved it meanwhile. If it cannot be read, the one in memory is kept.
+        """
+        try:
+            with open(HISTORY_PATH, 'r', encoding='utf-8') as f:
+                self.full_history = json.load(f)
+        except FileNotFoundError:
             self.full_history = []
+        except (OSError, ValueError):
+            logger.warning("Could not read %s", HISTORY_PATH, exc_info=True)
 
     def save_full_history(self):
         """Saves the persistent browsing/search history to its JSON file."""
@@ -8061,6 +8118,7 @@ class MainWindow(QMainWindow):
         self.save_config()
 
         # Update the full, persistent history
+        MainWindow.load_full_history(self)
         entry = {
             "path": term,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -8088,10 +8146,13 @@ class MainWindow(QMainWindow):
         searches = SearchRenamer(old_tag, new_tag)
         self._navigation_history = [
             searches.rename(term) for term in self._navigation_history]
+        known = self.full_history
+        self.load_full_history()
         history = renamed_history(self.full_history, old_tag, new_tag)
         if history is not None:
             self.full_history = history
             self.save_full_history()
+        if self.full_history != known:
             self._refresh_history_tab()
 
         recent = searches.rename_all(self.history)
@@ -8633,9 +8694,7 @@ class MainWindow(QMainWindow):
                                 scan_max_level=0)
                 self._setup_viewer_sync(self.active_viewer)
                 self.viewers.append(self.active_viewer)
-                self.active_viewer.destroyed.connect(
-                    lambda obj=self.active_viewer: self.viewers.remove(obj)
-                    if obj in self.viewers else None)
+                _forget_when_closed(self, self.active_viewer)
                 self.active_viewer.show()
 
             else:
@@ -9073,9 +9132,7 @@ class MainWindow(QMainWindow):
                 parent=self, persistent=True, initial_image_future=initial_future)
             self._setup_viewer_sync(self.active_viewer)
             self.viewers.append(self.active_viewer)
-            self.active_viewer.destroyed.connect(
-                lambda obj=self.active_viewer: self.viewers.remove(obj)
-                if obj in self.viewers else None)
+            _forget_when_closed(self, self.active_viewer)
             self.active_viewer.show()
             self.hide()  # Main window is hidden in direct view mode
 
@@ -10597,6 +10654,7 @@ class MainWindow(QMainWindow):
             return
 
         dialog = DuplicateManagerDialog(duplicates, self.duplicate_cache, self)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
 
     def _retire_thread(self, thread):
@@ -10653,6 +10711,7 @@ class MainWindow(QMainWindow):
                                 i18nc("@info", "Similar image search failed: %1", error))
             return
         dialog = SimilarImagesDialog(path, self, query_image=query_image)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
 
 

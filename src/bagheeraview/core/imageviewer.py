@@ -470,7 +470,12 @@ class FastTagManager:
         if dialog.exec() == QDialog.Accepted:
             new_tag = dialog.get_selected_tag()
             if new_tag:
-                self.viewer.controller.toggle_tag(new_tag, True)
+                try:
+                    self.viewer.controller.toggle_tag(new_tag, True)
+                except OSError as e:
+                    QMessageBox.critical(
+                        self.viewer, i18nc("@title:window", "Error"), str(e))
+                    return
                 self.viewer.main_win.add_to_mru_tags(new_tag)
                 if self.viewer.canvas:
                     self.viewer.canvas.update()
@@ -1693,6 +1698,9 @@ class SlideshowManager(QObject):
 
     def _on_timeout(self):
         """Called when the timer fires to advance the slideshow."""
+        if QApplication.activePopupWidget() or QApplication.activeModalWidget():
+            # The open menu or dialog is about the image shown now.
+            return
         if self._reverse:
             self.viewer.prev_image()
         else:
@@ -2644,11 +2652,10 @@ class ImageViewer(QWidget):
             "detect_bodies": self.run_body_detection,
             "fast_tag": self.show_fast_tag_menu,
             **{
-                f"rating_{rating}": (
-                    lambda rating=rating: self.controller.set_rating(rating))
+                f"rating_{rating}": lambda rating=rating: self.set_rating(rating)
                 for rating in range(1, 11)
             },
-            "delete_rating": lambda: self.controller.set_rating(None),
+            "delete_rating": lambda: self.set_rating(None),
             "rotate_right": lambda: self.apply_rotation(90, True),
             "rotate_left": lambda: self.apply_rotation(-90, True),
             "zoom_in": lambda: self.zoom_manager.zoom(1.1),
@@ -2678,6 +2685,13 @@ class ImageViewer(QWidget):
                 )
             )[-1],
         }
+
+    def set_rating(self, rating):
+        """Rate the current image, or remove its rating with None."""
+        try:
+            self.controller.set_rating(rating)
+        except OSError as e:
+            QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
 
     def _execute_action(self, action):
         """Executes the method corresponding to the action name."""
@@ -2720,7 +2734,7 @@ class ImageViewer(QWidget):
         # Defer selection sync to ensure the view has updated its layout
         # and bounds, fixing issues where the wrong item seems selected or scrolled to.
         QTimer.singleShot(
-            0, lambda: self.sync_filmstrip_selection(self.controller.index))
+            0, self, lambda: self.sync_filmstrip_selection(self.controller.index))
 
     def _filmstrip_load_radius(self):
         """Rows loaded on each side, so that the window fits in memory."""
@@ -4454,17 +4468,22 @@ class ImageViewer(QWidget):
             new_list (list): The updated list of image paths.
             deleted_idx (int): The index of the deleted image in the old list.
         """
+        # Stay on the current image, or go to the next one if it was deleted:
+        # the images deleted before it move its position.
+        remaining = set(new_list)
+        new_index = sum(
+            path in remaining for path in
+            self.controller.image_list[:max(self.controller.index, 0)])
         if getattr(self, "region_focus", None) is not None:
             # Keep the region entries aligned with the image list: every
             # entry of a deleted path goes away.
-            remaining = set(new_list)
             keep = [i for i, (path, _region) in enumerate(self.region_focus)
                     if path in remaining]
             self.region_focus = [self.region_focus[i] for i in keep]
             if self.region_keys is not None:
                 self.region_keys = [self.region_keys[i] for i in keep]
             new_list = [self.region_focus[i][0] for i in range(len(keep))]
-        self.controller.update_list(new_list)
+        self.controller.update_list(new_list, new_index)
         if not self.controller.image_list:
             self.close()
             return

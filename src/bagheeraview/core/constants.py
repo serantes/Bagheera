@@ -132,6 +132,10 @@ TAG_INFO_DB_PATH = os.path.join(APP_DATA_DIR, "tag_information")
 _SESSION_VALUES = {}
 _NOT_SAVED = object()
 
+# What this process last read from the configuration file or saved in it:
+# save_app_config() writes only what is different from this.
+_known_config = {}
+
 
 def set_session_value(key, value):
     """Set a configuration value for this session without saving it.
@@ -174,10 +178,23 @@ def rename_session_value(key, old, new):
                             new if saved == old else saved)
 
 
+def _read_saved_config():
+    """Return what the configuration file has now, or None."""
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as file:
+            config = json.load(file)
+    except (OSError, ValueError):
+        return None
+    return config if isinstance(config, dict) else None
+
+
 def save_app_config():
-    """Saves the main application configuration to the JSON file."""
-    # What is saved replaces the whole file, with the tags that another
-    # application has renamed in it meanwhile.
+    """Save the values of the configuration that this process has changed.
+
+    The others stay as they are in the file: another window or application
+    may have changed them since this process read it.
+    """
+    global _known_config
     follow_saved_tag_renames(APP_CONFIG)
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
@@ -191,8 +208,21 @@ def save_app_config():
         # Default values for session properties must be reset.
         # config_to_save["last_region_type"] = "Face"
         # config_to_save["last_region_name"] = ""
+        # As it is read from the file: without lists of other types.
+        known = config_to_save = json.loads(json.dumps(config_to_save))
+        saved_config = _read_saved_config()
+        if saved_config is not None:
+            for key in {*config_to_save, *_known_config}:
+                value = config_to_save.get(key, _NOT_SAVED)
+                if value != _known_config.get(key, _NOT_SAVED):
+                    if value is _NOT_SAVED:
+                        saved_config.pop(key, None)
+                    else:
+                        saved_config[key] = value
+            config_to_save = saved_config
         with replace_file(CONFIG_PATH) as f:
             json.dump(config_to_save, f, indent=4)
+        _known_config = known
     except Exception as e:
         print(f"CRITICAL: Failed to save configuration to {CONFIG_PATH}: {e}")
 
@@ -497,11 +527,15 @@ def migrate_library_config(config):
 
 def load_app_config():
     """Loads the main application configuration from the JSON file."""
+    global _known_config
+    _known_config = {}
     if not os.path.exists(CONFIG_PATH):
         return {}
     try:
         with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
             loaded_config = json.load(f)
+            # Before what is changed below, which is then saved.
+            _known_config = json.loads(json.dumps(loaded_config))
 
             # Default values for session properties must be restored.
             loaded_config["next_region_type"] = "Face"

@@ -431,7 +431,7 @@ A barra de estado inferior amosa a posición na lista, as dimensións da imaxe, 
 * **Iniciar Presentación Inversa** (`Maiús+F6`): Percorre as imaxes cara atrás.
 * **Establecer Intervalo...**: Axusta o tempo de cada imaxe na pantalla, de 1 a 3600 segundos (3 por defecto).
 
-Durante a presentación só funcionan as teclas que a deteñen, a pantalla completa e `Esc`. Non está dispoñible ao comparar varias imaxes.
+Durante a presentación só funcionan as teclas que a deteñen, a pantalla completa e `Esc`. Agarda mentres hai un menú ou un diálogo aberto. Non está dispoñible ao comparar varias imaxes.
 
 ### 4.5. Tira de miniaturas (Filmstrip)
 
@@ -489,7 +489,7 @@ Fai clic dereito sobre a selección para escoller:
 * **Busca inversa de imaxes**: Como no menú das miniaturas (sección 5.1).
 * **Renomear** (`F2`): Cambia o nome do ficheiro da imaxe actual.
 * **Portapapeis**: Copia a imaxe, a ruta do ficheiro ou a do seu cartafol.
-* **Mover á papeleira** (`Supr`) e **eliminar permanentemente** (`Maiús+Supr`): Non están no menú, pero os atallos da xanela principal actúan sobre a imaxe seleccionada nela, que é a que amosa o visor.
+* **Mover á papeleira** (`Supr`) e **eliminar permanentemente** (`Maiús+Supr`): Non están no menú. Borran a imaxe que amosa o visor (ao comparar varias, a do panel activo), aínda que na xanela principal haxa outras seleccionadas.
 
 ### 4.9. Diálogo de propiedades
 
@@ -629,7 +629,7 @@ Controis no modo superposición:
 Barra de accións inferior:
 
 * **Papeleira Esquerda / Papeleira Dereita** (`U` / `I`): Envían a imaxe do panel correspondente á papeleira.
-* **Sobrescribir** (`W`): A imaxe do panel activo toma o nome da outra e substitúea (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
+* **Sobrescribir** (`W`): A imaxe do panel activo (en **Alternar**, a que se ve) toma o nome da outra e substitúea (pide confirmación previa amosando as dúas rutas). O ficheiro substituído envíase sempre á papeleira antes de mover o outro, polo que se pode recuperar.
 * **Manter Ambas (Ignorar)** (`O`) e **Omitir** (`P`): Dan por resolta a parella de imaxes actual e avanzan á seguinte. *Manter Ambas* marca a parella como ignorada para que non volva aparecer en análises posteriores.
   * **Ctrl + clic** en *Manter Ambas*: ignora dunha vez todas as parellas da lista.
   * **Ignorados deducidos**: se se conservan dúas parellas que comparten unha imaxe (A-B e B-C), a terceira parella (A-C) tamén se ignora, sempre que non sexa máis parecida que as outras dúas nin un duplicado exacto. Contan tamén as parellas ignoradas en sesións anteriores e as deducións encadéanse. Un aviso baixo a lista indica cantas parellas se deduciron; *Desfacer* revérteas xunto coa parella que as provocou. Pódese desactivar nas Opcións (ver sección 7.7).

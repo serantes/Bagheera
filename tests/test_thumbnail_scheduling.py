@@ -1032,3 +1032,43 @@ def test_preloaded_thumbnails_wait_for_those_asked_for(
     assert loaded == [path]
     for path, mtime, inode, device in files:
         assert disk_cache.get_available_tier(path, 128, mtime) == 128
+
+
+def test_a_smaller_thumbnail_is_announced_only_once(disk_cache, tmp_path, qapp):
+    """Whoever shows it asks for the larger one each time that it is painted."""
+    (path, mtime, inode, device), = _stored_images(disk_cache, tmp_path, ["a.png"])
+    announced = []
+
+    def ask():
+        disk_cache.get_thumbnail(path, 512, curr_mtime=mtime, inode=inode,
+                                 device_id=device, async_load=True)
+
+    def repaint(changed, _size):
+        announced.append(changed)
+        ask()
+
+    def wait_for(count):
+        deadline = time.monotonic() + 10
+        while len(announced) < count and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.005)
+        for _turn in range(20):  # No more than those.
+            qapp.processEvents()
+            time.sleep(0.005)
+        assert announced == [path] * count
+
+    disk_cache.thumbnail_loaded.connect(repaint)
+    ask()
+    wait_for(1)
+    assert disk_cache.get_available_tier(path, 512, mtime) == 128
+
+    # The larger one is made meanwhile.
+    image = QImage(16, 16, QImage.Format_RGB32)
+    image.fill(Qt.blue)
+    disk_cache._batch_write_to_lmdb([
+        (device, struct.pack("Q", inode), image, mtime, 512, path, None)])
+    disk_cache.thumbnail_loaded.disconnect(repaint)
+    disk_cache.thumbnail_loaded.connect(lambda changed, _size: announced.append(changed))
+    ask()
+    wait_for(2)
+    assert disk_cache.get_available_tier(path, 512, mtime) == 512

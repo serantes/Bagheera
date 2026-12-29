@@ -729,7 +729,8 @@ and off. The cursor and the status bar hide after a few seconds of inactivity.
   (3 by default).
 
 During the slideshow only the keys that stop it, fullscreen and `Esc` work. It
-is not available when comparing several images.
+waits while a menu or a dialog is open. It is not available when comparing
+several images.
 
 ### 4.5. Filmstrip
 
@@ -817,8 +818,9 @@ Right-click on the selection to choose:
 * **Rename** (`F2`): Renames the file of the current image.
 * **Clipboard**: Copies the image, the path of the file or that of its folder.
 * **Move to Trash** (`Delete`) and **delete permanently** (`Shift+Delete`): They
-  are not in the menu, but the shortcuts of the main window act on the image
-  selected in it, which is the one the viewer shows.
+  are not in the menu. They delete the image the viewer shows (that of the
+  active pane when comparing several), even if others are selected in the main
+  window.
 
 ### 4.9. Properties Dialog
 
@@ -1063,8 +1065,8 @@ Overlay navigation:
 Bottom action bar (always visible):
 
 * **Trash Left / Trash Right** (U / I): sends the image of the pane to trash.
-* **Overwrite** (W): renames the image of the active pane to the name of the
-  other one,
+* **Overwrite** (W): renames the image of the active pane (in **Toggle**, the one
+  shown) to the name of the other one,
   replacing it (a copy is used when the rename is not possible). The replaced
   file is always sent to the trash before the move, so it can be recovered. A
   confirmation dialog always shows both full paths first.

@@ -1340,6 +1340,7 @@ class CacheLoader(QThread):
 
             # Call synchronous get_thumbnail to fetch and decode
             # This puts the result into the RAM cache
+            tier_before = self.cache.get_available_tier(path, size, mtime)
             res = self.cache.get_thumbnail(
                 path, size, curr_mtime=mtime, inode=inode,
                 device_id=dev, async_load=False
@@ -1347,7 +1348,9 @@ class CacheLoader(QThread):
             if not requested:
                 continue  # Nobody waits for it.
 
-            if res.image:
+            # Another tier that was already in memory is not news: whoever
+            # shows it would ask again, and so on without end.
+            if res.image and (res.tier == size or res.tier != tier_before):
                 self.cache.thumbnail_loaded.emit(path, size)
 
             self.cache._mark_load_complete(path, size)
