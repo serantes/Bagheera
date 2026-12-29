@@ -333,11 +333,12 @@ _TREE_KEEPS_MODIFIERS = (
 
 
 def _is_bare_key(key, modifiers):
-    """Return whether a shortcut is a bare key that a tree view uses itself.
+    """Return whether a shortcut is a bare key that a tree or table uses itself.
 
-    Tree views search their rows as the user types and move with Home, End,
-    the page keys and Delete, so those keys (with or without Shift) belong to
-    them. Function keys and combinations with Ctrl, Alt or Meta do not.
+    Trees and tables search their rows as the user types and move with Home,
+    End, the page keys and Delete, so those keys (with or without Shift)
+    belong to them. Function keys and combinations with Ctrl, Alt or Meta do
+    not.
     """
     modifier_value = int(getattr(modifiers, "value", modifiers))
     if modifier_value & int(_TREE_KEEPS_MODIFIERS.value):
@@ -347,8 +348,9 @@ def _is_bare_key(key, modifiers):
 
 
 def _tree_view_owns_key(focus_widget, key, modifiers):
-    """Return whether a focused tree view should get a key, not a shortcut."""
-    return isinstance(focus_widget, QTreeView) and _is_bare_key(key, modifiers)
+    """Return whether a focused tree or table should get a key, not a shortcut."""
+    return isinstance(focus_widget, (QTreeView, QTableWidget)) \
+        and _is_bare_key(key, modifiers)
 
 
 def _is_visible_viewer(viewer):
@@ -1221,10 +1223,8 @@ class AppShortcutController(QObject):
             "save_layout": self.main_win.save_layout,
             "load_layout": self.main_win.load_layout_dialog,
             "open_folder": self.main_win.open_current_folder,
-            "move_to_trash": lambda: self._unless_region_view(
-                lambda: self.main_win.delete_current_image(permanent=None)),
-            "delete_permanently": lambda: self._unless_region_view(
-                lambda: self.main_win.delete_current_image(permanent=True)),
+            "move_to_trash": lambda: self._delete_images(None),
+            "delete_permanently": lambda: self._delete_images(True),
             "rename_image": self._rename_image,
             "hard_refresh_content": self.main_win.hard_refresh_content,
             "refresh_content": self.main_win.refresh_content,
@@ -1308,7 +1308,7 @@ class AppShortcutController(QObject):
             active_window is not None and
             getattr(active_window, "handles_own_shortcuts", False))
         enabled = not is_typing and not handles_own_shortcuts
-        in_tree = isinstance(focus_widget, QTreeView)
+        in_tree = isinstance(focus_widget, (QTreeView, QTableWidget))
         bare = getattr(self, "_bare_native_shortcuts", ())
         for shortcut in self._native_shortcuts:
             shortcut.setEnabled(
@@ -1399,6 +1399,26 @@ class AppShortcutController(QObject):
                 "@info:status", "This action is not available in the region view."))
             return
         action()
+
+    def _delete_images(self, permanent):
+        """Delete the image of the active viewer, else the selected ones.
+
+        The selection of the main window can be another image than the one
+        shown by the viewer, or several. Keys pressed in any other window,
+        such as an information card, delete nothing.
+        """
+        viewer = self._active_viewer()
+        if viewer is not None:
+            path = viewer.controller.get_current_path()
+            if path:
+                self.main_win.delete_current_image(
+                    permanent=permanent, paths=[path])
+            return
+        active_window = QApplication.activeWindow()
+        if active_window is not None and active_window is not self.main_win:
+            return
+        self._unless_region_view(
+            lambda: self.main_win.delete_current_image(permanent=permanent))
 
     def _quit_app(self):
         self.main_win.perform_shutdown()
@@ -5192,9 +5212,17 @@ class MainWindow(QMainWindow):
             self.activateWindow()
             self.setFocus()
 
-    def delete_current_image(self, permanent=False):
-        """Deletes the selected image(s), either to trash or permanently."""
-        paths = self.get_selected_paths()
+    def delete_current_image(self, permanent=False, paths=None):
+        """Deletes the selected image(s), either to trash or permanently.
+
+        Args:
+            permanent (bool | None): Delete permanently; None uses the
+                'default_delete_to_trash' setting.
+            paths (list[str] | None): The images to delete instead of the
+                selected ones.
+        """
+        if paths is None:
+            paths = self.get_selected_paths()
 
         if not paths:
             return
@@ -7807,7 +7835,10 @@ class MainWindow(QMainWindow):
                     # Current image not in list.
                     # Check if it was explicitly filtered out (known but hidden) or
                     # just not loaded yet.
-                    is_filtered = current_path in self._known_paths
+                    # A persistent viewer keeps its image, which is not loaded
+                    # again below: its list must not move to another one.
+                    is_filtered = (current_path in self._known_paths
+                                   and not w._is_persistent)
 
                     if is_filtered and target_list:
                         # Filtered out: Move to nearest available neighbor

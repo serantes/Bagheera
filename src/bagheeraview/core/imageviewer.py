@@ -1693,6 +1693,9 @@ class SlideshowManager(QObject):
 
     def _on_timeout(self):
         """Called when the timer fires to advance the slideshow."""
+        if QApplication.activePopupWidget() or QApplication.activeModalWidget():
+            # The open menu or dialog is about the image shown now.
+            return
         if self._reverse:
             self.viewer.prev_image()
         else:
@@ -4454,17 +4457,22 @@ class ImageViewer(QWidget):
             new_list (list): The updated list of image paths.
             deleted_idx (int): The index of the deleted image in the old list.
         """
+        # Stay on the current image, or go to the next one if it was deleted:
+        # the images deleted before it move its position.
+        remaining = set(new_list)
+        new_index = sum(
+            path in remaining for path in
+            self.controller.image_list[:max(self.controller.index, 0)])
         if getattr(self, "region_focus", None) is not None:
             # Keep the region entries aligned with the image list: every
             # entry of a deleted path goes away.
-            remaining = set(new_list)
             keep = [i for i, (path, _region) in enumerate(self.region_focus)
                     if path in remaining]
             self.region_focus = [self.region_focus[i] for i in keep]
             if self.region_keys is not None:
                 self.region_keys = [self.region_keys[i] for i in keep]
             new_list = [self.region_focus[i][0] for i in range(len(keep))]
-        self.controller.update_list(new_list)
+        self.controller.update_list(new_list, new_index)
         if not self.controller.image_list:
             self.close()
             return

@@ -165,6 +165,20 @@ Version 2.1.0
   Bagheera Image Viewer explains how to make them, with a template in Python and
   another one in Bash. The backups of Bagheera Manager have them, and only restore
   them if they are checked.
+- Bagheera Image Viewer: Delete and Shift+Delete in a viewer delete the image it
+  shows. They deleted those selected in the main window, which may be others.
+  With the focus on the history or on the tags of the Filter tab, or in a window
+  that is not a viewer, such as an information card, they no longer delete the
+  selected images.
+- Bagheera Image Viewer: a filter that hides the image of a viewer opened from
+  Dolphin or by a layout no longer makes rating, renaming or deleting act on
+  another image. Deleting an image that goes before the one shown no longer
+  makes the viewer go to the next one.
+- The slideshow waits while a menu or a dialog is open. The tag chosen, or the
+  region being named, was saved in the image shown at that moment.
+- Duplicate manager: in Overlay, with Toggle, Delete and Overwrite act on the
+  image shown, not on that of the active pane of Side by Side. The question
+  before moving an image to the trash tells which one it is.
 
 Version 2.0.0
 =============

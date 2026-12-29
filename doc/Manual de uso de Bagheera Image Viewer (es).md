@@ -434,7 +434,7 @@ La barra de estado inferior muestra la posición en la lista, las dimensiones de
 * **Iniciar Presentación Inversa** (`Mayús+F6`): Recorre las imágenes hacia atrás.
 * **Establecer Intervalo...**: Ajusta el tiempo de cada imagen en pantalla, de 1 a 3600 segundos (3 por defecto).
 
-Durante la presentación solo funcionan las teclas que la detienen, la pantalla completa y `Esc`. No está disponible al comparar varias imágenes.
+Durante la presentación solo funcionan las teclas que la detienen, la pantalla completa y `Esc`. Espera mientras hay un menú o un diálogo abierto. No está disponible al comparar varias imágenes.
 
 ### 4.5. Tira de miniaturas (Filmstrip)
 
@@ -492,7 +492,7 @@ Haz clic derecho sobre la selección para elegir:
 * **Búsqueda inversa de imágenes**: Como en el menú de las miniaturas (sección 5.1).
 * **Renombrar** (`F2`): Cambia el nombre del archivo de la imagen actual.
 * **Portapapeles**: Copia la imagen, la ruta del archivo o la de su carpeta.
-* **Mover a la papelera** (`Supr`) y **eliminar permanentemente** (`Mayús+Supr`): No están en el menú, pero los atajos de la ventana principal actúan sobre la imagen seleccionada en ella, que es la que muestra el visor.
+* **Mover a la papelera** (`Supr`) y **eliminar permanentemente** (`Mayús+Supr`): No están en el menú. Borran la imagen que muestra el visor (al comparar varias, la del panel activo), aunque en la ventana principal haya otras seleccionadas.
 
 ### 4.9. Diálogo de propiedades
 
@@ -632,7 +632,7 @@ Controles en el modo superposición:
 Barra de acciones inferior:
 
 * **Papelera Izquierda / Papelera Derecha** (`U` / `I`): Envían la imagen del panel correspondiente a la papelera.
-* **Sobrescribir** (`W`): La imagen del panel activo toma el nombre de la otra y la sustituye (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
+* **Sobrescribir** (`W`): La imagen del panel activo (en **Alternar**, la que se ve) toma el nombre de la otra y la sustituye (pide confirmación previa mostrando ambas rutas). El archivo sustituido se envía siempre a la papelera antes de mover el otro, por lo que puede recuperarse.
 * **Mantener Ambas (Ignorar)** (`O`) y **Omitir** (`P`): Dan por resuelta la pareja de imágenes actual y avanzan a la siguiente. *Mantener Ambas* marca la pareja como ignorada para que no vuelva a aparecer en próximos análisis.
   * **Ctrl + clic** en *Mantener Ambas*: ignora de una vez todas las parejas de la lista.
   * **Ignorados deducidos**: si se conservan dos parejas que comparten una imagen (A-B y B-C), la tercera pareja (A-C) también se ignora, siempre que no sea más parecida que las otras dos ni un duplicado exacto. Cuentan también las parejas ignoradas en sesiones anteriores y las deducciones se encadenan. Un aviso bajo la lista indica cuántas parejas se han deducido; *Deshacer* las revierte junto con la pareja que las provocó. Se puede desactivar en las Opciones (ver sección 7.7).

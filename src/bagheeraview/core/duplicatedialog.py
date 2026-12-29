@@ -1799,26 +1799,43 @@ class DuplicateManagerDialog(QDialog):
                 and self.overlay_tabs.currentIndex() == OverlayCanvas.MODE_TOGGLE):
             self.overlay_canvas.toggle_layer()
 
-    def _active_pane_path(self):
+    def _shown_pane(self):
         """
-        Returns the path shown by the currently focused pane, if any.
+        Returns the pane of the image the keys act on.
+
+        The Toggle mode of the overlay shows one image at a time, which may
+        not be the one of the active pane.
 
         Returns:
-            str or None: The path of the active pane image.
+            ImagePane or None: The pane, if there is any.
         """
-        pane = self.active_pane or self.left_pane
+        if (self.main_tabs.currentIndex() == 1
+                and self.overlay_tabs.currentIndex() == OverlayCanvas.MODE_TOGGLE):
+            shows_left = \
+                self.overlay_canvas.shows_top != self.overlay_canvas.is_swapped
+            return self.left_pane if shows_left else self.right_pane
+        return self.active_pane or self.left_pane
+
+    def _active_pane_path(self):
+        """
+        Returns the path of the image the keys act on, if any.
+
+        Returns:
+            str or None: The path of the image.
+        """
+        pane = self._shown_pane()
         if pane is None:
             return None
         return pane.controller.get_current_path()
 
     def _shortcut_trash(self):
-        """Moves the image of the active pane to the trash."""
+        """Moves the image the keys act on to the trash."""
         path = self._active_pane_path()
         if path:
             self._handle_action(delete_path=path, permanent=False)
 
     def _shortcut_delete(self):
-        """Permanently deletes the image of the active pane."""
+        """Permanently deletes the image the keys act on."""
         path = self._active_pane_path()
         if path:
             self._handle_permanent_delete(path)
@@ -2016,7 +2033,7 @@ class DuplicateManagerDialog(QDialog):
         if self._current_index() is None:
             return
         source = self._active_pane_path()
-        if self.active_pane is self.right_pane:
+        if self._shown_pane() is self.right_pane:
             target = self.left_pane.controller.get_current_path()
         else:
             target = self.right_pane.controller.get_current_path()
@@ -2578,7 +2595,8 @@ class DuplicateManagerDialog(QDialog):
                 if APP_CONFIG.get("duplicate_confirm_delete", True):
                     reply = QMessageBox.question(
                         self, i18nc("@title:window", "Move to Trash"),
-                        i18nc("@info", "Do you want to move this image to the trash?"),
+                        i18nc("@info", "Do you want to move this image to the trash?")
+                        + "\n\n" + delete_path,
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if reply != QMessageBox.Yes:
                         return
