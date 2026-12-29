@@ -1551,48 +1551,87 @@ class DuplicateCache(QObject):
                             candidates.append(child_hash)
         return results
 
-    def regenerate_bktree(self, progress_callback=None):
+    def _read_hashes(self, txn):
+        """Return the ``(hash, file id)`` of every entry of the hashes."""
+        entries = []
+        for file_id_bytes, value_bytes in txn.cursor(db=self._hash_db):
+            try:
+                hash_bytes = self._hash_str_to_bytes(
+                    value_bytes.split(b'|', 1)[0])
+            except (ValueError, struct.error) as e:
+                logger.error(f"Error re-indexing {file_id_bytes}: {e}")
+                continue
+            entries.append((hash_bytes, file_id_bytes))
+        return entries
+
+    @classmethod
+    def _bktree_records(cls, hashes):
+        """Build in memory the BK-tree of some hashes.
+
+        It is the one that _persistent_bktree_add makes with them, one by
+        one.
+
+        Args:
+            hashes (Iterable[bytes]): The hashes, in the order they are added.
+
+        Returns:
+            list[tuple[bytes, bytes]]: The records of the database, sorted.
+        """
+        values = iter(dict.fromkeys(map(int.from_bytes, hashes)))
+        root = next(values, None)
+        if root is None:
+            return []
+        nodes = {}  # Their children, by the distance.
+        for value in values:
+            node = root
+            while True:  # The values are all different.
+                distance = (node ^ value).bit_count()
+                child = nodes.setdefault(node, {}).setdefault(distance, value)
+                if child == value:
+                    break
+                node = child
+        pack = struct.Struct('>Q').pack
+        records = [
+            (pack(node), cls._encode_children(
+                {distance: pack(child) for distance, child in children.items()}))
+            for node, children in nodes.items()]
+        records.append((b'__root__', pack(root)))
+        records.sort()
+        return records
+
+    def regenerate_bktree(self):
         """
         Regenerates the BK-Tree and reverse index from the hashes database.
         Useful if index corruption is suspected.
+
+        They are built in memory without holding the lock, which the window
+        needs to rename or delete an image, and written at once.
         """
         if not self._lmdb_env:
             return False
 
         with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin() as txn:
+                version = txn.id()
+                entries = self._read_hashes(txn)
+        records = self._bktree_records(hash_bytes for hash_bytes, _ in entries)
+
+        with QMutexLocker(self._db_lock):
+            if not self._lmdb_env:
+                return False  # Closed meanwhile.
             with self._lmdb_env.begin(write=True) as txn:
-                # 1. Clear existing indices (keeps handles valid)
-                txn.drop(self._bktree_db, delete=False)
+                if txn.id() != version + 1:
+                    # Something was written meanwhile, seldom the hashes.
+                    previous, entries = entries, self._read_hashes(txn)
+                    if entries != previous:
+                        records = self._bktree_records(
+                            hash_bytes for hash_bytes, _ in entries)
                 self._bk_index = None
-                txn.drop(self._hash_to_files_db, delete=False)
-
-                # 2. Iterate hashes and rebuild
-                cursor = txn.cursor(db=self._hash_db)
-                count = 0
-                total = txn.stat(db=self._hash_db)['entries']
-                hashes_added_to_tree = set()
-
-                for file_id_bytes, value_bytes in cursor:
-                    try:
-                        val_str = value_bytes.decode('utf-8')
-                        parts = val_str.split('|')
-                        if not parts:
-                            continue
-
-                        hash_str = parts[0]
-                        hash_bytes = self._hash_str_to_bytes(hash_str)
-
-                        if hash_bytes not in hashes_added_to_tree:
-                            self._persistent_bktree_add(txn, hash_bytes)
-                            hashes_added_to_tree.add(hash_bytes)
-
-                        txn.put(hash_bytes, file_id_bytes, db=self._hash_to_files_db)
-
-                        count += 1
-                        if progress_callback and count % 100 == 0:
-                            progress_callback(count, total)
-                    except Exception as e:
-                        logger.error(f"Error re-indexing {file_id_bytes}: {e}")
+                for db, items in ((self._bktree_db, records),
+                                  (self._hash_to_files_db, sorted(entries))):
+                    # Clears the database and keeps its handle valid.
+                    txn.drop(db, delete=False)
+                    txn.cursor(db=db).putmulti(items)
         return True
 
     def get_hashed_paths(self):

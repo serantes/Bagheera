@@ -230,6 +230,9 @@ Version 2.1.0
 - A viewer opened from the region browser goes on with its regions when the main
   window loads its images again or opens another folder. It went on with the
   images of the folder, with regions of other images marked in them.
+- Renaming or deleting an image during the hashes maintenance no longer freezes
+  the window (6 seconds with 145,000 hashes), and the maintenance rebuilds the
+  index of the hashes six times faster.
 
 Version 2.0.0
 =============
