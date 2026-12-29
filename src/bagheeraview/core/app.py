@@ -696,13 +696,13 @@ def _transform_selected_image(window, transform, orientations):
     # Invalidate all cached thumbnails for this path. They will be regenerated
     # on demand.
     window.cache.invalidate_path(path)
+    smallest_size = min(SCANNER_GENERATE_SIZES) \
+        if SCANNER_GENERATE_SIZES else THUMBNAIL_SIZES[0]
     try:
         full_img = read_image(path)
         if not full_img.isNull():
             # Regenerate the smallest thumbnail for immediate UI update
             info = os.stat(path)
-            smallest_size = min(SCANNER_GENERATE_SIZES) \
-                if SCANNER_GENERATE_SIZES else THUMBNAIL_SIZES[0]
             thumb_img = full_img.scaled(smallest_size, smallest_size,
                                         Qt.KeepAspectRatio, Qt.SmoothTransformation)
             window.cache.set_thumbnail(path, thumb_img, info.st_mtime, smallest_size,
@@ -722,6 +722,10 @@ def _transform_selected_image(window, transform, orientations):
                     inode=info.st_ino, dev=info.st_dev)
     except Exception:
         logger.exception("Could not update the thumbnail of %s", path)
+    # A larger one, if that is the size shown, is made in the background.
+    shown_size = getattr(window, "current_thumb_size", 0)
+    if shown_size and window._get_tier_for_size(shown_size) != smallest_size:
+        window._queue_thumbnail_refresh(path)
 
     _notify_region_browser(window, "notify_file_modified", path)
     _reload_viewers_image(window, [path])

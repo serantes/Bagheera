@@ -191,6 +191,9 @@ Version 2.1.0
   photo of 24 megapixels), the thumbnails of the previous search and the windows
   of duplicates, similar images and settings. Making the thumbnails larger works
   after closing any viewer: some of them left the grid as it was.
+- With thumbnails of more than 128 pixels, rotating or flipping an image from the
+  main window no longer leaves its thumbnail blurred, and neither that nor the
+  filmstrip keeps a processor busy.
 
 Version 2.0.0
 =============
