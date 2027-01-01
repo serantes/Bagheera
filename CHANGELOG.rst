@@ -15,6 +15,25 @@ Version 2.2.0
   own aliases, and so does each after unlinking them.
 - Adding or removing an alias of a tag keeps those that another window changed
   meanwhile.
+- The regions are written as the standard of the Metadata Working Group says, so
+  other programs, such as digiKam, show them in their place. In a photo turned
+  by its EXIF orientation they were relative to the image shown instead of the
+  stored one, and the size of the image was missing. The regions of those photos
+  are still shown where they were, and a photo is corrected when its regions are
+  saved.
+- Saving the regions keeps what other programs wrote in them, such as the
+  description, and the circles and points, which were lost. The copy of the faces
+  that digiKam keeps, and reads first, is changed too: a person renamed in
+  Bagheera Image Viewer had the old name in digiKam.
+- "python -m bagheeraview.fixregions" looks for the photos whose regions were
+  written by older versions and tells what is wrong in them. With --apply it
+  corrects them, keeping the regions of Bagheera when those of digiKam are
+  different, and with --undo it puts back the metadata that they had.
+- Rotating a photo no longer moves its regions when only its EXIF orientation
+  changes, and those of a PNG image with EXIF orientation turn with it.
+- Reading several photos at the same time could give one of them without its XMP
+  metadata, and writing it then erased them. They are read one at a time, and a
+  photo whose XMP metadata cannot be read is not written.
 
 Version 2.1.0
 =============
