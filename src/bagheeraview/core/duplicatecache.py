@@ -50,6 +50,7 @@ from .i18n import i18nc
 from .embeddingcache import (
     ensure_generation_table, forget_embeddings, is_encodable,
     stored_embedding_paths, stored_pair_similarities)
+from .filerewrites import FileState
 from .imagelibrary import iter_library_images_background
 from .pairrecords import (
     detached_key, have_same_files, join_pair, split_pair, store_ignored_pair)
@@ -90,6 +91,16 @@ _PIXEL_VERIFIED_KEY = b"__pixel_verified_pairs__"
 _KEEP_AI_NEIGHBORS = object()
 # Free space that release_free_space leaves for later writes.
 _MIN_FREE_BYTES = 64 * 1024 * 1024
+
+
+def _state_digest(state):
+    """Return the digest of a FileState that a scan stores for each file."""
+    return hashlib.sha256("|".join(map(str, state)).encode('ascii')).digest()
+
+
+def _content_state_digest(state):
+    """Return the one without the change time (see _SCAN_CONTENT_STATES_KEY)."""
+    return _state_digest((state.dev, state.inode, state.mtime_ns, state.size))
 
 
 def _encode_partial_paths(partial_paths, paths_value):
@@ -2557,6 +2568,102 @@ class DuplicateCache(QObject):
             logger.info("Updated the keys of %d ignored pairs.", moved)
         return True
 
+    def keep_rewritten_files(self, rewrites):
+        """Keep what is known of the images whose metadata was written.
+
+        Their contents are other ones, so their ignored pairs would be
+        deleted, and they would be compared again with all the others. What
+        was not valid before writing them stays so.
+
+        Args:
+            rewrites (Iterable[FileRewrite]): The images (see filerewrites).
+
+        Raises:
+            lmdb.Error: The database cannot be changed.
+        """
+        rewrites = list(rewrites)
+        if not rewrites:
+            return
+        if not self._lmdb_env:
+            raise lmdb.Error("The duplicate cache is not available")
+        by_path = {rewrite.path: rewrite for rewrite in rewrites}
+        by_file = {rewrite.before[:2]: rewrite for rewrite in rewrites}
+        states = {_state_digest(rewrite.before): _state_digest(rewrite.after)
+                  for rewrite in rewrites}
+        content_states = {
+            _content_state_digest(rewrite.before):
+            _content_state_digest(rewrite.after) for rewrite in rewrites}
+        content_stamps = {rewrite.before.content_stamp: rewrite.after.content_stamp
+                          for rewrite in rewrites}
+
+        with QMutexLocker(self._db_lock):
+            with self._lmdb_env.begin(write=True) as txn:
+                updates = {}
+                for key, value in txn.cursor(db=self._exceptions_db):
+                    fields = split_pair(value.decode('utf-8', 'surrogateescape'))
+                    if self._follow_rewrites(fields, by_path, by_file):
+                        updates[key] = join_pair(fields).encode(
+                            'utf-8', 'surrogateescape')
+                for key, value in updates.items():
+                    txn.put(key, value, db=self._exceptions_db)
+
+                for key, digests in ((_SCAN_STATES_KEY, states),
+                                     (_HASH_FAILURES_KEY, states),
+                                     (_SCAN_CONTENT_STATES_KEY, content_states)):
+                    value = txn.get(key, db=self._pending_db)
+                    if not value or len(value) % 64:
+                        continue
+                    # Each file has the digests of its path and of its state.
+                    new_value = b"".join(
+                        value[i:i + 32] + digests.get(
+                            value[i + 32:i + 64], value[i + 32:i + 64])
+                        for i in range(0, len(value), 64))
+                    if new_value != value:
+                        txn.put(key, new_value, db=self._pending_db)
+
+                value = txn.get(_PIXEL_VERIFIED_KEY, db=self._pending_db)
+                try:
+                    verified = [
+                        [path1, path2, *(content_stamps.get(stamp, stamp)
+                                         for stamp in stamps)]
+                        for path1, path2, *stamps in json.loads(value or b"[]")]
+                except (ValueError, TypeError):
+                    verified = []  # Its reader makes it again.
+                if verified:
+                    txn.put(_PIXEL_VERIFIED_KEY, json.dumps(
+                        verified, ensure_ascii=False).encode('utf-8'),
+                        db=self._pending_db)
+
+    @classmethod
+    def _follow_rewrites(cls, fields, by_path, by_file):
+        """Update the files of an ignored pair (see keep_rewritten_files).
+
+        Args:
+            fields (list[str]): The fields of the pair, which are changed.
+            by_path (dict[str, FileRewrite]): The images by their path.
+            by_file (dict[tuple, FileRewrite]): By their device and inode,
+                for a path that leads to the same file.
+
+        Returns:
+            bool: Whether something changed.
+        """
+        changed = False
+        for i in range(2 if len(fields) >= 6 else 0):
+            stored = FileState.from_stamp(fields[4 + i])
+            rewrite = by_path.get(fields[i]) or by_file.get(stored[:2])
+            if rewrite is None or not cls._has_same_contents(
+                    fields[4 + i], rewrite.before.stamp,
+                    fields[6 + i] if len(fields) == 8 else None,
+                    lambda: rewrite.old_digest):
+                continue
+            # With other numbers, the next check also has to change the key.
+            fields[4 + i] = rewrite.after._replace(
+                dev=stored.dev, inode=stored.inode).stamp
+            if len(fields) == 8:
+                fields[6 + i] = rewrite.new_digest
+            changed = True
+        return changed
+
     def _remove_pair_entries_for_path(self,
                                       target_dev, target_inode, db_handle, txn=None):
         """Removes all entries involving a specific (dev, inode) pair from a
@@ -4748,13 +4855,9 @@ class DuplicateDetector(QThread):
                     if path in new_paths:
                         new_file_ids.add((dev, inode))
                 path_digest = path_hashes[path]
-                state = (f"{stat_info.st_dev}|{stat_info.st_ino}|{stat_info.st_mtime_ns}|"
-                         f"{stat_info.st_ctime_ns}|{stat_info.st_size}")
-                current_states[path_digest] = hashlib.sha256(state.encode('ascii')).digest()
-                content_state = (f"{stat_info.st_dev}|{stat_info.st_ino}|"
-                                 f"{stat_info.st_mtime_ns}|{stat_info.st_size}")
-                current_content_states[path_digest] = hashlib.sha256(
-                    content_state.encode('ascii')).digest()
+                state = FileState.of(stat_info)
+                current_states[path_digest] = _state_digest(state)
+                current_content_states[path_digest] = _content_state_digest(state)
                 if known_failures.get(path_digest) == current_states[path_digest]:
                     known_failed_paths.add(path)
                     unavailable_paths.add(path)

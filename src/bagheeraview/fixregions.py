@@ -8,6 +8,8 @@ them:
 
 * position: in a photo shown turned by its EXIF orientation, the regions were
   relative to the image shown instead of the stored one.
+* types: the standard does not allow bodies, objects nor landmarks, and digiKam
+  takes them for faces. They are moved to the regions of the IPTC standard.
 * names: the name of a region was the whole tag ("Person/Ana") instead of its
   last level.
 * copy: the copy of the faces of digiKam (MP:RegionInfo), which digiKam reads
@@ -18,7 +20,14 @@ them:
 It only tells what it finds unless it is run with ``--apply``. The XMP data that
 each photo had is kept in ``region-fixes.db``, in the data folder, and ``--undo``
 puts it back. The dates, the tags and the rest of the metadata do not change.
-A corrected photo is right for the next run, so it can be stopped at any time.
+
+Correcting a photo changes its size and the digest of its contents. What
+Bagheera stored with them is changed too, so that the ignored pairs of
+duplicates are kept and the photos are not analyzed again.
+
+It can be stopped with Ctrl+C: it finishes the photo that it is writing, and the
+next run goes on with the others. If it ends in another way, run it again before
+opening Bagheera, to update its data. Bagheera and digiKam must be closed.
 
 Usage::
 
@@ -28,10 +37,12 @@ Functions:
     find_problems: What is wrong in the regions of a file.
     fix_file: Correct the regions of a file.
     undo_file: Put back the XMP data that a file had.
+    update_bagheera: Keep valid what Bagheera knows of the written files.
     main: The command.
 """
 import argparse
 import collections
+import contextlib
 import hashlib
 import multiprocessing
 import os
@@ -46,10 +57,14 @@ from concurrent.futures import ProcessPoolExecutor
 from .paths import apply_dir_options
 from .core.i18n import i18nc
 
-PROBLEMS = ("position", "names", "copy", "size")
+PROBLEMS = ("position", "types", "names", "copy", "size")
 
 # Files given to each reading process at once.
 _CHUNK = 16
+
+# Photos written before updating the data of Bagheera. Each time, some records
+# of 9 MB are written again in a library of 150,000 photos.
+_UPDATE_EVERY = 1000
 
 # Seconds between two updates of the progress.
 _PROGRESS_SECONDS = 0.5
@@ -63,6 +78,7 @@ _LAYOUT_KEYS = ("Offset", "ExifTag", "GPSTag", "XMLPacket", "SubIFDs",
 def _problem_text(problem):
     return {
         "position": i18nc("@info:shell", "Regions placed for the turned image"),
+        "types": i18nc("@info:shell", "Types that the MWG standard does not allow"),
         "names": i18nc("@info:shell", "Names with the whole tag"),
         "copy": i18nc("@info:shell", "Copy of digiKam out of date"),
         "size": i18nc("@info:shell", "Size of the image missing or wrong"),
@@ -122,14 +138,17 @@ def find_problems(path):
     if not regions:
         return frozenset()
     problems = set()
-    if xmpmanager._shown_orientation(image, path) != 1 and \
+    has_mwg = bool(xmpmanager._xmp_fields(xmp, xmpmanager._REGION_LIST_KEY))
+    if xmpmanager._has_types_out_of_standard(xmp):
+        problems.add("types")
+    if has_mwg and xmpmanager._shown_orientation(image, path) != 1 and \
             xmpmanager._xmp_text(xmp, xmpmanager._FRAME_KEY) != \
             xmpmanager._STORED_FRAME:
         problems.add("position")
     if any("/" in (region.get("name") or "") for region in regions):
         problems.add("names")
     size = xmpmanager._image_size(image)
-    if size and xmpmanager._applied_dimensions(xmp) != size:
+    if has_mwg and size and xmpmanager._applied_dimensions(xmp) != size:
         problems.add("size")
     mp_items = list(xmpmanager._xmp_fields(xmp, xmpmanager._MP_LIST_KEY).values())
     if mp_items and _copy_is_old(xmpmanager, mp_items, _short_names(regions)):
@@ -157,8 +176,10 @@ def _jpeg_pixels(path):
 
 def _untouched(image, xmpmanager):
     """Return the metadata that correcting the regions must not change."""
-    ours = (xmpmanager._REGIONS_KEY, xmpmanager._MP_KEY, xmpmanager._FRAME_KEY)
+    ours = (xmpmanager._REGIONS_KEY, xmpmanager._MP_KEY, xmpmanager._FRAME_KEY,
+            xmpmanager._IPTC_LIST_KEY)
     return {
+        "Regions": xmpmanager._iptc_regions(image)[1],
         "Xmp": [(datum.key(), datum.toString()) for datum in image.xmpData()
                 if not datum.key().startswith(ours)],
         "Iptc": [(datum.key(), datum.toString()) for datum in image.iptcData()],
@@ -168,12 +189,32 @@ def _untouched(image, xmpmanager):
 
 
 def _boxes(regions):
+    """Return what must not change of some regions, in the order of a file."""
+    from .core import xmpmanager
     return [(region.get("name"), region.get("type"),
-             *(round(region[side], 6) for side in "xywh")) for region in regions]
+             *(round(region[side], 6) for side in "xywh"))
+            for region in xmpmanager._in_file_order(regions)]
 
 
 def _digest(packet):
     return hashlib.sha256(packet.encode("utf-8", "surrogateescape")).digest()
+
+
+@contextlib.contextmanager
+def _noted_write(path, journal):
+    """Give a copy of a photo to change, and note what changes in the photo.
+
+    Args:
+        path (str): The path to the image file.
+        journal (Journal): Where it is noted, before changing the photo.
+    """
+    from .core import filerewrites, xmpmanager
+    with xmpmanager._staged_metadata_write(path, xmpmanager.exiv2) as temporary:
+        before = filerewrites.FileState.of(os.stat(path))
+        old_digest = filerewrites.file_digest(temporary)
+        yield temporary
+        new_digest = filerewrites.file_digest(temporary)
+        journal.note_write(path, before.stamp, old_digest, new_digest)
 
 
 def fix_file(path, journal):
@@ -186,12 +227,18 @@ def fix_file(path, journal):
         path (str): The path to the image file.
         journal (Journal): Keeps the XMP data that the file had.
 
+    Returns:
+        bool: False when there was nothing to correct: it was done meanwhile,
+        with another name of the same file.
+
     Raises:
         Exception: The file could not be corrected.
     """
     from .core import xmpmanager
     exiv2 = xmpmanager.exiv2
-    with xmpmanager._staged_metadata_write(path, exiv2) as temporary:
+    if not find_problems(path):
+        return False
+    with _noted_write(path, journal) as temporary:
         before = xmpmanager.open_metadata(temporary, exiv2, need_xmp=True)
         packet = before.xmpPacket()
         kept = _untouched(before, xmpmanager)
@@ -207,15 +254,17 @@ def fix_file(path, journal):
             raise ValueError(i18nc(
                 "@info:shell", "The corrected copy is not right; the file was not changed"))
         journal.add(path, packet, _digest(after.xmpPacket()))
+    return True
 
 
-def undo_file(path, packet, digest):
+def undo_file(path, packet, digest, journal):
     """Put back the XMP data that a file had before correcting it.
 
     Args:
         path (str): The path to the image file.
         packet (str): The XMP data.
         digest (bytes): Digest of the XMP data written by fix_file.
+        journal (Journal): Where the change is noted.
 
     Returns:
         bool: Whether it was put back. It is not when something else has
@@ -228,7 +277,7 @@ def undo_file(path, packet, digest):
         return True
     if _digest(current) != digest:
         return False
-    with xmpmanager._staged_metadata_write(path, exiv2) as temporary:
+    with _noted_write(path, journal) as temporary:
         image = xmpmanager.open_metadata(temporary, exiv2)
         image.setXmpPacket(packet)
         image.writeXmpFromPacket(True)
@@ -239,8 +288,91 @@ def undo_file(path, packet, digest):
     return True
 
 
+def update_bagheera(journal):
+    """Keep valid what Bagheera knows of the files that were written.
+
+    The files that have changed again since then are left as they are: what is
+    stored of them is not valid.
+
+    Args:
+        journal (Journal): It has the files, which are then forgotten. Those
+            that cannot be read, as in a disk that is not connected, wait for
+            another time.
+
+    Raises:
+        lmdb.Error, sqlite3.Error: The data cannot be changed. The next time
+            it goes on from there.
+    """
+    from .core import constants, embeddingcache
+    from .core.filerewrites import FileRewrite, FileState, file_digest
+    rewrites, read = [], []
+    for path, before, old_digest, new_digest in journal.writes():
+        try:
+            # In this order, a change between both is not taken for ours.
+            after = FileState.of(os.stat(path))
+            digest = file_digest(path)
+        except OSError:
+            continue
+        read.append(path)
+        if digest == new_digest:
+            rewrites.append(FileRewrite(
+                path, FileState.from_stamp(before), old_digest, after, new_digest))
+    if rewrites:
+        if os.path.exists(os.path.join(constants.DUPLICATE_CACHE_PATH, "data.mdb")):
+            from .core.duplicatecache import DuplicateCache
+            cache = DuplicateCache()
+            try:
+                cache.keep_rewritten_files(rewrites)
+            finally:
+                cache.lmdb_close()
+        embeddingcache.keep_rewritten_embeddings(rewrites)
+        _update_viewer_cache(constants.CACHE_PATH, rewrites)
+    journal.forget_writes(read)
+
+
+def _update_viewer_cache(cache_path, rewrites):
+    """Keep the tags that the viewer has of some files, and their new regions.
+
+    Args:
+        cache_path (str): Folder of its thumbnail cache.
+        rewrites (list[FileRewrite]): The files.
+    """
+    import lmdb
+    from .core import constants
+    from .core.regionutils import (
+        file_cache_key, regions_from_dicts, regions_to_json)
+    from .core.xmpmanager import XmpManager
+    if not os.path.exists(os.path.join(cache_path, "data.mdb")):
+        return
+    regions = {rewrite.path: regions_to_json(regions_from_dicts(
+        XmpManager.load_regions(rewrite.path))) for rewrite in rewrites}
+    size = constants.DISK_CACHE_MAX_BYTES + constants.DISK_CACHE_MAX_BYTES // 16
+    with lmdb.open(cache_path, map_size=size, max_dbs=600) as env:
+        for name in (constants.METADATA_DB_NAME, constants.REGIONS_DB_NAME):
+            try:
+                db = env.open_db(name, create=False)
+            except lmdb.NotFoundError:
+                continue
+            with env.begin(write=True, db=db) as txn:
+                for path, before, _old, after, _new in rewrites:
+                    key = file_cache_key(before.dev, before.inode).encode()
+                    record = txn.get(key)
+                    # They start with the change time of the file.
+                    if not record or abs(struct.unpack_from("d", record)[0]
+                                         - before.ctime_ns / 1e9) >= 0.001:
+                        continue
+                    record = struct.pack("d", after.ctime_ns / 1e9) + record[8:]
+                    if name == constants.REGIONS_DB_NAME:
+                        length = struct.unpack_from("I", record, 8)[0]
+                        record = record[:12 + length] + regions[path]
+                    txn.put(key, record)
+
+
 class Journal:
-    """The XMP data that the corrected files had, in an SQLite database."""
+    """The XMP data that the corrected files had, in an SQLite database.
+
+    It also has the files written since the data of Bagheera was updated.
+    """
 
     def __init__(self, path):
         """Open the journal, creating it if it does not exist.
@@ -250,18 +382,55 @@ class Journal:
         """
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self._db = sqlite3.connect(path)
+        # It waits for the disk once for each photo, instead of several times.
+        self._db.execute("PRAGMA journal_mode = WAL")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS fixes (id INTEGER PRIMARY KEY, "
             "path BLOB NOT NULL, time REAL NOT NULL, packet BLOB NOT NULL, "
             "digest BLOB NOT NULL)")
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS writes (path BLOB PRIMARY KEY, "
+            "state TEXT NOT NULL, old_digest TEXT NOT NULL, "
+            "new_digest TEXT NOT NULL)")
 
     def add(self, path, packet, digest):
-        """Note a file that is about to be corrected (see fix_file)."""
+        """Keep the XMP data of a file that is about to be corrected.
+
+        It is stored by note_write, which comes after it.
+        """
+        self._db.execute(
+            "INSERT INTO fixes (path, time, packet, digest) VALUES (?, ?, ?, ?)",
+            (os.fsencode(path), time.time(),
+             zlib.compress(packet.encode("utf-8", "surrogateescape")), digest))
+
+    def note_write(self, path, state, old_digest, new_digest):
+        """Note a file that is about to be written (see update_bagheera).
+
+        Args:
+            path (str): Its path.
+            state (str): The stamp of its state (see filerewrites.FileState).
+            old_digest (str): The digest of its contents.
+            new_digest (str): The one of what is written.
+        """
         with self._db:
-            self._db.execute(
-                "INSERT INTO fixes (path, time, packet, digest) VALUES (?, ?, ?, ?)",
-                (os.fsencode(path), time.time(),
-                 zlib.compress(packet.encode("utf-8", "surrogateescape")), digest))
+            self._db.execute("INSERT OR REPLACE INTO writes VALUES (?, ?, ?, ?)",
+                             (os.fsencode(path), state, old_digest, new_digest))
+
+    def writes(self):
+        """Return ``(path, state, old digest, new digest)`` of those files."""
+        return [(os.fsdecode(path), *values) for path, *values in self._db.execute(
+            "SELECT path, state, old_digest, new_digest FROM writes")]
+
+    def is_written(self, path):
+        """Return whether a file is among them."""
+        return self._db.execute("SELECT 1 FROM writes WHERE path = ?",
+                                (os.fsencode(path),)).fetchone() is not None
+
+    def forget_writes(self, paths):
+        """Forget some of them."""
+        with self._db:
+            self._db.executemany("DELETE FROM writes WHERE path = ?",
+                                 [(os.fsencode(path),) for path in paths])
 
     def __len__(self):
         return self._db.execute("SELECT count(*) FROM fixes").fetchone()[0]
@@ -279,11 +448,12 @@ class Journal:
 
     def remove(self, number):
         """Forget a correction that was undone."""
-        with self._db:
-            self._db.execute("DELETE FROM fixes WHERE id = ?", (number,))
+        # Stored with the next change: undoing it twice does no harm.
+        self._db.execute("DELETE FROM fixes WHERE id = ?", (number,))
 
     def close(self):
-        """Close the database."""
+        """Store the last changes and close the database."""
+        self._db.commit()
         self._db.close()
 
 
@@ -405,19 +575,59 @@ def _examine_all(paths, jobs):
     return found, missing, failed
 
 
+@contextlib.contextmanager
+def _writing(journal):
+    """Update the data of Bagheera while some photos are written.
+
+    A photo interrupted while it is written would be left incomplete, so the
+    signals that end the program wait until it is finished.
+
+    Args:
+        journal (Journal): It has the written photos.
+
+    Yields:
+        Callable[[str], None]: To be called before writing each photo, with
+        its path. It raises KeyboardInterrupt to stop.
+    """
+    stopped = []
+    previous = {number: signal.signal(number, lambda *_: stopped.append(True))
+                for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    written = 0
+
+    def before_each(path):
+        nonlocal written
+        if stopped:
+            raise KeyboardInterrupt
+        if written == _UPDATE_EVERY or journal.is_written(path):
+            update_bagheera(journal)
+            written = 0
+        written += 1
+
+    try:
+        update_bagheera(journal)  # What another run could not do.
+        try:
+            yield before_each
+        finally:
+            update_bagheera(journal)
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
 def _fix_all(paths, journal):
     """Correct some files and return ``(corrected, failed)``."""
     done, failed = 0, 0
     progress = _Progress(i18nc("@info:shell", "Correcting:"), len(paths))
     try:
-        for path in paths:
-            try:
-                fix_file(path, journal)
-                done += 1
-            except Exception as error:  # noqa: BLE001 - see _examine
-                failed += 1
-                _print_error(path, error)
-            progress.step()
+        with _writing(journal) as before_each:
+            for path in paths:
+                before_each(path)
+                try:
+                    done += fix_file(path, journal)
+                except Exception as error:  # noqa: BLE001 - see _examine
+                    failed += 1
+                    _print_error(path, error)
+                progress.step()
     finally:
         progress.close()
         print(i18nc("@info:shell", "Corrected photos: %1", done))
@@ -429,19 +639,21 @@ def _undo_all(journal):
     done, failed = 0, 0
     progress = _Progress(i18nc("@info:shell", "Undoing:"), len(journal))
     try:
-        for number, path, packet, digest in journal.entries():
-            try:
-                if undo_file(path, packet, digest):
-                    journal.remove(number)
-                    done += 1
-                else:
+        with _writing(journal) as before_each:
+            for number, path, packet, digest in journal.entries():
+                before_each(path)
+                try:
+                    if undo_file(path, packet, digest, journal):
+                        journal.remove(number)
+                        done += 1
+                    else:
+                        failed += 1
+                        _print_error(path, i18nc(
+                            "@info:shell", "It has changed since it was corrected"))
+                except Exception as error:  # noqa: BLE001 - see _examine
                     failed += 1
-                    _print_error(path, i18nc(
-                        "@info:shell", "It has changed since it was corrected"))
-            except Exception as error:  # noqa: BLE001 - see _examine
-                failed += 1
-                _print_error(path, error)
-            progress.step()
+                    _print_error(path, error)
+                progress.step()
     finally:
         progress.close()
         print(i18nc("@info:shell", "Photos as they were: %1", done))
@@ -492,6 +704,7 @@ def main(arguments=None):
     except ValueError as error:
         print(i18nc("@info:shell", "Error: %1", error), file=sys.stderr)
         return 2
+    import lmdb
     # After the options: the folders are computed when it is imported.
     from .core import constants, xmpmanager
     if xmpmanager.exiv2 is None:
@@ -528,7 +741,7 @@ def main(arguments=None):
             for path in chosen:
                 print(",".join(name for name in PROBLEMS if name in found[path]),
                       path, sep="\t")
-        if options.apply and chosen:
+        if options.apply and (chosen or os.path.exists(journal_path)):
             journal = Journal(journal_path)
             try:
                 failed += _fix_all(chosen, journal)[1]
@@ -539,6 +752,11 @@ def main(arguments=None):
             print(i18nc("@info:shell",
                         "Nothing was changed. To correct them, run it again with --apply"))
         return 1 if failed else 0
+    except (lmdb.Error, sqlite3.Error) as error:
+        print(i18nc("@info:shell",
+                    "The data of Bagheera could not be updated: %1. Run this again before opening Bagheera", error),
+              file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         print(i18nc("@info:shell", "Stopped"), file=sys.stderr)
         return 130

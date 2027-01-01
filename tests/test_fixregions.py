@@ -1,7 +1,11 @@
 """The program that corrects the regions written by older versions."""
 import hashlib
 import os
+import signal
 import sqlite3
+import struct
+from contextlib import closing
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -9,11 +13,15 @@ from PIL import Image
 pytest.importorskip("exiv2")
 
 from bagheeraview import fixregions  # noqa: E402
-from bagheeraview.core import constants, xmpmanager  # noqa: E402
+from bagheeraview.core import (  # noqa: E402
+    constants, duplicatecache, embeddingcache, xmpmanager)
+from bagheeraview.core.duplicatecache import (  # noqa: E402
+    DuplicateCache, DuplicateDetector)
+from bagheeraview.core.filerewrites import FileState  # noqa: E402
 from bagheeraview.core.regionutils import shown_region, stored_region  # noqa: E402
 from bagheeraview.core.xmpmanager import XmpManager  # noqa: E402
 from test_region_standard import (  # noqa: E402
-    BOX, box, copied, metadata, stored_box, write)
+    BOX, STORED, box, copied, metadata, stored_box, write)
 
 ANA = dict(BOX, name="Ana", type="Face")
 SIZE = (40, 30)
@@ -24,6 +32,11 @@ def data_dir(tmp_path, monkeypatch):
     folder = tmp_path / "data"
     monkeypatch.setattr(constants, "APP_DATA_DIR", str(folder))
     monkeypatch.setattr(constants, "CACHE_PATH", str(folder / "thumbnails"))
+    for module in (constants, duplicatecache):
+        monkeypatch.setattr(
+            module, "DUPLICATE_CACHE_PATH", str(folder / "duplicates"))
+    monkeypatch.setattr(
+        embeddingcache, "FAISS_EMBEDDINGS_DB_PATH", str(folder / "vectors.db"))
     return folder
 
 
@@ -62,6 +75,8 @@ def run(*arguments):
       "copy": [("Ana", BOX), ("Eva", dict(BOX, x=.7))]}, {"copy"}),
     # People without a place are not regions.
     ({"regions": [ANA], "size": SIZE, "copy": [("Ana", BOX), ("Eva", None)]}, set()),
+    ({"regions": [ANA, dict(ANA, type="Body")], "size": SIZE}, {"types"}),
+    ({"regions": [ANA, dict(ANA, type="Other")], "size": SIZE}, set()),
     ({"orientation": 6, "regions": [ANA]}, {"position", "size"}),
     ({"orientation": 6, "regions": [ANA], "size": SIZE, "mark": True}, set()),
 ])
@@ -85,6 +100,7 @@ def test_the_regions_of_bagheera_win(photo):
 
     assert stored_box(path, 1) == box(BOX)  # Written by digiKam, renamed here.
     assert stored_box(path, 2) == box(stored_region(other, 8))
+    assert f"{STORED}[3]/mwg-rs:Type" not in metadata(path)
     hanako, eva, body = XmpManager.load_regions(path, strict=True)
     assert [hanako[side] for side in "xywh"] == box(shown_region(BOX, 8))
     assert [eva[side] for side in "xywh"] == box(other)
@@ -206,3 +222,236 @@ def test_unreadable_photo_is_reported(photo, capsys):
     captured = capsys.readouterr()
     assert path in captured.err
     assert "no longer exist: 1" in captured.out
+
+
+# What Bagheera knows of the photos.
+
+@pytest.fixture
+def pair(photo, qapp):
+    """Two photos that are duplicates and need to be corrected."""
+    paths = []
+    for name in ("one.jpg", "two.jpg"):
+        path = photo(name)
+        image = Image.new("RGB", (64, 48), "white")
+        image.paste("navy", (8, 8, 40, 30))
+        image.save(path, quality=95)
+        write(path, regions=[ANA, dict(ANA, type="Body")])
+        paths.append(path)
+    return paths
+
+
+@pytest.fixture
+def cache():
+    """Open the duplicate cache, only while it is used."""
+    def use(function):
+        duplicates = DuplicateCache()
+        try:
+            return function(duplicates)
+        finally:
+            duplicates.lmdb_close()
+    return use
+
+
+class InlinePool:
+    def maxThreadCount(self):
+        return 2
+
+    def start(self, worker):
+        worker.run()
+
+
+def detect(paths):
+    """Return a function that looks for duplicates and gives the pairs."""
+    def scan(duplicates):
+        found = []
+        detector = DuplicateDetector(
+            paths, duplicates, SimpleNamespace(get_pool=InlinePool), color_check=False)
+        detector.duplicates_found.connect(found.extend)
+        detector.run()
+        return [{dup.path1, dup.path2} for dup in found]
+    return scan
+
+
+@pytest.mark.parametrize("updated, undo", [
+    (True, False), (True, True), (False, False)])
+def test_ignored_pairs_are_kept(
+        pair, cache, monkeypatch, updated, undo):
+    """Without updating the data of Bagheera, the pair would come back."""
+    scan = detect(pair)
+    assert cache(scan) == [set(pair)]
+    assert cache(lambda duplicates: duplicates.mark_as_exception(*pair, True, 100))
+    assert cache(scan) == []
+    if not updated:
+        monkeypatch.setattr(fixregions, "update_bagheera", lambda _journal: None)
+    assert run("--apply", *pair) == 0
+    if undo:
+        assert run("--undo") == 0
+    assert cache(scan) == ([] if updated else [set(pair)])
+    assert cache(lambda duplicates: len(
+        duplicates.get_all_exceptions_set())) == (1 if updated else 0)
+
+
+def test_photos_are_not_analyzed_again(pair, cache, monkeypatch):
+    hashed = []
+    run_worker = duplicatecache.HashWorker.run
+    monkeypatch.setattr(
+        duplicatecache.HashWorker, "run",
+        lambda worker: (hashed.append(worker.path), run_worker(worker)))
+    scan = detect(pair)
+    cache(scan)
+    assert sorted(hashed) == sorted(pair)
+    hashed.clear()
+
+    def states(duplicates):
+        with duplicates._lmdb_env.begin() as txn:
+            return [txn.get(key, db=duplicates._pending_db) for key in (
+                duplicatecache._SCAN_STATES_KEY,
+                duplicatecache._SCAN_CONTENT_STATES_KEY)]
+
+    assert run("--apply", *pair) == 0
+    updated = cache(states)
+    cache(scan)
+    assert hashed == []
+    assert updated == cache(states)  # As the scan leaves them.
+
+
+def test_data_that_was_not_valid_stays_so(pair, cache):
+    """The contents of a photo changed after ignoring it."""
+    cache(lambda duplicates: duplicates.mark_as_exception(*pair, True, 100))
+    Image.new("RGB", (64, 48), "red").save(pair[0])
+    write(pair[0], regions=[ANA])
+    assert run("--apply", *pair) == 0
+    assert cache(lambda duplicates: duplicates.is_exception(*pair)) is False
+
+
+def test_tags_changed_before_and_after_do_not_matter(pair, cache):
+    cache(lambda duplicates: duplicates.mark_as_exception(*pair, True, 100))
+    os.chmod(pair[0], 0o600)  # As a tag, it only changes the change time.
+    assert run("--apply", *pair) == 0
+    assert cache(lambda duplicates: duplicates.is_exception(*pair)) is True
+    os.chmod(pair[1], 0o600)  # Now its contents are compared.
+    assert cache(lambda duplicates: duplicates.is_exception(*pair)) is True
+
+
+def test_pixel_verified_pairs_are_kept(pair, cache):
+    def stamps(*_args):
+        return tuple(duplicatecache._content_stamp(path) for path in pair)
+
+    cache(lambda duplicates: duplicates.set_pixel_verified_pairs(
+        {tuple(pair): stamps()}))
+    old = stamps()
+    assert run("--apply", *pair) == 0
+    assert stamps() != old
+    assert cache(DuplicateCache.pixel_verified_pairs) == {tuple(pair): stamps()}
+
+
+@pytest.mark.parametrize("vector, tagged, kept", [
+    (b"vector", False, True), (b"vector", True, True),
+    (None, False, True), (None, True, False)])
+def test_similarity_vectors_are_kept(photo, vector, tagged, kept):
+    path, other = photo("one.jpg", regions=[ANA]), photo("two.jpg")
+    os.makedirs(constants.APP_DATA_DIR)
+    with closing(sqlite3.connect(embeddingcache.FAISS_EMBEDDINGS_DB_PATH)) as db, db:
+        db.execute("CREATE TABLE embeddings (path TEXT PRIMARY KEY, mtime REAL, "
+                   "embedding BLOB)")
+        embeddingcache.ensure_generation_table(db)
+        for name in (path, other):
+            db.execute("INSERT INTO embeddings VALUES (?, NULL, ?)", (name, vector))
+            db.execute("INSERT INTO embedding_file_states VALUES (?, ?)",
+                       (name, FileState.of(os.stat(name)).stamp))
+    untouched = FileState.of(os.stat(other)).stamp
+    if tagged:
+        os.chmod(path, 0o600)
+    assert run("--apply", path) == 0
+    with closing(sqlite3.connect(embeddingcache.FAISS_EMBEDDINGS_DB_PATH)) as db:
+        stored = dict(db.execute("SELECT path, stamp FROM embedding_file_states"))
+    assert (stored[path] == FileState.of(os.stat(path)).stamp) is kept
+    assert stored[other] == untouched
+
+
+def test_the_viewer_does_not_read_the_photos_again(photo):
+    import lmdb
+    from bagheeraview.core.regionutils import (
+        file_cache_key, regions_from_dicts, regions_to_json)
+    path = photo(regions=[dict(ANA, name="Person/Ana")])
+    stat = os.stat(path)
+    key = file_cache_key(stat.st_dev, stat.st_ino).encode()
+    name = os.fsencode(path)
+    os.makedirs(constants.CACHE_PATH)
+    start = struct.pack("d", stat.st_ctime)
+    length = struct.pack("I", len(name)) + name
+    with lmdb.open(constants.CACHE_PATH, max_dbs=5) as env:
+        for table, record in (
+                (b"metadata", start + b"\x08" + length + b"Person/Ana"),
+                (b"regions", start + length + b"[1]")):
+            with env.begin(write=True) as txn:
+                txn.put(key, record, db=env.open_db(table, txn=txn))
+    assert run("--apply", path) == 0
+    with lmdb.open(constants.CACHE_PATH, max_dbs=5) as env, env.begin() as txn:
+        tags, regions = (
+            txn.get(key, db=env.open_db(table, txn=txn, create=False))
+            for table in (b"metadata", b"regions"))
+    start = struct.pack("d", os.stat(path).st_ctime)
+    assert tags == start + b"\x08" + length + b"Person/Ana"
+    assert regions == start + length + regions_to_json(
+        regions_from_dicts(XmpManager.load_regions(path)))
+    assert b'"Ana"' in regions
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
+def test_stopping_finishes_the_photo(pair, cache, monkeypatch, number, capsys):
+    """Also the ignored pairs are kept, and the next run goes on."""
+    cache(lambda duplicates: duplicates.mark_as_exception(*pair, True, 100))
+    note_write = fixregions.Journal.note_write
+
+    def interrupted(*args):
+        note_write(*args)
+        os.kill(os.getpid(), number)  # The photo is about to be written.
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fixregions.Journal, "note_write", interrupted)
+        handler = signal.getsignal(number)
+        assert run("--apply", *pair) == 130
+    assert signal.getsignal(number) is handler
+    assert "Corrected photos: 1" in capsys.readouterr().out
+    assert sorted(map(len, map(fixregions.find_problems, pair))) == [0, 2]
+    assert cache(lambda duplicates: duplicates.is_exception(*pair)) is True
+    assert run("--apply", *pair) == 0
+    assert cache(lambda duplicates: duplicates.is_exception(*pair)) is True
+
+
+def test_an_update_that_failed_is_done_the_next_time(
+        pair, cache, monkeypatch, capsys):
+    import lmdb
+    cache(lambda duplicates: duplicates.mark_as_exception(*pair, True, 100))
+
+    def fail(*_args):
+        raise lmdb.DiskError("no space left")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DuplicateCache, "keep_rewritten_files", fail)
+        assert run("--apply", *pair) == 1
+    assert "no space left" in capsys.readouterr().err
+    assert run("--apply", *pair) == 0  # There is nothing to correct.
+    assert cache(lambda duplicates: duplicates.is_exception(*pair)) is True
+    with closing(sqlite3.connect(
+            os.path.join(constants.APP_DATA_DIR, "region-fixes.db"))) as db:
+        assert db.execute("SELECT count(*) FROM writes").fetchone() == (0,)
+
+
+def test_many_photos_update_the_data_in_parts(photo, monkeypatch):
+    sizes = []
+    update = fixregions.update_bagheera
+    monkeypatch.setattr(fixregions, "_UPDATE_EVERY", 2)
+    monkeypatch.setattr(fixregions, "update_bagheera", lambda journal: (
+        sizes.append(len(journal.writes())), update(journal)))
+    paths = [photo(f"{i}.jpg", regions=[ANA]) for i in range(5)]
+    assert run("--apply", *paths) == 0
+    assert sizes == [0, 2, 2, 1]
+
+
+def test_another_name_of_a_file_is_not_written_twice(photo, capsys):
+    path = photo(regions=[ANA])
+    os.link(path, path + ".jpg")
+    assert run("--apply", path, path + ".jpg") == 0
+    assert "Corrected photos: 1" in capsys.readouterr().out

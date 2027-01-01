@@ -109,6 +109,43 @@ def forget_embeddings(paths, should_stop=None):
     return False
 
 
+def keep_rewritten_embeddings(rewrites):
+    """Keep the vectors of the images whose metadata was written.
+
+    Args:
+        rewrites (Iterable[FileRewrite]): The images (see filerewrites).
+
+    Raises:
+        sqlite3.Error: The database cannot be changed.
+    """
+    rewrites = [rewrite for rewrite in rewrites if is_encodable(rewrite.path)]
+    if not rewrites or not os.path.exists(FAISS_EMBEDDINGS_DB_PATH):
+        return
+    with closing(sqlite3.connect(FAISS_EMBEDDINGS_DB_PATH,
+                                 timeout=_LOCK_WAIT_SECONDS)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not {"embeddings", "embedding_file_states"} <= set(
+                _existing_tables(conn)):
+            return
+        for rewrite in rewrites:
+            row = conn.execute(
+                "SELECT s.stamp, e.embedding IS NOT NULL "
+                "FROM embedding_file_states AS s JOIN embeddings AS e "
+                "ON e.path = s.path WHERE s.path = ?", (rewrite.path,)).fetchone()
+            if row is None:
+                continue
+            stamp, has_vector = row
+            # A tag changes the change time and the vector is still valid, but
+            # an image that could not be read is tried again.
+            dev, inode, mtime, _ctime, size = stamp.split(",")
+            if stamp == rewrite.before.stamp or (
+                    has_vector and ",".join((dev, inode, mtime, size))
+                    == rewrite.before.content_stamp):
+                conn.execute(
+                    "UPDATE embedding_file_states SET stamp = ? WHERE path = ?",
+                    (rewrite.after.stamp, rewrite.path))
+
+
 def stored_pair_similarities(pairs):
     """Return the AI similarity of some pairs from their stored vectors.
 
