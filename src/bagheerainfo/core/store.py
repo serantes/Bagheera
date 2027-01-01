@@ -34,6 +34,7 @@ from .entities import (
     encode_credit)
 from .names import clean_name, clean_names, name_key
 from .paths import tag_info_path
+from .sharednames import share_names, with_tag_names, without_imported
 from .store_lock import STORE_LOCK
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ _CREDITS_DB = b"credits"
 _GENERATION_KEY = b"generation"
 _MIGRATION_FILE_PREFIX = b"migration:legacy_file:"
 _MIGRATION_TEMPLATE_MARKER = b"migration:legacy_template_v1"
+_MIGRATION_SHARED_NAMES = b"migration:shared_names"
 _MAP_SIZE = 256 * 1024 * 1024
 _MAX_DBS = 8
 _STORES = {}
@@ -134,6 +136,11 @@ class TagInformationStore:
         self._alias_index_cache = None
         self._entities_cache = None
         self._batch = _Batch()
+        try:
+            self._share_names_once()
+        except lmdb.Error:  # A full disk: what is stored can be read.
+            logger.warning("Could not share the names of the linked tags",
+                           exc_info=True)
 
     @contextlib.contextmanager
     def batch(self):
@@ -171,9 +178,12 @@ class TagInformationStore:
         with self.env.begin(write=True, db=db,
                             parent=self._batch.txn) as txn:
             yield txn
-            value = txn.get(_GENERATION_KEY, db=self.meta_db)
-            txn.put(_GENERATION_KEY, str(int(value or 0) + 1).encode(),
-                    db=self.meta_db)
+            self._raise_generation_locked(txn)
+
+    def _raise_generation_locked(self, txn):
+        value = txn.get(_GENERATION_KEY, db=self.meta_db)
+        txn.put(_GENERATION_KEY, str(int(value or 0) + 1).encode(),
+                db=self.meta_db)
 
     def generation(self):
         """Return the change counter of the store.
@@ -333,6 +343,10 @@ class TagInformationStore:
             resolve_real_name(tag, merged, real_name)
         self._put_aliases_locked(txn, tag, merged, real)
 
+    def _aliases_locked(self, txn, tag):
+        """Return the aliases and the real name stored for a tag."""
+        return decode_aliases(txn.get(self._encode(tag), db=self.aliases_db))
+
     def _put_aliases_locked(self, txn, tag, aliases, real_name):
         key = self._encode(tag)
         if aliases or real_name:
@@ -342,6 +356,8 @@ class TagInformationStore:
 
     def rename_tag_prefix(self, old_tag, new_tag, keep_old_name=False):
         """Rename a tag and its descendants in the information and aliases.
+
+        The people linked to them take the names that change.
 
         Args:
             old_tag (str): The tag renamed.
@@ -360,8 +376,10 @@ class TagInformationStore:
         with self._write() as txn:
             renamed = self._rename_information_locked(txn, old_prefix,
                                                       new_prefix)
+            before = self._aliases_locked(txn, old_tag)
             self._rename_aliases_locked(txn, old_tag, new_tag, keep_old_name)
             self._rename_linked_tags_locked(txn, old_tag, new_tag)
+            self._share_renamed_names_locked(txn, new_tag, before)
         return renamed
 
     def _information_referenced_locked(self, txn, info_key):
@@ -389,8 +407,9 @@ class TagInformationStore:
         association is removed; when only the source has one, it moves to
         the destination; when they have different documents, ``information``
         decides. The aliases of both tags are joined, plus the source's own
-        name; the destination's real name wins. The descendants of the
-        source are renamed below the destination.
+        name; the destination's real name wins, unless it is linked to a
+        person with another one. The descendants of the source are renamed
+        below the destination.
 
         Args:
             source (str): The tag that becomes an alias.
@@ -445,12 +464,14 @@ class TagInformationStore:
             txn.delete(source_key, db=self.aliases_db)
             if keep_source_name:
                 source_aliases.append(tag_name(source))
+            before = self._aliases_locked(txn, destination)
             self._merge_aliases_locked(txn, destination, source_aliases,
                                        source_real)
             self._rename_aliases_locked(txn, source, destination,
                                         keep_old_name=False,
                                         include_self=False)
             self._rename_linked_tags_locked(txn, source, destination)
+            self._share_renamed_names_locked(txn, destination, before)
 
     def get_aliases(self, tag):
         """Return the aliases of a tag, in their order."""
@@ -462,19 +483,23 @@ class TagInformationStore:
         with self._read(db=self.aliases_db) as txn:
             return decode_aliases(txn.get(self._encode(tag)))[1]
 
-    def set_aliases(self, tag, aliases, real_name=_KEEP):
+    def set_aliases(self, tag, aliases, real_name=_KEEP, known=None):
         """Store the aliases of a tag and, optionally, its real name.
 
         The aliases are tidied (see alias_tools.clean_aliases). When the real
         name is not given, the stored one is kept while it is still one of
         the names of the tag; deleting the alias marked as the real name
-        clears the mark.
+        clears the mark. The person linked to the tag gets the same changes
+        (see sharednames).
 
         Args:
             tag (str): The full tag.
             aliases (Iterable[str]): Its aliases, in order.
             real_name (str | None): The tag's own name or one of the
                 aliases; ``None`` clears the mark.
+            known (tuple[list[str], str | None] | None): The aliases and the
+                real name when the editing began: what was changed elsewhere
+                meanwhile stays as stored. None replaces what is stored.
 
         Returns:
             list[str]: The stored aliases.
@@ -485,16 +510,38 @@ class TagInformationStore:
         """
         aliases = clean_aliases(tag, aliases)
         with self._write() as txn:
-            if real_name is _KEEP:
-                real = resolve_real_name(tag, aliases, decode_aliases(
-                    txn.get(self._encode(tag), db=self.aliases_db))[1])
-            else:
-                real = resolve_real_name(tag, aliases, real_name)
-                if real_name and real is None:
-                    raise ValueError(
-                        f"{real_name!r} is not one of the names of {tag}")
+            before = self._aliases_locked(txn, tag)
+            if real_name is not _KEEP and real_name and \
+                    resolve_real_name(tag, aliases, real_name) is None:
+                raise ValueError(
+                    f"{real_name!r} is not one of the names of {tag}")
+            if known is not None:
+                aliases = clean_aliases(tag, self._edited_names(
+                    aliases, known[0], before[0], normalize_name))
+                if real_name == known[1]:
+                    real_name = _KEEP
+            real = resolve_real_name(
+                tag, aliases, before[1] if real_name is _KEEP else real_name)
             self._put_aliases_locked(txn, tag, aliases, real)
-        return aliases
+            self._share_tag_names_locked(txn, tag, before)
+            return self._aliases_locked(txn, tag)[0]
+
+    @staticmethod
+    def _edited_names(names, known, stored, key):
+        """Return the names edited by the user, on what is stored now.
+
+        Args:
+            names (Iterable[str]): The names now, for the user.
+            known (Iterable[str]): Those there were when the editing began.
+            stored (Iterable[str]): Those stored: the ones added or removed
+                elsewhere meanwhile stay so.
+            key (Callable[[str], str]): The form that the names are compared
+                with.
+        """
+        known = set(map(key, known))
+        removed = known - set(map(key, stored))
+        return [*(name for name in names if key(name) not in removed),
+                *(name for name in stored if key(name) not in known)]
 
     def set_real_name(self, tag, name):
         """Mark one of the names of a tag as its real name.
@@ -510,9 +557,14 @@ class TagInformationStore:
         self.set_aliases(tag, self.get_aliases(tag), real_name=name)
 
     def delete_aliases(self, tag):
-        """Delete the aliases and the real name of a tag."""
-        with self._write(db=self.aliases_db) as txn:
-            deleted = txn.delete(self._encode(tag))
+        """Delete the aliases and the real name of a tag.
+
+        The person linked to the tag loses them too.
+        """
+        with self._write() as txn:
+            before = self._aliases_locked(txn, tag)
+            deleted = txn.delete(self._encode(tag), db=self.aliases_db)
+            self._share_tag_names_locked(txn, tag, before)
         return deleted
 
     def all_aliases(self):
@@ -632,6 +684,154 @@ class TagInformationStore:
             if not entity.info or entity.info == replaced:
                 entity.info = info
                 txn.put(bytes(key), entity.encode(), db=self.entities_db)
+
+    def _tag_owners_locked(self, txn):
+        """Return the entities linked to each tag, by the tag.
+
+        The tags of an album are not names of anybody.
+        """
+        owners = {}
+        for key, value in txn.cursor(self.entities_db):
+            # Few entities have tags: the others are not decoded.
+            if b'"tags"' not in value:
+                continue
+            entity = decode_entity(self._decode(bytes(key)), value)
+            if entity is None or entity.is_album:
+                continue
+            for tag in entity.tags:
+                owners.setdefault(tag, []).append(entity)
+        return owners
+
+    def _share_names_locked(self, txn, entity, old, owners=None):
+        """Share the names of an entity with its tags (see sharednames).
+
+        A tag linked to several people shares nothing: it would give the
+        names of one to the others.
+
+        Args:
+            txn (lmdb.Transaction): The write transaction.
+            entity (Entity): The entity, which the caller stores afterwards.
+            old (Entity | None): The entity as it is stored (see
+                sharednames.share_names).
+            owners (dict[str, list[Entity]] | None): See _tag_owners_locked;
+                they are read when they are needed and not given.
+
+        Returns:
+            Entity: The entity to store.
+        """
+        if not entity.tags or entity.is_album:
+            return entity
+        longest = self.env.max_key_size()
+        records = {tag: self._aliases_locked(txn, tag) for tag in entity.tags
+                   if len(self._encode(tag)) <= longest}
+        shared, changed = share_names(entity, old, records)
+        if shared == entity and changed == records:
+            return entity
+        if owners is None:
+            owners = self._tag_owners_locked(txn)
+        own = {tag: record for tag, record in records.items()
+               if all(owner.id == entity.id for owner in owners.get(tag, ()))}
+        if len(own) < len(records):
+            shared, changed = share_names(entity, old, own)
+        for tag, record in changed.items():
+            if record != own[tag]:
+                self._put_aliases_locked(txn, tag, *record)
+        return self._cleaned_entity(shared)
+
+    def _withdraw_imported_locked(self, txn, entity, tags):
+        """Take the names that an entity imported from some of its tags.
+
+        For the tags that stop being linked: what was imported is about the
+        entity, and the user did not write it.
+        """
+        if entity.is_album or not entity.imported_names():
+            return
+        for tag in tags:
+            if len(self._encode(tag)) > self.env.max_key_size():
+                continue
+            record = self._aliases_locked(txn, tag)
+            kept = without_imported(entity, tag, record)
+            if kept != record:
+                self._put_aliases_locked(txn, tag, *kept)
+
+    def _share_tag_names_locked(self, txn, tag, before, owners=None):
+        """Give the person linked to a tag what changed in its names.
+
+        Args:
+            txn (lmdb.Transaction): The write transaction.
+            tag (str): The full tag.
+            before (tuple[list[str], str | None]): The aliases and the real
+                name it had.
+            owners (dict[str, list[Entity]] | None): See _tag_owners_locked.
+        """
+        if owners is None:
+            owners = self._tag_owners_locked(txn)
+        linked = owners.get(tag, ())
+        if len(linked) != 1:
+            return
+        # Another of their tags may have just changed the person.
+        entity = self._stored_locked(txn, linked[0])
+        self._put_entity_locked(txn, with_tag_names(
+            entity, tag, before, self._aliases_locked(txn, tag)))
+
+    def _share_renamed_names_locked(self, txn, new_tag, before):
+        """Share the names of a renamed tag and of its descendants.
+
+        Args:
+            txn (lmdb.Transaction): The write transaction.
+            new_tag (str): The tag they have been moved to.
+            before (tuple[list[str], str | None]): The aliases and the real
+                name of the tag before.
+        """
+        owners = self._tag_owners_locked(txn)
+        for tag in owners:
+            if tag == new_tag:
+                self._share_tag_names_locked(txn, tag, before, owners)
+            elif tag.startswith(new_tag + "/"):
+                self._share_tag_names_locked(
+                    txn, tag, self._aliases_locked(txn, tag), owners)
+
+    def _share_all_names_locked(self, txn, just_linked):
+        owners = self._tag_owners_locked(txn)
+        changed = False
+        for entity in {entity.id: entity for linked in owners.values()
+                       for entity in linked}.values():
+            before = {tag: self._aliases_locked(txn, tag)
+                      for tag in entity.tags
+                      if len(self._encode(tag)) <= self.env.max_key_size()}
+            shared = self._share_names_locked(
+                txn, entity, None if just_linked else entity, owners)
+            if shared != entity:
+                txn.put(self._encode(shared.id), shared.encode(),
+                        db=self.entities_db)
+            changed = changed or shared != entity or any(
+                self._aliases_locked(txn, tag) != record
+                for tag, record in before.items())
+        return changed
+
+    def share_all_names(self):
+        """Join the names of the linked tags and people.
+
+        For those written on their own, as a backup has them (see
+        save_entity and put_tag): nothing is removed from either.
+        """
+        with self._write() as txn:
+            self._share_all_names_locked(txn, just_linked=False)
+
+    def _share_names_once(self):
+        """Share the names of what was linked before the links did it.
+
+        Only the first time: afterwards every change is shared when made.
+        """
+        with self.env.begin() as txn:
+            if txn.get(_MIGRATION_SHARED_NAMES) is not None:
+                return
+        with self.env.begin(write=True) as txn:
+            if txn.get(_MIGRATION_SHARED_NAMES) is not None:
+                return  # Another application has just done it.
+            if self._share_all_names_locked(txn, just_linked=True):
+                self._raise_generation_locked(txn)
+            txn.put(_MIGRATION_SHARED_NAMES, b"1")
 
     def _rename_linked_tags_locked(self, txn, old_tag, new_tag):
         """Rename the tags linked to entities when a tag is renamed."""
@@ -769,19 +969,33 @@ class TagInformationStore:
         return (decode_entity(entity.id, value) if value is not None
                 else None) or entity
 
-    def _put_entity_locked(self, txn, entity):
+    def _put_entity_locked(self, txn, entity, shared=True):
         entity = self._cleaned_entity(entity)
-        txn.put(self._encode(entity.id), entity.encode(), db=self.entities_db)
+        key = self._encode(entity.id)
+        value = txn.get(key, db=self.entities_db)
+        old = decode_entity(entity.id, value) if value is not None else None
+        if old is not None:
+            # What is put back may have been identified as somebody else.
+            self._withdraw_imported_locked(txn, old, [
+                tag for tag in old.tags
+                if not shared or tag not in entity.tags])
+        if shared:
+            entity = self._share_names_locked(txn, entity, old)
+        txn.put(key, entity.encode(), db=self.entities_db)
         return entity
 
-    def save_entity(self, entity):
+    def save_entity(self, entity, shared=True):
         """Store an entity; an implicit one gets an identifier.
 
         The aliases are tidied (see names.clean_names) and the real name
-        must be one of the names, or it is cleared.
+        must be one of the names, or it is cleared. The tags linked to the
+        entity get the same changes (see sharednames).
 
         Args:
             entity (Entity): The entity.
+            shared (bool): False leaves the names of its tags alone, to put
+                back what was written elsewhere: call share_all_names after
+                the last one.
 
         Returns:
             Entity: The stored entity.
@@ -790,7 +1004,7 @@ class TagInformationStore:
             ValueError: When it has no name.
         """
         with self._write() as txn:
-            return self._put_entity_locked(txn, entity)
+            return self._put_entity_locked(txn, entity, shared)
 
     def set_entity_aliases(self, entity, aliases, real_name):
         """Save the aliases and the real name of an entity, as edited.
@@ -806,20 +1020,19 @@ class TagInformationStore:
         Returns:
             Entity: The stored entity.
         """
-        known = {name_key(alias) for alias in entity.aliases}
         with self._write() as txn:
             stored = self._stored_locked(txn, entity)
-            removed = known - {name_key(alias) for alias in stored.aliases}
-            stored.aliases = [
-                *(alias for alias in aliases if name_key(alias) not in removed),
-                *(alias for alias in stored.aliases
-                  if name_key(alias) not in known)]
+            stored.aliases = self._edited_names(
+                aliases, entity.aliases, stored.aliases, name_key)
             if real_name != entity.real:
                 stored.real = real_name
             return self._put_entity_locked(txn, stored)
 
     def delete_entity(self, entity_id):
-        """Delete a stored entity; its card goes if nothing else uses it."""
+        """Delete a stored entity; its card goes if nothing else uses it.
+
+        Its tags keep the aliases, but not the imported names.
+        """
         key = self._encode(entity_id)
         with self._write() as txn:
             value = txn.get(key, db=self.entities_db)
@@ -827,9 +1040,11 @@ class TagInformationStore:
                 return False
             entity = decode_entity(entity_id, value)
             txn.delete(key, db=self.entities_db)
-            if entity is not None and entity.info:
-                self._drop_orphan_information_locked(
-                    txn, self._encode(entity.info))
+            if entity is not None:
+                self._withdraw_imported_locked(txn, entity, entity.tags)
+                if entity.info:
+                    self._drop_orphan_information_locked(
+                        txn, self._encode(entity.info))
             return True
 
     def merge_entities(self, target, sources):
@@ -858,6 +1073,8 @@ class TagInformationStore:
                 if source.stored:
                     source = self._stored_locked(txn, source)
                     txn.delete(self._encode(source.id), db=self.entities_db)
+                    # The target takes them as imported, not from the tags.
+                    self._withdraw_imported_locked(txn, source, source.tags)
                 aliases.extend(source.names(imported=False))
                 for origin, names in source.imported.items():
                     target.imported.setdefault(origin, []).extend(names)
@@ -983,9 +1200,9 @@ class TagInformationStore:
             return stored
 
     def link_tag(self, entity, tag, information=None):
-        """Link a tag to an entity: they share their card.
+        """Link a tag to an entity: they share their card and their names.
 
-        When only one of them has a card, the other uses it too. When they
+        The aliases of both are joined (see sharednames). When only one of them has a card, the other uses it too. When they
         have different cards, ``information`` decides: ``"tag"`` keeps the
         tag's, ``"entity"`` the entity's and ``"join"`` appends the entity's
         text to the tag's.
@@ -1038,7 +1255,11 @@ class TagInformationStore:
             return stored
 
     def unlink_tag(self, entity, tag):
-        """Unlink a tag from an entity; both keep the card they share.
+        """Unlink a tag from an entity.
+
+        Both keep the card and the aliases they share, except the imported
+        names, which only the entity keeps; from now on, each alias is
+        changed in one of them.
 
         Returns:
             Entity: The stored entity.
@@ -1049,17 +1270,22 @@ class TagInformationStore:
             return self._put_entity_locked(txn, entity)
 
     def snapshot_entities(self):
-        """Return the raw entity and credit records, to undo changes."""
+        """Return what the actions on the entities write, to undo them.
+
+        The raw records of the entities, the credits and the aliases of the
+        tags, which the entities share.
+        """
         with self._read() as txn:
-            return {
-                "entities": {bytes(key): bytes(value) for key, value
-                             in txn.cursor(self.entities_db)},
-                "credits": {bytes(key): bytes(value) for key, value
-                            in txn.cursor(self.credits_db)},
-            }
+            return {name: {bytes(key): bytes(value)
+                           for key, value in txn.cursor(db)}
+                    for name, db in self._undoable_databases().items()}
+
+    def _undoable_databases(self):
+        return {"entities": self.entities_db, "credits": self.credits_db,
+                "aliases": self.aliases_db}
 
     def put_entity_changes(self, changes, undo=False):
-        """Do again what changed in the entities and credits, or undo it.
+        """Do again what an action on the entities changed, or undo it.
 
         Only those records are written: the others may have been changed
         elsewhere since.
@@ -1072,10 +1298,10 @@ class TagInformationStore:
             EntitiesChangedError: When one of them is not as the changes
                 left it; nothing is written then.
         """
+        databases = self._undoable_databases()
         with self._write() as txn:
             for name, records in changes.items():
-                db = {"entities": self.entities_db,
-                      "credits": self.credits_db}[name]
+                db = databases[name]
                 for key, (old, new) in records.items():
                     if undo:
                         old, new = new, old
@@ -1141,8 +1367,9 @@ class TagInformationStore:
     def put_tag(self, tag, aliases=(), real_name=None, info=None):
         """Replace everything a tag has; without anything, it is forgotten.
 
-        Unlike associate, the linked entities do not change and the previous
-        document is kept even if nothing uses it (see delete_cards).
+        Unlike set_aliases and associate, the linked entities do not change
+        (see share_all_names) and the previous document is kept even if
+        nothing uses it (see delete_cards).
 
         Args:
             tag (str): The full tag.

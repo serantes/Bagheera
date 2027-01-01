@@ -212,6 +212,9 @@ los guarda; no se escriben en los archivos.
   como alias) y **Editar la información de la etiqueta**.
 * Bagheera Search y Bagheera Image Viewer encuentran una etiqueta por
   cualquiera de sus alias.
+* Si la etiqueta está vinculada a una persona en Bagheera Manager, las dos
+  tienen los mismos alias: los que añades o eliminas aquí cambian también en
+  la persona.
 
 Los alias y la información de las etiquetas se comparten con Bagheera Image
 Viewer: las dos aplicaciones los leen de la misma carpeta de datos.

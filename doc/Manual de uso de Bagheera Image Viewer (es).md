@@ -223,6 +223,7 @@ En la captura hay cuatro imágenes seleccionadas. Las etiquetas en *cursiva* sol
   * **Editar la información de la etiqueta** muestra los alias, separados por punto y coma, y el nombre real encima del texto. Las búsquedas en la web y en Wikipedia, y tus [plugins](#plugins-de-la-información-de-la-etiqueta), pueden usar cualquiera de los nombres.
   * Al nombrar una cara, escribir un alias da su etiqueta, y la lista ofrece *alias → nombre*. La pestaña **Regiones** y Bagheera Search también encuentran las etiquetas por sus alias.
   * En las búsquedas, los alias de una etiqueta valen también para sus subetiquetas: si `Travel/Japón` tiene el alias `Nihon`, `tags=Nihon` encuentra las imágenes con la etiqueta `Travel/Japón/Kyoto`. Un alias sustituye un nombre completo, no un nivel de una ruta: `tags:"Travel/Nihon/Kyoto"` no las encuentra.
+  * Si la etiqueta está vinculada a una persona en Bagheera Manager, las dos tienen los mismos alias: los que añades o eliminas aquí cambian también en la persona.
 
 #### Plugins de la información de la etiqueta
 

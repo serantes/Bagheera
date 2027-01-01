@@ -657,8 +657,10 @@ class _Restorer:
                     name_key(other) for other in (entity.name, *entity.aliases)}:
                 notes.append(("real_not_name", entity.real))
             result = self._add("entity", name, ADDED, notes)
+            # As the backup has it: the names are shared with the tags at the
+            # end, when they are restored too.
             saved = self._store(
-                result, lambda: self.store.save_entity(entity))
+                result, lambda: self.store.save_entity(entity, shared=False))
             self.kept["entities"].add(entity.id)
             if saved is None:
                 if current is not None:
@@ -869,6 +871,8 @@ def restore_backup(store, backup, harvest=None, known_tags=(),
         restorer.restore_templates()
         if remove_others:
             restorer.remove_others()
+        # A backup older than the shared names has other aliases in each.
+        store.share_all_names()
         restorer.remove_unused_cards(every=remove_others)
         if harvest is not None:
             restorer.check_index(harvest, known_tags)

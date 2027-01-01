@@ -203,6 +203,7 @@ Right-click a name:
 * **Identify in Wikidata…**: see below.
 * **Forget Aliases and Links…**: deletes everything Bagheera keeps about the
   name, after asking. The names found in the files appear separately again.
+  The linked tags keep their aliases, except those taken from Wikidata.
 
 In the menu of an alias or a spelling, below a name, there are also:
 
@@ -247,7 +248,8 @@ the ones ignored automatically, to change how they are split.
 one, with the help of its description or of **Open in Browser**, and accept.
 Bagheera adds to the name:
 
-* Its other names, which Bagheera Search also uses.
+* Its other names, which Bagheera Search also uses. They are also aliases of its
+  linked tags.
 * Its kind, if it had none, and a short description.
 * Its links: Wikipedia, Wikidata and other sites.
 
@@ -305,7 +307,8 @@ is **linked** to a person:
 * Searching for the person with `person:` in Bagheera Search also finds the
   files with the tag.
 * Both share the information card.
-* The aliases of the tag are names of the person too.
+* Both have the same aliases and the same real name (see
+  [Shared Aliases](#74-shared-aliases)).
 
 ### 7.1. Linking One Tag
 
@@ -343,6 +346,25 @@ a person who is in no file yet.
 
 Two different people with the same name cannot be told apart: if the name
 already exists, Bagheera Manager offers to show that person.
+
+### 7.4. Shared Aliases
+
+While a tag is linked to nobody, its aliases are only its own. Linking it joins
+them with those of the person, and from then on what you add to one, or remove
+from it, changes in the other too, in any Bagheera application:
+
+* If each had a different real name, the one of the person stays.
+* If the person is not called like the tag, their name becomes an alias of the
+  tag. You can remove it from the tag; the person keeps the name.
+* The names with `/`, `,` or `;` stay only in the person: a tag cannot have them
+  as aliases.
+* The names taken from Wikidata are aliases of the tag too. Identifying the
+  person again changes them in both. Removing one from the tag also removes it
+  from the person.
+* After unlinking them, each keeps the aliases they shared and manages its own
+  again. Those from Wikidata stay only in the person.
+* A tag linked to several people does not share its aliases, so as not to mix
+  the names of one with those of another.
 
 ---
 
@@ -385,7 +407,8 @@ explains the aliases of the tags.
   file, as a backup or to take them to another computer. **The cards are not
   included.**
 * **File > Import Names…** adds the names of one of those files to yours. A name
-  that came from the same export is replaced, but it keeps its card.
+  that came from the same export is replaced, but it keeps its card and the
+  aliases of its tags.
 
 ### Backups
 

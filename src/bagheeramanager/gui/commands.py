@@ -2,10 +2,11 @@
 Undo and redo in Bagheera Manager.
 
 Every action on the entities (aliases, joins, kinds, links, credits) only
-writes the entity and credit records of the store: a command keeps those it
-changed, before and after, and undoing puts the first back. The rest are not
-touched, as another window may have changed them. Saving a card or renaming
-a tag also changes other records, so the window clears the history then.
+writes their records, the credits and the aliases of the linked tags in the
+store: a command keeps those it changed, before and after, and undoing puts
+the first back. The rest are not touched, as another window may have changed
+them. Saving a card or renaming a tag also changes other records, so the
+window clears the history then.
 
 Classes:
     EntitiesCommand: An action on the entities, undone with its records.

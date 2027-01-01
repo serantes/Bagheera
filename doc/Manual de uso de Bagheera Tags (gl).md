@@ -207,6 +207,8 @@ escriben nos ficheiros.
   **Editar a información da etiqueta**.
 * Bagheera Search e Bagheera Image Viewer atopan unha etiqueta por calquera
   dos seus alias.
+* Se a etiqueta está vinculada a unha persoa en Bagheera Manager, as dúas teñen
+  os mesmos alias: os que engades ou eliminas aquí cambian tamén na persoa.
 
 Os alias e a información das etiquetas compártense con Bagheera Image
 Viewer: as dúas aplicacións léntos do mesmo cartafol de datos.

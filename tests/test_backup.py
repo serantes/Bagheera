@@ -148,7 +148,11 @@ def test_files_are_readable_and_have_nothing_of_the_index(make_store, tmp_path):
     assert texts["bagheera-backup/" + entity["card"]].startswith("# Clarke")
     assert "京都" in texts["bagheera-backup/tags.json"]
     tags = json.loads(texts["bagheera-backup/tags.json"])
-    assert {"tag": "People/Clarke", "card": entity["card"]} in tags
+    # With the names of the person it is linked to, also those of Wikidata.
+    assert {"tag": "People/Clarke", "card": entity["card"],
+            "aliases": ["Arthur C. Clarke", "Arthur Charles Clarke",
+                        "A. C. Clarke"],
+            "real": "Arthur Charles Clarke"} in tags
 
 
 def test_changes_made_by_hand_are_restored(make_store, tmp_path):
@@ -685,7 +689,8 @@ def test_backup_and_restore_from_the_window(manager, user_files, tmp_path, monke
     assert os.path.exists(path) and not warnings
 
     manager.store.put_entity_changes(store_module.entity_changes(
-        manager.store.snapshot_entities(), {"entities": {}, "credits": {}}))
+        manager.store.snapshot_entities(),
+        {"entities": {}, "credits": {}, "aliases": {}}))
     manager._set_dismissed({"two"})
     reports = []
     monkeypatch.setattr(manager_app.RestoreDialog, "exec",

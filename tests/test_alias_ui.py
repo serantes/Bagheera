@@ -5,6 +5,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
+from bagheerainfo.core.entities import implicit_person
 from bagheerainfo.gui import card as card_module
 from bagheeraview.core import aliasui, regionbrowser, tag_information, widgets
 from bagheeraview.core.constants import (
@@ -280,3 +281,20 @@ def test_editor_rejects_aliases_separated_by_commas(store, monkeypatch):
     editor.real_name_combo.setCurrentIndex(editor.real_name_combo.findData("佐藤こむぎ"))
     assert not editor._has_unsaved_changes()
     editor.close()
+
+
+def test_changing_an_alias_keeps_those_given_to_the_person_meanwhile(
+        tree, store, monkeypatch):
+    person = store.link_tag(implicit_person("Yamada Hanako"), HANAKO)
+    # Bagheera Manager gives the person another alias; the tree does not know.
+    person.aliases = [*person.aliases, "Hana-chan"]
+    store.save_entity(person)
+    monkeypatch.setattr(widgets, "ask_alias", lambda *_args: "Hanako")
+    tree.on_add_alias_requested(HANAKO)
+    assert store.get_entity(person.id).aliases == [
+        "山田はなこ", "Hana-chan", "Hanako"]
+    tree.on_real_name_requested(HANAKO, "山田はなこ")  # It had the mark.
+    tree.on_delete_alias_requested(HANAKO, "Hanako")
+    stored = store.get_entity(person.id)
+    assert stored.aliases == store.get_aliases(HANAKO) == ["山田はなこ", "Hana-chan"]
+    assert stored.real is None
