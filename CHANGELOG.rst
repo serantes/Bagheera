@@ -35,6 +35,9 @@ Version 2.2.0
   corrects them, keeping the regions of Bagheera when those of digiKam are
   different, and with --undo it puts back the metadata that they had. The
   ignored pairs of duplicates are kept, and the photos are not analyzed again.
+- Saving the regions, the properties or the location of a photo keeps its ignored
+  pairs of duplicates. They were forgotten, because the contents of the file
+  change, and the photo was shown again as a duplicate.
 - Rotating a photo no longer moves its regions when only its EXIF orientation
   changes, and those of a PNG image with EXIF orientation turn with it.
 - Reading several photos at the same time could give one of them without its XMP

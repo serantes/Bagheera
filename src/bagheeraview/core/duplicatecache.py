@@ -50,7 +50,9 @@ from .i18n import i18nc
 from .embeddingcache import (
     ensure_generation_table, forget_embeddings, is_encodable,
     stored_embedding_paths, stored_pair_similarities)
-from .filerewrites import FileState
+from .filerewrites import (
+    FileState, follow_rewrites, forget_duplicate_cache, has_same_contents,
+    use_duplicate_cache)
 from .imagelibrary import iter_library_images_background
 from .pairrecords import (
     detached_key, have_same_files, join_pair, split_pair, store_ignored_pair)
@@ -872,12 +874,14 @@ class DuplicateCache(QObject):
                     logger.info("Preserved %d AI scores for revalidation.", count)
                 elif pending_version != _PENDING_SCHEMA_VERSION:
                     raise ValueError("Unsupported duplicate pending schema version")
+            use_duplicate_cache(self)
             logger.info(f"Duplicate LMDB cache opened: {self._path}")
         except Exception as e:
             logger.error(f"Failed to open duplicate LMDB cache: {e}")
             self._lmdb_env = None
 
     def lmdb_close(self):
+        forget_duplicate_cache(self)
         if self._lmdb_env:
             self._lmdb_env.close()
             self._lmdb_env = None
@@ -2248,36 +2252,6 @@ class DuplicateCache(QObject):
             raise OSError(f"File changed while computing its fingerprint: {path}")
         return digest.hexdigest()
 
-    @staticmethod
-    def _has_same_contents(old_stamp, new_stamp, digest, read_digest):
-        """Return whether a file of an ignored pair has the same contents.
-
-        Another device or inode does not mean other contents: a disk may get
-        another number when it is mounted again, some file systems (exFAT,
-        network folders) also number their files again, and a copy that
-        replaces a file has another inode.
-
-        Args:
-            old_stamp (str): The stored stamp (see _exception_file_stamp).
-            new_stamp (str): The current one.
-            digest (str | None): The stored digest of its contents.
-            read_digest (Callable[[], str]): Reads the file and returns the
-                current digest.
-
-        Returns:
-            bool: Whether the pair is still valid for this file.
-        """
-        if old_stamp == new_stamp:
-            return True
-        _dev, _inode, *old = old_stamp.split(',')
-        _dev, _inode, *new = new_stamp.split(',')
-        if old == new:  # Its ctime too, which no copy keeps: the same file.
-            return True
-        if digest is None:
-            # Restored from a backup: only its mtime and size are known.
-            return old[::2] == new[::2]
-        return read_digest() == digest
-
     @classmethod
     def _locate_ignored_files(cls, parts, scanned_file, fingerprint):
         """Find the files of an ignored pair.
@@ -2310,7 +2284,7 @@ class DuplicateCache(QObject):
                     raise
             path, st = found
             if st.st_size != int(parts[4 + i].rsplit(',', 1)[1]) or \
-                    not cls._has_same_contents(
+                    not has_same_contents(
                         parts[4 + i], cls._exception_file_stamp(st),
                         parts[6 + i] if len(parts) == 8 else None,
                         lambda: fingerprint(path, st)):
@@ -2344,7 +2318,7 @@ class DuplicateCache(QObject):
         old_ids = set()
         if old_stamps:
             changed = [
-                i for i in range(2) if not cls._has_same_contents(
+                i for i in range(2) if not has_same_contents(
                     old_stamps[i], stamps[i], digests[i] if digests else None,
                     lambda i=i: fingerprint(parts[i], stats[i]))]
             for i in changed:
@@ -2601,7 +2575,7 @@ class DuplicateCache(QObject):
                 updates = {}
                 for key, value in txn.cursor(db=self._exceptions_db):
                     fields = split_pair(value.decode('utf-8', 'surrogateescape'))
-                    if self._follow_rewrites(fields, by_path, by_file):
+                    if follow_rewrites(fields, by_path, by_file):
                         updates[key] = join_pair(fields).encode(
                             'utf-8', 'surrogateescape')
                 for key, value in updates.items():
@@ -2634,35 +2608,24 @@ class DuplicateCache(QObject):
                         verified, ensure_ascii=False).encode('utf-8'),
                         db=self._pending_db)
 
-    @classmethod
-    def _follow_rewrites(cls, fields, by_path, by_file):
-        """Update the files of an ignored pair (see keep_rewritten_files).
+    @contextmanager
+    def ignored_pairs_transaction(self, write=False):
+        """Yield a transaction and the table of the ignored pairs.
 
         Args:
-            fields (list[str]): The fields of the pair, which are changed.
-            by_path (dict[str, FileRewrite]): The images by their path.
-            by_file (dict[tuple, FileRewrite]): By their device and inode,
-                for a path that leads to the same file.
+            write (bool): Whether it changes them.
 
-        Returns:
-            bool: Whether something changed.
+        Yields:
+            tuple: Both are None when the database is not open.
         """
-        changed = False
-        for i in range(2 if len(fields) >= 6 else 0):
-            stored = FileState.from_stamp(fields[4 + i])
-            rewrite = by_path.get(fields[i]) or by_file.get(stored[:2])
-            if rewrite is None or not cls._has_same_contents(
-                    fields[4 + i], rewrite.before.stamp,
-                    fields[6 + i] if len(fields) == 8 else None,
-                    lambda: rewrite.old_digest):
-                continue
-            # With other numbers, the next check also has to change the key.
-            fields[4 + i] = rewrite.after._replace(
-                dev=stored.dev, inode=stored.inode).stamp
-            if len(fields) == 8:
-                fields[6 + i] = rewrite.new_digest
-            changed = True
-        return changed
+        with self._db_write_lock():
+            if self._in_own_batch():
+                yield self._batch_txn, self._exceptions_db
+            elif self._lmdb_env:
+                with self._lmdb_env.begin(write=write) as txn:
+                    yield txn, self._exceptions_db
+            else:
+                yield None, None
 
     def _remove_pair_entries_for_path(self,
                                       target_dev, target_inode, db_handle, txn=None):

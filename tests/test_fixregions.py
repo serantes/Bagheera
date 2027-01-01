@@ -391,9 +391,12 @@ def test_the_viewer_does_not_read_the_photos_again(photo):
         tags, regions = (
             txn.get(key, db=env.open_db(table, txn=txn, create=False))
             for table in (b"metadata", b"regions"))
-    start = struct.pack("d", os.stat(path).st_ctime)
-    assert tags == start + b"\x08" + length + b"Person/Ana"
-    assert regions == start + length + regions_to_json(
+    for record in (tags, regions):
+        # The viewer also allows a difference of a millisecond.
+        assert struct.unpack_from("d", record)[0] == pytest.approx(
+            os.stat(path).st_ctime, rel=0, abs=1e-4)
+    assert tags[8:] == b"\x08" + length + b"Person/Ana"
+    assert regions[8:] == length + regions_to_json(
         regions_from_dicts(XmpManager.load_regions(path)))
     assert b'"Ana"' in regions
 

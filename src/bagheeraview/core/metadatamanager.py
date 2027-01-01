@@ -24,6 +24,8 @@ import logging
 import xml.etree.ElementTree as ElementTree
 from contextlib import contextmanager
 from datetime import datetime
+from .filerewrites import (
+    FileRewrite, FileState, file_digest, ignored_pairs_of, keep_ignored_pairs)
 from .i18n import i18nc
 try:
     import exiv2
@@ -127,11 +129,22 @@ def _file_version(st):
 
 
 @contextmanager
-def _staged_metadata_write(path, exiv2_module):
+def _staged_metadata_write(path, exiv2_module, keep_pairs=True):
     """Prepare an exiv2 write on a copy, then update the original inode.
 
     The final in-place copy is not atomic; an I/O failure during that step
     can leave the original partially written.
+
+    The pairs of duplicates that the user ignored are kept: the image is the
+    same one, although the contents of its file are not.
+
+    Args:
+        path (str): The path to the image file.
+        exiv2_module (module): The exiv2 module of the caller.
+        keep_pairs (bool): False when the caller updates the ignored pairs.
+
+    Yields:
+        str: The path of the copy.
     """
     with open(path, "r+b", buffering=0) as original:
         identity = os.fstat(original.fileno())
@@ -148,6 +161,9 @@ def _staged_metadata_write(path, exiv2_module):
                     with os.fdopen(fd, "wb") as copy:
                         original.seek(0)
                         shutil.copyfileobj(original, copy)
+                    state = FileState.of(initial)
+                    pairs = ignored_pairs_of(path, state) if keep_pairs else {}
+                    digests = [file_digest(temporary)] if pairs else []
                     yield temporary
 
                     open_metadata(temporary, exiv2_module, need_xmp=True)
@@ -157,6 +173,8 @@ def _staged_metadata_write(path, exiv2_module):
                             "@info", "The original file changed during metadata editing: %1",
                             path))
 
+                    if pairs:
+                        digests.append(file_digest(temporary))
                     with open(temporary, "rb") as copy:
                         original.seek(0)
                         committing = True
@@ -184,6 +202,10 @@ def _staged_metadata_write(path, exiv2_module):
                         "Metadata update failed; the original file may be partially modified: %1 (%2)",
                         path, str(exc))) from exc
                 raise
+            if pairs:
+                keep_ignored_pairs(FileRewrite(
+                    path, state, digests[0],
+                    FileState.of(os.fstat(original.fileno())), digests[1]), pairs)
 
 
 class MetadataManager:

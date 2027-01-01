@@ -209,7 +209,9 @@ def _noted_write(path, journal):
         journal (Journal): Where it is noted, before changing the photo.
     """
     from .core import filerewrites, xmpmanager
-    with xmpmanager._staged_metadata_write(path, xmpmanager.exiv2) as temporary:
+    # The ignored pairs are updated by update_bagheera, many at once.
+    with xmpmanager._staged_metadata_write(
+            path, xmpmanager.exiv2, keep_pairs=False) as temporary:
         before = filerewrites.FileState.of(os.stat(path))
         old_digest = filerewrites.file_digest(temporary)
         yield temporary
