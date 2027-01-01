@@ -66,7 +66,9 @@ def test_region_removal_failure_does_not_write(tmp_path, monkeypatch):
 
     class Xmp:
         def __iter__(self):
-            return iter([SimpleNamespace(key=lambda: key)])
+            return iter([SimpleNamespace(
+                key=lambda: key, typeName=lambda: "XmpText",
+                toString=lambda: "Joe")])
 
         def findKey(self, value):
             return value
@@ -79,6 +81,8 @@ def test_region_removal_failure_does_not_write(tmp_path, monkeypatch):
 
     image = SimpleNamespace(
         readMetadata=lambda: None, xmpData=lambda: Xmp(),
+        mimeType=lambda: "image/jpeg", exifData=lambda: [],
+        pixelWidth=lambda: 32, pixelHeight=lambda: 32,
         writeMetadata=lambda: writes.append(True))
     monkeypatch.setattr(xmpmanager, "_is_jpeg_segment_too_large", lambda _: False)
     monkeypatch.setattr(xmpmanager, "exiv2", SimpleNamespace(

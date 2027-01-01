@@ -18,7 +18,8 @@ from PySide6.QtCore import QThread, Signal, QMutex, QWaitCondition, QObject, Qt,
 from .utils import call_abandonable, stop_thread
 from PySide6.QtGui import QImage, QImageReader, QPixmap, QTransform
 from .xmpmanager import XmpManager, add_regions_saved_listener
-from .regionutils import oriented_pil_image, resolve_region_tag
+from .regionutils import (
+    REGION_GEOMETRY_DECIMALS, oriented_pil_image, resolve_region_tag)
 from .constants import (
     APP_CONFIG, AVAILABLE_FACE_ENGINES, AVAILABLE_PET_ENGINES, AVAILABLE_BODY_ENGINES,
     MEDIAPIPE_FACE_MODEL_PATH, MEDIAPIPE_FACE_MODEL_URL, MEDIAPIPE_OBJECT_MODEL_PATH,
@@ -157,9 +158,12 @@ def _mtime_ns(path):
 def _region_key(region):
     """Return what identifies a stored region: its area, name and type.
 
-    Only the last level of the name counts, the one written to the file.
+    Only the last level of the name counts, the one written to the file. The
+    area is rounded: in a photo with EXIF orientation it is converted when it
+    is written and read, and the last decimals may change.
     """
-    return (region.get('x'), region.get('y'), region.get('w'), region.get('h'),
+    return (*(round(region.get(side) or 0.0, REGION_GEOMETRY_DECIMALS)
+              for side in "xywh"),
             (region.get('name') or '').split('/')[-1],
             region.get('type', 'Face'))
 

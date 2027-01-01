@@ -62,7 +62,7 @@ from .i18n import i18nc
 
 from .imageviewer import ImageViewer
 from bagheerainfo.gui.aliasui import stored_alias_index
-from .metadatamanager import load_common_metadata
+from .metadatamanager import load_common_metadata, open_metadata
 from .utils import (
     call_abandonable, check_paths, linger, start_abandonable, stop_thread,
     wait_for_thread)
@@ -805,8 +805,7 @@ def _read_embedded_jpeg_thumbnail(path, size):
         return None
 
     try:
-        image = exiv2.ImageFactory.open(path)
-        image.readMetadata()
+        image = open_metadata(path, exiv2)
         preview_manager = exiv2.PreviewManager(image)
         properties = preview_manager.getPreviewProperties()
         jpeg_previews = []

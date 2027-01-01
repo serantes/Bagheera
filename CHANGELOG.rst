@@ -15,6 +15,34 @@ Version 2.2.0
   own aliases, and so does each after unlinking them.
 - Adding or removing an alias of a tag keeps those that another window changed
   meanwhile.
+- The regions are written as the standard of the Metadata Working Group says, so
+  other programs, such as digiKam, show them in their place. In a photo turned
+  by its EXIF orientation they were relative to the image shown instead of the
+  stored one, and the size of the image was missing. The regions of those photos
+  are still shown where they were, and a photo is corrected when its regions are
+  saved.
+- The regions of bodies, objects and landmarks are written in the format of the
+  IPTC standard. That of the Metadata Working Group does not allow them, and
+  digiKam took them for faces. Those written before are still read, and change
+  when the regions of the photo are saved. Versions before this one do not show
+  the new ones.
+- Saving the regions keeps what other programs wrote in them, such as the
+  description, and the circles and points, which were lost. The copy of the faces
+  that digiKam keeps, and reads first, is changed too: a person renamed in
+  Bagheera Image Viewer had the old name in digiKam.
+- "python -m bagheeraview.fixregions" looks for the photos whose regions were
+  written by older versions and tells what is wrong in them. With --apply it
+  corrects them, keeping the regions of Bagheera when those of digiKam are
+  different, and with --undo it puts back the metadata that they had. The
+  ignored pairs of duplicates are kept, and the photos are not analyzed again.
+- Saving the regions, the properties or the location of a photo keeps its ignored
+  pairs of duplicates. They were forgotten, because the contents of the file
+  change, and the photo was shown again as a duplicate.
+- Rotating a photo no longer moves its regions when only its EXIF orientation
+  changes, and those of a PNG image with EXIF orientation turn with it.
+- Reading several photos at the same time could give one of them without its XMP
+  metadata, and writing it then erased them. They are read one at a time, and a
+  photo whose XMP metadata cannot be read is not written.
 
 Version 2.1.0
 =============

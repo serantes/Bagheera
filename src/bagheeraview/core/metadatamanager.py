@@ -9,6 +9,10 @@ be imported from here.
 
 Classes:
     MetadataManager: A class with static methods to read metadata from files.
+
+Functions:
+    open_metadata: Open an image with exiv2 and read its metadata.
+    save_metadata: Write the metadata of an image opened with exiv2.
 """
 import os
 import re
@@ -17,8 +21,11 @@ import tempfile
 import threading
 import collections
 import logging
+import xml.etree.ElementTree as ElementTree
 from contextlib import contextmanager
 from datetime import datetime
+from .filerewrites import (
+    FileRewrite, FileState, file_digest, ignored_pairs_of, keep_ignored_pairs)
 from .i18n import i18nc
 try:
     import exiv2
@@ -46,17 +53,98 @@ logger = logging.getLogger(__name__)
 
 _metadata_write_locks = tuple(threading.RLock() for _ in range(64))
 
+# The XMP toolkit inside exiv2 keeps global tables and is not thread-safe:
+# with two threads reading at once, one image in ten came back without XMP
+# data and without any error. Writing it then erased its XMP data.
+_exiv2_lock = threading.RLock()
+
+# What is read from a file before taking the lock, enough for the metadata of
+# most images. A mount that does not answer then stops only its own thread.
+_READ_AHEAD_BYTES = 128 * 1024
+
+_RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+
+
+def _has_lost_xmp(image):
+    """True if an image has XMP data that exiv2 could not decode.
+
+    exiv2 only logs it and gives no XMP data, as for an image without any.
+    """
+    read_packet = getattr(image, "xmpPacket", None)
+    packet = read_packet() if read_packet is not None else ""
+    if not packet.strip() or len(image.xmpData()):
+        return False
+    try:
+        root = ElementTree.fromstring(packet)
+    except (ElementTree.ParseError, ValueError):
+        return True
+    return any(
+        len(description) or any(name not in (_RDF + "about", "about")
+                                for name in description.keys())
+        for description in root.iter(_RDF + "Description"))
+
+
+def open_metadata(path, exiv2_module, need_xmp=False):
+    """Open an image with exiv2 and read its metadata.
+
+    Every read goes through here, because exiv2 cannot decode XMP data in two
+    threads at once (see _exiv2_lock).
+
+    Args:
+        path (str): The path to the image file.
+        exiv2_module (module): The exiv2 module of the caller.
+        need_xmp (bool): Fail when the image has XMP data that cannot be
+            decoded. Needed before writing: exiv2 would erase it.
+
+    Returns:
+        exiv2.Image: The image, with its metadata read.
+
+    Raises:
+        OSError: ``need_xmp`` is set and the XMP data cannot be decoded.
+    """
+    try:
+        with open(path, "rb", buffering=0) as file:
+            file.read(_READ_AHEAD_BYTES)
+    except OSError:
+        pass  # exiv2 reports it.
+    with _exiv2_lock:
+        image = exiv2_module.ImageFactory.open(path)
+        image.readMetadata()
+        if need_xmp and _has_lost_xmp(image):
+            raise OSError(i18nc(
+                "@info",
+                "The XMP metadata of the file cannot be read, and writing would erase it: %1",
+                path))
+    return image
+
+
+def save_metadata(image):
+    """Write the metadata of an image opened with open_metadata()."""
+    with _exiv2_lock:
+        image.writeMetadata()
+
 
 def _file_version(st):
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
 @contextmanager
-def _staged_metadata_write(path, exiv2_module):
+def _staged_metadata_write(path, exiv2_module, keep_pairs=True):
     """Prepare an exiv2 write on a copy, then update the original inode.
 
     The final in-place copy is not atomic; an I/O failure during that step
     can leave the original partially written.
+
+    The pairs of duplicates that the user ignored are kept: the image is the
+    same one, although the contents of its file are not.
+
+    Args:
+        path (str): The path to the image file.
+        exiv2_module (module): The exiv2 module of the caller.
+        keep_pairs (bool): False when the caller updates the ignored pairs.
+
+    Yields:
+        str: The path of the copy.
     """
     with open(path, "r+b", buffering=0) as original:
         identity = os.fstat(original.fileno())
@@ -73,16 +161,20 @@ def _staged_metadata_write(path, exiv2_module):
                     with os.fdopen(fd, "wb") as copy:
                         original.seek(0)
                         shutil.copyfileobj(original, copy)
+                    state = FileState.of(initial)
+                    pairs = ignored_pairs_of(path, state) if keep_pairs else {}
+                    digests = [file_digest(temporary)] if pairs else []
                     yield temporary
 
-                    validation = exiv2_module.ImageFactory.open(temporary)
-                    validation.readMetadata()
+                    open_metadata(temporary, exiv2_module, need_xmp=True)
                     if (_file_version(os.fstat(original.fileno())) != _file_version(initial)
                             or _file_version(os.stat(path)) != _file_version(initial)):
                         raise OSError(i18nc(
                             "@info", "The original file changed during metadata editing: %1",
                             path))
 
+                    if pairs:
+                        digests.append(file_digest(temporary))
                     with open(temporary, "rb") as copy:
                         original.seek(0)
                         committing = True
@@ -110,6 +202,10 @@ def _staged_metadata_write(path, exiv2_module):
                         "Metadata update failed; the original file may be partially modified: %1 (%2)",
                         path, str(exc))) from exc
                 raise
+            if pairs:
+                keep_ignored_pairs(FileRewrite(
+                    path, state, digests[0],
+                    FileState.of(os.fstat(original.fileno())), digests[1]), pairs)
 
 
 class MetadataManager:
@@ -132,8 +228,7 @@ class MetadataManager:
 
         all_metadata = {}
         try:
-            image = exiv2.ImageFactory.open(path)
-            image.readMetadata()
+            image = open_metadata(path, exiv2)
 
             # EXIF
             for datum in image.exifData():
@@ -213,8 +308,7 @@ class MetadataManager:
 
         try:
             with _staged_metadata_write(path, exiv2) as temporary:
-                image = exiv2.ImageFactory.open(temporary)
-                image.readMetadata()
+                image = open_metadata(temporary, exiv2, need_xmp=True)
 
                 containers = {
                     "Exif.": (image.exifData(), exiv2.ExifKey),
@@ -262,7 +356,7 @@ class MetadataManager:
                     else:
                         container[key] = value
 
-                image.writeMetadata()
+                save_metadata(image)
             warn_without_baloo()
             mark_app_modified(path)
         except Exception as e:
@@ -332,8 +426,7 @@ class MetadataManager:
         if not HAVE_EXIV2:
             return None
         try:
-            image = exiv2.ImageFactory.open(path)
-            image.readMetadata()
+            image = open_metadata(path, exiv2)
             return MetadataManager._gps_from_exif(image.exifData())
         except Exception as e:
             logger.debug(f"read_gps error for {path}: {e}")
@@ -378,8 +471,7 @@ class MetadataManager:
         if not HAVE_EXIV2:
             return None, None
         try:
-            image = exiv2.ImageFactory.open(path)
-            image.readMetadata()
+            image = open_metadata(path, exiv2)
             exif = image.exifData()
         except Exception as e:
             logger.debug(f"read_gps_and_datetime error for {path}: {e}")
@@ -412,8 +504,7 @@ class MetadataManager:
         if not HAVE_EXIV2:
             return None
         try:
-            image = exiv2.ImageFactory.open(path)
-            image.readMetadata()
+            image = open_metadata(path, exiv2)
             return MetadataManager._datetime_from_exif(image.exifData())
         except Exception as e:
             logger.debug(f"read_datetime error for {path}: {e}")
@@ -470,8 +561,7 @@ class MetadataManager:
             raise RuntimeError("exiv2 library not available")
 
         with _staged_metadata_write(path, exiv2) as temporary:
-            image = exiv2.ImageFactory.open(temporary)
-            image.readMetadata()
+            image = open_metadata(temporary, exiv2, need_xmp=True)
             exif = image.exifData()
 
             lat_ref = 'N' if lat >= 0 else 'S'
@@ -487,7 +577,7 @@ class MetadataManager:
             exif["Exif.GPSInfo.GPSLongitude"] = _fmt_rational(lon_dms)
             exif["Exif.GPSInfo.GPSLongitudeRef"] = lon_ref
             exif["Exif.GPSInfo.GPSMapDatum"] = "WGS-84"
-            image.writeMetadata()
+            save_metadata(image)
         warn_without_baloo()
         mark_app_modified(path)
 
@@ -502,8 +592,7 @@ class MetadataManager:
             raise RuntimeError("exiv2 library not available")
         try:
             with _staged_metadata_write(path, exiv2) as temporary:
-                image = exiv2.ImageFactory.open(temporary)
-                image.readMetadata()
+                image = open_metadata(temporary, exiv2, need_xmp=True)
                 exif = image.exifData()
 
                 gps_keys = [
@@ -524,7 +613,7 @@ class MetadataManager:
                     if it != exif.end():
                         exif.erase(it)
 
-                image.writeMetadata()
+                save_metadata(image)
             warn_without_baloo()
             mark_app_modified(path)
         except Exception as e:
