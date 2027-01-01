@@ -247,6 +247,15 @@ def test_exiv2_write_failure_only_damages_staged_copy(
         def xmpData(self):
             return Container()
 
+        def mimeType(self):
+            return "image/jpeg"
+
+        def pixelWidth(self):
+            return 32
+
+        def pixelHeight(self):
+            return 32
+
         def writeMetadata(self):
             with open(self.filename, "wb") as file:
                 file.write(b"partial image")

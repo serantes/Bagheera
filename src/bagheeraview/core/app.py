@@ -119,7 +119,7 @@ from .personrecognition import (
 from .recognitionmaintenance import (
     ReferenceFaceChecker, confirm_reference_faces_deletion)
 from .regionbrowser import RegionBrowser
-from .regionutils import region_type_for_tag, transform_region
+from .regionutils import region_type_for_tag, shown_region, transform_region
 from .regioncrops import region_thumbnail_margin
 from .propertiesdialog import PropertiesDialog
 from .geomapwidget import GeoMapWidget
@@ -133,7 +133,8 @@ from .widgets import (
     tag_group_mode, tag_group_mode_root, view_mode_index
 )
 from .metadatamanager import (
-    MetadataManager, XattrManager, change_file_tags, load_common_metadata
+    MetadataManager, XattrManager, change_file_tags, load_common_metadata,
+    open_metadata, save_metadata
 )
 from .xmpmanager import XmpManager, notify_regions_saved
 from .filesystemwatcher import FileSystemWatcher
@@ -5962,6 +5963,14 @@ class MainWindow(QMainWindow):
             if transformed.isNull():
                 raise OSError("Image transformation failed")
 
+            # The regions are relative to the image as it is shown. In the
+            # file they depend on its orientation, so they are read before
+            # changing it.
+            regions = XmpManager.load_regions(temporary) if right_angle else []
+            if apply_orientation is not None:
+                regions = [shown_region(region, apply_orientation)
+                           for region in regions]
+
             soft_edit = False
             if extension in (".jpg", ".jpeg"):
                 if not orientation_map:
@@ -5988,8 +5997,7 @@ class MainWindow(QMainWindow):
                 except ImportError as exc:
                     raise OSError("exiv2 is required to preserve image metadata") from exc
 
-                metadata = exiv2.ImageFactory.open(temporary)
-                metadata.readMetadata()
+                metadata = open_metadata(temporary, exiv2, need_xmp=True)
                 exif = metadata.exifData()
                 iptc = metadata.iptcData()
                 xmp = metadata.xmpData()
@@ -5997,8 +6005,7 @@ class MainWindow(QMainWindow):
                     raise OSError("Image encoder could not save the modified image")
 
                 if len(exif) or len(iptc) or len(xmp):
-                    output = exiv2.ImageFactory.open(temporary)
-                    output.readMetadata()
+                    output = open_metadata(temporary, exiv2)
                     if len(exif):
                         output.setExifData(exif)
                         output_exif = output.exifData()
@@ -6008,10 +6015,8 @@ class MainWindow(QMainWindow):
                         output.setIptcData(iptc)
                     if len(xmp):
                         output.setXmpData(xmp)
-                    output.writeMetadata()
+                    save_metadata(output)
 
-            # The regions are relative to the image as it is shown.
-            regions = XmpManager.load_regions(temporary) if right_angle else []
             if regions:
                 regions = [transform_region(region, transform)
                            for region in regions]

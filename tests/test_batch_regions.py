@@ -964,8 +964,11 @@ def test_strict_xmp_read_rejects_incomplete_regions(tmp_path, monkeypatch):
     path.touch()
     datum = SimpleNamespace(
         key=lambda: "Xmp.mwg-rs.Regions/mwg-rs:RegionList[1]/mwg-rs:Name",
-        toString=lambda: "Existing")
-    image = SimpleNamespace(readMetadata=lambda: None, xmpData=lambda: [datum])
+        typeName=lambda: "XmpText", toString=lambda: "Existing")
+    image = SimpleNamespace(
+        readMetadata=lambda: None, xmpData=lambda: [datum],
+        pixelWidth=lambda: 32, pixelHeight=lambda: 32,
+        mimeType=lambda: "image/jpeg", exifData=lambda: [])
     monkeypatch.setattr(xmpmanager, "exiv2", SimpleNamespace(
         ImageFactory=SimpleNamespace(open=lambda _path: image)))
     assert xmpmanager.XmpManager.load_regions(str(path)) == []

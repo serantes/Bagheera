@@ -320,6 +320,56 @@ def test_regions_follow_the_image(window, tmp_path, extension, action, expected)
     assert os.stat(path).st_mtime_ns == before.st_mtime_ns
 
 
+def _stored_boxes(path):
+    import exiv2
+    image = exiv2.ImageFactory.open(path)
+    image.readMetadata()
+    xmp = {datum.key(): datum.toString() for datum in image.xmpData()}
+    return [float(xmp["Xmp.mwg-rs.Regions/mwg-rs:RegionList[1]/mwg-rs:Area/"
+                      f"stArea:{side}"]) for side in "xywh"]
+
+
+@pytest.mark.parametrize("action", [
+    "rotate", "rotate_left", "horizontal", "vertical"])
+@pytest.mark.parametrize("orientation", [1, 6])
+def test_changing_the_orientation_does_not_move_the_stored_regions(
+        window, tmp_path, action, orientation):
+    """The pixels of the JPEG stay, and the other programs turn the regions."""
+    pytest.importorskip("exiv2")
+    if not shutil.which("exiftool"):
+        pytest.skip("exiftool is not installed")
+    path = str(tmp_path / "image.jpg")
+    exif = Image.Exif()
+    exif[274] = orientation
+    Image.new("RGB", (20, 10), "red").save(path, exif=exif)
+    XmpManager.save_regions(path, [
+        {"name": "Ana", "type": "Face", "x": .2, "y": .3, "w": .1, "h": .2}])
+    before = _stored_boxes(path)
+    window.path = path
+    _edit(window, action)
+    assert not window.warnings
+    assert _stored_boxes(path) == pytest.approx(before)
+
+
+def test_regions_of_a_png_with_orientation_follow_it(window, tmp_path):
+    """The viewer shows it without its orientation, which the edit applies."""
+    pytest.importorskip("exiv2")
+    path = str(tmp_path / "image.png")
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (20, 10), "red").save(path, exif=exif)
+    XmpManager.save_regions(path, [
+        {"name": "Ana", "type": "Face", "x": .2, "y": .3, "w": .1, "h": .2}])
+    window.path = path
+    _edit(window, "rotate")
+    assert not window.warnings
+    with Image.open(path) as image:
+        assert image.size == (20, 10)
+    region, = XmpManager.load_regions(path)
+    # Turned 90 degrees by its orientation and another 90 by the edit.
+    assert [region[key] for key in "xywh"] == pytest.approx([.8, .7, .1, .2])
+
+
 @pytest.mark.parametrize("shown_tier, requested", [(128, False), (512, True)])
 def test_the_thumbnail_of_the_size_shown_is_made_again(
         window, tmp_path, shown_tier, requested):

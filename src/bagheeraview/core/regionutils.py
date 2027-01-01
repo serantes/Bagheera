@@ -25,6 +25,8 @@ Functions:
     clamp_region_geometry: Validate and clamp a normalized region box.
     region_geom_key: Stable key of a region geometry.
     transform_region: A region after rotating or flipping its image.
+    shown_region: A region of the stored image, in the image as it is shown.
+    stored_region: The opposite of shown_region.
     file_cache_key: LMDB key of a file identity.
     regions_from_dicts: Build Region objects from XMP region dictionaries.
     region_type_roots: Root tags configured for a region type.
@@ -36,7 +38,9 @@ Functions:
 
 Region coordinates are relative to the image as the viewer shows it, that is
 with its EXIF orientation applied. Everything that detects or crops regions
-must work on the oriented pixels.
+must work on the oriented pixels. In the files they are relative to the stored
+image, before the orientation, as the MWG standard says: XmpManager converts
+them when it reads and writes them.
 """
 import hashlib
 import json
@@ -58,7 +62,25 @@ _EXIF_ORIENTATION = 0x0112
 # Decimals kept from the normalized coordinates when building geometry
 # keys: enough to tell regions apart, and stable against the rounding of
 # the text representation written to the XMP data.
-_GEOM_DECIMALS = 5
+REGION_GEOMETRY_DECIMALS = 5
+
+# Decimals kept when a region is converted between the stored image and the
+# image shown. They only remove the noise of the floating point.
+_CONVERTED_DECIMALS = 12
+
+# Where the center of a region goes when each EXIF orientation is applied.
+_SHOWN_CENTERS = {
+    2: lambda x, y: (1 - x, y),
+    3: lambda x, y: (1 - x, 1 - y),
+    4: lambda x, y: (x, 1 - y),
+    5: lambda x, y: (y, x),
+    6: lambda x, y: (1 - y, x),
+    7: lambda x, y: (1 - y, 1 - x),
+    8: lambda x, y: (y, 1 - x),
+}
+
+# The orientation that undoes each one, when it is not itself.
+_OPPOSITE_ORIENTATIONS = {6: 8, 8: 6}
 
 _TYPES_BY_LOWER = {name.lower(): name for name in REGION_TYPE_TAG_KEYS}
 
@@ -139,7 +161,7 @@ def region_geom_key(x, y, w, h):
     Returns:
         str: 16 hexadecimal characters.
     """
-    text = ",".join(f"{value:.{_GEOM_DECIMALS}f}" for value in (x, y, w, h))
+    text = ",".join(f"{value:.{REGION_GEOMETRY_DECIMALS}f}" for value in (x, y, w, h))
     return hashlib.blake2b(text.encode("ascii"), digest_size=8).hexdigest()
 
 
@@ -166,6 +188,44 @@ def transform_region(region, transform):
         'h': (abs(transform.m12()) * region['w']
               + abs(transform.m22()) * region['h']),
     }
+
+
+def shown_region(region, orientation):
+    """Return a region of the stored image as it is in the image shown.
+
+    Args:
+        region (dict): The region, with normalized ``x``, ``y`` (its
+            center), ``w`` and ``h``.
+        orientation (int): EXIF orientation of the image, from 1 to 8.
+
+    Returns:
+        dict: A copy of the region with its new position and size.
+    """
+    region = dict(region)
+    shown_center = _SHOWN_CENTERS.get(orientation)
+    if shown_center is None:
+        return region
+    x, y = shown_center(region['x'], region['y'])
+    w, h = region['w'], region['h']
+    if orientation >= 5:
+        w, h = h, w
+    region.update((key, round(value, _CONVERTED_DECIMALS))
+                  for key, value in zip("xywh", (x, y, w, h)))
+    return region
+
+
+def stored_region(region, orientation):
+    """Return a region of the image shown as it is in the stored image.
+
+    Args:
+        region (dict): The region (see shown_region).
+        orientation (int): EXIF orientation of the image, from 1 to 8.
+
+    Returns:
+        dict: A copy of the region with its new position and size.
+    """
+    return shown_region(
+        region, _OPPOSITE_ORIENTATIONS.get(orientation, orientation))
 
 
 def file_cache_key(dev, inode):
