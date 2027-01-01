@@ -82,6 +82,16 @@ Version 2.2.0
   the orientation of the thumbnail changes too, and a photo with its orientation
   only in XMP can be rotated.
 - Rotating or flipping a photo keeps its ignored pairs of duplicates.
+- Modify Image > Export Metadata to the Images, in the menu of the selected
+  thumbnails, writes the tags, the names of the people, the comment and the
+  rating in the metadata of the files, where other programs read them. Until now
+  they were only in the extended attributes, which are lost when an image is
+  sent or kept in another disk. The people linked to Wikidata have its
+  identifier. It is done only when asked for, and a tag removed later in Bagheera
+  is also removed from the file the next time. What other programs wrote is kept,
+  unless you choose to replace it; the places that digiKam uses are all brought up
+  to date. The files keep their date and their ignored pairs, and RAW files are
+  never written.
 - Reading several photos at the same time could give one of them without its XMP
   metadata, and writing it then erased them. They are read one at a time, and a
   photo whose XMP metadata cannot be read is not written.

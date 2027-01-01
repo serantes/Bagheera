@@ -16,6 +16,7 @@ Functions:
     follow_rewrites: Update an ignored pair after writing its files.
     ignored_pairs_of: The ignored pairs of a file that will be written.
     keep_ignored_pairs: Update them after writing it.
+    keep_calculated_data: Keep the rest of what is known of many files.
     use_duplicate_cache, forget_duplicate_cache: Tell which object has the
         database open in this process.
 
@@ -241,3 +242,26 @@ def keep_ignored_pairs(rewrite, pairs):
     except (lmdb.Error, OSError):
         logger.warning("Could not keep the ignored pairs of %s", rewrite.path,
                        exc_info=True)
+
+
+def keep_calculated_data(rewrites):
+    """Keep what was calculated from the pixels of the images just written.
+
+    Without it, the next search for duplicates compares them again with all the
+    others, and their similarity vectors are calculated again. Their ignored
+    pairs were already kept, one file at a time (see keep_ignored_pairs).
+
+    Args:
+        rewrites (list[FileRewrite]): The images.
+    """
+    import sqlite3
+    import lmdb
+    from .embeddingcache import keep_rewritten_embeddings
+    cache = _duplicate_cache() if _duplicate_cache is not None else None
+    try:
+        if cache is not None:
+            cache.keep_rewritten_files(rewrites)
+        keep_rewritten_embeddings(rewrites)
+    except (lmdb.Error, sqlite3.Error):
+        logger.warning("Could not keep what is known of %d written images",
+                       len(rewrites), exc_info=True)

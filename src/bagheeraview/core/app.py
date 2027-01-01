@@ -123,6 +123,7 @@ from .recognitionmaintenance import (
 from .regionbrowser import RegionBrowser
 from .regionutils import region_type_for_tag, shown_region, transform_region
 from .regioncrops import region_thumbnail_margin
+from .exportdialog import ExportMetadataDialog
 from .propertiesdialog import PropertiesDialog
 from .geomapwidget import GeoMapWidget
 from .widgets import (
@@ -135,7 +136,7 @@ from .widgets import (
     tag_group_mode, tag_group_mode_root, view_mode_index
 )
 from .metadatamanager import (
-    MetadataManager, XattrManager, change_file_tags, describe_turned_pixels,
+    HAVE_EXIV2, MetadataManager, XattrManager, change_file_tags, describe_turned_pixels,
     load_common_metadata, open_metadata, save_metadata
 )
 from .xmpmanager import XmpManager, notify_regions_saved
@@ -2794,6 +2795,7 @@ class MainWindow(QMainWindow):
         self.filmstrip_position = 'bottom'  # bottom, left, top, right
         self.show_faces = False
         self.batch_regions_dialog = None
+        self.export_metadata_dialog = None
         self.is_cleaning = False
         self._scan_all = False
         self._suppress_updates = False
@@ -4258,6 +4260,16 @@ class MainWindow(QMainWindow):
         self.batch_regions_dialog.raise_()
         self.batch_regions_dialog.activateWindow()
 
+    def show_metadata_export(self, paths):
+        """Ask what to write in the metadata of some images."""
+        if self.export_metadata_dialog is None:
+            self.export_metadata_dialog = ExportMetadataDialog(paths, self)
+        else:
+            self.export_metadata_dialog.set_paths(paths)
+        self.export_metadata_dialog.show()
+        self.export_metadata_dialog.raise_()
+        self.export_metadata_dialog.activateWindow()
+
     def detect_all_duplicates(self, force_full=False):
         """Detect the duplicates among the library images.
 
@@ -4898,6 +4910,9 @@ class MainWindow(QMainWindow):
         batch_regions_dialog = getattr(self, "batch_regions_dialog", None)
         if batch_regions_dialog is not None:
             batch_regions_dialog.stop()
+        export_metadata_dialog = getattr(self, "export_metadata_dialog", None)
+        if export_metadata_dialog is not None:
+            export_metadata_dialog.stop()
 
         # Close duplicate manager if open to stop its preloader threads
         if HAVE_IMAGEHASH:
@@ -9557,6 +9572,14 @@ class MainWindow(QMainWindow):
         action_flip_vertical = flip_menu.addAction(QIcon.fromTheme("object-flip-vertical"),
                                                    i18nc("@action:inmenu", "Vertical"))
         action_flip_vertical.triggered.connect(lambda: self.flip_current_image(horizontal=False))
+
+        if HAVE_EXIV2 and quick_tag_paths:
+            modify_menu.addSeparator()
+            action_export = modify_menu.addAction(
+                QIcon.fromTheme("document-export"),
+                i18nc("@action:inmenu", "Export Metadata to the Images..."))
+            action_export.triggered.connect(
+                lambda: self.show_metadata_export(quick_tag_paths))
 
         menu.addSeparator()
 
