@@ -26,6 +26,9 @@ Version 2.2.0
   digiKam took them for faces. Those written before are still read, and change
   when the regions of the photo are saved. Versions before this one do not show
   the new ones.
+- The regions of bodies, objects and landmarks of a photo that another program,
+  such as ExifTool, has written again are shown. They disappeared, although they
+  were still in the file, because its IPTC metadata had another prefix.
 - Saving the regions keeps what other programs wrote in them, such as the
   description, and the circles and points, which were lost. The copy of the faces
   that digiKam keeps, and reads first, is changed too: a person renamed in

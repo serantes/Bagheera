@@ -475,6 +475,24 @@ def test_turning_a_photo_keeps_its_ignored_pairs(
         cache.lmdb_close()
 
 
+@pytest.mark.skipif(not shutil.which("exiftool"), reason="ExifTool is unavailable")
+def test_the_bodies_are_not_repeated(window, tmp_path):
+    """ExifTool writes the XMP data again, with other prefixes."""
+    pytest.importorskip("exiv2")
+    path = str(tmp_path / "image.jpg")
+    Image.new("RGB", (20, 10), "red").save(path)
+    _write(path, xmp={"Xmp.tiff.Orientation": 1})
+    XmpManager.save_regions(path, [
+        {"name": "Eva", "type": "Body", "x": .2, "y": .3, "w": .1, "h": .2}])
+    window.path = path
+    for _turn in range(2):
+        _edit(window, "rotate")
+    assert not window.warnings
+    region, = XmpManager.load_regions(path)
+    assert (region["name"], region["type"]) == ("Eva", "Body")
+    assert [region[key] for key in "xywh"] == pytest.approx([.8, .7, .1, .2])
+
+
 def _stored_boxes(path):
     import exiv2
     image = exiv2.ImageFactory.open(path)

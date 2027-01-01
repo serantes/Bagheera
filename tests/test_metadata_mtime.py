@@ -301,7 +301,8 @@ def test_staged_write_rejects_changes_to_original(tmp_path):
     path = tmp_path / "image.jpg"
     path.write_bytes(b"old")
     exiv2 = SimpleNamespace(ImageFactory=SimpleNamespace(
-        open=lambda _: SimpleNamespace(readMetadata=lambda: None)))
+        open=lambda _: SimpleNamespace(
+            readMetadata=lambda: None, xmpData=lambda: [])))
 
     with pytest.raises(OSError, match="original file changed"):
         with metadatamanager._staged_metadata_write(str(path), exiv2) as temporary:
@@ -334,7 +335,8 @@ def test_metadata_edits_serialize_across_hardlinks(tmp_path):
     path.write_bytes(b"initial")
     os.link(path, linked)
     exiv2 = SimpleNamespace(ImageFactory=SimpleNamespace(
-        open=lambda _: SimpleNamespace(readMetadata=lambda: None)))
+        open=lambda _: SimpleNamespace(
+            readMetadata=lambda: None, xmpData=lambda: [])))
     first_entered, release_first, second_entered = (
         threading.Event() for _ in range(3))
     errors = []
@@ -372,7 +374,8 @@ def test_inplace_copy_failure_warns_about_partial_write(tmp_path, monkeypatch):
     path = tmp_path / "image.jpg"
     path.write_bytes(b"original")
     exiv2 = SimpleNamespace(ImageFactory=SimpleNamespace(
-        open=lambda _: SimpleNamespace(readMetadata=lambda: None)))
+        open=lambda _: SimpleNamespace(
+            readMetadata=lambda: None, xmpData=lambda: [])))
     write = os.write
 
     def fail_commit(fd, _data):
@@ -391,7 +394,8 @@ def test_inplace_copy_handles_short_writes(tmp_path, monkeypatch):
     path = tmp_path / "image.jpg"
     path.write_bytes(b"old contents")
     exiv2 = SimpleNamespace(ImageFactory=SimpleNamespace(
-        open=lambda _: SimpleNamespace(readMetadata=lambda: None)))
+        open=lambda _: SimpleNamespace(
+            readMetadata=lambda: None, xmpData=lambda: [])))
     write = os.write
     monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:2]))
     with metadatamanager._staged_metadata_write(str(path), exiv2) as temporary:

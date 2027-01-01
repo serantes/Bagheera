@@ -68,6 +68,9 @@ def test_raw_thumbnail_prefers_best_sized_embedded_jpeg(monkeypatch, tmp_path):
         def readMetadata(self):
             pass
 
+        def xmpData(self):
+            return []
+
         def exifData(self):
             return _exif_data(None)
 
@@ -91,6 +94,9 @@ def test_raw_without_embedded_preview_falls_back_to_image_reader(
     class Image:
         def readMetadata(self):
             pass
+
+        def xmpData(self):
+            return []
 
     class PreviewManager:
         def __init__(self, _image):
@@ -168,6 +174,9 @@ def test_raw_preview_uses_its_own_or_parent_orientation(
         def readMetadata(self):
             pass
 
+        def xmpData(self):
+            return []
+
         def exifData(self):
             return _exif_data(raw_orientation)
 
@@ -213,6 +222,9 @@ def test_thumbnails_never_give_qimagereader_a_python_device(
     class RawImage:
         def readMetadata(self):
             pass
+
+        def xmpData(self):
+            return []
 
         def exifData(self):
             return _exif_data(None)

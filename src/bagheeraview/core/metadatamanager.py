@@ -14,6 +14,7 @@ Functions:
     join_items: Show the items of a list as an editable text.
     split_items: Return the items of a text made by join_items().
     open_metadata: Open an image with exiv2 and read its metadata.
+    read_xmp_packet: Return the XMP data of a file as a text.
     save_metadata: Write the metadata of an image opened with exiv2.
     describe_turned_pixels: Correct the metadata after turning the pixels.
 """
@@ -69,6 +70,8 @@ _exiv2_lock = threading.RLock()
 _READ_AHEAD_BYTES = 128 * 1024
 
 _RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+
+_IPTC_STANDARD_PREFIX = "/Iptc4xmpExt:"
 
 _XMP_ARRAYS = ("XmpBag", "XmpSeq", "XmpAlt")
 
@@ -145,6 +148,23 @@ def _has_lost_xmp(image):
         for description in root.iter(_RDF + "Description"))
 
 
+def _unify_iptc_prefix(image, exiv2_module):
+    """Name the IPTC fields inside an XMP structure always in the same way.
+
+    exiv2 calls that namespace iptcExt, but inside a structure it uses the
+    prefix of each file. Most programs write Iptc4xmpExt, as the standard does,
+    and the regions and places that they wrote were not found.
+    """
+    xmp = image.xmpData()
+    if not any(_IPTC_STANDARD_PREFIX in datum.key() for datum in xmp):
+        return
+    unified = exiv2_module.XmpData()
+    for datum in xmp:
+        key = datum.key().replace(_IPTC_STANDARD_PREFIX, "/iptcExt:")
+        unified.add(exiv2_module.XmpKey(key), datum.value())
+    image.setXmpData(unified)
+
+
 def open_metadata(path, exiv2_module, need_xmp=False):
     """Open an image with exiv2 and read its metadata.
 
@@ -176,7 +196,20 @@ def open_metadata(path, exiv2_module, need_xmp=False):
                 "@info",
                 "The XMP metadata of the file cannot be read, and writing would erase it: %1",
                 path))
+        _unify_iptc_prefix(image, exiv2_module)
     return image
+
+
+def read_xmp_packet(path, exiv2_module):
+    """Return the XMP data of a file with the prefixes that it has.
+
+    Those of an image opened with open_metadata() may have another one. It is
+    the same data, but not to compare it with the one kept from before.
+    """
+    with _exiv2_lock:
+        image = exiv2_module.ImageFactory.open(path)
+        image.readMetadata()
+        return image.xmpPacket()
 
 
 def save_metadata(image):
