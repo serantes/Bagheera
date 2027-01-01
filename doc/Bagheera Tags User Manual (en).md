@@ -77,7 +77,10 @@ file has when they are applied.
 
 The **…** button, at the right of the tabs, opens **Bagheera Tags Handbook**
 (**F1**), this manual in the language of the application, and **About Bagheera
-Tags**, which shows its version.
+Tags**, which shows its version. The sections of the manual are in a tree at the
+left, and the field at the top searches its text, even if you type it without
+accents: **Enter** or **F3** goes to the next match and **Shift+F3** to the
+previous one.
 
 ---
 

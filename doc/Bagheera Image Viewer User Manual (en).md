@@ -1212,9 +1212,11 @@ A restart is required for the change to take full effect.
 
 ### 6.7. Handbook and About
 
-**Handbook** opens this manual in the language of the application. **About**
-displays information about the Bagheera Image Viewer, including its version and
-author.
+**Handbook** opens this manual in the language of the application. Its sections
+are in a tree at the left, and the field at the top searches its text, even if
+you type it without accents: `Enter` or `F3` goes to the next match and
+`Shift+F3` to the previous one. **About** displays information about the Bagheera
+Image Viewer, including its version and author.
 
 ## 7. Settings
 

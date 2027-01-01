@@ -54,7 +54,10 @@ grande. El resultado se guarda, y las siguientes veces solo se vuelve a leer el
 usar la ventana.
 
 **Ayuda > Manual de Bagheera Manager** (**F1**) abre este manual en el idioma de
-la aplicación, y **Ayuda > Acerca de Bagheera Manager** muestra su versión.
+la aplicación, y **Ayuda > Acerca de Bagheera Manager** muestra su versión. Las
+secciones del manual están en un árbol a la izquierda, y el campo de arriba
+busca en su texto, aunque lo escribas sin acentos: **Intro** o **F3** va a la
+siguiente coincidencia y **Mayús+F3**, a la anterior.
 
 ---
 

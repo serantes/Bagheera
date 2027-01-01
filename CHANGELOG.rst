@@ -92,6 +92,9 @@ Version 2.2.0
   unless you choose to replace it; the places that digiKam uses are all brought up
   to date. The files keep their date and their ignored pairs, and RAW files are
   never written.
+- The manuals of all the applications open with their sections in a tree at the
+  left and a field that searches their text, with or without accents. Their
+  pictures shrink to the width of the window instead of being cut.
 - Reading several photos at the same time could give one of them without its XMP
   metadata, and writing it then erased them. They are read one at a time, and a
   photo whose XMP metadata cannot be read is not written.

@@ -51,7 +51,10 @@ Para lelo en calquera momento, preme **F5** ou escolle **Ficheiro > Volver ler
 os nomes dos ficheiros**; mentres tanto podes usar a xanela.
 
 **Axuda > Manual de Bagheera Manager** (**F1**) abre este manual no idioma da
-aplicación, e **Axuda > Acerca de Bagheera Manager** amosa a súa versión.
+aplicación, e **Axuda > Acerca de Bagheera Manager** amosa a súa versión. As
+seccións do manual están nunha árbore á esquerda, e o campo de arriba busca no
+seu texto, aínda que o escribas sen acentos: **Intro** ou **F3** vai á seguinte
+coincidencia e **Maiús+F3**, á anterior.
 
 ---
 
