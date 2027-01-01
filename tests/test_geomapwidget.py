@@ -288,7 +288,8 @@ def test_webengine_map_keeps_working_with_native_application_shortcuts(
     map_widget._bridge.map_clicked.connect(map_click_loop.quit)
     QTimer.singleShot(3000, map_click_loop.quit)
     map_widget.web_view.page().runJavaScript(
-        "bridge.mapClicked(12.5, -45.6);")
+        "setEditMode(true);"
+        "map.fire('click', {latlng: {lat: 12.5, lng: 314.5}});")
     map_click_loop.exec()
     preserved_zoom_calls = []
     map_widget.web_view.page().runJavaScript(
@@ -300,7 +301,7 @@ def test_webengine_map_keeps_working_with_native_application_shortcuts(
     assert preserved_zoom_calls == ["[1,1]"]
 
     assert written_coordinates == [
-        (path, 12.5, -45.6), (second_path, 12.5, -45.6)]
+        (path, 12.5, -45.5), (second_path, 12.5, -45.5)]
     assert map_widget._edit_paths == []
     assert map_widget.btn_edit.isEnabled()
     assert not map_widget.btn_clear.isEnabled()
@@ -325,6 +326,16 @@ def test_webengine_map_keeps_working_with_native_application_shortcuts(
     controller._refresh_native_shortcuts()
     QTest.keyClick(map_widget.web_view, Qt.Key.Key_K)
     assert triggered == [True]
+
+    # A map moved around the Earth gives longitudes out of range.
+    for clicked, longitude in ((190.5, -169.5), (-190.5, 169.5), (560.5, -159.5)):
+        placeholder_loop = QEventLoop()
+        map_widget._bridge.placeholder_set.connect(placeholder_loop.quit)
+        QTimer.singleShot(3000, placeholder_loop.quit)
+        map_widget.web_view.page().runJavaScript(
+            f"map.fire('click', {{latlng: {{lat: 12.5, lng: {clicked}}}}});")
+        placeholder_loop.exec()
+        assert map_widget._search_result_coordinates == (12.5, longitude)
 
     tabs.setCurrentWidget(other_tab)
     map_widget.set_active(False)
@@ -495,7 +506,7 @@ def test_clear_gps_failure_does_not_change_map_cache(app, monkeypatch):
     changed = []
     map_widget.geolocation_changed.connect(changed.append)
 
-    def fail(_path):
+    def fail(_path, place_names):
         raise OSError("write failed")
 
     monkeypatch.setattr(geomapwidget.MetadataManager, "clear_gps", fail)
@@ -503,6 +514,50 @@ def test_clear_gps_failure_does_not_change_map_cache(app, monkeypatch):
     assert map_widget._gps_cache[path] == (1.0, 2.0)
     assert changed == []
     assert "write failed" in map_widget.status_lbl.text()
+
+
+@pytest.mark.parametrize("button, cleared", [
+    ("Remove Location and Names", [True]),
+    ("Remove Only the Location", [False]),
+    (None, []),
+])
+def test_clear_gps_asks_about_the_place_names(app, monkeypatch, button, cleared):
+    path = "/photos/photo.jpg"
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._current_paths = [path]
+    map_widget._gps_cache[path] = (1.0, 2.0)
+    monkeypatch.setattr(geomapwidget.MetadataManager, "read_place_names",
+                        lambda _path: ["<b>Springfield</b>", "Exampleland"])
+    calls, texts = [], []
+    monkeypatch.setattr(geomapwidget.MetadataManager, "clear_gps",
+                        lambda _path, place_names: calls.append(place_names))
+
+    def answer(box):
+        texts.append((box.text(), box.textFormat()))
+        if button is None:
+            box.reject()
+        else:
+            next(b for b in box.buttons() if b.text() == button).click()
+
+    monkeypatch.setattr(geomapwidget.QMessageBox, "exec", answer)
+    map_widget._clear_gps_location()
+    assert calls == cleared
+    assert "<b>Springfield</b>, Exampleland" in texts[0][0]
+    assert texts[0][1] == Qt.TextFormat.PlainText
+    assert map_widget._gps_cache[path] == (None if cleared else (1.0, 2.0))
+
+
+def test_clear_gps_without_place_names_does_not_ask(app, monkeypatch):
+    map_widget = geomapwidget.GeoMapWidget()
+    map_widget._current_paths = ["/photos/photo.jpg"]
+    calls = []
+    monkeypatch.setattr(geomapwidget.MetadataManager, "read_place_names", lambda _path: [])
+    monkeypatch.setattr(geomapwidget.MetadataManager, "clear_gps",
+                        lambda _path, place_names: calls.append(place_names))
+    monkeypatch.setattr(geomapwidget.QMessageBox, "exec",
+                        lambda _box: pytest.fail("no question expected"))
+    map_widget._clear_gps_location()
+    assert calls == [False]
 
 
 def test_gps_changed_while_reading_is_retried(app, tmp_path, monkeypatch):

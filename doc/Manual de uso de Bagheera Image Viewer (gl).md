@@ -389,9 +389,9 @@ As marcas vermellas indican onde se tomaron as fotos seleccionadas na grella. Un
 * **Campo de busca de mapas**: Acepta coordenadas decimais (`38.199083, 128.466750`), coordenadas sesaxesimais DMS (`38°11'56.7"N 128°28'00.3"E`), códigos Google Plus Code ou nomes de lugares (mediante a API de Nominatim). Preme `Intro` ou o botón do marcador para buscar.
 * **Marcador de resultado**: As buscas engaden un marcador temporal no mapa. Fai clic sobre el para eliminalo. Se a edición de localización non está activa, facer clic en calquera punto do mapa crea tamén un marcador temporal.
 * **Abrir en Google Maps**: Abre a localización na web de Google Maps. Se as imaxes seleccionadas teñen coordenadas distintas, amósase un diálogo para escoller cal abrir.
-* **Establecer / editar localización**: Activa a edición: fai clic no mapa para asignar ese punto a todas as imaxes seleccionadas, ou clic dereito para cancelar. Require a libraría `exiv2`.
+* **Establecer / editar localización**: Activa a edición: fai clic no mapa para asignar ese punto a todas as imaxes seleccionadas, ou clic dereito para cancelar. Require a libraría `exiv2`. Se unha foto se move máis de 100 metros, quítanse os datos do lugar anterior, como a altitude; os nomes do lugar, se os ten, non cambian.
 * **Copiar localización**: Copia a posición dunha imaxe ou dun marcador temporal a outras imaxes seleccionadas (podendo escoller se aplicar os cambios a todas ou só ás fotos sen coordenadas GPS).
-* **Eliminar localización GPS**: Elimina os datos de xeolocalización da foto. Actúa sobre unha soa foto seleccionada.
+* **Eliminar localización GPS**: Elimina todos os datos GPS da foto. Se ten tamén os nomes do lugar, como a cidade e o país, pregunta se queres quitalos. Actúa sobre unha soa foto seleccionada.
 
 Se existe un marcador temporal, pódese usar como orixe para copiar coordenadas. Ao buscar unha localización, o mapa reencádrase a un radio aproximado de 1 km (unicamente se a vista actual era máis ampla, para non afastar o zoom se xa estabas máis preto).
 

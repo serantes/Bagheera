@@ -26,6 +26,9 @@ from contextlib import contextmanager
 from datetime import datetime
 from .filerewrites import (
     FileRewrite, FileState, file_digest, ignored_pairs_of, keep_ignored_pairs)
+from .gpsmetadata import (
+    clear_place_names, clear_position, read_place_names, read_position,
+    write_position)
 from .i18n import i18nc
 try:
     import exiv2
@@ -375,46 +378,8 @@ class MetadataManager:
     # ------------------------------------------------------------------ #
 
     @staticmethod
-    def _decimal_to_dms_rational(decimal_degrees):
-        """Converts a decimal-degree value to (deg, min, sec) integer tuples
-        suitable for EXIF rational encoding as 'numerator/denominator'.
-
-        Returns a list of three (num, denom) pairs.
-        """
-        abs_val = abs(decimal_degrees)
-        degrees = int(abs_val)
-        minutes_float = (abs_val - degrees) * 60
-        minutes = int(minutes_float)
-        seconds_float = (minutes_float - minutes) * 60
-        # Use 100 as denominator for seconds to preserve 2 decimal places
-        seconds_num = round(seconds_float * 100)
-        return [(degrees, 1), (minutes, 1), (seconds_num, 100)]
-
-    @staticmethod
-    def _dms_rational_to_decimal(dms_str):
-        """Parses an exiv2 rational DMS string such as '48/1 15/1 3000/100'
-        into a decimal-degree float.
-
-        Returns None on parse failure.
-        """
-        try:
-            parts = dms_str.strip().split()
-            if len(parts) != 3:
-                return None
-            values = []
-            for part in parts:
-                if '/' in part:
-                    num, denom = part.split('/')
-                    values.append(float(num) / float(denom))
-                else:
-                    values.append(float(part))
-            return values[0] + values[1] / 60.0 + values[2] / 3600.0
-        except Exception:
-            return None
-
-    @staticmethod
     def read_gps(path):
-        """Reads GPS coordinates from a file's EXIF data.
+        """Reads GPS coordinates from a file's EXIF data, or from its XMP copy.
 
         Args:
             path (str): The path to the image file.
@@ -427,39 +392,10 @@ class MetadataManager:
             return None
         try:
             image = open_metadata(path, exiv2)
-            return MetadataManager._gps_from_exif(image.exifData())
+            return read_position(image.exifData(), image.xmpData())
         except Exception as e:
             logger.debug(f"read_gps error for {path}: {e}")
             return None
-
-    @staticmethod
-    def _gps_from_exif(exif):
-        """(lat, lon) from parsed EXIF data, or None."""
-        lat_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitude")
-        lat_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLatitudeRef")
-        lon_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitude")
-        lon_ref_key = exiv2.ExifKey("Exif.GPSInfo.GPSLongitudeRef")
-
-        lat_it = exif.findKey(lat_key)
-        lat_ref_it = exif.findKey(lat_ref_key)
-        lon_it = exif.findKey(lon_key)
-        lon_ref_it = exif.findKey(lon_ref_key)
-
-        if (lat_it == exif.end() or lon_it == exif.end()):
-            return None
-
-        lat = MetadataManager._dms_rational_to_decimal(lat_it.toString())
-        lon = MetadataManager._dms_rational_to_decimal(lon_it.toString())
-
-        if lat is None or lon is None:
-            return None
-
-        if lat_ref_it != exif.end() and lat_ref_it.toString().strip() == 'S':
-            lat = -lat
-        if lon_ref_it != exif.end() and lon_ref_it.toString().strip() == 'W':
-            lon = -lon
-
-        return (lat, lon)
 
     @staticmethod
     def read_gps_and_datetime(path):
@@ -478,7 +414,7 @@ class MetadataManager:
             return None, None
         coords = dt = None
         try:
-            coords = MetadataManager._gps_from_exif(exif)
+            coords = read_position(exif, image.xmpData())
         except Exception as e:
             logger.debug(f"read_gps error for {path}: {e}")
         try:
@@ -544,9 +480,11 @@ class MetadataManager:
 
     @staticmethod
     def write_gps(path, lat: float, lon: float) -> None:
-        """Writes GPS EXIF tags (latitude and longitude) to an image file.
+        """Writes the latitude and longitude of an image file.
 
-        Uses rational DMS encoding as required by the EXIF specification.
+        The copy of the position in XMP is changed when there is one. When the
+        photo moves to another place, the altitude and the other GPS tags about
+        the old one are removed.
 
         Args:
             path (str): The path to the image file.
@@ -555,6 +493,7 @@ class MetadataManager:
 
         Raises:
             RuntimeError: If exiv2 is not available.
+            ValueError: If they are not coordinates.
             Exception: On write failure.
         """
         if not HAVE_EXIV2:
@@ -562,57 +501,42 @@ class MetadataManager:
 
         with _staged_metadata_write(path, exiv2) as temporary:
             image = open_metadata(temporary, exiv2, need_xmp=True)
-            exif = image.exifData()
-
-            lat_ref = 'N' if lat >= 0 else 'S'
-            lon_ref = 'E' if lon >= 0 else 'W'
-            lat_dms = MetadataManager._decimal_to_dms_rational(lat)
-            lon_dms = MetadataManager._decimal_to_dms_rational(lon)
-
-            def _fmt_rational(dms):
-                return ' '.join(f"{n}/{d}" for n, d in dms)
-
-            exif["Exif.GPSInfo.GPSLatitude"] = _fmt_rational(lat_dms)
-            exif["Exif.GPSInfo.GPSLatitudeRef"] = lat_ref
-            exif["Exif.GPSInfo.GPSLongitude"] = _fmt_rational(lon_dms)
-            exif["Exif.GPSInfo.GPSLongitudeRef"] = lon_ref
-            exif["Exif.GPSInfo.GPSMapDatum"] = "WGS-84"
+            write_position(exiv2, image.exifData(), image.xmpData(), lat, lon)
             save_metadata(image)
         warn_without_baloo()
         mark_app_modified(path)
 
     @staticmethod
-    def clear_gps(path) -> None:
-        """Removes all GPS EXIF tags from an image file.
+    def read_place_names(path):
+        """Returns the names of the place of an image, or [] on error."""
+        if not HAVE_EXIV2:
+            return []
+        try:
+            image = open_metadata(path, exiv2)
+            return read_place_names(
+                image.exifData(), image.iptcData(), image.xmpData())
+        except Exception as e:
+            logger.debug(f"read_place_names error for {path}: {e}")
+            return []
+
+    @staticmethod
+    def clear_gps(path, place_names=False) -> None:
+        """Removes all that tells the position of an image file.
 
         Args:
             path (str): The path to the image file.
+            place_names (bool): Also remove the names of the place, such as the
+                city and the country.
         """
         if not HAVE_EXIV2:
             raise RuntimeError("exiv2 library not available")
         try:
             with _staged_metadata_write(path, exiv2) as temporary:
                 image = open_metadata(temporary, exiv2, need_xmp=True)
-                exif = image.exifData()
-
-                gps_keys = [
-                    "Exif.GPSInfo.GPSLatitude",
-                    "Exif.GPSInfo.GPSLatitudeRef",
-                    "Exif.GPSInfo.GPSLongitude",
-                    "Exif.GPSInfo.GPSLongitudeRef",
-                    "Exif.GPSInfo.GPSMapDatum",
-                    "Exif.GPSInfo.GPSAltitude",
-                    "Exif.GPSInfo.GPSAltitudeRef",
-                    "Exif.GPSInfo.GPSTimeStamp",
-                    "Exif.GPSInfo.GPSDateStamp",
-                    "Exif.GPSInfo.GPSVersionID",
-                ]
-                for key_str in gps_keys:
-                    key = exiv2.ExifKey(key_str)
-                    it = exif.findKey(key)
-                    if it != exif.end():
-                        exif.erase(it)
-
+                clear_position(exiv2, image.exifData(), image.xmpData())
+                if place_names:
+                    clear_place_names(exiv2, image.exifData(), image.iptcData(),
+                                      image.xmpData())
                 save_metadata(image)
             warn_without_baloo()
             mark_app_modified(path)

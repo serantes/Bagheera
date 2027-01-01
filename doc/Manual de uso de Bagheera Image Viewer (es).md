@@ -392,9 +392,9 @@ Las marcas rojas indican dónde se tomaron las fotos seleccionadas en la cuadrí
 * **Campo de búsqueda de mapas**: Acepta coordenadas decimales (`38.199083, 128.466750`), coordenadas sexagesimales DMS (`38°11'56.7"N 128°28'00.3"E`), códigos Google Plus Code o nombres de lugares (mediante la API de Nominatim). Pulsa `Intro` o el botón del marcador para buscar.
 * **Marcador de resultado**: Las búsquedas añaden un marcador temporal en el mapa. Haz clic sobre él para eliminarlo. Si la edición de ubicación no está activa, hacer clic en cualquier punto del mapa creará también un marcador temporal.
 * **Abrir en Google Maps**: Abre la ubicación en la web de Google Maps. Si las imágenes seleccionadas tienen coordenadas distintas, se mostrará un diálogo para elegir cuál abrir.
-* **Establecer / editar ubicación**: Activa la edición: haz clic en el mapa para asignar ese punto a todas las imágenes seleccionadas, o clic derecho para cancelar. Requiere la librería `exiv2`.
+* **Establecer / editar ubicación**: Activa la edición: haz clic en el mapa para asignar ese punto a todas las imágenes seleccionadas, o clic derecho para cancelar. Requiere la librería `exiv2`. Si una foto se mueve más de 100 metros, se quitan los datos del lugar anterior, como la altitud; los nombres del lugar, si los tiene, no cambian.
 * **Copiar ubicación**: Copia la posición de una imagen o marcador temporal hacia otras imágenes seleccionadas (pudiendo elegir si aplicar los cambios a todas o solo a las fotos sin coordenadas GPS).
-* **Eliminar ubicación GPS**: Elimina los datos de geolocalización de la foto. Actúa sobre una sola foto seleccionada.
+* **Eliminar ubicación GPS**: Elimina todos los datos GPS de la foto. Si tiene también los nombres del lugar, como la ciudad y el país, pregunta si quieres quitarlos. Actúa sobre una sola foto seleccionada.
 
 Si existe un marcador temporal, se puede utilizar como origen para copiar coordenadas. Al buscar una ubicación, el mapa se reencuadra a un radio aproximado de 1 km (únicamente si la vista actual era más amplia, evitando alejar el zoom si ya estabas más cerca).
 

@@ -38,6 +38,19 @@ Version 2.2.0
 - Saving the regions, the properties or the location of a photo keeps its ignored
   pairs of duplicates. They were forgotten, because the contents of the file
   change, and the photo was shown again as a duplicate.
+- Changing the location of a photo also changes its copy in XMP, which digiKam
+  reads first and kept the old one. When the photo moves more than 100 meters,
+  the altitude, the satellites and the other data about the old place are
+  removed; the date, the time and the direction of the camera are kept.
+- Clearing the location of a photo removes all its GPS data, in EXIF and XMP,
+  whatever program wrote them. Some were left, such as the coordinates in XMP,
+  the speed or the name of the area. When the photo also has the names of the
+  place, such as the city and the country, it asks whether to remove them too,
+  including those that some Samsung cameras note in their own data.
+- A photo with its location only in XMP is shown in the map and has the location
+  badge.
+- A click on the map after going around the Earth no longer writes a longitude
+  out of range.
 - Rotating a photo no longer moves its regions when only its EXIF orientation
   changes, and those of a PNG image with EXIF orientation turn with it.
 - Reading several photos at the same time could give one of them without its XMP
