@@ -48,7 +48,10 @@ it at any moment, press **F5** or choose **File > Read the Names of the Files
 Again**; the window can be used meanwhile.
 
 **Help > Bagheera Manager Handbook** (**F1**) opens this manual in the language
-of the application, and **Help > About Bagheera Manager** shows its version.
+of the application, and **Help > About Bagheera Manager** shows its version. The
+sections of the manual are in a tree at the left, and the field at the top
+searches its text, even if you type it without accents: **Enter** or **F3** goes
+to the next match and **Shift+F3** to the previous one.
 
 ---
 

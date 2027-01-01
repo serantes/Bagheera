@@ -81,7 +81,10 @@ etiquetas que tiene cada archivo al aplicarlos.
 
 El botón **…**, a la derecha de las pestañas, abre **Manual de Bagheera Tags**
 (**F1**), este manual en el idioma de la aplicación, y **Acerca de Bagheera
-Tags**, que muestra su versión.
+Tags**, que muestra su versión. Las
+secciones del manual están en un árbol a la izquierda, y el campo de arriba
+busca en su texto, aunque lo escribas sin acentos: **Intro** o **F3** va a la
+siguiente coincidencia y **Mayús+F3**, a la anterior.
 
 ---
 

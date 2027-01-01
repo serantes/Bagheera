@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheerainfo\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2026-12-29 09:01+0100\n"
+"POT-Creation-Date: 2027-01-01 21:27+0100\n"
 "PO-Revision-Date: 2026-12-10 12:00+0100\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -31,7 +31,7 @@ msgctxt "@info"
 msgid "An alias cannot contain \"/\", \",\" or \";\"."
 msgstr "Un alias no puede contener \"/\", \",\" ni \";\"."
 
-#: src/bagheerainfo/gui/card.py:59 src/bagheerainfo/gui/card.py:739
+#: src/bagheerainfo/gui/card.py:59 src/bagheerainfo/gui/card.py:747
 msgctxt "@title:window"
 msgid "Find"
 msgstr "Buscar"
@@ -52,13 +52,13 @@ msgid "Select"
 msgstr "Seleccionar"
 
 #: src/bagheerainfo/gui/card.py:79 src/bagheerainfo/gui/card.py:138
-#: src/bagheerainfo/gui/card.py:747 src/bagheerainfo/gui/card.py:822
+#: src/bagheerainfo/gui/card.py:755 src/bagheerainfo/gui/card.py:830
 #: src/bagheerainfo/gui/md_editor.py:1008
 msgctxt "@label"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheerainfo/gui/card.py:122 src/bagheerainfo/gui/card.py:665
+#: src/bagheerainfo/gui/card.py:122 src/bagheerainfo/gui/card.py:673
 msgctxt "@title:window"
 msgid "Save as template"
 msgstr "Guardar como plantilla"
@@ -68,248 +68,268 @@ msgctxt "@label"
 msgid "Template name:"
 msgstr "Nombre de la plantilla:"
 
-#: src/bagheerainfo/gui/card.py:135 src/bagheerainfo/gui/card.py:742
-#: src/bagheerainfo/gui/card.py:816
+#: src/bagheerainfo/gui/card.py:135 src/bagheerainfo/gui/card.py:750
+#: src/bagheerainfo/gui/card.py:824
 msgctxt "@label"
 msgid "Save"
 msgstr "Guardar"
 
-#: src/bagheerainfo/gui/card.py:172
+#: src/bagheerainfo/gui/card.py:174
 msgctxt "@title:window"
 msgid "Tag Information - %1"
 msgstr "Información de la etiqueta - %1"
 
-#: src/bagheerainfo/gui/card.py:192
+#: src/bagheerainfo/gui/card.py:200
 msgctxt "@info"
 msgid ""
 "An alias cannot contain \"/\" or \",\": separate the aliases with semicolons."
 msgstr ""
 "Un alias no puede contener \"/\" ni \",\": separa los alias con punto y coma."
 
-#: src/bagheerainfo/gui/card.py:221
+#: src/bagheerainfo/gui/card.py:229
 msgctxt "@info"
 msgid "Delete information associated with '%1'?"
 msgstr "¿Borrar la información asociada a '%1'?"
 
-#: src/bagheerainfo/gui/card.py:271
+#: src/bagheerainfo/gui/card.py:279
 msgctxt "@title:window"
 msgid "Information - %1"
 msgstr "Información - %1"
 
-#: src/bagheerainfo/gui/card.py:289
+#: src/bagheerainfo/gui/card.py:297
 msgctxt "@info"
 msgid "The aliases could not be saved."
 msgstr "No se pudieron guardar los alias."
 
-#: src/bagheerainfo/gui/card.py:317
+#: src/bagheerainfo/gui/card.py:325
 msgctxt "@info"
 msgid "Delete the information of '%1'?"
 msgstr "¿Borrar la información de «%1»?"
 
-#: src/bagheerainfo/gui/card.py:386
+#: src/bagheerainfo/gui/card.py:394
 msgctxt "@info:placeholder"
 msgid "Other names, separated by semicolons"
 msgstr "Otros nombres, separados por punto y coma"
 
-#: src/bagheerainfo/gui/card.py:389
+#: src/bagheerainfo/gui/card.py:397
 msgctxt "@label"
 msgid "Aliases:"
 msgstr "Alias:"
 
-#: src/bagheerainfo/gui/card.py:390
+#: src/bagheerainfo/gui/card.py:398
 msgctxt "@label"
 msgid "Real name:"
 msgstr "Nombre real:"
 
-#: src/bagheerainfo/gui/card.py:429
+#: src/bagheerainfo/gui/card.py:437
 msgctxt "@action:inmenu"
 msgid "New"
 msgstr "Nuevo"
 
-#: src/bagheerainfo/gui/card.py:438
+#: src/bagheerainfo/gui/card.py:446
 msgctxt "@action:inmenu"
 msgid "Save"
 msgstr "Guardar"
 
-#: src/bagheerainfo/gui/card.py:447
+#: src/bagheerainfo/gui/card.py:455
 msgctxt "@action:inmenu"
 msgid "Save as template"
 msgstr "Guardar como plantilla"
 
-#: src/bagheerainfo/gui/card.py:452
+#: src/bagheerainfo/gui/card.py:460
 msgctxt "@action:inmenu"
 msgid "Delete"
 msgstr "Eliminar"
 
-#: src/bagheerainfo/gui/card.py:461
+#: src/bagheerainfo/gui/card.py:469
 msgctxt "@action:inmenu"
 msgid "Find"
 msgstr "Buscar"
 
-#: src/bagheerainfo/gui/card.py:469
+#: src/bagheerainfo/gui/card.py:477
 msgctxt "@action:inmenu"
 msgid "Edit"
 msgstr "Editar"
 
-#: src/bagheerainfo/gui/card.py:473
+#: src/bagheerainfo/gui/card.py:481
 msgctxt "@info:tooltip"
 msgid "Edit"
 msgstr "Editar"
 
-#: src/bagheerainfo/gui/card.py:482
+#: src/bagheerainfo/gui/card.py:490
 msgctxt "@action:inmenu"
 msgid "Web Search"
 msgstr "Buscar en la web"
 
-#: src/bagheerainfo/gui/card.py:521
+#: src/bagheerainfo/gui/card.py:529
 msgctxt "@action:inmenu"
 msgid "No templates available"
 msgstr "No hay plantillas disponibles"
 
-#: src/bagheerainfo/gui/card.py:525
+#: src/bagheerainfo/gui/card.py:533
 msgctxt "@action:inmenu"
 msgid "Delete template"
 msgstr "Borrar plantilla"
 
-#: src/bagheerainfo/gui/card.py:535
+#: src/bagheerainfo/gui/card.py:543
 msgctxt "@info:tooltip"
 msgid "New"
 msgstr "Nuevo"
 
-#: src/bagheerainfo/gui/card.py:536
+#: src/bagheerainfo/gui/card.py:544
 msgctxt "@info:tooltip"
 msgid "Save"
 msgstr "Guardar"
 
-#: src/bagheerainfo/gui/card.py:537
+#: src/bagheerainfo/gui/card.py:545
 msgctxt "@info:tooltip"
 msgid "Delete"
 msgstr "Borrar"
 
-#: src/bagheerainfo/gui/card.py:538
+#: src/bagheerainfo/gui/card.py:546
 msgctxt "@info:tooltip"
 msgid "Find"
 msgstr "Buscar"
 
-#: src/bagheerainfo/gui/card.py:539
+#: src/bagheerainfo/gui/card.py:547
 msgctxt "@info:tooltip"
 msgid "Web Search"
 msgstr "Buscar en la web"
 
-#: src/bagheerainfo/gui/card.py:560
+#: src/bagheerainfo/gui/card.py:568
 msgctxt "@title:menu"
 msgid "Search For"
 msgstr "Buscar por"
 
-#: src/bagheerainfo/gui/card.py:569
+#: src/bagheerainfo/gui/card.py:577
 msgctxt "@title:menu"
 msgid "Search Engine"
 msgstr "Buscador"
 
-#: src/bagheerainfo/gui/card.py:607
+#: src/bagheerainfo/gui/card.py:615
 msgctxt "@item:inlistbox real name"
 msgid "Not marked"
 msgstr "Sin marcar"
 
-#: src/bagheerainfo/gui/card.py:631
+#: src/bagheerainfo/gui/card.py:639
 msgctxt "@title:window"
 msgid "Aliases"
 msgstr "Alias"
 
-#: src/bagheerainfo/gui/card.py:666
+#: src/bagheerainfo/gui/card.py:674
 msgctxt "@info"
 msgid "Enter a template name."
 msgstr "Introduce un nombre para la plantilla."
 
-#: src/bagheerainfo/gui/card.py:671
+#: src/bagheerainfo/gui/card.py:679
 msgctxt "@label"
 msgid "Save as template"
 msgstr "Guardar como plantilla"
 
-#: src/bagheerainfo/gui/card.py:672
+#: src/bagheerainfo/gui/card.py:680
 msgctxt "@info"
 msgid "Overwrite the existing template '%1'?"
 msgstr "¿Sobrescribir la plantilla existente '%1'?"
 
-#: src/bagheerainfo/gui/card.py:683
+#: src/bagheerainfo/gui/card.py:691
 msgctxt "@label"
 msgid "Delete"
 msgstr "Borrar"
 
-#: src/bagheerainfo/gui/card.py:697
+#: src/bagheerainfo/gui/card.py:705
 msgctxt "@label"
 msgid "Delete template"
 msgstr "Borrar plantilla"
 
-#: src/bagheerainfo/gui/card.py:698
+#: src/bagheerainfo/gui/card.py:706
 msgctxt "@info"
 msgid "Delete template '%1'?"
 msgstr "¿Borrar la plantilla '%1'?"
 
-#: src/bagheerainfo/gui/card.py:720
+#: src/bagheerainfo/gui/card.py:728
 msgctxt "@label"
 msgid "Find"
 msgstr "Buscar"
 
-#: src/bagheerainfo/gui/card.py:721
+#: src/bagheerainfo/gui/card.py:729
 msgctxt "@info"
 msgid "Replace the information currently associated with '%1'?"
 msgstr "¿Sustituir la información asociada actualmente a '%1'?"
 
-#: src/bagheerainfo/gui/card.py:740
+#: src/bagheerainfo/gui/card.py:748
 msgctxt "@label"
 msgid "There are unsaved changes. Save them before changing the association?"
 msgstr "Hay cambios sin guardar. ¿Guardarlos antes de cambiar la asociación?"
 
-#: src/bagheerainfo/gui/card.py:745 src/bagheerainfo/gui/card.py:819
+#: src/bagheerainfo/gui/card.py:753 src/bagheerainfo/gui/card.py:827
 msgctxt "@label"
 msgid "Discard"
 msgstr "Descartar"
 
-#: src/bagheerainfo/gui/card.py:773
+#: src/bagheerainfo/gui/card.py:781
 msgctxt "@info"
 msgid "Could not open the web browser."
 msgstr "No se pudo abrir el navegador web."
 
-#: src/bagheerainfo/gui/card.py:773 src/bagheerainfo/gui/card.py:790
+#: src/bagheerainfo/gui/card.py:781 src/bagheerainfo/gui/card.py:798
 #: src/bagheerainfo/gui/md_editor.py:1067
 msgctxt "@title:window"
 msgid "Error"
 msgstr "Error"
 
-#: src/bagheerainfo/gui/card.py:782
+#: src/bagheerainfo/gui/card.py:790
 msgctxt "@label"
 msgid "Yes"
 msgstr "Sí"
 
-#: src/bagheerainfo/gui/card.py:784
+#: src/bagheerainfo/gui/card.py:792
 msgctxt "@label"
 msgid "No"
 msgstr "No"
 
-#: src/bagheerainfo/gui/card.py:814
+#: src/bagheerainfo/gui/card.py:822
 msgctxt "@info"
 msgid "The tag information has unsaved changes. Save before closing?"
 msgstr ""
 "La información del tag tiene cambios sin guardar. ¿Guardarlos antes de "
 "cerrar?"
 
-#: src/bagheerainfo/gui/help.py:222
+#: src/bagheerainfo/gui/help.py:186
+msgctxt "@label"
+msgid "Contents"
+msgstr "Contenido"
+
+#: src/bagheerainfo/gui/help.py:192
+msgctxt "@info:placeholder"
+msgid "Search the manual, then Enter"
+msgstr "Busca en el manual y pulsa Intro"
+
+#: src/bagheerainfo/gui/help.py:198
+msgctxt "@action:button Previous match in the manual"
+msgid "Previous"
+msgstr "Anterior"
+
+#: src/bagheerainfo/gui/help.py:200
+msgctxt "@action:button Next match in the manual"
+msgid "Next"
+msgstr "Siguiente"
+
+#: src/bagheerainfo/gui/help.py:374
 msgctxt "@title:window"
 msgid "Help"
 msgstr "Ayuda"
 
-#: src/bagheerainfo/gui/help.py:223
+#: src/bagheerainfo/gui/help.py:375
 msgctxt "@info"
 msgid "The manual of Bagheera %1 was not found."
 msgstr "No se encontró el manual de Bagheera %1."
 
-#: src/bagheerainfo/gui/help.py:234
+#: src/bagheerainfo/gui/help.py:386
 msgctxt "@title:window"
 msgid "Bagheera %1 Help"
 msgstr "Ayuda de Bagheera %1"
 
-#: src/bagheerainfo/gui/help.py:263
+#: src/bagheerainfo/gui/help.py:415
 msgctxt "@info"
 msgid ""
 "Vibe-coded by %1 (the AI did the typing), but mostly thanks to the work of "
@@ -318,17 +338,17 @@ msgstr ""
 "Hecho con vibe coding por %1 (la IA se encargó de teclear), pero sobre todo "
 "gracias al trabajo de la buena gente de KDE y Qt."
 
-#: src/bagheerainfo/gui/help.py:266
+#: src/bagheerainfo/gui/help.py:418
 msgctxt "@title:window"
 msgid "About %1"
 msgstr "Acerca de %1"
 
-#: src/bagheerainfo/gui/help.py:284
+#: src/bagheerainfo/gui/help.py:436
 msgctxt "@info:tooltip"
 msgid "Menu"
 msgstr "Menú"
 
-#: src/bagheerainfo/gui/help.py:285
+#: src/bagheerainfo/gui/help.py:437
 msgctxt "@label"
 msgid "Menu"
 msgstr "Menú"
@@ -636,7 +656,9 @@ msgctxt "@info:status %1 is a program, %2 the first line of a script"
 msgid ""
 "%1 could not be run. If it is a script, its first line must say what runs "
 "it, as in “%2”."
-msgstr "No se pudo ejecutar %1. Si es un script, su primera línea debe decir con qué se ejecuta, como en «%2»."
+msgstr ""
+"No se pudo ejecutar %1. Si es un script, su primera línea debe decir con qué "
+"se ejecuta, como en «%2»."
 
 #: src/bagheerainfo/gui/plugin_dialog.py:331
 msgctxt "@info:status %1 is a program, %2 the command that runs it"

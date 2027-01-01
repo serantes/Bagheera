@@ -236,7 +236,10 @@ filename:Portugal SUBQUERY tags:Atardecer HAVING rating>=8 AND NOT SUBQUERY tags
   CSV…**, que guarda en un archivo la ruta y el tipo de los resultados de la
   página; **Manual de Bagheera Search** (**F1**), que abre este manual en el
   idioma de la aplicación; y **Acerca de Bagheera Search**, que muestra su
-  versión.
+  versión. Las
+  secciones del manual están en un árbol a la izquierda, y el campo de arriba
+  busca en su texto, aunque lo escribas sin acentos: **Intro** o **F3** va a la
+  siguiente coincidencia y **Mayús+F3**, a la anterior.
 
 El menú contextual de un resultado tiene:
 

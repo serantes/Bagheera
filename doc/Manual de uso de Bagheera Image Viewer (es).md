@@ -696,8 +696,11 @@ Cambia el idioma de la aplicación: **Sistema**, English, Español o Galego. Hay
 
 ### 6.7. Manual y Acerca de
 
-**Manual** abre este manual en el idioma de la aplicación. **Acerca de** muestra
-la versión de la aplicación y la información del autor.
+**Manual** abre este manual en el idioma de la aplicación. Sus secciones están en
+un árbol a la izquierda, y el campo de arriba busca en su texto, aunque lo
+escribas sin acentos: `Intro` o `F3` va a la siguiente coincidencia y `Mayús+F3`,
+a la anterior. **Acerca de** muestra la versión de la aplicación y la información
+del autor.
 
 ## 7. Opciones
 

@@ -230,7 +230,10 @@ filename:Portugal SUBQUERY tags:Solpor HAVING rating>=8 AND NOT SUBQUERY tags:Fa
 * O último botón da barra de busca (**…**) abre un menú con **Exportar a CSV…**,
   que garda nun ficheiro a ruta e o tipo dos resultados da páxina; **Manual de
   Bagheera Search** (**F1**), que abre este manual no idioma da aplicación; e
-  **Acerca de Bagheera Search**, que amosa a súa versión.
+  **Acerca de Bagheera Search**, que amosa a súa versión. As
+  seccións do manual están nunha árbore á esquerda, e o campo de arriba busca no
+  seu texto, aínda que o escribas sen acentos: **Intro** ou **F3** vai á seguinte
+  coincidencia e **Maiús+F3**, á anterior.
 
 O menú contextual dun resultado ten:
 

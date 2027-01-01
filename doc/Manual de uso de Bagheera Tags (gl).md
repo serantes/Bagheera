@@ -81,7 +81,10 @@ ficheiro ao aplicalos.
 
 O botón **…**, á dereita das lapelas, abre **Manual de Bagheera Tags** (**F1**),
 este manual no idioma da aplicación, e **Acerca de Bagheera Tags**, que amosa
-a súa versión.
+a súa versión. As
+seccións do manual están nunha árbore á esquerda, e o campo de arriba busca no
+seu texto, aínda que o escribas sen acentos: **Intro** ou **F3** vai á seguinte
+coincidencia e **Maiús+F3**, á anterior.
 
 ---
 

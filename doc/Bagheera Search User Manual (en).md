@@ -229,7 +229,10 @@ filename:Portugal SUBQUERY tags:Sunset HAVING rating>=8 AND NOT SUBQUERY tags:Fa
 * The last button of the search bar (**…**) opens a menu with **Export to CSV…**,
   which saves the path and the type of the results of the page to a file;
   **Bagheera Search Handbook** (**F1**), which opens this manual in the language
-  of the application; and **About Bagheera Search**, which shows its version.
+  of the application; and **About Bagheera Search**, which shows its version. The
+  sections of the manual are in a tree at the left, and the field at the top
+  searches its text, even if you type it without accents: **Enter** or **F3** goes
+  to the next match and **Shift+F3** to the previous one.
 
 The context menu of a result has:
 
