@@ -276,3 +276,23 @@ def test_every_menu_is_freed_after_it_is_shown():
         for line, freed in _shown_menus(path)}
     assert len(menus) > 20
     assert [place for place, freed in menus.items() if not freed] == []
+
+
+def test_the_menu_of_an_image_exports_the_metadata_of_the_selected_ones(
+        window, paths, monkeypatch):
+    class Menu(QMenu):
+        def exec(self, *_args):
+            [modify] = [action.menu() for action in self.actions()
+                        if action.text() == "Modify Image"]
+            modify.actions()[-1].trigger()
+
+    monkeypatch.setattr(app, "QMenu", Menu)
+    index = _select(window, paths[1])
+    other = window.proxy_model.mapFromSource(
+        app._model_index(window._path_to_model_index[paths[2]]))
+    window.thumbnail_view.selectionModel().select(other, QItemSelectionModel.Select)
+    window.show_context_menu(window.thumbnail_view.visualRect(index).center())
+    dialog = window.export_metadata_dialog
+    assert dialog.isVisible()
+    assert sorted(dialog._paths) == paths[1:]
+    dialog.reject()

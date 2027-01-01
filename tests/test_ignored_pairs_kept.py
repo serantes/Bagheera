@@ -159,3 +159,34 @@ def test_the_photo_is_saved_without_the_database(
 def test_nothing_is_created_without_a_database(open_cache, photos):
     WRITERS["regions"](photos[0])
     assert not os.path.exists(constants.DUPLICATE_CACHE_PATH)
+
+
+def test_exporting_the_metadata_keeps_all_that_is_known(
+        open_cache, photos, monkeypatch):
+    """Written in another thread, with the database open in this one."""
+    from PySide6.QtCore import QEventLoop, QTimer
+    from bagheeraview.core import exportdialog, exportmetadata
+    monkeypatch.setattr(
+        exportmetadata.XattrManager, "read_attribute",
+        staticmethod(lambda path, name: "Trip" if name == "user.xdg.tags" else None))
+
+    def stamps():
+        return tuple(filerewrites.FileState.of(os.stat(path)).content_stamp
+                     for path in photos[:2])
+    cache = open_cache()
+    cache.mark_as_exception(photos[0], photos[2], True, 100)
+    cache.set_pixel_verified_pairs({tuple(photos[:2]): stamps()})
+    before = stamps()
+
+    thread = exportdialog.ExportThread(
+        photos, exportmetadata.ExportOptions(tags=True))
+    loop = QEventLoop()
+    thread.finished.connect(loop.quit)
+    QTimer.singleShot(10_000, loop.quit)
+    thread.start()
+    loop.exec()
+    thread.wait()
+    assert thread.counts[exportmetadata.WRITTEN] == 3
+    assert stamps() != before
+    assert cache.is_exception(photos[0], photos[2])
+    assert cache.pixel_verified_pairs() == {tuple(photos[:2]): stamps()}

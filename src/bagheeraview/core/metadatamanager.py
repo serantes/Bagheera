@@ -249,7 +249,8 @@ def _file_version(st):
 
 
 @contextmanager
-def _staged_metadata_write(path, exiv2_module, keep_pairs=True, need_xmp=True):
+def _staged_metadata_write(path, exiv2_module, keep_pairs=True, need_xmp=True,
+                           rewrites=None):
     """Prepare an exiv2 write on a copy, then update the original inode.
 
     The final in-place copy is not atomic; an I/O failure during that step
@@ -264,6 +265,8 @@ def _staged_metadata_write(path, exiv2_module, keep_pairs=True, need_xmp=True):
         keep_pairs (bool): False when the caller updates the ignored pairs.
         need_xmp (bool): False to accept a copy whose XMP data cannot be
             decoded (see open_metadata), when the caller checks it.
+        rewrites (list[FileRewrite] | None): Gets what was written, for a
+            caller that keeps more than the ignored pairs.
 
     Yields:
         str: The path of the copy.
@@ -285,7 +288,8 @@ def _staged_metadata_write(path, exiv2_module, keep_pairs=True, need_xmp=True):
                         shutil.copyfileobj(original, copy)
                     state = FileState.of(initial)
                     pairs = ignored_pairs_of(path, state) if keep_pairs else {}
-                    digests = [file_digest(temporary)] if pairs else []
+                    need_digests = pairs or rewrites is not None
+                    digests = [file_digest(temporary)] if need_digests else []
                     yield temporary
 
                     open_metadata(temporary, exiv2_module, need_xmp=need_xmp)
@@ -295,7 +299,7 @@ def _staged_metadata_write(path, exiv2_module, keep_pairs=True, need_xmp=True):
                             "@info", "The original file changed during metadata editing: %1",
                             path))
 
-                    if pairs:
+                    if need_digests:
                         digests.append(file_digest(temporary))
                     with open(temporary, "rb") as copy:
                         original.seek(0)
@@ -324,10 +328,14 @@ def _staged_metadata_write(path, exiv2_module, keep_pairs=True, need_xmp=True):
                         "Metadata update failed; the original file may be partially modified: %1 (%2)",
                         path, str(exc))) from exc
                 raise
-            if pairs:
-                keep_ignored_pairs(FileRewrite(
+            if need_digests:
+                rewrite = FileRewrite(
                     path, state, digests[0],
-                    FileState.of(os.fstat(original.fileno())), digests[1]), pairs)
+                    FileState.of(os.fstat(original.fileno())), digests[1])
+                if pairs:
+                    keep_ignored_pairs(rewrite, pairs)
+                if rewrites is not None:
+                    rewrites.append(rewrite)
 
 
 class MetadataManager:

@@ -527,7 +527,7 @@ O visor pode amosar dúas, tres ou catro imaxes á vez: a actual e as seguintes 
 
 ![Bagheera Image Viewer - Menú contextual de miniaturas](BagheeraView%20-%20context%20menu%20(gl).png)
 
-**Renomear**, **Mover a**, **Copiar a**, **Mover á Papeleira**, **Eliminar** e **Etiquetas rápidas** actúan sobre todas as imaxes seleccionadas; as demais accións, sobre a primeira delas.
+**Renomear**, **Mover a**, **Copiar a**, **Mover á Papeleira**, **Eliminar**, **Etiquetas rápidas** e **Exportar metadatos ás imaxes** actúan sobre todas as imaxes seleccionadas; as demais accións, sobre a primeira delas.
 
 * **Ver**: Abre a imaxe no visor, que permite percorrer todas as da grella.
 * **Submenú Seleccionar**: **Seleccionar Todo** (`Ctrl+A`), **Non Seleccionar Nada** (`Ctrl+Maiús+A`) e **Inverter Selección** (`Ctrl+I`).
@@ -541,7 +541,7 @@ O visor pode amosar dúas, tres ou catro imaxes á vez: a actual e as seguintes 
 * **Buscar imaxes similares**: Ver sección 5.3.
 * **Renomear...** (`F2`): Cambia o nome do ficheiro. Con varias imaxes seleccionadas, pídeo para cada unha.
 * **Mover a...** e **Copiar a...**: Trasladan ou duplican as imaxes noutro cartafol.
-* **Submenú Modificar imaxe**: **Xirar** á esquerda ou á dereita e **Voltear** en horizontal ou vertical. Cambian o ficheiro no disco. Funciona con ficheiros JPEG (require `exiftool`), PNG, BMP e TIFF, non con RAW; se non é seguro modificar unha imaxe, avísase e non se toca. A súa data de modificación avanza dous segundos, para que outros programas noten que cambiou.
+* **Submenú Modificar imaxe**: **Xirar** á esquerda ou á dereita e **Voltear** en horizontal ou vertical. Cambian o ficheiro no disco. Funciona con ficheiros JPEG (require `exiftool`), PNG, BMP e TIFF, non con RAW; se non é seguro modificar unha imaxe, avísase e non se toca. A súa data de modificación avanza dous segundos, para que outros programas noten que cambiou. **Exportar metadatos ás imaxes...**: Ver sección 5.5.
 * **Mover á Papeleira** (`Supr`): Envía os ficheiros á papeleira.
 * **Eliminar** (`Maiús+Supr`): Borra os ficheiros de forma permanente, despois de confirmar.
 * **Submenú Portapapeis**: Copia a imaxe, a ruta do ficheiro ou a ruta do seu cartafol.
@@ -577,6 +577,23 @@ Os vectores calculados gárdanse, así que as buscas seguintes sobre as mesmas i
 Funciona como o xestor de duplicados (ver sección 6.2.1), coas mesmas vistas, accións e atallos, pero sen a lista de parellas, *Manter Ambas*, *Manter Grupo* nin *Omitir*. A imaxe máis recente queda á esquerda.
 
 * **Desfacer** (`Retroceso`): ocupa o lugar do botón *Omitir* e reverte a última acción feita nesta xanela. A parella só volve quedar pendente ou ignorada se xa o estaba antes.
+
+### 5.5. Exportar metadatos ás imaxes
+
+Bagheera garda as etiquetas, a valoración e o comentario nos atributos estendidos do ficheiro, que outros programas poden non ler e que se perden ao enviar a imaxe ou copiala a algúns discos. **Modificar imaxe > Exportar metadatos ás imaxes...** escríbeos dentro das imaxes seleccionadas, só cando o pides (require a libraría `exiv2`). Escolle que escribir:
+
+* **Etiquetas**: As etiquetas completas, para digiKam e Lightroom (`digiKam:TagsList` e `lr:hierarchicalSubject`), e o seu último nivel como palabras clave (`dc:subject`), que le case calquera programa. Inclúe as etiquetas de persoas.
+* **Nomes das persoas**: As persoas vinculadas ás etiquetas da imaxe en Bagheera Manager, as das etiquetas baixo as raíces de caras e corpos, e os nomes das caras (`PersonInImage`). Unha persoa vinculada a Wikidata leva tamén o seu identificador, que distingue dúas persoas co mesmo nome.
+* **Comentario, como descrición**: En `dc:description`.
+* **Valoración**: De 1 a 5 estrelas, en `xmp:Rating`. Media estrela conta como unha.
+
+Se a imaxe xa ten os mesmos datos noutros sitios, como as palabras clave de IPTC ou as demais listas de digiKam, tamén se actualizan.
+
+O que escribiron outros programas consérvase, e ao final lístanse as imaxes que teñen algo distinto de Bagheera. Marca **Substituír o que escribiron outros programas** para deixar só o que ten Bagheera, por exemplo se as imaxes conservan etiquetas ás que lles cambiaches o nome. Onde Bagheera non ten nada, non se substitúe nada.
+
+Exporta de novo despois de cambiar as etiquetas: o que quitases en Bagheera quítase tamén das imaxes, e as que non teñen cambios non se escriben. Os ficheiros conservan a súa data e as súas parellas de duplicados ignoradas. Escríbense as imaxes JPEG, PNG, WebP, TIFF e JPEG 2000; as RAW, GIF, BMP e HEIC, non.
+
+Os nomes das persoas van en cada copia da imaxe que compartas.
 
 ## 6. Menú principal
 

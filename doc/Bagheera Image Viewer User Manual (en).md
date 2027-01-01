@@ -853,10 +853,6 @@ them. Only what you have changed is written.
 * The attributes that are not text, such as those that Samba saves, can be deleted
   but not edited.
 
-In **Metadata** and **EXIF**, a double-click edits a value, and the buttons add
-a property, delete the selected ones, delete them all, and save or cancel the
-changes.
-
 ### 4.10. Comparing Images
 
 The viewer can show two, three or four images at once: the current one and the
@@ -891,8 +887,9 @@ the previous image.
 
 ![Bagheera Image Viewer - Thumbnail context menu](BagheeraView%20-%20context%20menu%20(en).png)
 
-**Rename**, **Move to**, **Copy to**, **Move to Trash**, **Delete** and **Quick
-Tags** act on all the selected images; the other actions, on the first of them.
+**Rename**, **Move to**, **Copy to**, **Move to Trash**, **Delete**, **Quick
+Tags** and **Export Metadata to the Images** act on all the selected images; the
+other actions, on the first of them.
 
 * **View**: Opens the image in the viewer, which can go through all the images
   of the grid.
@@ -922,6 +919,7 @@ Tags** act on all the selected images; the other actions, on the first of them.
   `exiftool`), PNG, BMP and TIFF files, not with RAW ones; when an image cannot
   be modified safely, you are told so and it is not changed. Its modification
   date moves forward two seconds, so other programs see that it has changed.
+  **Export Metadata to the Images...**: See section 5.5.
 * **Move to Trash** (`Delete`): Moves the files to the system trash.
 * **Delete** (`Shift+Delete`): Deletes the files permanently, after
   confirmation.
@@ -985,6 +983,39 @@ actions and shortcuts, but without the list of pairs, **Keep Both**,
 * **Undo** (Backspace): takes the place of the Skip button and reverts the last
   action made in this window. The pair is only marked as pending or ignored
   again if it was before.
+
+### 5.5. Export Metadata to the Images
+
+Bagheera keeps the tags, the rating and the comment in the extended attributes of
+the file, which other programs may not read and which are lost when you send the
+image or copy it to some disks. **Modify Image > Export Metadata to the
+Images...** writes them inside the selected images, only when you ask for it
+(requires the `exiv2` library). Choose what to write:
+
+* **Tags**: The full tags, for digiKam and Lightroom (`digiKam:TagsList` and
+  `lr:hierarchicalSubject`), and their last level as keywords (`dc:subject`),
+  which nearly every program reads. The tags of people are included.
+* **Names of the people**: The people linked to the tags of the image in Bagheera
+  Manager, those of the tags under the roots of faces and bodies, and the names of
+  the faces (`PersonInImage`). A person linked to Wikidata also has its
+  identifier, which tells two people with the same name apart.
+* **Comment, as the description**: In `dc:description`.
+* **Rating**: From 1 to 5 stars, in `xmp:Rating`. Half a star counts as one.
+
+If the image already has the same data in other places, such as the IPTC keywords
+or the other lists of digiKam, they are brought up to date too.
+
+What other programs wrote is kept, and the images that have something other than
+Bagheera are listed at the end. Mark **Replace what other programs wrote** to leave
+only what Bagheera has, for example when the images still have tags that you have
+renamed. Where Bagheera has nothing, nothing is replaced.
+
+Export again after changing the tags: what you have removed in Bagheera is also
+removed from the images, and those without changes are not written. The files keep
+their date and their ignored pairs of duplicates. JPEG, PNG, WebP, TIFF and JPEG
+2000 images are written; RAW, GIF, BMP and HEIC ones are not.
+
+The names of the people go with every copy of the image that you share.
 
 ## 6. Main Menu Options
 
