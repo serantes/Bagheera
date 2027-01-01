@@ -544,7 +544,7 @@ El visor puede mostrar dos, tres o cuatro imágenes a la vez: la actual y las si
 * **Buscar imágenes similares**: Ver sección 5.3.
 * **Renombrar...** (`F2`): Cambia el nombre del archivo. Con varias imágenes seleccionadas, lo pide para cada una.
 * **Mover a...** y **Copiar a...**: Trasladan o duplican las imágenes en otra carpeta.
-* **Submenú Modificar imagen**: **Rotar** a la izquierda o a la derecha y **Voltear** en horizontal o vertical. Cambian el archivo en disco. Funciona con archivos JPEG (requiere `exiftool`), PNG, BMP y TIFF, no con RAW; si no es seguro modificar una imagen, se avisa y no se toca.
+* **Submenú Modificar imagen**: **Rotar** a la izquierda o a la derecha y **Voltear** en horizontal o vertical. Cambian el archivo en disco. Funciona con archivos JPEG (requiere `exiftool`), PNG, BMP y TIFF, no con RAW; si no es seguro modificar una imagen, se avisa y no se toca. Su fecha de modificación avanza dos segundos, para que otros programas noten que ha cambiado.
 * **Mover a la Papelera** (`Supr`): Envía los archivos a la papelera.
 * **Eliminar** (`Mayús+Supr`): Borra los archivos de forma permanente, tras confirmar.
 * **Submenú Portapapeles**: Copia la imagen, la ruta del archivo o la ruta de su carpeta.

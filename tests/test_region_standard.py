@@ -4,6 +4,7 @@ They are relative to the stored image, before its EXIF orientation, and the
 rest of Bagheera works with the image as it is shown.
 """
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -13,6 +14,7 @@ import pytest
 from PIL import Image
 from PySide6.QtGui import QImageReader
 
+from bagheeraview import fixregions
 from bagheeraview.core import metadatamanager, xmpmanager
 from bagheeraview.core.imagecontroller import read_image
 from bagheeraview.core.regionutils import shown_region, stored_region
@@ -467,6 +469,35 @@ def test_exiftool_reads_the_iptc_regions(photo):
     assert region["RegionBoundary"]["RbShape"] == "rectangle"
     assert region["RegionBoundary"]["RbX"] == pytest.approx(.15)
     assert region["RCtype"][1]["Identifier"] == [HUMAN]
+
+
+def use_standard_prefix(path):
+    """Write the prefix of the IPTC standard, as ExifTool does."""
+    packet = metadatamanager.read_xmp_packet(path, exiv2)
+    assert "iptcExt:" in packet
+    # exiv2 declares both when it has read a file with the other one.
+    packet = re.sub(r'\s+xmlns:Iptc4xmpExt="[^"]*"', "", packet)
+    fixregions._write_jpeg_packet(path, packet.replace("iptcExt", "Iptc4xmpExt"))
+    assert any("/Iptc4xmpExt:" in key for key in metadata(path))
+
+
+def test_iptc_regions_with_the_standard_prefix(photo):
+    """They were not shown, and were written again next to the old ones."""
+    path = photo()
+    regions = [dict(BOX, name="Ana", type="Face"), dict(BOX, name="Eva", type="Body")]
+    XmpManager.save_regions(path, regions)
+    use_standard_prefix(path)
+    loaded = XmpManager.load_regions(path, strict=True)
+    assert [(region["name"], region["type"]) for region in loaded] == [
+        ("Ana", "Face"), ("Eva", "Body")]
+    loaded[1]["name"] = "Hanako"
+    XmpManager.save_regions(path, loaded)
+    assert [region["name"] for region in XmpManager.load_regions(path)] == [
+        "Ana", "Hanako"]
+    assert len(iptc_items(path)) == 1
+    use_standard_prefix(path)
+    XmpManager.save_regions(path, [])
+    assert not [key for key in metadata(path) if "ImageRegion" in key]
 
 
 def test_older_mwg_bodies_are_read_and_moved(photo):

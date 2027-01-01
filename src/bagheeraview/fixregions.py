@@ -359,12 +359,13 @@ def fix_file(path, journal):
         Exception: The file could not be corrected.
     """
     from .core import xmpmanager
+    from .core.metadatamanager import read_xmp_packet
     exiv2 = xmpmanager.exiv2
     problems = find_problems(path)
     if not problems:
         return False
     with _noted_write(path, journal) as temporary:
-        packet = xmpmanager.open_metadata(temporary, exiv2).xmpPacket()
+        packet = read_xmp_packet(temporary, exiv2)
         pixels = _jpeg_pixels(temporary)
         if "unreadable" in problems:
             _make_readable(temporary)
@@ -383,7 +384,7 @@ def fix_file(path, journal):
                 _boxes(written) != _boxes(regions) or find_problems(temporary):
             raise ValueError(i18nc(
                 "@info:shell", "The corrected copy is not right; the file was not changed"))
-        journal.add(path, packet, _digest(after.xmpPacket()))
+        journal.add(path, packet, _digest(read_xmp_packet(temporary, exiv2)))
     return True
 
 
@@ -401,8 +402,9 @@ def undo_file(path, packet, digest, journal):
         changed the XMP data of the file since.
     """
     from .core import xmpmanager
+    from .core.metadatamanager import read_xmp_packet
     exiv2 = xmpmanager.exiv2
-    current = xmpmanager.open_metadata(path, exiv2).xmpPacket()
+    current = read_xmp_packet(path, exiv2)
     if current == packet:
         return True
     if _digest(current) != digest:
@@ -415,7 +417,7 @@ def undo_file(path, packet, digest, journal):
             image.setXmpPacket(packet)
             image.writeXmpFromPacket(True)
             xmpmanager.save_metadata(image)
-        if xmpmanager.open_metadata(temporary, exiv2).xmpPacket() != packet:
+        if read_xmp_packet(temporary, exiv2) != packet:
             raise ValueError(i18nc(
                 "@info:shell", "The corrected copy is not right; the file was not changed"))
     return True

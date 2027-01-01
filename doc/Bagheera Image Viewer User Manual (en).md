@@ -920,7 +920,8 @@ Tags** act on all the selected images; the other actions, on the first of them.
 * **Modify Image Submenu**: **Rotate** left or right and **Flip** horizontally
   or vertically. These change the file on disk. They work with JPEG (requires
   `exiftool`), PNG, BMP and TIFF files, not with RAW ones; when an image cannot
-  be modified safely, you are told so and it is not changed.
+  be modified safely, you are told so and it is not changed. Its modification
+  date moves forward two seconds, so other programs see that it has changed.
 * **Move to Trash** (`Delete`): Moves the files to the system trash.
 * **Delete** (`Shift+Delete`): Deletes the files permanently, after
   confirmation.

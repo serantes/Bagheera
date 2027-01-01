@@ -110,6 +110,8 @@ from .imagescanner import (CacheBusyError, CacheCleaner, ImageScanner, Thumbnail
                            uses_bagheera_engine)
 from .deletedfiles import DeletedFilesCleaner, find_names_left
 from .embeddingcache import is_encodable
+from .filerewrites import (
+    FileRewrite, FileState, file_digest, ignored_pairs_of, keep_ignored_pairs)
 from .mounts import remember_mount_points
 from .imageviewer import ImageViewer
 from .imagecontroller import read_image
@@ -133,8 +135,8 @@ from .widgets import (
     tag_group_mode, tag_group_mode_root, view_mode_index
 )
 from .metadatamanager import (
-    MetadataManager, XattrManager, change_file_tags, load_common_metadata,
-    open_metadata, save_metadata
+    MetadataManager, XattrManager, change_file_tags, describe_turned_pixels,
+    load_common_metadata, open_metadata, save_metadata
 )
 from .xmpmanager import XmpManager, notify_regions_saved
 from .filesystemwatcher import FileSystemWatcher
@@ -672,10 +674,18 @@ def _forget_when_closed(window, viewer):
     viewer.destroyed.connect(forget)
 
 
+# What is added to the modification time of an image when it is turned. Other
+# programs (digiKam, rsync, the thumbnails of the desktop) only look at the date
+# and the size of a file to know whether it has changed, and a new orientation
+# does not change the size. Two seconds are the step of the dates in FAT.
+TURNED_MTIME_STEP_NS = 2_000_000_000
+
+
 def _transform_selected_image(window, transform, orientations):
     """Rotate or flip the file of the selected image and show the result.
 
-    The file keeps its dates, permissions and attributes.
+    The file keeps its permissions and attributes, and its date but for two
+    seconds (see TURNED_MTIME_STEP_NS).
 
     Args:
         window (MainWindow): The window.
@@ -5975,17 +5985,27 @@ class MainWindow(QMainWindow):
             if extension in (".jpg", ".jpeg"):
                 if not orientation_map:
                     raise ValueError("JPEG rotation requires a multiple of 90 degrees")
+                # Qt shows the image with the one of EXIF or, when it is missing,
+                # with the one of its thumbnail, but never with the one of XMP.
+                # With -f a missing one is written as "-".
                 result = subprocess.run(
-                    ["exiftool", "-Orientation", "-n", "-s3", temporary],
+                    ["exiftool", "-IFD0:Orientation", "-IFD1:Orientation",
+                     "-n", "-s3", "-f", temporary],
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                     check=True)
-                value = result.stdout.strip()
-                orientation = int(value) if value else 1
+                value, thumbnail_value = result.stdout.split()
+                if value == "-":
+                    value = thumbnail_value
+                orientation = 1 if value == "-" else int(value)
                 if orientation not in orientation_map:
                     raise ValueError(f"Invalid EXIF orientation: {value}")
+                # Without a group, it also changes the one of XMP if there is one.
+                changes = [f"-Orientation={orientation_map[orientation]}"]
+                if thumbnail_value in map(str, orientation_map):
+                    changes.append("-IFD1:Orientation="
+                                   f"{orientation_map[int(thumbnail_value)]}")
                 subprocess.run(
-                    ["exiftool", "-P",
-                     f"-Orientation={orientation_map[orientation]}", "-n",
+                    ["exiftool", "-P", *changes, "-n",
                      "-overwrite_original_in_place", temporary],
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     text=True, check=True)
@@ -6008,13 +6028,12 @@ class MainWindow(QMainWindow):
                     output = open_metadata(temporary, exiv2)
                     if len(exif):
                         output.setExifData(exif)
-                        output_exif = output.exifData()
-                        if "Exif.Image.Orientation" in output_exif:
-                            output_exif["Exif.Image.Orientation"] = 1
                     if len(iptc):
                         output.setIptcData(iptc)
                     if len(xmp):
                         output.setXmpData(xmp)
+                    describe_turned_pixels(
+                        output, transformed.width(), transformed.height())
                     save_metadata(output)
 
             if regions:
@@ -6040,9 +6059,17 @@ class MainWindow(QMainWindow):
                     os.stat(temporary).st_gid != original_stat.st_gid:
                 os.chown(temporary, original_stat.st_uid, original_stat.st_gid)
             shutil.copystat(source, temporary)
+            os.utime(temporary, ns=(
+                original_stat.st_atime_ns,
+                original_stat.st_mtime_ns + TURNED_MTIME_STEP_NS))
             for name in os.listxattr(source):
                 if os.getxattr(source, name) != os.getxattr(temporary, name):
                     raise OSError(f"File attribute could not be preserved: {name}")
+            # It is still the same photo for the user who ignored its pairs.
+            state = FileState.of(original_stat)
+            pairs = ignored_pairs_of(path, state)
+            digests = ([file_digest(source), file_digest(temporary)]
+                       if pairs else [])
             current_stat = os.stat(source)
             if os.path.realpath(path) != source or current_stat.st_nlink != 1 or \
                     (current_stat.st_dev, current_stat.st_ino, current_stat.st_size,
@@ -6052,6 +6079,10 @@ class MainWindow(QMainWindow):
                 raise OSError("The original file changed during modification")
             self._mark_path_as_app_modified(path)
             os.replace(temporary, source)
+            if pairs:
+                keep_ignored_pairs(FileRewrite(
+                    path, state, digests[0], FileState.of(os.stat(source)),
+                    digests[1]), pairs)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)

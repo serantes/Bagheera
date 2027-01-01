@@ -16,15 +16,16 @@ pytest.importorskip("exiv2")
 
 from bagheeraview import fixregions  # noqa: E402
 from bagheeraview.core import (  # noqa: E402
-    constants, duplicatecache, embeddingcache, xmpmanager)
+    constants, duplicatecache, embeddingcache, metadatamanager, xmpmanager)
 from bagheeraview.core.duplicatecache import (  # noqa: E402
     DuplicateCache, DuplicateDetector)
 from bagheeraview.core.filerewrites import FileState  # noqa: E402
 from bagheeraview.core.regionutils import shown_region, stored_region  # noqa: E402
 from bagheeraview.core.xmpmanager import XmpManager  # noqa: E402
 from test_region_standard import (  # noqa: E402
-    BOX, STORED, box, copied, metadata, stored_box, write)
+    BOX, STORED, box, copied, metadata, stored_box, use_standard_prefix, write)
 
+exiv2 = xmpmanager.exiv2
 ANA = dict(BOX, name="Ana", type="Face")
 SIZE = (40, 30)
 
@@ -157,6 +158,27 @@ def test_undo(photo, extension, capsys):
     capsys.readouterr()
     assert run("--undo") == 0
     assert "Photos as they were: 0" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("region_type", ["Face", "Body"])
+def test_a_place_with_the_prefix_of_the_standard(photo, region_type, capsys):
+    """exiv2 gives it another name after writing IPTC regions."""
+    place = "Xmp.iptcExt.LocationCreated"
+    path = photo(regions=[dict(ANA, type=region_type)], other={
+        place: exiv2.XmpTextValue('type="Bag"'),
+        f"{place}[1]/iptcExt:CountryName": "Exampleland"})
+    use_standard_prefix(path)
+    original = metadatamanager.read_xmp_packet(path, exiv2)
+    assert f"{place}[1]/Iptc4xmpExt:CountryName" in metadata(path)
+    assert run("--apply", path) == 0
+    assert not fixregions.find_problems(path)
+    written = metadatamanager.open_metadata(path, exiv2)
+    assert [datum.toString() for datum in written.xmpData()
+            if datum.key() == f"{place}[1]/iptcExt:CountryName"] == ["Exampleland"]
+    region, = XmpManager.load_regions(path)
+    assert region["type"] == region_type
+    assert run("--undo") == 0
+    assert metadatamanager.read_xmp_packet(path, exiv2) == original
 
 
 def test_undo_keeps_later_changes(photo, capsys):

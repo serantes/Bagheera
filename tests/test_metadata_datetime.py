@@ -19,6 +19,9 @@ def test_read_datetime_prefers_original_capture_time(monkeypatch):
         def readMetadata(self):
             pass
 
+        def xmpData(self):
+            return []
+
         def exifData(self):
             return [
                 Datum("Exif.Image.DateTime", "2020:01:02 03:04:05"),

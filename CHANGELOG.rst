@@ -26,6 +26,9 @@ Version 2.2.0
   digiKam took them for faces. Those written before are still read, and change
   when the regions of the photo are saved. Versions before this one do not show
   the new ones.
+- The regions of bodies, objects and landmarks of a photo that another program,
+  such as ExifTool, has written again are shown. They disappeared, although they
+  were still in the file, because its IPTC metadata had another prefix.
 - Saving the regions keeps what other programs wrote in them, such as the
   description, and the circles and points, which were lost. The copy of the faces
   that digiKam keeps, and reads first, is changed too: a person renamed in
@@ -69,6 +72,16 @@ Version 2.2.0
   out of range.
 - Rotating a photo no longer moves its regions when only its EXIF orientation
   changes, and those of a PNG image with EXIF orientation turn with it.
+- Rotating or flipping a photo adds two seconds to its modification date, so other
+  programs, such as digiKam, rsync or the file manager, see that it has changed.
+  A JPEG photo kept the same date and the same size, and they went on showing, or
+  keeping in a backup, the one before.
+- Rotating or flipping a PNG or TIFF image also resets its orientation in XMP,
+  which made other programs turn it again, and corrects the size noted in its
+  metadata. The EXIF thumbnail, which was not turned, is removed. In a JPEG photo
+  the orientation of the thumbnail changes too, and a photo with its orientation
+  only in XMP can be rotated.
+- Rotating or flipping a photo keeps its ignored pairs of duplicates.
 - Reading several photos at the same time could give one of them without its XMP
   metadata, and writing it then erased them. They are read one at a time, and a
   photo whose XMP metadata cannot be read is not written.
