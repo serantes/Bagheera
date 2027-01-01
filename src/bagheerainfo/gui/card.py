@@ -156,6 +156,8 @@ class TagSubject:
     def __init__(self, store, tag):
         self.store = store
         self.tag = tag
+        # What the editing began with (see store.set_aliases).
+        self._known_names = None
 
     @property
     def key(self):
@@ -172,8 +174,10 @@ class TagSubject:
         return i18nc("@title:window", "Tag Information - %1", self.tag)
 
     def get_aliases(self):
-        """Return the stored aliases."""
-        return self.store.get_aliases(self.tag)
+        """Return the stored aliases, which the editing begins with."""
+        aliases = self.store.get_aliases(self.tag)
+        self._known_names = aliases, self.store.get_real_name(self.tag)
+        return aliases
 
     def get_real_name(self):
         """Return the stored real name, or None."""
@@ -182,10 +186,14 @@ class TagSubject:
     def set_aliases(self, aliases, real_name):
         """Store the aliases and the real name; return the stored aliases.
 
+        Those changed elsewhere since get_aliases stay as stored.
+
         Raises:
             AliasError: When an alias contains a separator of tags.
         """
-        return self.store.set_aliases(self.tag, aliases, real_name=real_name)
+        self.store.set_aliases(self.tag, aliases, real_name=real_name,
+                               known=self._known_names)
+        return self.get_aliases()
 
     def alias_error_text(self):
         """Return the message shown for an invalid alias."""

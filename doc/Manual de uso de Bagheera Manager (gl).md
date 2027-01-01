@@ -204,7 +204,8 @@ Fai clic dereito nun nome:
 * **Partir créditos…**: ver máis abaixo.
 * **Identificar en Wikidata…**: ver máis abaixo.
 * **Esquecer alias e vínculos…**: borra todo o que Bagheera garda dese nome, despois
-  de preguntar. Os nomes atopados nos ficheiros volven aparecer por separado.
+  de preguntar. Os nomes atopados nos ficheiros volven aparecer por separado. As
+  etiquetas vinculadas conservan os seus alias, agás os tomados de Wikidata.
 
 No menú dun alias ou doutra forma de escribilo, debaixo dun nome, están ademais:
 
@@ -249,7 +250,8 @@ amósaos, tamén os que se ignoran automaticamente, para cambiar como se parten.
 amosa o que atopa. Escolle o correcto, coa axuda da súa descrición ou de **Abrir no
 navegador**, e acepta. Bagheera engade ao nome:
 
-* Os seus outros nomes, que Bagheera Search tamén usa.
+* Os seus outros nomes, que Bagheera Search tamén usa. Son ademais alias das súas
+  etiquetas vinculadas.
 * O seu tipo, se non tiña, e unha descrición breve.
 * As súas ligazóns: Wikipedia, Wikidata e outros sitios.
 
@@ -308,7 +310,8 @@ unha etiqueta está **vinculada** a unha persoa:
 * Ao buscar a persoa con `person:` en Bagheera Search atópanse tamén os ficheiros
   coa etiqueta.
 * As dúas comparten a ficha.
-* Os alias da etiqueta son tamén nomes da persoa.
+* As dúas teñen os mesmos alias e o mesmo nome real (ver
+  [Alias compartidos](#74-alias-compartidos)).
 
 ### 7.1. Vincular unha etiqueta
 
@@ -348,6 +351,24 @@ persoa que aínda non está en ningún ficheiro.
 
 Non se poden distinguir dúas persoas diferentes co mesmo nome: se o nome xa existe,
 Bagheera Manager ofrece amosar esa persoa.
+
+### 7.4. Alias compartidos
+
+Mentres unha etiqueta non está vinculada a ninguén, os seus alias son só dela. Ao
+vinculala xúntanse cos da persoa, e dende entón o que engades ou quitas nunha cambia
+tamén na outra, en calquera aplicación de Bagheera:
+
+* Se cada unha tiña un nome real distinto, queda o da persoa.
+* Se a persoa se chama doutra forma que a etiqueta, o seu nome pasa a ser un alias da
+  etiqueta. Podes quitalo dela sen que a persoa cambie de nome.
+* Os nomes con `/`, `,` ou `;` quedan só na persoa: unha etiqueta non pode telos como
+  alias.
+* Os nomes tomados de Wikidata tamén son alias da etiqueta. Se volves identificar a
+  persoa, cambian nas dúas. Se quitas un da etiqueta, a persoa tamén o perde.
+* Ao desvinculalas, cada unha conserva os alias que compartían e volve xestionar os
+  seus. Os de Wikidata quedan só na persoa.
+* Unha etiqueta vinculada a varias persoas non comparte os seus alias, para non
+  mesturar os nomes dunhas cos doutras.
 
 ---
 
@@ -390,7 +411,8 @@ explica os alias das etiquetas.
   partidos nun ficheiro JSON, como copia de seguranza ou para levalos a outro
   ordenador. **As fichas non se inclúen.**
 * **Ficheiro > Importar nomes…** engade aos teus os nomes dun deses ficheiros. Un
-  nome que vén da mesma exportación substitúese, pero conserva a súa ficha.
+  nome que vén da mesma exportación substitúese, pero conserva a súa ficha e os
+  alias das súas etiquetas.
 
 ### Copias de seguranza
 

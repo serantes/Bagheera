@@ -31,7 +31,7 @@ from PySide6.QtGui import QFont
 
 from bagheerainfo.core.aliases import tag_name
 from bagheerainfo.core.names import (
-    AUTHOR_ROLES, MUSIC_ROLES, PERSON_ROLES, name_key)
+    AUTHOR_ROLES, MUSIC_ROLES, PERSON_ROLES, clean_names, name_key)
 from bagheerainfo.gui.aliasui import alias_brush, style_alias_font
 from bagheerainfo.gui.roles import ALIAS_OF_ROLE, REAL_NAME_ROLE
 
@@ -437,7 +437,8 @@ class _PersonRow(_EntityRow):
         real = entity.real
         last = len(self.context.columns) - 1
         names = [(name, "alias", 0) for name in entity.aliases]
-        names += [(name, "imported", 0) for name in entity.imported_names()]
+        names += [(name, "imported", 0) for name in clean_names(
+            entity.imported_names(), exclude=entity.aliases)]
         names += [(name, "spelling", count)
                   for name, count in self.row.spelling_counts()
                   if name != entity.name and name not in entity.aliases]

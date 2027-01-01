@@ -197,6 +197,8 @@ not written to the files.
   **Mark as real name**, **Use as tag name...** (renames the tag to the alias
   and keeps the old name as an alias) and **Edit tag information**.
 * Bagheera Search and Bagheera Image Viewer find a tag by any of its aliases.
+* When the tag is linked to a person in Bagheera Manager, both have the same
+  aliases: those you add or delete here change in the person too.
 
 The aliases and the tag information are shared with Bagheera Image Viewer:
 both applications read them from the same data folder.

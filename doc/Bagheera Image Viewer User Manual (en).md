@@ -364,6 +364,8 @@ some of them, and those shown in blue have changes that will be saved with
     `Travel/Japan` has the alias `Nihon`, `tags=Nihon` finds the images tagged
     `Travel/Japan/Kyoto`. An alias stands for a whole name, not for a level of
     a path: `tags:"Travel/Nihon/Kyoto"` does not find them.
+  * When the tag is linked to a person in Bagheera Manager, both have the same
+    aliases: those you add or delete here change in the person too.
 
 #### Plugins of the Tag Information
 

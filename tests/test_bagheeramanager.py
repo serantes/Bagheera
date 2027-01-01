@@ -481,7 +481,8 @@ def test_export_and_import(manager, tmp_path, monkeypatch):
                                 "names": ["Arthur C. Clarke"]}]
     snapshot = manager.store.snapshot_entities()
     manager.store.put_entity_changes(store_module.entity_changes(
-        manager.store.snapshot_entities(), {"entities": {}, "credits": {}}))
+        manager.store.snapshot_entities(),
+        {"entities": {}, "credits": {}, "aliases": {}}))
     manager.reload()
     assert manager.index.entities() == []
     manager.import_entities()
@@ -517,6 +518,24 @@ def _menu_texts(manager, tag):
     menu = QMenu()
     manager._extend_tag_menu(menu, tag)
     return [action.text() for action in menu.actions()]
+
+
+def test_linking_a_tag_shares_the_aliases_and_can_be_undone(manager):
+    persons, store = manager.sections[0], manager.store
+    store.set_aliases("People/Lee", ["Bert"])
+    manager.reload()
+    lee = manager._entity(_id(persons, "Gentry Lee"))
+    manager.link_tag(lee, "People/Lee")
+    lee = manager._entity(_id(persons, "Gentry Lee"))
+    assert lee.aliases == ["Bert"]
+    assert manager.alias_index.aliases("People/Lee") == ["Bert", "Gentry Lee"]
+    manager.remove_alias(lee, "Bert")
+    assert manager.alias_index.aliases("People/Lee") == ["Gentry Lee"]
+    manager.undo_stack.undo()
+    assert manager.alias_index.aliases("People/Lee") == ["Bert", "Gentry Lee"]
+    manager.undo_stack.undo()
+    assert manager.alias_index.aliases("People/Lee") == ["Bert"]
+    assert not manager._entity(_id(persons, "Gentry Lee")).aliases
 
 
 def test_files_with_several_tags_of_a_person_are_counted_once(manager):

@@ -153,3 +153,14 @@ def test_checking_every_tag_updates_the_dialog_once(monkeypatch):
     dialog._check_all(Qt.Checked)
     assert (len(updates), len(dialog.chosen())) == (2, 5)
     assert dialog.ok_button.isEnabled()
+
+
+def test_an_imported_name_that_is_also_an_alias_is_shown_once():
+    QApplication.instance() or QApplication([])
+    catalog = Catalog(Harvest(), EntityIndex([Entity(
+        id="x", name="Bea", kind="person", aliases=["Zoe"],
+        imported={"wikidata": ["Zoé", "Abe"]})]))
+    proxy = SectionFilterProxy()
+    proxy.setSourceModel(build_model(catalog, sections()[0], proxy))
+    proxy.sort(0, Qt.AscendingOrder)
+    assert _names(proxy, proxy.index(0, 0)) == ["Abe", "Zoe"]

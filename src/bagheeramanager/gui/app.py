@@ -1877,7 +1877,8 @@ class ManagerWindow(QMainWindow):
                     # Written after the file was exported.
                     known = self.store.get_entity(entity.id)
                     entity.info = known.info if known is not None else None
-                self.store.save_entity(entity)
+                self.store.save_entity(entity, shared=False)
+            self.store.share_all_names()
             for value, names in credits:
                 self.store.set_credit(value, names)
             return True

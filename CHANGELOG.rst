@@ -2,6 +2,20 @@
 Changelog
 =========
 
+Version 2.2.0
+=============
+
+- A person and the tags linked to them have the same aliases and the same real
+  name: linking a tag joins those of both, and what is added or removed later in
+  one changes in the other, in Bagheera Manager, Bagheera Image Viewer and
+  Bagheera Tags. Each had its own, so "tags:" did not find a tag by the aliases
+  of its person. The name of the person is an alias of a tag called otherwise,
+  and so are the names taken from Wikidata. Those linked before are joined the
+  first time an application is opened. A tag linked to nobody still manages its
+  own aliases, and so does each after unlinking them.
+- Adding or removing an alias of a tag keeps those that another window changed
+  meanwhile.
+
 Version 2.1.0
 =============
 

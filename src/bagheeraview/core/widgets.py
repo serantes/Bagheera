@@ -2222,12 +2222,24 @@ class TagEditWidget(QWidget):
             return
         self._refresh_aliases([tag])
 
+    def _read_aliases(self):
+        """Read the aliases again before changing those of a tag.
+
+        Another window may have changed them since they were shown: those of
+        a person linked to the tag are also its aliases.
+        """
+        try:
+            self.alias_index = self.tag_info_store.alias_index()
+        except Exception:  # noqa: BLE001 - saving them tells the user
+            logger.warning("Could not read the tag aliases", exc_info=True)
+
     @Slot(str)
     def on_add_alias_requested(self, tag):
         """Ask for a new alias of a tag."""
         alias = ask_alias(self, i18nc("@title:window", "Add Alias"),
                           i18nc("@label", "Another name of '%1':", tag_name(tag)))
         if alias is not None:
+            self._read_aliases()
             self._store_aliases(tag, [*self.alias_index.aliases(tag), alias])
 
     @Slot(str, str)
@@ -2237,6 +2249,7 @@ class TagEditWidget(QWidget):
                               i18nc("@label", "Alias of '%1':", tag_name(tag)), alias)
         if new_alias is None or new_alias == alias:
             return
+        self._read_aliases()
         aliases = [new_alias if name == alias else name
                    for name in self.alias_index.aliases(tag)]
         real_name = ({"real_name": new_alias}
@@ -2246,6 +2259,7 @@ class TagEditWidget(QWidget):
     @Slot(str, str)
     def on_delete_alias_requested(self, tag, alias):
         """Delete an alias (and the real name mark it may carry)."""
+        self._read_aliases()
         self._store_aliases(tag, [name for name in self.alias_index.aliases(tag)
                                   if name != alias])
 
@@ -2253,7 +2267,9 @@ class TagEditWidget(QWidget):
     def on_real_name_requested(self, tag, alias):
         """Mark a tag or one of its aliases as the real name, or unmark it."""
         name = alias or tag_name(tag)
+        # As it was shown, whatever is stored now.
         real_name = None if is_real_name(self.alias_index, tag, name) else name
+        self._read_aliases()
         self._store_aliases(tag, self.alias_index.aliases(tag), real_name=real_name)
 
     @Slot(str, str)

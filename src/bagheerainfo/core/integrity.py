@@ -430,7 +430,18 @@ def _tag_problems(catalog, alias_index, known_tags):
                 yield Problem("missing_tag", (entity_id,), tag,
                               fixes=(Fix("unlink_tag", entity_id, tag),))
     for tag in alias_index.tags() if alias_index is not None else ():
-        if tag not in known:
+        aliases = alias_index.aliases(tag)
+        if tag not in known and not _has_every_name(catalog.index, aliases):
             yield Problem("alias_without_tag", subject=tag,
-                          names=tuple(alias_index.aliases(tag))
-                          or (tag_name(tag),))
+                          names=tuple(aliases) or (tag_name(tag),))
+
+
+def _has_every_name(index, names):
+    """Return whether one entity has all of some names.
+
+    The aliases of a tag that is or was linked to a person are also theirs:
+    nothing is lost with the tag.
+    """
+    owners = [{entity.id for entity in index.stored_for_name(name)}
+              for name in names]
+    return bool(owners) and bool(set.intersection(*owners))
