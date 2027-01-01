@@ -1,6 +1,7 @@
 """The program that corrects the regions written by older versions."""
 import hashlib
 import os
+import re
 import signal
 import sqlite3
 import struct
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 pytest.importorskip("exiv2")
 
@@ -167,6 +169,164 @@ def test_undo_keeps_later_changes(photo, capsys):
     assert content(path) == before
 
 
+# The photos whose XMP data cannot be read.
+
+def packet_of(path):
+    """Return the XMP data as they are in the file."""
+    with open(path, "rb") as file:
+        data = file.read()
+    end = b'<?xpacket end="w"?>'
+    return data[data.index(b"<?xpacket begin"):data.index(end) + len(end)].decode()
+
+
+def change_packet(path, change):
+    """Write XMP data as it is, even if it is wrong."""
+    packet = packet_of(path)
+    changed = change(packet)
+    assert changed != packet
+    with open(path, "rb") as file:
+        data = file.read()
+    old, new = packet.encode(), changed.encode()
+    assert data.count(old) == 1
+    start = data.index(old)
+    # The size is before the 29 bytes that say what it is.
+    size = struct.pack(">H", 2 + 29 + len(new))
+    with open(path, "wb") as file:
+        file.write(data[:start - 31] + size + data[start - 29:start] + new
+                   + data[start + len(old):])
+    assert packet_of(path) == changed
+    assert metadata(path) == {}
+    return changed
+
+
+def undeclare(path, prefix="MP"):
+    """Remove the declaration of a prefix, as in the damaged photos."""
+    return change_packet(
+        path, lambda packet: re.sub(rf'\s+xmlns:{prefix}="[^"]*"', "", packet))
+
+
+def test_unreadable_xmp_is_repaired(photo, capsys):
+    path = photo(regions=[ANA], size=SIZE, copy=[("Ana", BOX)],
+                 other={"Xmp.dc.source": "book"})
+    original = metadata(path)
+    damaged = undeclare(path)
+    with open(path, "rb") as file:
+        data = file.read()
+    os.utime(path, ns=(1_600_000_000_123_456_789, 1_600_000_000_123_456_789))
+    assert fixregions.find_problems(path) == {"unreadable"}
+
+    assert run("--apply", path) == 0
+    assert "(unreadable): 1" in capsys.readouterr().out
+    assert metadata(path) == original
+    # Nothing else changes in the file, but the size of the XMP data.
+    declaration = b' xmlns:MP="http://ns.microsoft.com/photo/1.2/"'
+    with open(path, "rb") as file:
+        repaired = file.read()
+    start = data.index(damaged.encode()) - 31
+    assert repaired.count(declaration) == 1
+    assert repaired.replace(declaration, b"")[start + 2:] == data[start + 2:]
+    assert repaired[:start] == data[:start]
+    assert fixregions.find_problems(path) == set()
+    region, = XmpManager.load_regions(path, strict=True)
+    assert region["name"] == "Ana"
+    assert os.stat(path).st_mtime_ns == 1_600_000_000_123_456_789
+
+    assert run("--undo") == 0
+    with open(path, "rb") as file:
+        assert file.read() == data
+    assert fixregions.find_problems(path) == {"unreadable"}
+    assert os.stat(path).st_mtime_ns == 1_600_000_000_123_456_789
+
+
+def test_the_regions_of_a_repaired_photo_are_corrected_too(photo):
+    path = photo(orientation=6, regions=[dict(ANA, name="Person/Ana")],
+                 copy=[("Eva", BOX)], other={"Xmp.dc.source": "book"})
+    damaged = undeclare(path)
+    assert run("--apply", path) == 0
+    assert fixregions.find_problems(path) == set()
+    region, = XmpManager.load_regions(path, strict=True)
+    assert region["name"] == "Ana"
+    assert [name for name, _box in copied(path)] == ["Ana"]
+    assert metadata(path)["Xmp.dc.source"] == "book"
+    assert run("--undo") == 0
+    assert packet_of(path) == damaged
+
+
+def test_a_photo_without_a_place_for_its_faces_is_repaired(photo):
+    """It has no regions, but the rest of its XMP data could not be read."""
+    path = photo(copy=[("Ana", None)], other={"Xmp.dc.source": "book"})
+    undeclare(path)
+    assert fixregions.find_problems(path) == {"unreadable"}
+    assert run("--apply", path) == 0
+    assert metadata(path)["Xmp.dc.source"] == "book"
+    assert copied(path) == [("Ana", None)]
+
+
+def test_all_the_prefixes_of_the_copy_may_be_missing(photo):
+    path = photo(regions=[ANA], size=SIZE, copy=[("Ana", BOX)])
+    data = metadata(path)
+    change_packet(path, lambda packet: re.sub(
+        r'\s+xmlns:MP(RI|Reg)?="[^"]*"', "", packet))
+    assert run("--apply", path) == 0
+    assert metadata(path) == data
+
+
+@pytest.mark.parametrize("change", [
+    lambda packet: re.sub(r'\s+xmlns:dc="[^"]*"', "", packet),
+    lambda packet: re.sub(r'\s+xmlns:(dc|MP)="[^"]*"', "", packet),
+    lambda packet: packet.replace("</rdf:RDF>", ""),
+], ids=["another prefix", "both", "incomplete"])
+def test_other_damages_are_only_reported(photo, capsys, change):
+    path = photo(regions=[ANA], copy=[("Ana", BOX)], other={"Xmp.dc.source": "book"})
+    change_packet(path, change)
+    before = content(path)
+    assert run("--apply", path) == 1
+    assert "cannot be read" in capsys.readouterr().err
+    assert content(path) == before
+
+
+def test_other_formats_are_only_reported(photo, capsys):
+    path = photo(regions=[ANA], copy=[("Ana", BOX)])
+    damaged = undeclare(path)
+    path = photo("photo.png")
+    text = PngInfo()
+    text.add_itxt("XML:com.adobe.xmp", damaged)
+    with Image.open(path) as image:
+        image.save(path, pnginfo=text)
+    before = content(path)
+    assert run("--apply", path) == 1
+    assert "cannot be read" in capsys.readouterr().err
+    assert content(path) == before
+
+
+def test_a_repaired_packet_that_does_not_fit_is_not_written(photo, capsys):
+    path = photo(regions=[ANA], size=SIZE, copy=[("Ana", BOX)])
+    declared = len(packet_of(path).encode())
+    # The padding takes all the room that the format gives.
+    change_packet(path, lambda packet: re.sub(
+        r'\s+xmlns:MP="[^"]*"', "", packet).replace(
+            "<?xpacket end", " " * (65533 - 29 - declared + 40) + "<?xpacket end"))
+    before = content(path)
+    assert run("--apply", path) == 1
+    assert path in capsys.readouterr().err
+    assert content(path) == before
+
+
+def test_a_wrong_repair_does_not_replace_the_photo(photo, monkeypatch, capsys):
+    path = photo(regions=[ANA], size=SIZE, copy=[("Ana", BOX)])
+    undeclare(path)
+    before = content(path)
+    write_packet = fixregions._write_jpeg_packet
+    monkeypatch.setattr(
+        fixregions, "_write_jpeg_packet",
+        lambda temporary, packet: (
+            write_packet(temporary, packet), os.truncate(
+                temporary, os.path.getsize(temporary) - 10)))
+    assert run("--apply", path) == 1
+    assert "not right" in capsys.readouterr().err
+    assert content(path) == before
+
+
 @pytest.mark.parametrize("damage", ["regions", "metadata", "pixels"])
 def test_a_wrong_copy_does_not_replace_the_photo(
         photo, monkeypatch, capsys, damage, data_dir):
@@ -209,7 +369,8 @@ def test_the_photos_are_those_the_viewer_knows(photo, data_dir):
             txn.put(key, pack("d", 0) + pack("I", len(name)) + name + payload,
                     db=regions)
     env.close()
-    assert fixregions.known_files(constants.CACHE_PATH) == [with_regions, "/gone.jpg"]
+    assert fixregions.known_files(constants.CACHE_PATH) == [
+        with_regions, without, "/gone.jpg"]
     assert run("--apply") == 0
     assert fixregions.find_problems(with_regions) == set()
 
@@ -369,11 +530,14 @@ def test_similarity_vectors_are_kept(photo, vector, tagged, kept):
     assert stored[other] == untouched
 
 
-def test_the_viewer_does_not_read_the_photos_again(photo):
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_the_viewer_does_not_read_the_photos_again(photo, unreadable):
     import lmdb
     from bagheeraview.core.regionutils import (
         file_cache_key, regions_from_dicts, regions_to_json)
-    path = photo(regions=[dict(ANA, name="Person/Ana")])
+    path = photo(regions=[dict(ANA, name="Person/Ana")], copy=[("Ana", BOX)])
+    if unreadable:
+        undeclare(path)
     stat = os.stat(path)
     key = file_cache_key(stat.st_dev, stat.st_ino).encode()
     name = os.fsencode(path)
@@ -383,7 +547,7 @@ def test_the_viewer_does_not_read_the_photos_again(photo):
     with lmdb.open(constants.CACHE_PATH, max_dbs=5) as env:
         for table, record in (
                 (b"metadata", start + b"\x08" + length + b"Person/Ana"),
-                (b"regions", start + length + b"[1]")):
+                (b"regions", start + length + (b"[]" if unreadable else b"[1]"))):
             with env.begin(write=True) as txn:
                 txn.put(key, record, db=env.open_db(table, txn=txn))
     assert run("--apply", path) == 0

@@ -6,6 +6,10 @@ programs (digiKam, Lightroom...) do not understand, and did not touch the copy
 of the faces that digiKam keeps. This program finds those photos and corrects
 them:
 
+* unreadable: the XMP data of a JPEG photo uses the prefix of the faces of
+  digiKam without declaring it. No program that uses exiv2, as Bagheera and
+  digiKam do, can read any of it. The declaration is added, and then the
+  regions are corrected too.
 * position: in a photo shown turned by its EXIF orientation, the regions were
   relative to the image shown instead of the stored one.
 * types: the standard does not allow bodies, objects nor landmarks, and digiKam
@@ -53,11 +57,22 @@ import sys
 import time
 import zlib
 from concurrent.futures import ProcessPoolExecutor
+from xml.parsers import expat
 
 from .paths import apply_dir_options
 from .core.i18n import i18nc
 
-PROBLEMS = ("position", "types", "names", "copy", "size")
+PROBLEMS = ("unreadable", "position", "types", "names", "copy", "size")
+
+# What the segment of a JPEG file with its XMP data starts with.
+_XMP_HEADER = b"http://ns.adobe.com/xap/1.0/\0"
+
+# The prefixes that may be missing: those of the faces of digiKam.
+_NAMESPACES = {
+    "MP": "http://ns.microsoft.com/photo/1.2/",
+    "MPRI": "http://ns.microsoft.com/photo/1.2/t/RegionInfo#",
+    "MPReg": "http://ns.microsoft.com/photo/1.2/t/Region#",
+}
 
 # Files given to each reading process at once.
 _CHUNK = 16
@@ -77,6 +92,7 @@ _LAYOUT_KEYS = ("Offset", "ExifTag", "GPSTag", "XMLPacket", "SubIFDs",
 
 def _problem_text(problem):
     return {
+        "unreadable": i18nc("@info:shell", "XMP metadata that cannot be read"),
         "position": i18nc("@info:shell", "Regions placed for the turned image"),
         "types": i18nc("@info:shell", "Types that the MWG standard does not allow"),
         "names": i18nc("@info:shell", "Names with the whole tag"),
@@ -119,6 +135,68 @@ def _copy_is_old(xmpmanager, mp_items, regions):
     return bool(current)
 
 
+def _undeclared_prefixes(packet):
+    """Return the prefixes that some XML data uses without declaring them.
+
+    Raises:
+        ValueError: The data has other errors.
+    """
+    parser = expat.ParserCreate()
+    declared, missing = [{"xml", "xmlns"}], set()
+
+    def start(name, attributes):
+        declared.append(declared[-1] | {
+            attribute.removeprefix("xmlns:") for attribute in attributes
+            if attribute.startswith("xmlns:")})
+        missing.update(
+            prefix for prefix, colon, _name in (
+                text.partition(":") for text in (name, *attributes))
+            if colon and prefix not in declared[-1])
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = lambda _name: declared.pop()
+    try:
+        parser.Parse(packet, True)
+    except expat.ExpatError as error:
+        raise ValueError(str(error)) from error
+    return missing
+
+
+def _readable_packet(packet):
+    """Return some XMP data with the declarations that it lacks.
+
+    Args:
+        packet (str): XMP data that exiv2 cannot decode.
+
+    Returns:
+        str | None: None when that is not what is wrong in it.
+    """
+    try:
+        missing = _undeclared_prefixes(packet)
+    except ValueError:
+        return None
+    if not missing or not missing <= _NAMESPACES.keys():
+        return None
+    before, root, after = packet.partition("<rdf:RDF")
+    if not root:
+        return None
+    return before + root + "".join(
+        f' xmlns:{prefix}="{_NAMESPACES[prefix]}"' for prefix in sorted(missing)) + after
+
+
+def _make_readable(path):
+    """Add to the XMP data of a JPEG file the declarations that it lacks.
+
+    Args:
+        path (str): The path to the copy of an image.
+    """
+    from .core import xmpmanager
+    # These are the data of the file. Those that exiv2 can decode are written
+    # again by xmpPacket(), with another order.
+    packet = xmpmanager.open_metadata(path, xmpmanager.exiv2).xmpPacket()
+    _write_jpeg_packet(path, _readable_packet(packet))
+
+
 def find_problems(path):
     """Return what is wrong in the regions of a file.
 
@@ -126,13 +204,19 @@ def find_problems(path):
         path (str): The path to the image file.
 
     Returns:
-        frozenset[str]: Some of PROBLEMS, none for a file without regions.
+        frozenset[str]: Some of PROBLEMS, none for a file without regions. When
+        they cannot be read it is the only one, until that is corrected.
 
     Raises:
         Exception: The metadata cannot be read.
     """
-    from .core import xmpmanager
-    image = xmpmanager.open_metadata(path, xmpmanager.exiv2, need_xmp=True)
+    from .core import metadatamanager, xmpmanager
+    image = xmpmanager.open_metadata(path, xmpmanager.exiv2)
+    if metadatamanager._has_lost_xmp(image):
+        if (image.mimeType() == "image/jpeg"
+                and _readable_packet(image.xmpPacket()) is not None):
+            return frozenset(("unreadable",))
+        image = xmpmanager.open_metadata(path, xmpmanager.exiv2, need_xmp=True)
     xmp = image.xmpData()
     regions, _others, _incomplete = xmpmanager._stored_regions(image, path)
     if not regions:
@@ -156,12 +240,11 @@ def find_problems(path):
     return frozenset(problems)
 
 
-def _jpeg_pixels(path):
-    """Return a digest of the compressed pixels of a JPEG file, or None."""
-    with open(path, "rb") as file:
-        data = file.read()
-    if data[:2] != b"\xff\xd8":
-        return None
+def _jpeg_segments(data):
+    """Yield ``(marker, start, end)`` of the segments of a JPEG file.
+
+    The last one is the image data, up to the end of the file.
+    """
     position = 2
     while position + 4 <= len(data) and data[position] == 0xff:
         marker = data[position + 1]
@@ -169,9 +252,46 @@ def _jpeg_pixels(path):
             position += 1
             continue
         if marker == 0xda:
-            return hashlib.sha256(memoryview(data)[position:]).digest()
-        position += 2 + struct.unpack(">H", data[position + 2:position + 4])[0]
+            yield marker, position, len(data)
+            return
+        end = position + 2 + struct.unpack(">H", data[position + 2:position + 4])[0]
+        yield marker, position, end
+        position = end
+
+
+def _jpeg_pixels(path):
+    """Return a digest of the compressed pixels of a JPEG file, or None."""
+    with open(path, "rb") as file:
+        data = file.read()
+    if data[:2] != b"\xff\xd8":
+        return None
+    for marker, start, end in _jpeg_segments(data):
+        if marker == 0xda:
+            return hashlib.sha256(memoryview(data)[start:end]).digest()
     raise ValueError("The image data was not found")
+
+
+def _write_jpeg_packet(path, packet):
+    """Replace the XMP data of a JPEG file, without changing anything else.
+
+    exiv2 does not write data that it cannot decode, as those of a photo whose
+    correction is undone.
+
+    Args:
+        path (str): The path to the copy of an image that has XMP data.
+        packet (str): The new data.
+    """
+    with open(path, "rb") as file:
+        data = file.read()
+    content = _XMP_HEADER + packet.encode("utf-8", "surrogateescape")
+    for marker, start, end in _jpeg_segments(data):
+        if marker == 0xe1 and data.startswith(_XMP_HEADER, start + 4):
+            # The size takes two bytes, and counts them.
+            header = b"\xff\xe1" + struct.pack(">H", len(content) + 2)
+            with open(path, "wb") as file:
+                file.write(data[:start] + header + content + data[end:])
+            return
+    raise ValueError("The XMP data was not found")
 
 
 def _untouched(image, xmpmanager):
@@ -201,17 +321,19 @@ def _digest(packet):
 
 
 @contextlib.contextmanager
-def _noted_write(path, journal):
+def _noted_write(path, journal, need_xmp=True):
     """Give a copy of a photo to change, and note what changes in the photo.
 
     Args:
         path (str): The path to the image file.
         journal (Journal): Where it is noted, before changing the photo.
+        need_xmp (bool): False when the XMP data may be left unreadable.
     """
     from .core import filerewrites, xmpmanager
     # The ignored pairs are updated by update_bagheera, many at once.
     with xmpmanager._staged_metadata_write(
-            path, xmpmanager.exiv2, keep_pairs=False) as temporary:
+            path, xmpmanager.exiv2, keep_pairs=False,
+            need_xmp=need_xmp) as temporary:
         before = filerewrites.FileState.of(os.stat(path))
         old_digest = filerewrites.file_digest(temporary)
         yield temporary
@@ -238,16 +360,22 @@ def fix_file(path, journal):
     """
     from .core import xmpmanager
     exiv2 = xmpmanager.exiv2
-    if not find_problems(path):
+    problems = find_problems(path)
+    if not problems:
         return False
     with _noted_write(path, journal) as temporary:
-        before = xmpmanager.open_metadata(temporary, exiv2, need_xmp=True)
-        packet = before.xmpPacket()
-        kept = _untouched(before, xmpmanager)
+        packet = xmpmanager.open_metadata(temporary, exiv2).xmpPacket()
         pixels = _jpeg_pixels(temporary)
-        regions = _short_names(
-            xmpmanager.XmpManager.load_regions(temporary, strict=True))
-        xmpmanager.XmpManager.write_regions(temporary, regions, replace_copy=True)
+        if "unreadable" in problems:
+            _make_readable(temporary)
+            problems = find_problems(temporary)
+        before = xmpmanager.open_metadata(temporary, exiv2, need_xmp=True)
+        kept = _untouched(before, xmpmanager)
+        regions = xmpmanager.XmpManager.load_regions(temporary, strict=True)
+        if problems:
+            regions = _short_names(regions)
+            xmpmanager.XmpManager.write_regions(
+                temporary, regions, replace_copy=True)
         after = xmpmanager.open_metadata(temporary, exiv2, need_xmp=True)
         written = xmpmanager.XmpManager.load_regions(temporary, strict=True)
         if _untouched(after, xmpmanager) != kept or \
@@ -279,11 +407,14 @@ def undo_file(path, packet, digest, journal):
         return True
     if _digest(current) != digest:
         return False
-    with _noted_write(path, journal) as temporary:
-        image = xmpmanager.open_metadata(temporary, exiv2)
-        image.setXmpPacket(packet)
-        image.writeXmpFromPacket(True)
-        xmpmanager.save_metadata(image)
+    with _noted_write(path, journal, need_xmp=False) as temporary:
+        if _readable_packet(packet) is not None:
+            _write_jpeg_packet(temporary, packet)  # It was unreadable.
+        else:
+            image = xmpmanager.open_metadata(temporary, exiv2)
+            image.setXmpPacket(packet)
+            image.writeXmpFromPacket(True)
+            xmpmanager.save_metadata(image)
         if xmpmanager.open_metadata(temporary, exiv2).xmpPacket() != packet:
             raise ValueError(i18nc(
                 "@info:shell", "The corrected copy is not right; the file was not changed"))
@@ -460,7 +591,9 @@ class Journal:
 
 
 def known_files(cache_path):
-    """Return the images with regions that Bagheera Image Viewer has read.
+    """Return the images that Bagheera Image Viewer has read.
+
+    Also those without regions: it finds none when they cannot be read.
 
     Args:
         cache_path (str): Folder of its thumbnail cache, which is only read.
@@ -480,8 +613,7 @@ def known_files(cache_path):
             for _key, value in txn.cursor(regions):
                 value = bytes(value)
                 length = struct.unpack_from("I", value, 8)[0]
-                if value[12 + length:] != b"[]":
-                    paths.append(os.fsdecode(value[12:12 + length]))
+                paths.append(os.fsdecode(value[12:12 + length]))
     except (lmdb.Error, struct.error):
         pass
     finally:
@@ -679,7 +811,7 @@ def _parser():
             "Correct the regions that older versions of Bagheera wrote in a way that other programs do not understand."))
     parser.add_argument("paths", nargs="*", metavar="PATH", help=i18nc(
         "@info:shell",
-        "photos or folders (default: the photos with regions that Bagheera Image Viewer knows)"))
+        "photos or folders (default: the photos that Bagheera Image Viewer knows)"))
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true", help=i18nc(
         "@info:shell", "correct the photos (without it, only tell what is wrong)"))

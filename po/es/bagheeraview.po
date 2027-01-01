@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeraview\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2027-01-01 12:35+0100\n"
+"POT-Creation-Date: 2027-01-01 16:10+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
 #: src/bagheeraview/cli.py:20 src/bagheeraview/core/app.py:10909
-#: src/bagheeraview/fixregions.py:554 src/bagheeraview/fixregions.py:707
+#: src/bagheeraview/fixregions.py:685 src/bagheeraview/fixregions.py:838
 msgctxt "@info:shell"
 msgid "Error: %1"
 msgstr "Error: %1"
@@ -1901,7 +1901,7 @@ msgctxt "@info"
 msgid "Could not read detection model: %1"
 msgstr "No se pudo leer el modelo de detección: %1"
 
-#: src/bagheeraview/core/batchregions.py:376 src/bagheeraview/fixregions.py:713
+#: src/bagheeraview/core/batchregions.py:376 src/bagheeraview/fixregions.py:844
 msgctxt "@info"
 msgid "The exiv2 library is required to save regions."
 msgstr "Se necesita la biblioteca exiv2 para guardar regiones."
@@ -3492,12 +3492,12 @@ msgstr ""
 "No se pueden leer los metadatos XMP del archivo, y al escribir se borrarían: "
 "%1"
 
-#: src/bagheeraview/core/metadatamanager.py:176
+#: src/bagheeraview/core/metadatamanager.py:178
 msgctxt "@info"
 msgid "The original file changed during metadata editing: %1"
 msgstr "El archivo original cambió durante la edición de metadatos: %1"
 
-#: src/bagheeraview/core/metadatamanager.py:205
+#: src/bagheeraview/core/metadatamanager.py:207
 msgctxt "@info"
 msgid ""
 "Metadata update failed; the original file may be partially modified: %1 (%2)"
@@ -3505,7 +3505,7 @@ msgstr ""
 "No se pudieron actualizar los metadatos; el archivo original puede haber "
 "quedado parcialmente modificado: %1 (%2)"
 
-#: src/bagheeraview/core/metadatamanager.py:369
+#: src/bagheeraview/core/metadatamanager.py:371
 #: src/bagheeraview/core/xmpmanager.py:726
 msgctxt "@info"
 msgid ""
@@ -5733,72 +5733,77 @@ msgctxt "@title:window"
 msgid "Tag Selector"
 msgstr "Selector de etiquetas"
 
-#: src/bagheeraview/fixregions.py:80
+#: src/bagheeraview/fixregions.py:94
+msgctxt "@info:shell"
+msgid "XMP metadata that cannot be read"
+msgstr "Metadatos XMP que no se pueden leer"
+
+#: src/bagheeraview/fixregions.py:95
 msgctxt "@info:shell"
 msgid "Regions placed for the turned image"
 msgstr "Regiones situadas según la imagen girada"
 
-#: src/bagheeraview/fixregions.py:81
+#: src/bagheeraview/fixregions.py:96
 msgctxt "@info:shell"
 msgid "Types that the MWG standard does not allow"
 msgstr "Tipos que el estándar MWG no admite"
 
-#: src/bagheeraview/fixregions.py:82
+#: src/bagheeraview/fixregions.py:97
 msgctxt "@info:shell"
 msgid "Names with the whole tag"
 msgstr "Nombres con la etiqueta entera"
 
-#: src/bagheeraview/fixregions.py:83
+#: src/bagheeraview/fixregions.py:98
 msgctxt "@info:shell"
 msgid "Copy of digiKam out of date"
 msgstr "Copia de digiKam sin actualizar"
 
-#: src/bagheeraview/fixregions.py:84
+#: src/bagheeraview/fixregions.py:99
 msgctxt "@info:shell"
 msgid "Size of the image missing or wrong"
 msgstr "Falta el tamaño de la imagen o no es correcto"
 
-#: src/bagheeraview/fixregions.py:257 src/bagheeraview/fixregions.py:289
+#: src/bagheeraview/fixregions.py:384 src/bagheeraview/fixregions.py:419
 msgctxt "@info:shell"
 msgid "The corrected copy is not right; the file was not changed"
 msgstr "La copia corregida no es correcta; no se ha cambiado el archivo"
 
-#: src/bagheeraview/fixregions.py:560
+#: src/bagheeraview/fixregions.py:691
 msgctxt "@info:shell"
 msgid "Reading:"
 msgstr "Leyendo:"
 
-#: src/bagheeraview/fixregions.py:622
+#: src/bagheeraview/fixregions.py:753
 msgctxt "@info:shell"
 msgid "Correcting:"
 msgstr "Corrigiendo:"
 
-#: src/bagheeraview/fixregions.py:635
+#: src/bagheeraview/fixregions.py:766
 msgctxt "@info:shell"
 msgid "Corrected photos: %1"
 msgstr "Fotos corregidas: %1"
 
-#: src/bagheeraview/fixregions.py:642
+#: src/bagheeraview/fixregions.py:773
 msgctxt "@info:shell"
 msgid "Undoing:"
 msgstr "Deshaciendo:"
 
-#: src/bagheeraview/fixregions.py:654
+#: src/bagheeraview/fixregions.py:785
 msgctxt "@info:shell"
 msgid "It has changed since it was corrected"
 msgstr "Ha cambiado después de corregirla"
 
-#: src/bagheeraview/fixregions.py:661
+#: src/bagheeraview/fixregions.py:792
 msgctxt "@info:shell"
 msgid "Photos as they were: %1"
 msgstr "Fotos que han vuelto a estar como antes: %1"
 
-#: src/bagheeraview/fixregions.py:670
+#: src/bagheeraview/fixregions.py:801
 msgctxt "@info:shell"
 msgid "use some of %1"
 msgstr "use alguno de %1"
 
-#: src/bagheeraview/fixregions.py:679
+#: src/bagheeraview/fixregions.py:810
 msgctxt "@info:shell"
 msgid ""
 "Correct the regions that older versions of Bagheera wrote in a way that "
@@ -5807,72 +5812,70 @@ msgstr ""
 "Corrige las regiones que las versiones antiguas de Bagheera escribieron de "
 "una forma que otros programas no entienden."
 
-#: src/bagheeraview/fixregions.py:682
+#: src/bagheeraview/fixregions.py:813
 msgctxt "@info:shell"
 msgid ""
-"photos or folders (default: the photos with regions that Bagheera Image "
-"Viewer knows)"
+"photos or folders (default: the photos that Bagheera Image Viewer knows)"
 msgstr ""
-"fotos o carpetas (por omisión, las fotos con regiones que conoce Bagheera "
-"Image Viewer)"
+"fotos o carpetas (por omisión, las fotos que conoce Bagheera Image Viewer)"
 
-#: src/bagheeraview/fixregions.py:685
+#: src/bagheeraview/fixregions.py:816
 msgctxt "@info:shell"
 msgid "correct the photos (without it, only tell what is wrong)"
 msgstr "corrige las fotos (sin esta opción solo dice qué está mal)"
 
-#: src/bagheeraview/fixregions.py:687
+#: src/bagheeraview/fixregions.py:818
 msgctxt "@info:shell"
 msgid "put back the metadata that the corrected photos had"
 msgstr "devuelve a las fotos corregidas los metadatos que tenían"
 
-#: src/bagheeraview/fixregions.py:691
+#: src/bagheeraview/fixregions.py:822
 msgctxt "@info:shell"
 msgid "correct only the photos with these problems"
 msgstr "corrige solo las fotos con estos problemas"
 
-#: src/bagheeraview/fixregions.py:693
+#: src/bagheeraview/fixregions.py:824
 msgctxt "@info:shell"
 msgid "show the path and the problems of each photo"
 msgstr "muestra la ruta y los problemas de cada foto"
 
-#: src/bagheeraview/fixregions.py:695
+#: src/bagheeraview/fixregions.py:826
 msgctxt "@info:shell"
 msgid "photos read at the same time (default: 4)"
 msgstr "fotos que se leen a la vez (por omisión, 4)"
 
-#: src/bagheeraview/fixregions.py:697
+#: src/bagheeraview/fixregions.py:828
 msgctxt "@info:shell"
 msgid "data folder of Bagheera"
 msgstr "carpeta de datos de Bagheera"
 
-#: src/bagheeraview/fixregions.py:730
+#: src/bagheeraview/fixregions.py:861
 msgctxt "@info:shell"
 msgid "Photos read: %1"
 msgstr "Fotos leídas: %1"
 
-#: src/bagheeraview/fixregions.py:732
+#: src/bagheeraview/fixregions.py:863
 msgctxt "@info:shell"
 msgid "Photos that no longer exist: %1"
 msgstr "Fotos que ya no existen: %1"
 
-#: src/bagheeraview/fixregions.py:741
+#: src/bagheeraview/fixregions.py:872
 msgctxt "@info:shell"
 msgid "Photos to correct: %1"
 msgstr "Fotos por corregir: %1"
 
-#: src/bagheeraview/fixregions.py:752
+#: src/bagheeraview/fixregions.py:883
 msgctxt "@info:shell"
 msgid "To undo it, run it again with --undo"
 msgstr "Para deshacerlo, ejecútalo otra vez con --undo"
 
-#: src/bagheeraview/fixregions.py:755
+#: src/bagheeraview/fixregions.py:886
 msgctxt "@info:shell"
 msgid "Nothing was changed. To correct them, run it again with --apply"
 msgstr ""
 "No se ha cambiado nada. Para corregirlas, ejecútalo otra vez con --apply"
 
-#: src/bagheeraview/fixregions.py:759
+#: src/bagheeraview/fixregions.py:890
 msgctxt "@info:shell"
 msgid ""
 "The data of Bagheera could not be updated: %1. Run this again before opening "
@@ -5881,7 +5884,7 @@ msgstr ""
 "No se han podido actualizar los datos de Bagheera: %1. Ejecútalo otra vez "
 "antes de abrir Bagheera"
 
-#: src/bagheeraview/fixregions.py:763
+#: src/bagheeraview/fixregions.py:894
 msgctxt "@info:shell"
 msgid "Stopped"
 msgstr "Interrumpido"
@@ -5890,6 +5893,14 @@ msgstr "Interrumpido"
 msgctxt "@info:shell"
 msgid "%1 requires a folder"
 msgstr "%1 necesita una carpeta"
+
+#~ msgctxt "@info:shell"
+#~ msgid ""
+#~ "photos or folders (default: the photos with regions that Bagheera Image "
+#~ "Viewer knows)"
+#~ msgstr ""
+#~ "fotos o carpetas (por omisión, las fotos con regiones que conoce Bagheera "
+#~ "Image Viewer)"
 
 #~ msgctxt "@info"
 #~ msgid "%1 ignored pair has an image that no longer exists."
