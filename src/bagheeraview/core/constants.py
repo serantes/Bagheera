@@ -325,7 +325,7 @@ REGION_TAG_TYPES = (
 )
 REGION_ROOT_TAG_KEYS = tuple(key for key, _default in REGION_TAG_TYPES)
 
-# MWG region types (the "mwg-rs:Type" stored in the XMP data), in display
+# Region types (see xmpmanager for how each one is stored), in display
 # order, mapped to the configuration key holding their root tags.
 REGION_TYPE_TAG_KEYS = {
     "Face": "person_tags",

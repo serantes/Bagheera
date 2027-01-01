@@ -13,6 +13,12 @@ Bagheera wrote them relative to the image shown. Those regions are told apart
 when they are read (see _follows_standard) and the next write corrects them;
 bagheeraview.fixregions corrects many files at once.
 
+The MWG standard only allows some types of regions, and digiKam takes any MWG
+region for a face. The bodies, the objects and the landmarks are written in the
+list of regions of the IPTC standard (Iptc4xmpExt:ImageRegion), with a type of
+Bagheera. Up to version 2.1 they were MWG regions: they are still read, and the
+next write moves them. The IPTC regions of other programs are kept, not shown.
+
 digiKam keeps a second copy of the faces, in the format of Microsoft
 (MP:RegionInfo), and reads it before the MWG regions. When a file has it, it
 is kept in step with the regions.
@@ -52,6 +58,25 @@ _REGIONS_KEY = "Xmp.mwg-rs.Regions"
 _REGION_LIST_KEY = _REGIONS_KEY + "/mwg-rs:RegionList"
 _DIMENSIONS_KEY = _REGIONS_KEY + "/mwg-rs:AppliedToDimensions"
 _AREA = "/mwg-rs:Area"
+
+# The regions whose type the MWG standard does not allow.
+_IPTC_LIST_KEY = "Xmp.iptcExt.ImageRegion"
+_IPTC_BOUNDARY = "/iptcExt:RegionBoundary"
+_IPTC_NAME = "/iptcExt:Name"
+_IPTC_CONTENT = "/iptcExt:rCtype"
+_IPTC_LANGUAGE = 'lang="x-default" '
+_REGION_TYPE_URN = "urn:bagheera:region-type:"
+# Their types, with the one of the IPTC vocabulary that means the same. An
+# object or a landmark can be many things there, so they have none.
+_IPTC_TYPES = {
+    "Body": "http://cv.iptc.org/newscodes/imageregiontype/human",
+    "Object": None,
+    "Landmark": None,
+}
+# IPTC keeps the corner of a region and the rest the center. These decimals
+# give back the same center after converting it twice.
+_CORNER_DECIMALS = 15
+_CENTER_DECIMALS = 12
 
 # The copy of the faces in the format of Microsoft.
 _MP_KEY = "Xmp.MP.RegionInfo"
@@ -258,6 +283,144 @@ def _region_from_fields(fields, size):
     return region
 
 
+def _is_iptc_type(region_type):
+    return normalize_region_type(region_type) in _IPTC_TYPES
+
+
+def _in_file_order(regions):
+    """Return the regions in the order in which a file gives them back."""
+    return sorted(regions, key=lambda region: _is_iptc_type(region.get('type')))
+
+
+def _content_type(region_type):
+    """Return the fields that say the type of an IPTC region."""
+    fields = [
+        (_IPTC_CONTENT, "XmpText", 'type="Bag"'),
+        (_IPTC_CONTENT + "[1]", "XmpText", 'type="Struct"'),
+        (_IPTC_CONTENT + "[1]/xmp:Identifier", "XmpBag",
+         [_REGION_TYPE_URN + region_type]),
+        (_IPTC_CONTENT + "[1]/iptcExt:Name", "LangAlt",
+         _IPTC_LANGUAGE + region_type)]
+    if _IPTC_TYPES[region_type]:
+        fields += [
+            (_IPTC_CONTENT + "[2]", "XmpText", 'type="Struct"'),
+            (_IPTC_CONTENT + "[2]/xmp:Identifier", "XmpBag",
+             [_IPTC_TYPES[region_type]])]
+    return fields
+
+
+def _region_from_iptc(fields, size):
+    """Build a region from an item of the IPTC list.
+
+    Args:
+        fields (dict): The fields (see _xmp_fields).
+        size (tuple[int, int] | None): The size of the stored image.
+
+    Returns:
+        dict | None: The region, as in _region_from_fields, or None when it
+        is not one of Bagheera.
+    """
+    region_type = next((
+        name for suffix, (_type, value) in fields.items()
+        if suffix.startswith(_IPTC_CONTENT + "[")
+        and suffix.endswith("/xmp:Identifier") and isinstance(value, list)
+        for name in _IPTC_TYPES if _REGION_TYPE_URN + name in value), None)
+    values = {suffix[len(_IPTC_BOUNDARY + "/iptcExt:"):]: value
+              for suffix, (_type, value) in fields.items()
+              if suffix.startswith(_IPTC_BOUNDARY + "/iptcExt:")}
+    if region_type is None or values.get("rbShape") != "rectangle":
+        return None
+    try:
+        x, y, w, h = (float(values[f"rb{side}"]) for side in "XYWH")
+    except (KeyError, ValueError):
+        return None
+    if values.get("rbUnit") == "pixel":
+        if not size:
+            return None
+        x, y, w, h = x / size[0], y / size[1], w / size[0], h / size[1]
+    region = {}
+    if _IPTC_NAME in fields:
+        # Only the first language: Bagheera writes one.
+        region['name'] = re.split(
+            r', (?=lang=")', fields[_IPTC_NAME][1])[0].removeprefix(_IPTC_LANGUAGE)
+    region.update(x=round(x + w / 2, _CENTER_DECIMALS),
+                  y=round(y + h / 2, _CENTER_DECIMALS), w=w, h=h, type=region_type)
+    content = {suffix: value for suffix, value in fields.items()
+               if suffix.startswith(_IPTC_CONTENT)}
+    extra = [(suffix, *value) for suffix, value in fields.items()
+             if suffix not in ("", _IPTC_NAME) and suffix not in content
+             and not suffix.startswith(_IPTC_BOUNDARY)]
+    if content != {suffix: tuple(value)
+                   for suffix, *value in _content_type(region_type)}:
+        # Another program added something to the type.
+        extra += [(suffix, *value) for suffix, value in content.items()]
+    if extra:
+        region['extra'] = extra
+    return region
+
+
+def _iptc_regions(image):
+    """Return the IPTC regions of an image.
+
+    Returns:
+        tuple[list[dict], list[dict]]: Those of Bagheera, relative to the
+        stored image, and the fields of the others.
+    """
+    size = _image_size(image)
+    regions, others = [], []
+    for fields in _xmp_fields(image.xmpData(), _IPTC_LIST_KEY).values():
+        region = _region_from_iptc(fields, size)
+        if region is None:
+            others.append(fields)
+        else:
+            regions.append(region)
+    return regions, others
+
+
+def _write_iptc_regions(xmp, regions, others):
+    """Replace the list of IPTC regions.
+
+    Args:
+        xmp (exiv2.XmpData): The XMP data of the image.
+        regions (list[dict]): The regions of Bagheera.
+        others (list[dict]): The fields of the regions of other programs.
+    """
+    _erase_xmp(xmp, _IPTC_LIST_KEY)
+    items = [[(suffix, *value) for suffix, value in fields.items() if suffix]
+             for fields in others]
+    for region in regions:
+        region_type = normalize_region_type(region['type'])
+        x, y, w, h = _box(region)
+        fields = [(f"{_IPTC_BOUNDARY}/iptcExt:{name}", "XmpText", value)
+                  for name, value in (
+                      ("rbShape", "rectangle"), ("rbUnit", "relative"),
+                      ("rbX", str(round(x - w / 2, _CORNER_DECIMALS))),
+                      ("rbY", str(round(y - h / 2, _CORNER_DECIMALS))),
+                      ("rbW", str(w)), ("rbH", str(h)))]
+        if region.get('name') is not None:
+            fields.append((_IPTC_NAME, "LangAlt",
+                           _IPTC_LANGUAGE + str(region['name'])))
+        extra = list(region.get('extra', ()))
+        if not any(_REGION_TYPE_URN + region_type in value
+                   for _suffix, _type, value in extra if isinstance(value, list)):
+            extra = [field for field in extra
+                     if not field[0].startswith(_IPTC_CONTENT)]
+            fields += _content_type(region_type)
+        items.append(fields + extra)
+    if items:
+        xmp[_IPTC_LIST_KEY] = exiv2.XmpTextValue('type="Bag"')
+    for i, fields in enumerate(items, 1):
+        _write_fields(xmp, f"{_IPTC_LIST_KEY}[{i}]", fields)
+
+
+def _has_types_out_of_standard(xmp):
+    """True if there are MWG regions that Bagheera writes as IPTC ones."""
+    return any(
+        "/mwg-rs:Type" in fields and not _is_circle(fields)
+        and _is_iptc_type(fields["/mwg-rs:Type"][1])
+        for fields in _xmp_fields(xmp, _REGION_LIST_KEY).values())
+
+
 def _mp_box(fields):
     """Return the box of a region of Microsoft as an MWG one, or None."""
     _type, rectangle = fields.get(_MP_RECTANGLE, (None, ""))
@@ -316,9 +479,9 @@ def _stored_regions(image, path):
         path (str): Its path.
 
     Returns:
-        tuple[list, list, list]: The regions, the fields of those that
-        Bagheera cannot show (circles, points and incomplete regions), and
-        the positions of the incomplete ones.
+        tuple[list, list, list]: The regions, the fields of the MWG ones
+        that Bagheera cannot show (circles, points and incomplete regions),
+        and the positions of the incomplete ones.
     """
     xmp = image.xmpData()
     size = _applied_dimensions(xmp) or _image_size(image)
@@ -337,7 +500,7 @@ def _stored_regions(image, path):
         regions = [region if follows_standard(region)
                    else stored_region(region, orientation)
                    for region in regions]
-    return regions, others, incomplete
+    return regions + _iptc_regions(image)[0], others, incomplete
 
 
 def _write_fields(xmp, key, fields):
@@ -409,10 +572,11 @@ class XmpManager:
     @staticmethod
     def load_regions(path, strict=False):
         """
-        Loads regions data from a file's XMP metadata (MWG Regions).
+        Loads regions data from a file's XMP metadata.
 
-        This method parses the XMP data structure for a `mwg-rs:RegionList`,
-        extracts all regions, and returns them as a list of dictionaries.
+        This method reads the MWG regions and then the IPTC ones of Bagheera
+        (bodies, objects and landmarks), and returns them as a list of
+        dictionaries.
         Each dictionary contains the region's name and its normalized coordinates
         (center x, center y, width, height), relative to the image as it is
         shown. What Bagheera does not use of a region (its description, the
@@ -450,7 +614,10 @@ class XmpManager:
     @staticmethod
     def write_regions(path, regions, replace_copy=False):
         """
-        Replaces the MWG Regions of a file, without any other precaution.
+        Replaces the regions of a file, without any other precaution.
+
+        The bodies, objects and landmarks are written as IPTC regions, and
+        the others as MWG ones.
 
         For copies that still have to replace the original file: nobody is
         told (see notify_regions_saved) and the modification time changes.
@@ -476,8 +643,15 @@ class XmpManager:
         regions = [stored_region(region, orientation) for region in regions or ()]
         mp_items = list(_xmp_fields(xmp, _MP_LIST_KEY).values())
 
+        previous_iptc, other_iptc = _iptc_regions(image)
+        iptc = [region for region in regions if _is_iptc_type(region.get('type'))]
+        if iptc or previous_iptc:
+            _write_iptc_regions(xmp, iptc, other_iptc)
+        mwg = [region for region in regions
+               if not _is_iptc_type(region.get('type'))]
+
         _erase_xmp(xmp, _REGIONS_KEY, _FRAME_KEY)
-        if regions or others:
+        if mwg or others:
             xmp[_FRAME_KEY] = _STORED_FRAME
             if size:
                 xmp[_DIMENSIONS_KEY] = exiv2.XmpTextValue('type="Struct"')
@@ -489,7 +663,7 @@ class XmpManager:
             xmp[_REGION_LIST_KEY] = exiv2.XmpTextValue('type="Bag"')
 
         # The index for XMP arrays is 1-based.
-        for i, region in enumerate(regions, 1):
+        for i, region in enumerate(mwg, 1):
             base = f"{_REGION_LIST_KEY}[{i}]"
             # A region without a name (MWG allows it) is written without
             # one, so it reads back as the region given to the listeners of
@@ -501,8 +675,10 @@ class XmpManager:
             for side in "xywh":
                 xmp[f"{base}{_AREA}/stArea:{side}"] = str(region[side])
             xmp[f"{base}{_AREA}/stArea:unit"] = 'normalized'
-            _write_fields(xmp, base, region.get('extra', ()))
-        for i, fields in enumerate(others, len(regions) + 1):
+            _write_fields(xmp, base, [
+                field for field in region.get('extra', ())
+                if not field[0].startswith("/iptcExt:")])
+        for i, fields in enumerate(others, len(mwg) + 1):
             _write_fields(xmp, f"{_REGION_LIST_KEY}[{i}]",
                           [(suffix, *value) for suffix, value in fields.items()
                            if suffix not in ("", _AREA)])
@@ -520,7 +696,7 @@ class XmpManager:
     @staticmethod
     def save_regions(path, regions):
         """
-        Saves a list of regions to a file's XMP metadata as MWG Regions.
+        Saves a list of regions to a file's XMP metadata.
 
         This method performs a clean write by first removing all existing
         region metadata from the file and then writing the new data.
@@ -541,7 +717,7 @@ class XmpManager:
 
             warn_without_baloo()
             mark_app_modified(path)
-            notify_regions_saved(path, regions)
+            notify_regions_saved(path, _in_file_order(regions))
             return True
         except Exception as e:
             if _is_jpeg_segment_too_large(e):

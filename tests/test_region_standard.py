@@ -405,3 +405,142 @@ def test_an_empty_xmp_packet_can_be_written(photo):
     image.writeXmpFromPacket(True)
     image.writeMetadata()
     assert XmpManager.save_regions(path, [dict(BOX, name="Ana", type="Face")])
+
+
+# The MWG standard has no bodies, objects nor landmarks: they are IPTC regions.
+
+IPTC = "Xmp.iptcExt.ImageRegion"
+HUMAN = "http://cv.iptc.org/newscodes/imageregiontype/human"
+
+
+def iptc_items(path):
+    """Return the keys and values of each IPTC region of a file."""
+    image = exiv2.ImageFactory.open(path)
+    image.readMetadata()
+    return list(xmpmanager._xmp_fields(image.xmpData(), IPTC).values())
+
+
+@pytest.mark.parametrize("orientation", ORIENTATIONS)
+@pytest.mark.parametrize("region_type", ["Body", "Object", "Landmark"])
+def test_types_out_of_the_mwg_standard_are_iptc_regions(
+        photo, orientation, region_type):
+    path = photo()
+    write(path, orientation)
+    face = dict(BOX, name="Ana", type="Face")
+    region = {"x": .1234565, "y": .6, "w": .1000001, "h": .3,
+              "name": "Torre, la \"vieja\"", "type": region_type}
+    XmpManager.save_regions(path, [region, face])
+
+    assert XmpManager.load_regions(path, strict=True) == [
+        pytest.approx(face), region if orientation == 1 else
+        {**region, **{side: pytest.approx(region[side]) for side in "xywh"}}]
+    fields, = iptc_items(path)
+    stored = stored_region(region, orientation)
+    boundary = {suffix.rpartition(":")[2]: value
+                for suffix, (_type, value) in fields.items()
+                if "RegionBoundary/" in suffix}
+    assert (boundary.pop("rbShape"), boundary.pop("rbUnit")) == (
+        "rectangle", "relative")
+    assert {side: float(value) for side, value in boundary.items()} == \
+        pytest.approx({"rbX": stored["x"] - stored["w"] / 2,
+                       "rbY": stored["y"] - stored["h"] / 2,
+                       "rbW": stored["w"], "rbH": stored["h"]})
+    identifiers = [value for suffix, (_type, value) in fields.items()
+                   if suffix.endswith("Identifier")]
+    assert identifiers == [[f"urn:bagheera:region-type:{region_type}"]] + (
+        [[HUMAN]] if region_type == "Body" else [])
+    assert [value for key, value in metadata(path).items()
+            if key.endswith("mwg-rs:Type")] == ["Face"]
+
+
+def test_exiftool_reads_the_iptc_regions(photo):
+    exiftool = shutil.which("exiftool")
+    if exiftool is None:
+        pytest.skip("exiftool is not installed")
+    path = photo()
+    XmpManager.save_regions(path, [dict(BOX, name="Ana", type="Body")])
+    data, = json.loads(subprocess.run(
+        [exiftool, "-struct", "-json", "-n", "-XMP-iptcExt:ImageRegion", path],
+        check=True, capture_output=True, text=True).stdout)
+    region, = data["ImageRegion"]
+    assert region["Name"] == "Ana"
+    assert region["RegionBoundary"]["RbShape"] == "rectangle"
+    assert region["RegionBoundary"]["RbX"] == pytest.approx(.15)
+    assert region["RCtype"][1]["Identifier"] == [HUMAN]
+
+
+def test_older_mwg_bodies_are_read_and_moved(photo):
+    path = photo()
+    body = dict(BOX, name="Ana", type="Body")
+    write(path, 6, [dict(body, fields={"mwg-rs:Description": "On stage"}),
+                    dict(BOX, name="Ana", type="Face")])
+    regions = XmpManager.load_regions(path, strict=True)
+    assert {region["type"] for region in regions} == {"Body", "Face"}
+    XmpManager.save_regions(path, regions)
+    again = XmpManager.load_regions(path, strict=True)
+    assert [region["type"] for region in again] == ["Face", "Body"]
+    assert all([region[side] for side in "xywh"] == box(BOX) for region in again)
+    assert again[1]["extra"] == [("/mwg-rs:Description", "XmpText", "On stage")]
+    assert len(iptc_items(path)) == 1
+
+
+def test_iptc_regions_of_other_programs_are_kept(photo):
+    path = photo()
+    base = f"{IPTC}[1]/iptcExt:"
+    write(path, other={
+        IPTC: exiv2.XmpTextValue('type="Bag"'),
+        base + "rId": "a",
+        base + "RegionBoundary/iptcExt:rbShape": "polygon",
+        base + "RegionBoundary/iptcExt:rbUnit": "relative",
+        base + "RegionBoundary/iptcExt:rbVertices": exiv2.XmpTextValue('type="Seq"'),
+        base + "RegionBoundary/iptcExt:rbVertices[1]/iptcExt:rbX": "0.1",
+        base + "RegionBoundary/iptcExt:rbVertices[1]/iptcExt:rbY": "0.2",
+        base + "RegionBoundary/iptcExt:rbVertices[2]/iptcExt:rbX": "0.3",
+        base + "RegionBoundary/iptcExt:rbVertices[2]/iptcExt:rbY": "0.4",
+        f"{IPTC}[2]/iptcExt:RegionBoundary/iptcExt:rbShape": "rectangle",
+        f"{IPTC}[2]/iptcExt:RegionBoundary/iptcExt:rbX": "0.5"})
+    others = iptc_items(path)
+    assert len(others) == 2
+    assert XmpManager.load_regions(path, strict=True) == []
+
+    body = dict(BOX, name="Ana", type="Body")
+    XmpManager.save_regions(path, [body])
+    assert iptc_items(path)[:2] == others
+    assert XmpManager.load_regions(path, strict=True) == [body]
+    XmpManager.save_regions(path, [dict(BOX, name="Ana", type="Face")])
+    assert iptc_items(path) == others
+
+
+def test_what_other_programs_add_to_an_iptc_region_is_kept(photo):
+    path = photo()
+    body = dict(BOX, name="Ana", type="Body")
+    XmpManager.save_regions(path, [body])
+    write(path, other={
+        f"{IPTC}[1]/iptcExt:rId": "a",
+        f"{IPTC}[1]/iptcExt:rCtype[3]/iptcExt:Name": "dancer"})
+    before = iptc_items(path)
+    region, = XmpManager.load_regions(path, strict=True)
+    XmpManager.save_regions(path, [dict(region, name="Eva")])
+    after, = iptc_items(path)
+    assert after.pop("/iptcExt:Name")[1].endswith("Eva")
+    before[0].pop("/iptcExt:Name")
+    assert after == before[0]
+    # With another type, the fields of the old one are not valid.
+    XmpManager.save_regions(path, [dict(region, type="Object")])
+    region, = XmpManager.load_regions(path, strict=True)
+    assert region["type"] == "Object"
+    XmpManager.save_regions(path, [dict(region, type="Face")])
+    region, = XmpManager.load_regions(path, strict=True)
+    assert region == dict(body, type="Face")
+
+
+def test_the_listeners_get_the_order_of_the_file(photo, monkeypatch):
+    """The region browser identifies a region by its position."""
+    told = []
+    monkeypatch.setattr(xmpmanager, "notify_regions_saved",
+                        lambda _path, regions: told.extend(regions))
+    path = photo()
+    XmpManager.save_regions(path, [
+        dict(BOX, name="Ana", type="Body"), dict(BOX, name="Ana", type="Face"),
+        dict(BOX, name="Bola", type="Pet")])
+    assert told == XmpManager.load_regions(path, strict=True)
