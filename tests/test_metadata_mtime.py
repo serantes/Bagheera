@@ -40,6 +40,11 @@ def test_metadata_writes_preserve_original_file_timestamps(tmp_path, monkeypatch
     class FakeExif(dict):
         _end = object()
 
+        def __iter__(self):
+            return iter([
+                SimpleNamespace(key=lambda key=key: key, toString=lambda value=value: value)
+                for key, value in self.items()])
+
         def findKey(self, key):
             return key if key in self else self._end
 
@@ -185,6 +190,9 @@ def test_clear_gps_propagates_failures_without_notifying_success(
     writes, notified = [], []
 
     class Exif:
+        def __iter__(self):
+            return iter([SimpleNamespace(key=lambda: "Exif.GPSInfo.GPSLatitude")])
+
         def findKey(self, key):
             return key
 
@@ -201,10 +209,11 @@ def test_clear_gps_propagates_failures_without_notifying_success(
             raise OSError("write failed")
 
     image = SimpleNamespace(readMetadata=lambda: None, exifData=Exif,
-                            writeMetadata=write)
+                            xmpData=list, writeMetadata=write)
     monkeypatch.setattr(metadatamanager, "HAVE_EXIV2", True)
     monkeypatch.setattr(metadatamanager, "exiv2", SimpleNamespace(
-        ImageFactory=SimpleNamespace(open=lambda _: image), ExifKey=lambda key: key))
+        ImageFactory=SimpleNamespace(open=lambda _: image), ExifKey=lambda key: key,
+        XmpKey=lambda key: key))
     monkeypatch.setattr(metadatamanager, "warn_without_baloo",
                         lambda: notified.append("baloo"))
     monkeypatch.setattr(metadatamanager, "mark_app_modified",

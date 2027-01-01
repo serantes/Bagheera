@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeraview\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2027-01-01 12:03+0100\n"
+"POT-Creation-Date: 2027-01-01 12:35+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
 #: src/bagheeraview/cli.py:20 src/bagheeraview/core/app.py:10909
-#: src/bagheeraview/fixregions.py:552 src/bagheeraview/fixregions.py:705
+#: src/bagheeraview/fixregions.py:554 src/bagheeraview/fixregions.py:707
 msgctxt "@info:shell"
 msgid "Error: %1"
 msgstr "Error: %1"
@@ -1797,8 +1797,8 @@ msgid "Starting duplicate detection..."
 msgstr "Iniciando detección de duplicados..."
 
 #: src/bagheeraview/core/app.py:10856
-#: src/bagheeraview/core/duplicatecache.py:5187
-#: src/bagheeraview/core/duplicatecache.py:5367
+#: src/bagheeraview/core/duplicatecache.py:5150
+#: src/bagheeraview/core/duplicatecache.py:5330
 msgctxt "@label"
 msgid "Duplicate detection finished."
 msgstr "Detección de duplicados finalizada."
@@ -1901,7 +1901,7 @@ msgctxt "@info"
 msgid "Could not read detection model: %1"
 msgstr "No se pudo leer el modelo de detección: %1"
 
-#: src/bagheeraview/core/batchregions.py:376 src/bagheeraview/fixregions.py:711
+#: src/bagheeraview/core/batchregions.py:376 src/bagheeraview/fixregions.py:713
 msgctxt "@info"
 msgid "The exiv2 library is required to save regions."
 msgstr "Se necesita la biblioteca exiv2 para guardar regiones."
@@ -2389,65 +2389,65 @@ msgctxt "@item:inmenu Follow the system language"
 msgid "System"
 msgstr "Sistema"
 
-#: src/bagheeraview/core/duplicatecache.py:2475
-#: src/bagheeraview/core/duplicatecache.py:3304
+#: src/bagheeraview/core/duplicatecache.py:2449
+#: src/bagheeraview/core/duplicatecache.py:3267
 msgctxt "@info"
 msgid "Ignored pairs changed while being checked; retry."
 msgstr ""
 "Los pares ignorados cambiaron durante la comprobación; inténtalo de nuevo."
 
-#: src/bagheeraview/core/duplicatecache.py:3042
+#: src/bagheeraview/core/duplicatecache.py:3005
 msgctxt "@info"
 msgid "Duplicate pairs changed while being checked; retry."
 msgstr ""
 "Los pares duplicados cambiaron durante la comprobación; inténtalo de nuevo."
 
-#: src/bagheeraview/core/duplicatecache.py:4534
-#: src/bagheeraview/core/duplicatecache.py:4551
+#: src/bagheeraview/core/duplicatecache.py:4497
+#: src/bagheeraview/core/duplicatecache.py:4514
 #: src/bagheeraview/core/faiss_worker.py:606
 msgctxt "@info:status"
 msgid "Generating AI vectors %1/%2"
 msgstr "Generando vectores IA %1/%2"
 
-#: src/bagheeraview/core/duplicatecache.py:4539
+#: src/bagheeraview/core/duplicatecache.py:4502
 #: src/bagheeraview/core/faiss_worker.py:1226
 msgctxt "@info:status"
 msgid "Downloading the AI model..."
 msgstr "Descargando el modelo de IA..."
 
-#: src/bagheeraview/core/duplicatecache.py:4547
-#: src/bagheeraview/core/duplicatecache.py:4577
+#: src/bagheeraview/core/duplicatecache.py:4510
+#: src/bagheeraview/core/duplicatecache.py:4540
 #: src/bagheeraview/core/faiss_worker.py:1230
 msgctxt "@info:status"
 msgid "Searching similar images..."
 msgstr "Buscando imágenes similares..."
 
-#: src/bagheeraview/core/duplicatecache.py:4664
+#: src/bagheeraview/core/duplicatecache.py:4627
 #: src/bagheeraview/core/faiss_worker.py:1287
 msgctxt "@info:status"
 msgid "Listing the library images..."
 msgstr "Listando las imágenes de la biblioteca..."
 
-#: src/bagheeraview/core/duplicatecache.py:4917
-#: src/bagheeraview/core/duplicatecache.py:5026
+#: src/bagheeraview/core/duplicatecache.py:4880
+#: src/bagheeraview/core/duplicatecache.py:4989
 msgctxt "@info:status"
 msgid "Checking %1"
 msgstr "Comprobando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:4975
-#: src/bagheeraview/core/duplicatecache.py:5015
+#: src/bagheeraview/core/duplicatecache.py:4938
+#: src/bagheeraview/core/duplicatecache.py:4978
 msgctxt "@info:status"
 msgid "Hashing %1"
 msgstr "Procesando %1"
 
-#: src/bagheeraview/core/duplicatecache.py:5062
+#: src/bagheeraview/core/duplicatecache.py:5025
 msgctxt "@info:status"
 msgid "Loading pending duplicates: %1"
 msgstr "Cargando duplicados pendientes: %1"
 
-#: src/bagheeraview/core/duplicatecache.py:5226
-#: src/bagheeraview/core/duplicatecache.py:5253
-#: src/bagheeraview/core/duplicatecache.py:5359
+#: src/bagheeraview/core/duplicatecache.py:5189
+#: src/bagheeraview/core/duplicatecache.py:5216
+#: src/bagheeraview/core/duplicatecache.py:5322
 msgctxt "@info:status"
 msgid "Analyzing %1"
 msgstr "Analizando %1"
@@ -2912,156 +2912,184 @@ msgctxt "@info:status"
 msgid "Verifying the results %1/%2"
 msgstr "Verificando los resultados %1/%2"
 
-#: src/bagheeraview/core/geomapwidget.py:408
+#: src/bagheeraview/core/geomapwidget.py:416
 msgctxt "@info:tooltip"
 msgid "Open in Google Maps"
 msgstr "Abrir en Google Maps"
 
-#: src/bagheeraview/core/geomapwidget.py:415
+#: src/bagheeraview/core/geomapwidget.py:423
 msgctxt "@info:tooltip"
 msgid "Set / edit location"
 msgstr "Establecer / editar ubicación"
 
-#: src/bagheeraview/core/geomapwidget.py:423
+#: src/bagheeraview/core/geomapwidget.py:431
 msgctxt "@info:tooltip"
 msgid "Copy a selected location to other photos"
 msgstr "Copiar una ubicación seleccionada a otras fotos"
 
-#: src/bagheeraview/core/geomapwidget.py:431
+#: src/bagheeraview/core/geomapwidget.py:439
 msgctxt "@info:tooltip"
 msgid "Clear GPS location"
 msgstr "Eliminar ubicación GPS"
 
-#: src/bagheeraview/core/geomapwidget.py:441
+#: src/bagheeraview/core/geomapwidget.py:449
 msgctxt "@info:placeholder"
 msgid "Coordinates, Plus Code, or place name"
 msgstr "Coordenadas, Plus Code o nombre de un lugar"
 
-#: src/bagheeraview/core/geomapwidget.py:450
+#: src/bagheeraview/core/geomapwidget.py:458
 msgctxt "@info:tooltip"
 msgid "Center the map on these coordinates"
 msgstr "Centrar el mapa en estas coordenadas"
 
-#: src/bagheeraview/core/geomapwidget.py:456
-#: src/bagheeraview/core/geomapwidget.py:687
+#: src/bagheeraview/core/geomapwidget.py:464
+#: src/bagheeraview/core/geomapwidget.py:695
 msgctxt "@label"
 msgid "No photo selected."
 msgstr "Ninguna foto seleccionada."
 
-#: src/bagheeraview/core/geomapwidget.py:483
+#: src/bagheeraview/core/geomapwidget.py:491
 msgctxt "@label"
 msgid "No coordinates or place name found."
 msgstr "No se encontraron coordenadas ni un lugar."
 
-#: src/bagheeraview/core/geomapwidget.py:487
+#: src/bagheeraview/core/geomapwidget.py:495
 msgctxt "@label"
 msgid "Searching for location…"
 msgstr "Buscando ubicación…"
 
-#: src/bagheeraview/core/geomapwidget.py:516
+#: src/bagheeraview/core/geomapwidget.py:524
 msgctxt "@info"
 msgid "Location search failed: %1"
 msgstr "Falló la búsqueda de la ubicación: %1"
 
-#: src/bagheeraview/core/geomapwidget.py:519
+#: src/bagheeraview/core/geomapwidget.py:527
 msgctxt "@info"
 msgid "No matching location found."
 msgstr "No se encontró ninguna ubicación."
 
-#: src/bagheeraview/core/geomapwidget.py:574
+#: src/bagheeraview/core/geomapwidget.py:582
 msgctxt "@info"
 msgid "Map library could not be loaded. Check your internet connection."
 msgstr "No se pudo cargar el mapa. Comprueba tu conexión a Internet."
 
-#: src/bagheeraview/core/geomapwidget.py:592
+#: src/bagheeraview/core/geomapwidget.py:600
 msgctxt "@label"
 msgid "Map requires PySide6-WebEngine (QtWebEngineWidgets)."
 msgstr "El mapa requiere PySide6-WebEngine (QtWebEngineWidgets)."
 
-#: src/bagheeraview/core/geomapwidget.py:726
+#: src/bagheeraview/core/geomapwidget.py:734
 msgctxt "@label"
 msgid "Reading GPS data…"
 msgstr "Leyendo datos GPS…"
 
-#: src/bagheeraview/core/geomapwidget.py:760
+#: src/bagheeraview/core/geomapwidget.py:768
 msgctxt "@info:status"
 msgid "Could not read GPS data: %1"
 msgstr "No se pudieron leer los datos GPS: %1"
 
-#: src/bagheeraview/core/geomapwidget.py:808
+#: src/bagheeraview/core/geomapwidget.py:816
 msgctxt "@label"
 msgid "No selected photo has GPS data."
 msgstr "Ninguna foto seleccionada tiene datos GPS."
 
-#: src/bagheeraview/core/geomapwidget.py:812
+#: src/bagheeraview/core/geomapwidget.py:820
 msgctxt "@label %1 photos with GPS data out of %2"
 msgid "%1 of %2 photo has GPS data."
 msgid_plural "%1 of %2 photos have GPS data."
 msgstr[0] "%1 de %2 fotos tiene datos GPS."
 msgstr[1] "%1 de %2 fotos tienen datos GPS."
 
-#: src/bagheeraview/core/geomapwidget.py:818
+#: src/bagheeraview/core/geomapwidget.py:826
 msgctxt "@label"
 msgid "Photos without GPS (%1):"
 msgstr "Fotos sin GPS (%1):"
 
-#: src/bagheeraview/core/geomapwidget.py:867
-#: src/bagheeraview/core/geomapwidget.py:908
+#: src/bagheeraview/core/geomapwidget.py:875
+#: src/bagheeraview/core/geomapwidget.py:916
 msgctxt "@label"
 msgid "Searched coordinates — %1, %2"
 msgstr "Coordenadas buscadas — %1, %2"
 
-#: src/bagheeraview/core/geomapwidget.py:873
+#: src/bagheeraview/core/geomapwidget.py:881
 msgctxt "@title:window"
 msgid "Choose location"
 msgstr "Elegir ubicación"
 
-#: src/bagheeraview/core/geomapwidget.py:874
+#: src/bagheeraview/core/geomapwidget.py:882
 msgctxt "@label:listbox"
 msgid "Choose the photo location to open in Google Maps:"
 msgstr "Elige la ubicación de la foto que quieres abrir en Google Maps:"
 
-#: src/bagheeraview/core/geomapwidget.py:898
+#: src/bagheeraview/core/geomapwidget.py:906
 msgctxt "@title:window"
 msgid "Copy location"
 msgstr "Copiar ubicación"
 
-#: src/bagheeraview/core/geomapwidget.py:900
+#: src/bagheeraview/core/geomapwidget.py:908
 msgctxt "@label"
 msgid "Choose the location to copy:"
 msgstr "Elige la ubicación que quieres copiar:"
 
-#: src/bagheeraview/core/geomapwidget.py:917
+#: src/bagheeraview/core/geomapwidget.py:925
 msgctxt "@option:radio"
 msgid "All selected photos (%1)"
 msgstr "Todas las fotos seleccionadas (%1)"
 
-#: src/bagheeraview/core/geomapwidget.py:920
+#: src/bagheeraview/core/geomapwidget.py:928
 msgctxt "@option:radio"
 msgid "Only photos without a location (%1)"
 msgstr "Sólo las fotos sin ubicación (%1)"
 
-#: src/bagheeraview/core/geomapwidget.py:981
-#: src/bagheeraview/core/geomapwidget.py:1051
-#: src/bagheeraview/core/geomapwidget.py:1070
+#: src/bagheeraview/core/geomapwidget.py:989
+#: src/bagheeraview/core/geomapwidget.py:1059
+#: src/bagheeraview/core/geomapwidget.py:1110
 msgctxt "@info"
 msgid "Could not write GPS data: %1"
 msgstr "No se pudo escribir datos GPS: %1"
 
-#: src/bagheeraview/core/geomapwidget.py:986
+#: src/bagheeraview/core/geomapwidget.py:994
 msgctxt "@info:status"
 msgid "Location copied to %1 photo(s)."
 msgstr "Ubicación copiada a %1 foto(s)."
 
-#: src/bagheeraview/core/geomapwidget.py:1011
+#: src/bagheeraview/core/geomapwidget.py:1019
 msgctxt "@label"
 msgid "Editing location — click to confirm, right-click to cancel."
 msgstr "Editando ubicación — clic para confirmar, clic derecho para cancelar."
 
-#: src/bagheeraview/core/geomapwidget.py:1055
+#: src/bagheeraview/core/geomapwidget.py:1063
 msgctxt "@label"
 msgid "Location assigned to %1 photo(s)."
 msgstr "Ubicación asignada a %1 foto(s)."
+
+#: src/bagheeraview/core/geomapwidget.py:1076
+msgctxt "@title:window"
+msgid "Clear GPS location"
+msgstr "Eliminar ubicación GPS"
+
+#: src/bagheeraview/core/geomapwidget.py:1080
+msgctxt "@info"
+msgid ""
+"The photo also has the names of the place:\n"
+"%1\n"
+"\n"
+"Do you want to remove them too?"
+msgstr ""
+"La foto tiene también los nombres del lugar:\n"
+"%1\n"
+"\n"
+"¿Quieres quitarlos también?"
+
+#: src/bagheeraview/core/geomapwidget.py:1083
+msgctxt "@action:button"
+msgid "Remove Location and Names"
+msgstr "Quitar la ubicación y los nombres"
+
+#: src/bagheeraview/core/geomapwidget.py:1085
+msgctxt "@action:button"
+msgid "Remove Only the Location"
+msgstr "Quitar solo la ubicación"
 
 #: src/bagheeraview/core/imagecontroller.py:1131
 #: src/bagheeraview/core/imageviewer.py:3940
@@ -3456,7 +3484,7 @@ msgctxt "@action:inmenu"
 msgid "Show/Hide Main Window"
 msgstr "Mostrar/Ocultar ventana principal"
 
-#: src/bagheeraview/core/metadatamanager.py:114
+#: src/bagheeraview/core/metadatamanager.py:119
 msgctxt "@info"
 msgid ""
 "The XMP metadata of the file cannot be read, and writing would erase it: %1"
@@ -3464,12 +3492,12 @@ msgstr ""
 "No se pueden leer los metadatos XMP del archivo, y al escribir se borrarían: "
 "%1"
 
-#: src/bagheeraview/core/metadatamanager.py:157
+#: src/bagheeraview/core/metadatamanager.py:176
 msgctxt "@info"
 msgid "The original file changed during metadata editing: %1"
 msgstr "El archivo original cambió durante la edición de metadatos: %1"
 
-#: src/bagheeraview/core/metadatamanager.py:184
+#: src/bagheeraview/core/metadatamanager.py:205
 msgctxt "@info"
 msgid ""
 "Metadata update failed; the original file may be partially modified: %1 (%2)"
@@ -3477,7 +3505,7 @@ msgstr ""
 "No se pudieron actualizar los metadatos; el archivo original puede haber "
 "quedado parcialmente modificado: %1 (%2)"
 
-#: src/bagheeraview/core/metadatamanager.py:344
+#: src/bagheeraview/core/metadatamanager.py:369
 #: src/bagheeraview/core/xmpmanager.py:726
 msgctxt "@info"
 msgid ""
@@ -5730,47 +5758,47 @@ msgctxt "@info:shell"
 msgid "Size of the image missing or wrong"
 msgstr "Falta el tamaño de la imagen o no es correcto"
 
-#: src/bagheeraview/fixregions.py:255 src/bagheeraview/fixregions.py:287
+#: src/bagheeraview/fixregions.py:257 src/bagheeraview/fixregions.py:289
 msgctxt "@info:shell"
 msgid "The corrected copy is not right; the file was not changed"
 msgstr "La copia corregida no es correcta; no se ha cambiado el archivo"
 
-#: src/bagheeraview/fixregions.py:558
+#: src/bagheeraview/fixregions.py:560
 msgctxt "@info:shell"
 msgid "Reading:"
 msgstr "Leyendo:"
 
-#: src/bagheeraview/fixregions.py:620
+#: src/bagheeraview/fixregions.py:622
 msgctxt "@info:shell"
 msgid "Correcting:"
 msgstr "Corrigiendo:"
 
-#: src/bagheeraview/fixregions.py:633
+#: src/bagheeraview/fixregions.py:635
 msgctxt "@info:shell"
 msgid "Corrected photos: %1"
 msgstr "Fotos corregidas: %1"
 
-#: src/bagheeraview/fixregions.py:640
+#: src/bagheeraview/fixregions.py:642
 msgctxt "@info:shell"
 msgid "Undoing:"
 msgstr "Deshaciendo:"
 
-#: src/bagheeraview/fixregions.py:652
+#: src/bagheeraview/fixregions.py:654
 msgctxt "@info:shell"
 msgid "It has changed since it was corrected"
 msgstr "Ha cambiado después de corregirla"
 
-#: src/bagheeraview/fixregions.py:659
+#: src/bagheeraview/fixregions.py:661
 msgctxt "@info:shell"
 msgid "Photos as they were: %1"
 msgstr "Fotos que han vuelto a estar como antes: %1"
 
-#: src/bagheeraview/fixregions.py:668
+#: src/bagheeraview/fixregions.py:670
 msgctxt "@info:shell"
 msgid "use some of %1"
 msgstr "use alguno de %1"
 
-#: src/bagheeraview/fixregions.py:677
+#: src/bagheeraview/fixregions.py:679
 msgctxt "@info:shell"
 msgid ""
 "Correct the regions that older versions of Bagheera wrote in a way that "
@@ -5779,7 +5807,7 @@ msgstr ""
 "Corrige las regiones que las versiones antiguas de Bagheera escribieron de "
 "una forma que otros programas no entienden."
 
-#: src/bagheeraview/fixregions.py:680
+#: src/bagheeraview/fixregions.py:682
 msgctxt "@info:shell"
 msgid ""
 "photos or folders (default: the photos with regions that Bagheera Image "
@@ -5788,70 +5816,72 @@ msgstr ""
 "fotos o carpetas (por omisión, las fotos con regiones que conoce Bagheera "
 "Image Viewer)"
 
-#: src/bagheeraview/fixregions.py:683
+#: src/bagheeraview/fixregions.py:685
 msgctxt "@info:shell"
 msgid "correct the photos (without it, only tell what is wrong)"
 msgstr "corrige las fotos (sin esta opción solo dice qué está mal)"
 
-#: src/bagheeraview/fixregions.py:685
+#: src/bagheeraview/fixregions.py:687
 msgctxt "@info:shell"
 msgid "put back the metadata that the corrected photos had"
 msgstr "devuelve a las fotos corregidas los metadatos que tenían"
 
-#: src/bagheeraview/fixregions.py:689
+#: src/bagheeraview/fixregions.py:691
 msgctxt "@info:shell"
 msgid "correct only the photos with these problems"
 msgstr "corrige solo las fotos con estos problemas"
 
-#: src/bagheeraview/fixregions.py:691
+#: src/bagheeraview/fixregions.py:693
 msgctxt "@info:shell"
 msgid "show the path and the problems of each photo"
 msgstr "muestra la ruta y los problemas de cada foto"
 
-#: src/bagheeraview/fixregions.py:693
+#: src/bagheeraview/fixregions.py:695
 msgctxt "@info:shell"
 msgid "photos read at the same time (default: 4)"
 msgstr "fotos que se leen a la vez (por omisión, 4)"
 
-#: src/bagheeraview/fixregions.py:695
+#: src/bagheeraview/fixregions.py:697
 msgctxt "@info:shell"
 msgid "data folder of Bagheera"
 msgstr "carpeta de datos de Bagheera"
 
-#: src/bagheeraview/fixregions.py:728
+#: src/bagheeraview/fixregions.py:730
 msgctxt "@info:shell"
 msgid "Photos read: %1"
 msgstr "Fotos leídas: %1"
 
-#: src/bagheeraview/fixregions.py:730
+#: src/bagheeraview/fixregions.py:732
 msgctxt "@info:shell"
 msgid "Photos that no longer exist: %1"
 msgstr "Fotos que ya no existen: %1"
 
-#: src/bagheeraview/fixregions.py:739
+#: src/bagheeraview/fixregions.py:741
 msgctxt "@info:shell"
 msgid "Photos to correct: %1"
 msgstr "Fotos por corregir: %1"
 
-#: src/bagheeraview/fixregions.py:750
+#: src/bagheeraview/fixregions.py:752
 msgctxt "@info:shell"
 msgid "To undo it, run it again with --undo"
 msgstr "Para deshacerlo, ejecútalo otra vez con --undo"
 
-#: src/bagheeraview/fixregions.py:753
+#: src/bagheeraview/fixregions.py:755
 msgctxt "@info:shell"
 msgid "Nothing was changed. To correct them, run it again with --apply"
 msgstr ""
 "No se ha cambiado nada. Para corregirlas, ejecútalo otra vez con --apply"
 
-#: src/bagheeraview/fixregions.py:757
+#: src/bagheeraview/fixregions.py:759
 msgctxt "@info:shell"
 msgid ""
 "The data of Bagheera could not be updated: %1. Run this again before opening "
 "Bagheera"
-msgstr "No se han podido actualizar los datos de Bagheera: %1. Ejecútalo otra vez antes de abrir Bagheera"
+msgstr ""
+"No se han podido actualizar los datos de Bagheera: %1. Ejecútalo otra vez "
+"antes de abrir Bagheera"
 
-#: src/bagheeraview/fixregions.py:761
+#: src/bagheeraview/fixregions.py:763
 msgctxt "@info:shell"
 msgid "Stopped"
 msgstr "Interrumpido"

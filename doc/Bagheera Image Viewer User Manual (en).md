@@ -667,13 +667,16 @@ above the map, and those without it are listed below.
   an associated photo.
 * **Set / edit location**: Starts editing: click on the map to assign that point
   to all the selected images, or right-click to cancel. It requires the `exiv2`
-  library.
+  library. When a photo moves more than 100 metres, the data about the old
+  place, such as the altitude, are removed; the names of the place, if it has
+  them, do not change.
 * **Copy location**: Copies a location from a selected image or a temporary
   marker to the selected images. When locations differ, choose which location
   to copy; then choose all selected images or only those without a location.
   Cancel leaves the images unchanged.
-* **Clear GPS location**: Removes the GPS coordinates of the photo. It works on
-  a single selected photo.
+* **Clear GPS location**: Removes all the GPS data of the photo. If it also has
+  the names of the place, such as the city and the country, it asks whether to
+  remove them too. It works on a single selected photo.
 
 When a temporary marker exists, it can also be used as the source for copying
 coordinates, including when only one image is selected. Searching recenters the

@@ -19,7 +19,8 @@ import threading
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QInputDialog,
-    QDialog, QDialogButtonBox, QListWidget, QLabel, QRadioButton, QApplication
+    QDialog, QDialogButtonBox, QListWidget, QLabel, QMessageBox, QRadioButton,
+    QApplication
 )
 from PySide6.QtGui import QIcon, QDesktopServices
 from PySide6.QtCore import (
@@ -121,7 +122,9 @@ _MAP_HTML = """\
         onerror='document.getElementById("map").textContent=__MAP_LOAD_FAILED__'></script>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script>
-var map = L.map('map', {zoomControl:true, attributionControl:true})
+// worldCopyJump: the markers stay in sight when the map goes around the Earth.
+var map = L.map('map', {zoomControl:true, attributionControl:true,
+                        worldCopyJump:true})
            .setView([20,0], 2);
 
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -194,6 +197,11 @@ function clearPlaceholder(notifyBridge) {
   if(notifyBridge && bridge) bridge.placeholderCleared();
 }
 
+// Past the 180th meridian the map gives longitudes such as 190.
+function wrapLongitude(lon) {
+  return Math.abs(lon) > 180 ? ((lon + 180) % 360 + 360) % 360 - 180 : lon;
+}
+
 function showPlaceholder(lat, lon, notifyBridge) {
   clearPlaceholder(false);
   var location = [lat, lon];
@@ -211,7 +219,7 @@ function showPlaceholder(lat, lon, notifyBridge) {
   searchCircle.on('click', function() {
     clearPlaceholder(true);
   });
-  if(notifyBridge && bridge) bridge.placeholderSet(lat, lon);
+  if(notifyBridge && bridge) bridge.placeholderSet(lat, wrapLongitude(lon));
   var currentBounds = map.getBounds();
   var visibleDiameter = currentBounds.getNorthEast().distanceTo(
     currentBounds.getSouthWest());
@@ -240,7 +248,7 @@ function setEditMode(enabled) {
 
 map.on('click', function(e) {
   if(editMode && bridge) {
-    bridge.mapClicked(e.latlng.lat, e.latlng.lng);
+    bridge.mapClicked(e.latlng.lat, wrapLongitude(e.latlng.lng));
     setEditMode(false);
   } else {
     showMapPlaceholder(e.latlng.lat, e.latlng.lng);
@@ -1056,13 +1064,45 @@ class GeoMapWidget(QWidget):
             self.status_lbl.setStyleSheet(
                 "color: gray; font-style: italic; font-size: 11px;")
 
+    def _ask_clear_place_names(self, place_names):
+        """Asks whether to remove the names of the place with the location.
+
+        Returns:
+            bool | None: True to remove them, False to keep them, or None when
+            the user cancels.
+        """
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(i18nc("@title:window", "Clear GPS location"))
+        # The names come from the file: never show them as HTML.
+        box.setTextFormat(Qt.PlainText)
+        box.setText(i18nc(
+            "@info", "The photo also has the names of the place:\n%1\n\nDo you want to remove them too?",
+            ", ".join(place_names)))
+        remove = box.addButton(
+            i18nc("@action:button", "Remove Location and Names"), QMessageBox.AcceptRole)
+        keep = box.addButton(
+            i18nc("@action:button", "Remove Only the Location"), QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(keep)
+        box.exec()
+        if box.clickedButton() is remove:
+            return True
+        return False if box.clickedButton() is keep else None
+
     def _clear_gps_location(self):
-        """Removes GPS EXIF tags from the single selected photo."""
+        """Removes the GPS location from the single selected photo."""
         if not self._current_paths:
             return
         path = self._current_paths[0]
+        place_names = MetadataManager.read_place_names(path)
+        clear_names = False
+        if place_names:
+            clear_names = self._ask_clear_place_names(place_names)
+            if clear_names is None:
+                return
         try:
-            MetadataManager.clear_gps(path)
+            MetadataManager.clear_gps(path, place_names=clear_names)
             self._remember_written_gps(path, None)
             self.geolocation_changed.emit([path])
             self._do_refresh(preserve_map_view=True)
