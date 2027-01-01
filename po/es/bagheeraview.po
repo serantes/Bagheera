@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bagheeraview\n"
 "Report-Msgid-Bugs-To: https://github.com/serantes/Bagheera/issues\n"
-"POT-Creation-Date: 2027-01-01 16:10+0100\n"
+"POT-Creation-Date: 2027-01-01 17:07+0100\n"
 "PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Ignacio Serantes\n"
 "Language-Team: Spanish\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
 #: src/bagheeraview/cli.py:20 src/bagheeraview/core/app.py:10909
-#: src/bagheeraview/fixregions.py:685 src/bagheeraview/fixregions.py:838
+#: src/bagheeraview/fixregions.py:686 src/bagheeraview/fixregions.py:839
 msgctxt "@info:shell"
 msgid "Error: %1"
 msgstr "Error: %1"
@@ -411,7 +411,7 @@ msgid "Regions"
 msgstr "Regiones"
 
 #: src/bagheeraview/core/app.py:3106
-#: src/bagheeraview/core/propertiesdialog.py:208
+#: src/bagheeraview/core/propertiesdialog.py:233
 msgctxt "@title:tab"
 msgid "Metadata"
 msgstr "Metadatos"
@@ -544,11 +544,11 @@ msgstr "Es necesario indicar un nombre para el diseño."
 #: src/bagheeraview/core/imageviewer.py:4245
 #: src/bagheeraview/core/imageviewer.py:4307
 #: src/bagheeraview/core/imageviewer.py:4371
-#: src/bagheeraview/core/propertiesdialog.py:308
-#: src/bagheeraview/core/propertiesdialog.py:348
-#: src/bagheeraview/core/propertiesdialog.py:463
-#: src/bagheeraview/core/propertiesdialog.py:598
-#: src/bagheeraview/core/propertiesdialog.py:613
+#: src/bagheeraview/core/propertiesdialog.py:334
+#: src/bagheeraview/core/propertiesdialog.py:376
+#: src/bagheeraview/core/propertiesdialog.py:490
+#: src/bagheeraview/core/propertiesdialog.py:627
+#: src/bagheeraview/core/propertiesdialog.py:643
 #: src/bagheeraview/core/regionbrowser.py:2200
 #: src/bagheeraview/core/regionbrowser.py:2233
 #: src/bagheeraview/core/similardialog.py:833
@@ -1463,7 +1463,7 @@ msgstr "Mover a la Papelera"
 
 #: src/bagheeraview/core/app.py:9536
 #: src/bagheeraview/core/duplicatedialog.py:1652
-#: src/bagheeraview/core/propertiesdialog.py:265
+#: src/bagheeraview/core/propertiesdialog.py:290
 #: src/bagheeraview/core/similardialog.py:569
 #: src/bagheeraview/core/widgets.py:2601 src/bagheeraview/core/widgets.py:2953
 msgctxt "@action:inmenu"
@@ -1804,9 +1804,9 @@ msgid "Duplicate detection finished."
 msgstr "Detección de duplicados finalizada."
 
 #: src/bagheeraview/core/app.py:10856
-#: src/bagheeraview/core/propertiesdialog.py:426
-#: src/bagheeraview/core/propertiesdialog.py:492
-#: src/bagheeraview/core/propertiesdialog.py:517
+#: src/bagheeraview/core/propertiesdialog.py:453
+#: src/bagheeraview/core/propertiesdialog.py:519
+#: src/bagheeraview/core/propertiesdialog.py:544
 msgctxt "@info"
 msgid "Error"
 msgstr "Error"
@@ -1901,7 +1901,7 @@ msgctxt "@info"
 msgid "Could not read detection model: %1"
 msgstr "No se pudo leer el modelo de detección: %1"
 
-#: src/bagheeraview/core/batchregions.py:376 src/bagheeraview/fixregions.py:844
+#: src/bagheeraview/core/batchregions.py:376 src/bagheeraview/fixregions.py:845
 msgctxt "@info"
 msgid "The exiv2 library is required to save regions."
 msgstr "Se necesita la biblioteca exiv2 para guardar regiones."
@@ -3484,7 +3484,7 @@ msgctxt "@action:inmenu"
 msgid "Show/Hide Main Window"
 msgstr "Mostrar/Ocultar ventana principal"
 
-#: src/bagheeraview/core/metadatamanager.py:119
+#: src/bagheeraview/core/metadatamanager.py:176
 msgctxt "@info"
 msgid ""
 "The XMP metadata of the file cannot be read, and writing would erase it: %1"
@@ -3492,12 +3492,12 @@ msgstr ""
 "No se pueden leer los metadatos XMP del archivo, y al escribir se borrarían: "
 "%1"
 
-#: src/bagheeraview/core/metadatamanager.py:178
+#: src/bagheeraview/core/metadatamanager.py:235
 msgctxt "@info"
 msgid "The original file changed during metadata editing: %1"
 msgstr "El archivo original cambió durante la edición de metadatos: %1"
 
-#: src/bagheeraview/core/metadatamanager.py:207
+#: src/bagheeraview/core/metadatamanager.py:264
 msgctxt "@info"
 msgid ""
 "Metadata update failed; the original file may be partially modified: %1 (%2)"
@@ -3505,7 +3505,7 @@ msgstr ""
 "No se pudieron actualizar los metadatos; el archivo original puede haber "
 "quedado parcialmente modificado: %1 (%2)"
 
-#: src/bagheeraview/core/metadatamanager.py:371
+#: src/bagheeraview/core/metadatamanager.py:495
 #: src/bagheeraview/core/xmpmanager.py:726
 msgctxt "@info"
 msgid ""
@@ -3520,178 +3520,190 @@ msgctxt "@action:inmenu"
 msgid "Fit 1:1"
 msgstr "Ajustar 1:1"
 
-#: src/bagheeraview/core/propertiesdialog.py:101
+#: src/bagheeraview/core/propertiesdialog.py:126
 msgctxt "@title:window"
 msgid "Properties"
 msgstr "Propiedades"
 
-#: src/bagheeraview/core/propertiesdialog.py:128
+#: src/bagheeraview/core/propertiesdialog.py:153
 msgctxt "@label"
 msgid "File Name:"
 msgstr "Nombre de Archivo:"
 
-#: src/bagheeraview/core/propertiesdialog.py:129
+#: src/bagheeraview/core/propertiesdialog.py:154
 msgctxt "@label"
 msgid "Location:"
 msgstr "Ubicación:"
 
-#: src/bagheeraview/core/propertiesdialog.py:130
+#: src/bagheeraview/core/propertiesdialog.py:155
 msgctxt "@label"
 msgid "Size:"
 msgstr "Tamaño:"
 
-#: src/bagheeraview/core/propertiesdialog.py:134
+#: src/bagheeraview/core/propertiesdialog.py:159
 msgctxt "@label"
 msgid "Created:"
 msgstr "Creado:"
 
-#: src/bagheeraview/core/propertiesdialog.py:147
+#: src/bagheeraview/core/propertiesdialog.py:172
 msgctxt "@action:button"
 msgid "Assign exiv date"
 msgstr "Asignar fecha EXIF"
 
-#: src/bagheeraview/core/propertiesdialog.py:154
+#: src/bagheeraview/core/propertiesdialog.py:179
 msgctxt "@label"
 msgid "Modified:"
 msgstr "Modificado:"
 
-#: src/bagheeraview/core/propertiesdialog.py:160
+#: src/bagheeraview/core/propertiesdialog.py:185
 msgctxt "@label"
 msgid "Dimensions:"
 msgstr "Dimensiones:"
 
-#: src/bagheeraview/core/propertiesdialog.py:163
+#: src/bagheeraview/core/propertiesdialog.py:188
 msgctxt "@label"
 msgid "Megapixels:"
 msgstr "Megapíxeles:"
 
-#: src/bagheeraview/core/propertiesdialog.py:169
+#: src/bagheeraview/core/propertiesdialog.py:194
 msgctxt "@label"
 msgid "Color Depth:"
 msgstr "Profundidad de color:"
 
-#: src/bagheeraview/core/propertiesdialog.py:170
+#: src/bagheeraview/core/propertiesdialog.py:195
 msgctxt "@label"
 msgid "bits"
 msgstr "bits"
 
-#: src/bagheeraview/core/propertiesdialog.py:173
+#: src/bagheeraview/core/propertiesdialog.py:198
 msgctxt "@label"
 msgid "Format:"
 msgstr "Formato:"
 
-#: src/bagheeraview/core/propertiesdialog.py:176
+#: src/bagheeraview/core/propertiesdialog.py:201
 msgctxt "@title:tab"
 msgid "General"
 msgstr "General"
 
-#: src/bagheeraview/core/propertiesdialog.py:190
-#: src/bagheeraview/core/propertiesdialog.py:229
+#: src/bagheeraview/core/propertiesdialog.py:215
+#: src/bagheeraview/core/propertiesdialog.py:254
 msgctxt "@title:column"
 msgid "Property"
 msgstr "Propiedad"
 
-#: src/bagheeraview/core/propertiesdialog.py:190
-#: src/bagheeraview/core/propertiesdialog.py:229
+#: src/bagheeraview/core/propertiesdialog.py:215
+#: src/bagheeraview/core/propertiesdialog.py:254
 msgctxt "@title:column"
 msgid "Value"
 msgstr "Valor"
 
-#: src/bagheeraview/core/propertiesdialog.py:248
+#: src/bagheeraview/core/propertiesdialog.py:273
 msgctxt "@title:tab"
 msgid "EXIF"
 msgstr "EXIF"
 
-#: src/bagheeraview/core/propertiesdialog.py:264
+#: src/bagheeraview/core/propertiesdialog.py:289
 #: src/bagheeraview/core/widgets.py:2580
 msgctxt "@action:inmenu"
 msgid "Create"
 msgstr "Crear"
 
-#: src/bagheeraview/core/propertiesdialog.py:267
+#: src/bagheeraview/core/propertiesdialog.py:292
 msgctxt "@action:inmenu"
 msgid "Delete All"
 msgstr "Borrar Todo"
 
-#: src/bagheeraview/core/propertiesdialog.py:270
+#: src/bagheeraview/core/propertiesdialog.py:295
 #: src/bagheeraview/core/widgets.py:2585
 msgctxt "@action:inmenu"
 msgid "Save"
 msgstr "Guardar"
 
-#: src/bagheeraview/core/propertiesdialog.py:271
+#: src/bagheeraview/core/propertiesdialog.py:296
 msgctxt "@action:inmenu"
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/bagheeraview/core/propertiesdialog.py:275
-#: src/bagheeraview/core/propertiesdialog.py:315
-#: src/bagheeraview/core/propertiesdialog.py:588
-#: src/bagheeraview/core/propertiesdialog.py:591
+#: src/bagheeraview/core/propertiesdialog.py:300
+#: src/bagheeraview/core/propertiesdialog.py:341
+#: src/bagheeraview/core/propertiesdialog.py:617
+#: src/bagheeraview/core/propertiesdialog.py:620
 msgctxt "@title:window"
 msgid "Add Attribute"
 msgstr "Añadir Atributo"
 
-#: src/bagheeraview/core/propertiesdialog.py:275
-#: src/bagheeraview/core/propertiesdialog.py:315
-#: src/bagheeraview/core/propertiesdialog.py:589
+#: src/bagheeraview/core/propertiesdialog.py:300
+#: src/bagheeraview/core/propertiesdialog.py:341
+#: src/bagheeraview/core/propertiesdialog.py:618
 msgctxt "@label:textbox"
 msgid "Attribute Name (e.g. user.comment):"
 msgstr "Nombre del Atributo (ej. user.comment):"
 
-#: src/bagheeraview/core/propertiesdialog.py:483
+#: src/bagheeraview/core/propertiesdialog.py:420
+msgctxt "@info:tooltip"
+msgid "Binary data: it can be deleted, but not edited."
+msgstr "Datos binarios: se pueden eliminar, pero no editar."
+
+#: src/bagheeraview/core/propertiesdialog.py:510
 msgctxt "@info:status"
 msgid "Loading data..."
 msgstr "Cargando datos..."
 
-#: src/bagheeraview/core/propertiesdialog.py:496
+#: src/bagheeraview/core/propertiesdialog.py:523
 msgctxt "@info"
 msgid "exiv2 library not installed. Install python exiv2."
 msgstr "Librería exiv2 no instalada. Instale python exiv2."
 
-#: src/bagheeraview/core/propertiesdialog.py:505
+#: src/bagheeraview/core/propertiesdialog.py:533
 msgctxt "@label"
 msgid "Info"
 msgstr "Información"
 
-#: src/bagheeraview/core/propertiesdialog.py:508
+#: src/bagheeraview/core/propertiesdialog.py:536
 msgctxt "@label"
 msgid "No metadata found (EXIF/XMP/IPTC)."
 msgstr "No se encontraron metadatos (EXIF/XMP/IPTC)."
 
-#: src/bagheeraview/core/propertiesdialog.py:518
+#: src/bagheeraview/core/propertiesdialog.py:545
 msgctxt "@info"
 msgid "Warning"
 msgstr "Advertencia"
 
-#: src/bagheeraview/core/propertiesdialog.py:549
+#: src/bagheeraview/core/propertiesdialog.py:555
+msgctxt "@info:tooltip"
+msgid ""
+"Separate the items with commas. An item that contains a comma goes in quotes."
+msgstr ""
+"Separa los elementos con comas. Un elemento que contiene una coma va entre comillas."
+
+#: src/bagheeraview/core/propertiesdialog.py:580
 msgctxt "@action:inmenu"
 msgid "Add Attribute"
 msgstr "Añadir Atributo"
 
-#: src/bagheeraview/core/propertiesdialog.py:557
-#: src/bagheeraview/core/propertiesdialog.py:577
+#: src/bagheeraview/core/propertiesdialog.py:588
+#: src/bagheeraview/core/propertiesdialog.py:606
 #: src/bagheeraview/core/widgets.py:2596
 msgctxt "@action:inmenu"
 msgid "Copy"
 msgstr "Copiar"
 
-#: src/bagheeraview/core/propertiesdialog.py:561
+#: src/bagheeraview/core/propertiesdialog.py:590
 msgctxt "@action:inmenu"
 msgid "Delete Attribute"
 msgstr "Eliminar Atributo"
 
-#: src/bagheeraview/core/propertiesdialog.py:592
+#: src/bagheeraview/core/propertiesdialog.py:621
 msgctxt "@label:textbox"
 msgid "Value for %1:"
 msgstr "Valor para %1:"
 
-#: src/bagheeraview/core/propertiesdialog.py:599
+#: src/bagheeraview/core/propertiesdialog.py:628
 msgctxt "@info"
 msgid "Failed to add xattr: %1"
 msgstr "Fallo al añadir xattr: %1"
 
-#: src/bagheeraview/core/propertiesdialog.py:614
+#: src/bagheeraview/core/propertiesdialog.py:644
 msgctxt "@info"
 msgid "Failed to remove xattr: %1"
 msgstr "Fallo al eliminar xattr: %1"
@@ -5733,77 +5745,77 @@ msgctxt "@title:window"
 msgid "Tag Selector"
 msgstr "Selector de etiquetas"
 
-#: src/bagheeraview/fixregions.py:94
+#: src/bagheeraview/fixregions.py:95
 msgctxt "@info:shell"
 msgid "XMP metadata that cannot be read"
 msgstr "Metadatos XMP que no se pueden leer"
 
-#: src/bagheeraview/fixregions.py:95
+#: src/bagheeraview/fixregions.py:96
 msgctxt "@info:shell"
 msgid "Regions placed for the turned image"
 msgstr "Regiones situadas según la imagen girada"
 
-#: src/bagheeraview/fixregions.py:96
+#: src/bagheeraview/fixregions.py:97
 msgctxt "@info:shell"
 msgid "Types that the MWG standard does not allow"
 msgstr "Tipos que el estándar MWG no admite"
 
-#: src/bagheeraview/fixregions.py:97
+#: src/bagheeraview/fixregions.py:98
 msgctxt "@info:shell"
 msgid "Names with the whole tag"
 msgstr "Nombres con la etiqueta entera"
 
-#: src/bagheeraview/fixregions.py:98
+#: src/bagheeraview/fixregions.py:99
 msgctxt "@info:shell"
 msgid "Copy of digiKam out of date"
 msgstr "Copia de digiKam sin actualizar"
 
-#: src/bagheeraview/fixregions.py:99
+#: src/bagheeraview/fixregions.py:100
 msgctxt "@info:shell"
 msgid "Size of the image missing or wrong"
 msgstr "Falta el tamaño de la imagen o no es correcto"
 
-#: src/bagheeraview/fixregions.py:384 src/bagheeraview/fixregions.py:419
+#: src/bagheeraview/fixregions.py:385 src/bagheeraview/fixregions.py:420
 msgctxt "@info:shell"
 msgid "The corrected copy is not right; the file was not changed"
 msgstr "La copia corregida no es correcta; no se ha cambiado el archivo"
 
-#: src/bagheeraview/fixregions.py:691
+#: src/bagheeraview/fixregions.py:692
 msgctxt "@info:shell"
 msgid "Reading:"
 msgstr "Leyendo:"
 
-#: src/bagheeraview/fixregions.py:753
+#: src/bagheeraview/fixregions.py:754
 msgctxt "@info:shell"
 msgid "Correcting:"
 msgstr "Corrigiendo:"
 
-#: src/bagheeraview/fixregions.py:766
+#: src/bagheeraview/fixregions.py:767
 msgctxt "@info:shell"
 msgid "Corrected photos: %1"
 msgstr "Fotos corregidas: %1"
 
-#: src/bagheeraview/fixregions.py:773
+#: src/bagheeraview/fixregions.py:774
 msgctxt "@info:shell"
 msgid "Undoing:"
 msgstr "Deshaciendo:"
 
-#: src/bagheeraview/fixregions.py:785
+#: src/bagheeraview/fixregions.py:786
 msgctxt "@info:shell"
 msgid "It has changed since it was corrected"
 msgstr "Ha cambiado después de corregirla"
 
-#: src/bagheeraview/fixregions.py:792
+#: src/bagheeraview/fixregions.py:793
 msgctxt "@info:shell"
 msgid "Photos as they were: %1"
 msgstr "Fotos que han vuelto a estar como antes: %1"
 
-#: src/bagheeraview/fixregions.py:801
+#: src/bagheeraview/fixregions.py:802
 msgctxt "@info:shell"
 msgid "use some of %1"
 msgstr "use alguno de %1"
 
-#: src/bagheeraview/fixregions.py:810
+#: src/bagheeraview/fixregions.py:811
 msgctxt "@info:shell"
 msgid ""
 "Correct the regions that older versions of Bagheera wrote in a way that "
@@ -5812,70 +5824,70 @@ msgstr ""
 "Corrige las regiones que las versiones antiguas de Bagheera escribieron de "
 "una forma que otros programas no entienden."
 
-#: src/bagheeraview/fixregions.py:813
+#: src/bagheeraview/fixregions.py:814
 msgctxt "@info:shell"
 msgid ""
 "photos or folders (default: the photos that Bagheera Image Viewer knows)"
 msgstr ""
 "fotos o carpetas (por omisión, las fotos que conoce Bagheera Image Viewer)"
 
-#: src/bagheeraview/fixregions.py:816
+#: src/bagheeraview/fixregions.py:817
 msgctxt "@info:shell"
 msgid "correct the photos (without it, only tell what is wrong)"
 msgstr "corrige las fotos (sin esta opción solo dice qué está mal)"
 
-#: src/bagheeraview/fixregions.py:818
+#: src/bagheeraview/fixregions.py:819
 msgctxt "@info:shell"
 msgid "put back the metadata that the corrected photos had"
 msgstr "devuelve a las fotos corregidas los metadatos que tenían"
 
-#: src/bagheeraview/fixregions.py:822
+#: src/bagheeraview/fixregions.py:823
 msgctxt "@info:shell"
 msgid "correct only the photos with these problems"
 msgstr "corrige solo las fotos con estos problemas"
 
-#: src/bagheeraview/fixregions.py:824
+#: src/bagheeraview/fixregions.py:825
 msgctxt "@info:shell"
 msgid "show the path and the problems of each photo"
 msgstr "muestra la ruta y los problemas de cada foto"
 
-#: src/bagheeraview/fixregions.py:826
+#: src/bagheeraview/fixregions.py:827
 msgctxt "@info:shell"
 msgid "photos read at the same time (default: 4)"
 msgstr "fotos que se leen a la vez (por omisión, 4)"
 
-#: src/bagheeraview/fixregions.py:828
+#: src/bagheeraview/fixregions.py:829
 msgctxt "@info:shell"
 msgid "data folder of Bagheera"
 msgstr "carpeta de datos de Bagheera"
 
-#: src/bagheeraview/fixregions.py:861
+#: src/bagheeraview/fixregions.py:862
 msgctxt "@info:shell"
 msgid "Photos read: %1"
 msgstr "Fotos leídas: %1"
 
-#: src/bagheeraview/fixregions.py:863
+#: src/bagheeraview/fixregions.py:864
 msgctxt "@info:shell"
 msgid "Photos that no longer exist: %1"
 msgstr "Fotos que ya no existen: %1"
 
-#: src/bagheeraview/fixregions.py:872
+#: src/bagheeraview/fixregions.py:873
 msgctxt "@info:shell"
 msgid "Photos to correct: %1"
 msgstr "Fotos por corregir: %1"
 
-#: src/bagheeraview/fixregions.py:883
+#: src/bagheeraview/fixregions.py:884
 msgctxt "@info:shell"
 msgid "To undo it, run it again with --undo"
 msgstr "Para deshacerlo, ejecútalo otra vez con --undo"
 
-#: src/bagheeraview/fixregions.py:886
+#: src/bagheeraview/fixregions.py:887
 msgctxt "@info:shell"
 msgid "Nothing was changed. To correct them, run it again with --apply"
 msgstr ""
 "No se ha cambiado nada. Para corregirlas, ejecútalo otra vez con --apply"
 
-#: src/bagheeraview/fixregions.py:890
+#: src/bagheeraview/fixregions.py:891
 msgctxt "@info:shell"
 msgid ""
 "The data of Bagheera could not be updated: %1. Run this again before opening "
@@ -5884,7 +5896,7 @@ msgstr ""
 "No se han podido actualizar los datos de Bagheera: %1. Ejecútalo otra vez "
 "antes de abrir Bagheera"
 
-#: src/bagheeraview/fixregions.py:894
+#: src/bagheeraview/fixregions.py:895
 msgctxt "@info:shell"
 msgid "Stopped"
 msgstr "Interrumpido"

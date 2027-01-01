@@ -505,7 +505,10 @@ Se abre con `Alt+Intro` y tiene tres pestañas:
 * **Metadatos**: Atributos extendidos del archivo (*xattr*), como las etiquetas, la valoración y el comentario.
 * **EXIF**: Metadatos EXIF, XMP e IPTC incluidos en la imagen (requiere la librería `exiv2`).
 
-En **Metadatos** y **EXIF**, un doble clic edita un valor, y los botones añaden una propiedad, eliminan las seleccionadas, las borran todas, guardan los cambios o los cancelan.
+En **Metadatos** y **EXIF**, un doble clic edita un valor, y los botones añaden una propiedad, eliminan las seleccionadas, las borran todas, guardan los cambios o los cancelan. Solo se escribe lo que has cambiado.
+
+* Una propiedad con varios valores, como las palabras clave, los muestra separados por comas. Pon entre comillas un valor que contenga una coma: `"mar, sol", playa`.
+* Los atributos que no son texto, como los que guarda Samba, se pueden eliminar, pero no editar.
 
 ### 4.10. Comparar imágenes
 

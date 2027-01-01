@@ -16,6 +16,7 @@ import collections
 import errno
 import logging
 import os
+import re
 import time
 
 from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBusInterface
@@ -26,6 +27,9 @@ from .utils import preserve_mtime
 logger = logging.getLogger(__name__)
 
 _app_modified_callback = None
+
+# Those that are not in a text: all but the tab and the ends of line.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 MetadataResult = collections.namedtuple('MetadataResult', ['tags', 'rating'])
 EMPTY_METADATA = MetadataResult([], 0)
@@ -270,7 +274,9 @@ class XattrManager:
             path (str): The path to the file.
 
         Returns:
-            dict: A dictionary mapping attribute names to values.
+            dict: A dictionary mapping attribute names to values: a str, or
+            the bytes of those that are not plain text, which a text editor
+            would change.
         """
         attributes = {}
         if not path:
@@ -281,10 +287,12 @@ class XattrManager:
                 try:
                     val = os.getxattr(path, key)
                     try:
-                        val_str = val.decode('utf-8')
+                        text = val.decode('utf-8')
                     except UnicodeDecodeError:
-                        val_str = str(val)
-                    attributes[key] = val_str
+                        text = None
+                    attributes[key] = (
+                        val if text is None or _CONTROL_CHARACTER.search(text)
+                        else text)
                 except (OSError, AttributeError):
                     pass
         except (OSError, AttributeError):

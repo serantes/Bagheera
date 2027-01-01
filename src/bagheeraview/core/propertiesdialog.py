@@ -36,7 +36,7 @@ from .metadatamanager import (
 
 class PropertiesLoader(QThread):
     """Background thread to load metadata (xattrs and EXIF) asynchronously."""
-    loaded = Signal(dict, object)
+    loaded = Signal(object, object)
     exif_failed = Signal(str)
 
     def __init__(self, path, parent=None):
@@ -76,6 +76,31 @@ class PropertiesLoader(QThread):
             self.loaded.emit(xattrs, exif_data)
             if error:
                 self.exif_failed.emit(error)
+
+
+def _attribute_text(value):
+    """Return the text shown for an extended attribute.
+
+    One that is not plain text is shown as hexadecimal numbers, unless it is a
+    text ended by a zero, as some programs write them.
+    """
+    if isinstance(value, str):
+        return value
+    try:
+        text = value.rstrip(b"\0").decode("utf-8")
+    except UnicodeDecodeError:
+        text = ""
+    return text if text and text.isprintable() else f"0x{value.hex()}"
+
+
+def _table_texts(table):
+    """Return the (property, value) texts of the rows of a table."""
+    # It commits the text still being edited: the buttons of the toolbar do not
+    # take the focus from the editor.
+    table.setCurrentItem(None)
+    items = ((table.item(row, 0), table.item(row, 1))
+             for row in range(table.rowCount()))
+    return [(key.text(), value.text()) for key, value in items if key and value]
 
 
 class PropertiesDialog(QDialog):
@@ -292,17 +317,18 @@ class PropertiesDialog(QDialog):
         self.table.setRowCount(0)
 
     def on_save_meta(self):
-        new_attrs = {}
-        for r in range(self.table.rowCount()):
-            k_item, v_item = self.table.item(r, 0), self.table.item(r, 1)
-            if k_item and v_item:
-                new_attrs[k_item.text()] = v_item.text()
+        new_attrs = dict(_table_texts(self.table))
         try:
+            # Only what was changed: the text of a binary attribute is not its
+            # value, and an empty one would be removed.
+            for k, v in new_attrs.items():
+                if v != _attribute_text(self.original_xattrs.get(k, "")):
+                    XattrManager.set_attribute(self.path, k, v)
+            # At the end, so a renamed one is not lost when the new name is
+            # not valid.
             for k in self.original_xattrs:
                 if k not in new_attrs:
                     XattrManager.set_attribute(self.path, k, None)
-            for k, v in new_attrs.items():
-                XattrManager.set_attribute(self.path, k, v)
             self.reload_metadata()
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
@@ -336,13 +362,15 @@ class PropertiesDialog(QDialog):
         if not self._exif_loaded:
             return
         new_exif = {}
-        for r in range(self.exif_table.rowCount()):
-            k_item, v_item = self.exif_table.item(r, 0), self.exif_table.item(r, 1)
-            if k_item and v_item:
-                new_exif[k_item.text()] = v_item.text()
+        for key, text in _table_texts(self.exif_table):
+            if key in new_exif and MetadataManager.is_list(key):
+                # Another item for the list, added as a new property.
+                text = f"{new_exif[key]}, {text}"
+            new_exif[key] = text
         try:
-            MetadataManager.write_metadata(
-                self.path, new_exif, self.original_exif)
+            if new_exif != self.original_exif:
+                MetadataManager.write_metadata(
+                    self.path, new_exif, self.original_exif)
             self.reload_metadata()
         except Exception as e:
             QMessageBox.critical(self, i18nc("@title:window", "Error"), str(e))
@@ -363,38 +391,34 @@ class PropertiesDialog(QDialog):
     def update_metadata_table(self, disk_xattrs, initial_only=False):
         """
         Updates the metadata table with extended attributes.
-        Merges initial tags/rating with loaded xattrs.
+
+        Args:
+            disk_xattrs (dict): The attributes read from the file.
+            initial_only (bool): Show the tags and the rating that the caller
+                knew, while those of the file are read.
         """
+        if initial_only:
+            shown_xattrs = {}
+            if self._initial_tags:
+                shown_xattrs[XATTR_NAME] = ", ".join(self._initial_tags)
+            if self._initial_rating > 0:
+                shown_xattrs[RATING_XATTR_NAME] = str(self._initial_rating)
+        else:
+            shown_xattrs = self.original_xattrs = dict(disk_xattrs)
+
         self.table.blockSignals(True)
         self.table.setRowCount(0)
-
-        # Use pre-loaded tags and rating if available
-        preloaded_xattrs = {}
-        if self._initial_tags:
-            preloaded_xattrs[XATTR_NAME] = ", ".join(self._initial_tags)
-        if self._initial_rating > 0:
-            preloaded_xattrs[RATING_XATTR_NAME] = str(self._initial_rating)
-
-        # Combine preloaded and newly read xattrs
-        all_xattrs = preloaded_xattrs.copy()
-        if not initial_only and disk_xattrs:
-            self.original_xattrs = disk_xattrs.copy()
-            # Disk data takes precedence or adds to it
-            all_xattrs.update(disk_xattrs)
-
-        self.table.setRowCount(len(all_xattrs))
-
-        row = 0
-        # Display all xattrs
-        for key, val in all_xattrs.items():
-            # QImageReader.textKeys() is not used here as it's not xattr.
-            k_item = QTableWidgetItem(key)
-            k_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
-            v_item = QTableWidgetItem(val)
-            v_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
-            self.table.setItem(row, 0, k_item)
-            self.table.setItem(row, 1, v_item)
-            row += 1
+        self.table.setRowCount(len(shown_xattrs))
+        for row, (key, value) in enumerate(shown_xattrs.items()):
+            for column, text in enumerate((key, _attribute_text(value))):
+                item = QTableWidgetItem(text)
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                if isinstance(value, str):
+                    item.setFlags(item.flags() | Qt.ItemIsEditable)
+                else:
+                    item.setToolTip(i18nc(
+                        "@info:tooltip", "Binary data: it can be deleted, but not edited."))
+                self.table.setItem(row, column, item)
         self.table.blockSignals(False)
 
     def reload_metadata(self):
@@ -403,8 +427,9 @@ class PropertiesDialog(QDialog):
             # Already running
             return
         self._exif_loaded = False
-        self.exif_toolbar.setEnabled(False)
-        self.exif_table.setEnabled(False)
+        for widget in (self.meta_toolbar, self.table, self.exif_toolbar,
+                       self.exif_table):
+            widget.setEnabled(False)
         self.loader = PropertiesLoader(self.path, self)
         self.loader.loaded.connect(self.on_data_loaded)
         self.loader.exif_failed.connect(self.on_exif_load_failed)
@@ -412,7 +437,9 @@ class PropertiesDialog(QDialog):
 
     def on_data_loaded(self, xattrs, exif_data):
         """Slot called when metadata is loaded from the thread."""
-        self.update_metadata_table(xattrs, initial_only=False)
+        self.update_metadata_table(xattrs)
+        self.meta_toolbar.setEnabled(True)
+        self.table.setEnabled(True)
         self.update_exif_table(exif_data)
         self._exif_loaded = exif_data is not None and HAVE_EXIV2
         self.exif_toolbar.setEnabled(self._exif_loaded)
@@ -500,6 +527,7 @@ class PropertiesDialog(QDialog):
             self.exif_table.blockSignals(False)
             return
 
+        self.original_exif = exif_data.copy()
         if not exif_data:
             self.exif_table.setRowCount(1)
             item = QTableWidgetItem(i18nc("@label", "Info"))
@@ -511,7 +539,6 @@ class PropertiesDialog(QDialog):
             self.exif_table.blockSignals(False)
             return
 
-        self.original_exif = exif_data.copy()
         self.exif_table.setRowCount(len(exif_data))
         error_color = QColor("red")
         error_text_lower = i18nc("@info", "Error").lower()
@@ -522,6 +549,11 @@ class PropertiesDialog(QDialog):
             k_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
             v_item = QTableWidgetItem(str(value))
             v_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
+            # Those of structures, such as the regions, are not edited as a text.
+            if MetadataManager.is_list(key) and not str(value).startswith("type="):
+                v_item.setToolTip(i18nc(
+                    "@info:tooltip",
+                    "Separate the items with commas. An item that contains a comma goes in quotes."))
 
             key_str_lower = str(key).lower()
             val_str_lower = str(value).lower()
@@ -555,10 +587,8 @@ class PropertiesDialog(QDialog):
         if item:
             copy_action = menu.addAction(QIcon.fromTheme("edit-copy"),
                                          i18nc("@action:inmenu", "Copy"))
-            val_item = self.table.item(item.row(), 1)
-            if val_item.flags() & Qt.ItemIsEditable:
-                delete_action = menu.addAction(QIcon.fromTheme("list-remove"),
-                                               i18nc("@action:inmenu", "Delete Attribute"))
+            delete_action = menu.addAction(QIcon.fromTheme("list-remove"),
+                                           i18nc("@action:inmenu", "Delete Attribute"))
 
         action = menu.exec(self.table.mapToGlobal(pos))
         if action == add_action:
@@ -608,6 +638,7 @@ class PropertiesDialog(QDialog):
         key = self.table.item(row, 0).text()
         try:
             XattrManager.set_attribute(self.path, key, None)
+            self.original_xattrs.pop(key, None)
             self.table.removeRow(row)
         except Exception as e:
             QMessageBox.warning(self, i18nc("@title:window", "Error"),

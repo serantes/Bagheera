@@ -52,6 +52,19 @@ Version 2.2.0
   including those that some Samsung cameras note in their own data.
 - A photo with its location only in XMP is shown in the map and has the location
   badge.
+- The Properties dialog shows all the values of an IPTC property that has several,
+  such as the keywords. It showed only the last one, and editing it deleted the
+  others. In these properties and in the lists of XMP, a value that contains a
+  comma goes in quotes; it was split into two when the list was edited.
+- Saving in the Properties dialog writes only what was changed. The extended
+  attributes that are not text, such as those of Samba, became text and were
+  broken, the empty ones were deleted, and the EXIF texts that are not UTF-8 lost
+  their accents. The attributes that are not text can be deleted, but not edited.
+- The IPTC texts with accents are declared as UTF-8, so other programs show them
+  right. Those that the photo had in the old encoding of Windows are converted.
+- The Properties dialog saves the text that is still being edited when Save is
+  clicked, an attribute renamed to a name that is not valid is no longer lost, and
+  the tags deleted there are not shown again.
 - A click on the map after going around the Earth no longer writes a longitude
   out of range.
 - Rotating a photo no longer moves its regions when only its EXIF orientation
