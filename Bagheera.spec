@@ -196,7 +196,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 %{_datadir}/bagheera
 
 %changelog
-* Wed Dec 30 2026 Ignacio Serantes <kde@aynoa.es> - 2.1.0
+* Wed Dec 30 2026 Ignacio Serantes <kde@aynoa.net> - 2.1.0
 - HAVING ignores the accents and compares numbers and tags as Baloo does.
 - Searches warn about wrong names, impossible values and bad options.
 - Faster searches, with and without HAVING, that use less memory.
@@ -212,7 +212,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Fix memory leaks of the viewers, the thumbnails, the menus and dialogs.
 - Remove the dependency on pyparsing.
 
-* Thu Dec 24 2026 Ignacio Serantes <kde@aynoa.es> - 2.0.0
+* Thu Dec 24 2026 Ignacio Serantes <kde@aynoa.net> - 2.0.0
 - New application Bagheera Manager: people, groups, albums and tags.
 - New KRunner plugin that searches with Bagheera Search.
 - All the applications share one configuration and one data folder.
@@ -228,7 +228,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Help menus with the user manuals, installed in share/bagheera/doc.
 - Remove the X11 launcher and the option --subquery-indent.
 
-* Thu Dec 10 2026 Ignacio Serantes <kde@aynoa.es> - 1.5.0
+* Thu Dec 10 2026 Ignacio Serantes <kde@aynoa.net> - 1.5.0
 - New application Bagheera Tags, with a Dolphin service menu.
 - The HAVING property "created" is now "changed", with no alias.
 - Faster viewer with large folders: sorting, filtering and thumbnails.
@@ -237,7 +237,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Bagheera GUI shows the results before loading their thumbnails.
 - Galician viewer manual; Bagheera Search and Bagheera Tags manuals.
 
-* Tue Dec 8 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.2
+* Tue Dec 8 2026 Ignacio Serantes <kde@aynoa.net> - 1.4.2
 - Install only some components with BAGHEERA_COMPONENTS.
 - Fix the viewer freezing while it loads the thumbnails of a folder.
 - Undo the last action in the duplicates window.
@@ -248,7 +248,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Expand "~" in --directory; document the limits of Baloo.
 - Require hicolor-icon-theme, which owns the icon directories.
 
-* Sat Dec 5 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.1
+* Sat Dec 5 2026 Ignacio Serantes <kde@aynoa.net> - 1.4.1
 - Faster region browser: tag clicks and grouped views.
 - Faster Bagheera Search; HAVING conditions are also sent to Baloo.
 - Read tags, ratings and comments right from Baloo's compressed terms.
@@ -258,7 +258,7 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Batch regions stores the faces of an image in one database write.
 - Fix legacy library subquery offsets and tags with an apostrophe on rename.
 
-* Fri Dec 4 2026 Ignacio Serantes <kde@aynoa.es> - 1.4.0
+* Fri Dec 4 2026 Ignacio Serantes <kde@aynoa.net> - 1.4.0
 - Add library scopes, the Library settings tab and the --library option.
 - Add aliases for any tag, also applied to its subtags.
 - Send reverse image searches straight to each engine.
@@ -268,19 +268,19 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Keep shortcut keys in tree views and in the viewer with the filmstrip.
 - Closing a region context menu without a choice no longer reports an error.
 
-* Thu Dec 3 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.2
+* Thu Dec 3 2026 Ignacio Serantes <kde@aynoa.net> - 1.3.2
 - Report errors in searches, scans and metadata edits instead of hiding them.
 - Never wait for blocked files or threads when closing or cancelling.
 - Virtualized filmstrip with bounded thumbnail memory.
 - Faster scans, similar-image searches and filmstrip navigation.
 
-* Wed Dec 2 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.1
+* Wed Dec 2 2026 Ignacio Serantes <kde@aynoa.net> - 1.3.1
 - Require Python 3.13.
 - Keep the duplicate cache up to date when files are renamed or deleted.
 - Fix crashes and freezes when clearing the cache or stopping scans.
 - Faster thumbnail views, scans, viewer and duplicate manager.
 
-* Tue Dec 1 2026 Ignacio Serantes <kde@aynoa.es> - 1.3.0
+* Tue Dec 1 2026 Ignacio Serantes <kde@aynoa.net> - 1.3.0
 - Add the region browser and grouping by region tags or by a chosen tag.
 - Restore grouping, sort order and filters when navigating searches.
 - Migrate translations to the KDE gettext standard.
@@ -289,15 +289,15 @@ python3.13 -m compileall -q -j0 -x '/tests?/' -s %{buildroot} -p / %{buildroot}%
 - Add person recognition maintenance and keep reference faces up to date.
 - Run cache and hashes maintenance in the background, sparing unmounted drives.
 
-* Sat Nov 21 2026 Ignacio Serantes <kde@aynoa.es> - 1.2.0
+* Sat Nov 21 2026 Ignacio Serantes <kde@aynoa.net> - 1.2.0
 - Add search navigation with history and Baloo tag selection.
 - Add batch face and pet detection and region data removal.
 - Add similar-image search and AI vector similarity for duplicate detection.
 - Improve thumbnail, image loading and startup performance.
 
-* Sat Nov 14 2026 Ignacio Serantes <kde@aynoa.es> - 1.1.0
+* Sat Nov 14 2026 Ignacio Serantes <kde@aynoa.net> - 1.1.0
 - Add HAVING and SUBQUERY syntax and update the graphical applications.
 - Improve desktop integration and GPU availability checks.
 
-* Sun Nov 1 2026 Ignacio Serantes <kde@aynoa.es> - 1.0.0
+* Sun Nov 1 2026 Ignacio Serantes <kde@aynoa.net> - 1.0.0
 - Initial release.
