@@ -502,7 +502,10 @@ Fai clic dereito sobre a selección para escoller:
 * **Metadatos**: Atributos estendidos do ficheiro (*xattr*), como as etiquetas, a valoración e o comentario.
 * **EXIF**: Metadatos EXIF, XMP e IPTC incluídos na imaxe (require a libraría `exiv2`).
 
-En **Metadatos** e **EXIF**, un dobre clic edita un valor, e os botóns engaden unha propiedade, eliminan as seleccionadas, bórranas todas, gardan os cambios ou cancélanos.
+En **Metadatos** e **EXIF**, un dobre clic edita un valor, e os botóns engaden unha propiedade, eliminan as seleccionadas, bórranas todas, gardan os cambios ou cancélanos. Só se escribe o que cambiaches.
+
+* Unha propiedade con varios valores, como as palabras clave, amósaos separados por comas. Pon entre comiñas un valor que conteña unha coma: `"mar, sol", praia`.
+* Os atributos que non son texto, como os que garda Samba, pódense eliminar, pero non editar.
 
 ### 4.10. Comparar imaxes
 

@@ -844,6 +844,15 @@ It is opened with `Alt+Enter` and has three tabs:
 * **EXIF**: EXIF, XMP and IPTC metadata included in the image (requires the
   `exiv2` library).
 
+In **Metadata** and **EXIF**, a double click edits a value, and the buttons add a
+property, delete the selected ones, delete all of them, save the changes or cancel
+them. Only what you have changed is written.
+
+* A property with several values, such as the keywords, shows them separated by
+  commas. Put a value that contains a comma in quotes: `"sea, sun", beach`.
+* The attributes that are not text, such as those that Samba saves, can be deleted
+  but not edited.
+
 In **Metadata** and **EXIF**, a double-click edits a value, and the buttons add
 a property, delete the selected ones, delete them all, and save or cancel the
 changes.

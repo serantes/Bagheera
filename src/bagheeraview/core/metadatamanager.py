@@ -11,6 +11,8 @@ Classes:
     MetadataManager: A class with static methods to read metadata from files.
 
 Functions:
+    join_items: Show the items of a list as an editable text.
+    split_items: Return the items of a text made by join_items().
     open_metadata: Open an image with exiv2 and read its metadata.
     save_metadata: Write the metadata of an image opened with exiv2.
 """
@@ -66,6 +68,61 @@ _exiv2_lock = threading.RLock()
 _READ_AHEAD_BYTES = 128 * 1024
 
 _RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+
+_XMP_ARRAYS = ("XmpBag", "XmpSeq", "XmpAlt")
+
+# How IPTC declares that its texts are UTF-8. Without it other programs take
+# them for Latin-1.
+_IPTC_CHARSET_KEY = "Iptc.Envelope.CharacterSet"
+_IPTC_UTF8 = "\x1b%G"
+
+# An item in quotes, which has nothing else before the next comma, or without.
+_LIST_ITEM = re.compile(r'\s*(?:"((?:[^"]|"")*)"\s*(?=,|\Z)|([^,]*))')
+
+
+def join_items(items):
+    """Show the items of a list as an editable text.
+
+    They are separated by commas. An item that could not be told from its
+    neighbours, such as one with a comma, goes in quotes, and the quotes inside
+    it are doubled.
+    """
+    return ", ".join(
+        '"' + item.replace('"', '""') + '"'
+        if not item or "," in item or item[0] == '"' or item != item.strip()
+        else item for item in items)
+
+
+def split_items(text):
+    """Return the items of a text made by join_items(), maybe edited."""
+    items = []
+    position = 0
+    while position <= len(text):
+        match = _LIST_ITEM.match(text, position)
+        quoted, plain = match.groups()
+        if quoted is not None:
+            items.append(quoted.replace('""', '"'))
+        elif plain.strip():
+            items.append(plain.strip())
+        position = match.end() + 1  # The comma.
+    return items
+
+
+def _readable_text(text):
+    """Return a text of exiv2 without the bytes that are not UTF-8.
+
+    Old programs wrote EXIF and IPTC in the encoding of Windows. exiv2 gives
+    those bytes as lone surrogates, which Qt drops without any error.
+    """
+    if text.isascii():
+        return text
+    data = text.encode("utf-8", "surrogateescape")
+    for encoding in ("utf-8", "cp1252"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("latin-1")
 
 
 def _has_lost_xmp(image):
@@ -225,36 +282,63 @@ class MetadataManager:
             path (str): The path to the image file.
 
         Returns:
-            dict: A dictionary containing all found metadata key-value pairs.
+            dict: A dictionary containing all found metadata key-value pairs,
+                  with the lists as join_items() shows them.
                   Returns an empty dictionary if exiv2 is not available.
         """
         if not HAVE_EXIV2:
             return {}
 
-        all_metadata = {}
         try:
-            image = open_metadata(path, exiv2)
-
-            # EXIF
-            for datum in image.exifData():
-                if datum.toString():
-                    all_metadata[datum.key()] = datum.toString()
-
-            # IPTC
-            for datum in image.iptcData():
-                if datum.toString():
-                    all_metadata[datum.key()] = datum.toString()
-
-            # XMP
-            for datum in image.xmpData():
-                if datum.toString():
-                    all_metadata[datum.key()] = datum.toString()
-
+            return MetadataManager._texts(open_metadata(path, exiv2))
         except Exception:
             logger.exception("Error reading metadata for %s", path)
             raise
 
-        return all_metadata
+    @staticmethod
+    def _texts(image):
+        """Return the texts of the metadata of an image that are not empty."""
+        texts = {}
+        for datum in image.exifData():
+            texts[datum.key()] = _readable_text(datum.toString())
+
+        # A list, such as the keywords, is the same dataset several times.
+        datasets = {}
+        for datum in image.iptcData():
+            datasets.setdefault(datum.key(), []).append(
+                _readable_text(datum.toString()))
+        for key, values in datasets.items():
+            if any(values):
+                texts[key] = (join_items(values) if MetadataManager.is_list(key)
+                              else values[-1])
+
+        for datum in image.xmpData():
+            texts[datum.key()] = (
+                join_items([datum.toString(n) for n in range(datum.count())])
+                if datum.typeName() in _XMP_ARRAYS else datum.toString())
+        return {key: text for key, text in texts.items() if text}
+
+    @staticmethod
+    def is_list(key):
+        """True if the standard allows several values for an IPTC or XMP key.
+
+        The text of those keys is the one of join_items().
+        """
+        try:
+            if key.startswith("Iptc."):
+                iptc_key = exiv2.IptcKey(key)
+                return exiv2.IptcDataSets.dataSetRepeatable(
+                    iptc_key.tag(), iptc_key.record())
+            return (key.startswith("Xmp.")
+                    and MetadataManager._xmp_type(key) in _XMP_ARRAYS)
+        except Exception:
+            return False  # Not a key that exiv2 knows.
+
+    @staticmethod
+    def _xmp_type(key):
+        """Return the name of the type that the standard gives to an XMP key."""
+        return exiv2.TypeInfo.typeName(
+            exiv2.XmpProperties.propertyType(exiv2.XmpKey(key)))
 
     @staticmethod
     def _erase_key(container, key_class, key, occurrences):
@@ -272,7 +356,7 @@ class MetadataManager:
 
         Assigning text to an existing XMP array appends one item instead of
         replacing the array, so arrays are rebuilt from the text as shown by
-        read_all_metadata: items joined by ", " and, for language
+        read_all_metadata: that of join_items() and, for language
         alternatives, each item starting with lang="...".
         """
         if type_name == "LangAlt":
@@ -286,9 +370,39 @@ class MetadataManager:
         if type_id is None:
             return text
         value = exiv2.XmpArrayValue(type_id)
-        for item in text.split(", ") if text else []:
+        for item in split_items(text):
             value.read(item)
         return value
+
+    @staticmethod
+    def _add_iptc(iptc, key, text):
+        """Add an IPTC key, once for each item when it is a list."""
+        for item in (split_items(text) if MetadataManager.is_list(key)
+                     else [text]):
+            datum = exiv2.Iptcdatum(exiv2.IptcKey(key))
+            datum.setValue(item)
+            iptc.add(datum)
+
+    @staticmethod
+    def _declare_iptc_utf8(iptc):
+        """Declare that the IPTC texts are UTF-8, and convert those that are not.
+
+        The declaration is for all of them, so those that were in another
+        encoding would be read wrong if they were left as they are.
+        """
+        declared = None
+        for datum in iptc:
+            if datum.key() == _IPTC_CHARSET_KEY:
+                declared = datum.toString()
+        if declared == _IPTC_UTF8:
+            return
+        for datum in iptc:
+            if datum.typeName() == "String":
+                text = datum.toString()
+                readable = _readable_text(text)
+                if readable != text:
+                    datum.setValue(readable)
+        iptc[_IPTC_CHARSET_KEY] = _IPTC_UTF8
 
     @staticmethod
     def write_metadata(path, metadata_dict, original=None):
@@ -298,8 +412,8 @@ class MetadataManager:
         Only the keys whose value differs from ``original`` are written, and
         only the keys of ``original`` missing from ``metadata_dict`` are
         removed. Everything else is left as it is in the file: the text
-        shown for a value does not always rebuild it exactly (XMP arrays,
-        binary data), and read_all_metadata does not list empty values.
+        shown for a value does not always rebuild it exactly (binary data),
+        and read_all_metadata does not list empty values.
 
         Args:
             path (str): The path to the image file.
@@ -321,8 +435,9 @@ class MetadataManager:
                     "Xmp.": (image.xmpData(), exiv2.XmpKey),
                 }
 
+                if original is None:
+                    original = MetadataManager._texts(image)
                 occurrences = collections.Counter()
-                current = {}
                 type_names = {}
                 for prefix, (container, _key_class) in containers.items():
                     for datum in container:
@@ -332,10 +447,6 @@ class MetadataManager:
                         occurrences[key] += 1
                         if prefix == "Xmp.":
                             type_names[key] = datum.typeName()
-                        if original is None and datum.toString():
-                            current[key] = datum.toString()
-                if original is None:
-                    original = current
 
                 for key in original:
                     if key not in metadata_dict:
@@ -345,6 +456,7 @@ class MetadataManager:
                             MetadataManager._erase_key(
                                 container, key_class, key, occurrences[key])
 
+                is_iptc_utf8 = False
                 for key, value in metadata_dict.items():
                     value = str(value)
                     if key in original and str(original[key]) == value:
@@ -356,11 +468,25 @@ class MetadataManager:
                     MetadataManager._erase_key(
                         container, key_class, key, occurrences[key])
                     if key.startswith("Xmp."):
+                        # The type of the file, unless it has a plain text where
+                        # the standard asks for a list. A text such as
+                        # 'type="Bag"' stands for a list of structures.
+                        type_name = type_names.get(key)
+                        if (type_name not in (*_XMP_ARRAYS, "LangAlt")
+                                and not value.startswith("type=")):
+                            type_name = MetadataManager._xmp_type(key)
                         container[key] = MetadataManager._xmp_value(
-                            type_names.get(key), value)
+                            type_name, value)
+                    elif key.startswith("Iptc."):
+                        MetadataManager._add_iptc(container, key, value)
+                        is_iptc_utf8 |= not value.isascii()
                     else:
                         container[key] = value
 
+                # An encoding chosen by the user is kept.
+                if is_iptc_utf8 and (original.get(_IPTC_CHARSET_KEY)
+                                     == metadata_dict.get(_IPTC_CHARSET_KEY)):
+                    MetadataManager._declare_iptc_utf8(image.iptcData())
                 save_metadata(image)
             warn_without_baloo()
             mark_app_modified(path)
