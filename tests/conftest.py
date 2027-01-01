@@ -217,6 +217,8 @@ def _isolate_library_settings(monkeypatch):
     monkeypatch.setitem(APP_CONFIG, "library", {})
     monkeypatch.setitem(APP_CONFIG, "library_scope", "")
     monkeypatch.setitem(APP_CONFIG, "library_scopes", {})
+    # The user may have chosen not to be asked before deleting a duplicate.
+    monkeypatch.setitem(APP_CONFIG, "duplicate_confirm_delete", True)
 
 
 @pytest.fixture(scope="session")
