@@ -1,3 +1,4 @@
+import io
 import os
 import shutil
 import sys
@@ -8,7 +9,7 @@ import pytest
 from PIL import Image, ImageOps
 from PySide6.QtWidgets import QApplication
 
-from bagheeraview.core import app
+from bagheeraview.core import app, constants, duplicatecache, filerewrites
 from bagheeraview.core.xmpmanager import XmpManager
 
 
@@ -109,7 +110,7 @@ def test_supported_png_is_transformed_without_losing_file_metadata(
         assert result.convert("RGB").tobytes() == \
             image.transpose(operations[action]).tobytes()
     assert path.stat().st_mode & 0o777 == 0o640
-    assert path.stat().st_mtime_ns == before.st_mtime_ns
+    assert path.stat().st_mtime_ns == before.st_mtime_ns + app.TURNED_MTIME_STEP_NS
     assert os.getxattr(path, "user.bagheera_test") == b"test-tag"
     window.cache.invalidate_path.assert_called_once_with(str(path))
     assert list(tmp_path.glob(".bagheera-edit-*")) == []
@@ -267,7 +268,7 @@ def test_failed_exiftool_cannot_damage_original(window, tmp_path, monkeypatch):
 
     def failing_exiftool(command, **_kwargs):
         if "-s3" in command:
-            return SimpleNamespace(stdout="1")
+            return SimpleNamespace(stdout="1\n-\n")
         with open(command[-1], "wb") as file:
             file.write(b"incomplete image")
         raise app.subprocess.CalledProcessError(1, command)
@@ -317,7 +318,161 @@ def test_regions_follow_the_image(window, tmp_path, extension, action, expected)
     region, = XmpManager.load_regions(path)
     assert region["name"] == "Ana"
     assert [region[key] for key in "xywh"] == pytest.approx(expected)
-    assert os.stat(path).st_mtime_ns == before.st_mtime_ns
+    assert os.stat(path).st_mtime_ns == before.st_mtime_ns + app.TURNED_MTIME_STEP_NS
+
+
+def _write(path, exif=(), xmp=(), thumbnail=False):
+    """Write metadata in a new image, each (key, value) with its usual type."""
+    import exiv2
+    image = exiv2.ImageFactory.open(path)
+    image.readMetadata()
+    if thumbnail:
+        data = io.BytesIO()
+        Image.new("RGB", (8, 4), "red").save(data, "JPEG")
+        exiv2.ExifThumb(image.exifData()).setJpegThumbnail(data.getvalue())
+    for container, values in ((image.exifData(), exif), (image.xmpData(), xmp)):
+        for key, value in dict(values).items():
+            container[key] = str(value)
+    image.writeMetadata()
+
+
+def _read(path):
+    """Return the EXIF and XMP metadata as texts."""
+    import exiv2
+    image = exiv2.ImageFactory.open(path)
+    image.readMetadata()
+    return {datum.key(): datum.toString()
+            for container in (image.exifData(), image.xmpData())
+            for datum in container}
+
+
+@pytest.mark.skipif(not shutil.which("exiftool"), reason="ExifTool is unavailable")
+def test_other_programs_can_see_that_a_photo_was_turned(window, tmp_path):
+    """Only the orientation changes, which takes the same space."""
+    pytest.importorskip("exiv2")
+    path = str(tmp_path / "image.jpg")
+    Image.new("RGB", (20, 10), "red").save(path)
+    _write(path, {"Exif.Image.Orientation": 6})
+    os.utime(path, ns=(1_700_000_000_123_456_789, 1_600_000_000_987_654_321))
+    window.path = path
+    before = os.stat(path)
+    for turns in range(1, 5):
+        _edit(window, "rotate")
+        after = os.stat(path)
+        assert after.st_size == before.st_size
+        assert after.st_mtime_ns == before.st_mtime_ns + turns * 2_000_000_000
+    assert not window.warnings
+
+
+@pytest.mark.skipif(not shutil.which("exiftool"), reason="ExifTool is unavailable")
+@pytest.mark.parametrize("before, after", [
+    ((6, 6, 6), ("3", "3", "3")),
+    # They did not agree: the image was shown with the one of EXIF.
+    ((1, 8, 6), ("6", "6", "3")),
+    # It could not be turned.
+    ((None, 6, None), ("6", "6", None)),
+    # Without one, Qt shows the image with that of the thumbnail.
+    ((None, None, 6), ("3", None, "3")),
+    ((6, None, 1), ("3", None, "6")),
+    ((None, None, None), ("6", None, None)),
+])
+def test_every_orientation_of_a_jpeg_changes(window, tmp_path, before, after):
+    """Those of EXIF, XMP and the thumbnail."""
+    pytest.importorskip("exiv2")
+    path = str(tmp_path / "image.jpg")
+    Image.new("RGB", (20, 10), "red").save(path)
+    exif, xmp, thumbnail = before
+    _write(path, {key: value for key, value in (
+        ("Exif.Image.Orientation", exif), ("Exif.Thumbnail.Orientation", thumbnail))
+        if value}, {"Xmp.tiff.ImageWidth": 20} | (
+            {"Xmp.tiff.Orientation": xmp} if xmp else {}), thumbnail=bool(thumbnail))
+    window.path = path
+    _edit(window, "rotate")
+    assert not window.warnings
+    metadata = _read(path)
+    assert tuple(metadata.get(key) for key in (
+        "Exif.Image.Orientation", "Xmp.tiff.Orientation",
+        "Exif.Thumbnail.Orientation")) == after
+    # The pixels stored are the same.
+    assert metadata["Xmp.tiff.ImageWidth"] == "20"
+    assert ("Exif.Thumbnail.JPEGInterchangeFormat" in metadata) == bool(thumbnail)
+
+
+@pytest.mark.parametrize("extension", ["png", "tiff"])
+@pytest.mark.parametrize("action", ["rotate", "horizontal"])
+@pytest.mark.parametrize("in_exif, in_xmp", [(6, 6), (None, 6), (6, None)])
+def test_an_image_encoded_again_is_not_turned_twice(
+        window, tmp_path, extension, action, in_exif, in_xmp):
+    """Its pixels are turned: the orientation it had is no longer true."""
+    pytest.importorskip("exiv2")
+    path = str(tmp_path / f"image.{extension}")
+    Image.new("RGB", (20, 10), "red").save(path)
+    exif = {"Exif.Photo.PixelXDimension": 20, "Exif.Photo.PixelYDimension": 10,
+            "Exif.Image.Artist": "Ana"}
+    xmp = {"Xmp.tiff.ImageWidth": 20, "Xmp.tiff.ImageLength": 10,
+           "Xmp.exif.PixelXDimension": 20, "Xmp.exif.PixelYDimension": 10,
+           "Xmp.dc.source": "book"}
+    if in_exif:
+        exif["Exif.Image.Orientation"] = in_exif
+    if in_xmp:
+        xmp["Xmp.tiff.Orientation"] = in_xmp
+    _write(path, exif, xmp, thumbnail=extension == "png")
+    window.path = path
+    _edit(window, action)
+    assert not window.warnings
+
+    metadata = _read(path)
+    with Image.open(path) as image:
+        # What Pillow and Qt show is what is stored.
+        assert ImageOps.exif_transpose(image).size == image.size
+        width, height = map(str, image.size)
+    assert metadata.get("Exif.Image.Orientation", "1") == "1"
+    assert metadata.get("Xmp.tiff.Orientation") == ("1" if in_xmp else None)
+    for key, value in {
+            "Exif.Photo.PixelXDimension": width, "Exif.Photo.PixelYDimension": height,
+            "Xmp.tiff.ImageWidth": width, "Xmp.tiff.ImageLength": height,
+            "Xmp.exif.PixelXDimension": width, "Xmp.exif.PixelYDimension": height,
+            "Exif.Image.Artist": "Ana", "Xmp.dc.source": "book"}.items():
+        assert metadata[key] == value, key
+    assert not any(key.startswith("Exif.Thumbnail.") for key in metadata)
+
+
+@pytest.mark.parametrize("extension", ["jpg", "png"])
+@pytest.mark.parametrize("is_open", [True, False])
+def test_turning_a_photo_keeps_its_ignored_pairs(
+        window, tmp_path, monkeypatch, extension, is_open):
+    pytest.importorskip("exiv2")
+    if extension == "jpg" and not shutil.which("exiftool"):
+        pytest.skip("exiftool is not installed")
+    for module in (constants, duplicatecache):
+        monkeypatch.setattr(
+            module, "DUPLICATE_CACHE_PATH", str(tmp_path / "duplicates"))
+    monkeypatch.setattr(filerewrites, "_duplicate_cache", None)
+    paths = [str(tmp_path / f"{name}.{extension}") for name in ("one", "two", "three")]
+    for path in paths:
+        Image.new("RGB", (20, 10), "red").save(path)
+    cache = duplicatecache.DuplicateCache()
+    try:
+        cache.mark_as_exception(paths[0], paths[1], True, 100)
+        cache.mark_as_exception(paths[1], paths[2], True, 100)
+        if not is_open:
+            cache.lmdb_close()
+        for path, action in ((paths[1], "rotate"), (paths[0], "horizontal"),
+                             (paths[1], "rotate_left")):
+            window.path = path
+            _edit(window, action)
+        assert not window.warnings
+        if not is_open:
+            cache = duplicatecache.DuplicateCache()
+        assert cache.is_exception(paths[0], paths[1])
+        assert cache.is_exception(paths[1], paths[2])
+        os.chmod(paths[1], 0o600)  # As a tag: the contents are compared.
+        assert cache.is_exception(paths[0], paths[1])
+        # Another image with the same name is not the one ignored.
+        Image.new("RGB", (30, 10), "blue").save(paths[1])
+        assert not cache.is_exception(paths[0], paths[1])
+    finally:
+        cache.lmdb_close()
 
 
 def _stored_boxes(path):

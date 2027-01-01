@@ -15,6 +15,7 @@ Functions:
     split_items: Return the items of a text made by join_items().
     open_metadata: Open an image with exiv2 and read its metadata.
     save_metadata: Write the metadata of an image opened with exiv2.
+    describe_turned_pixels: Correct the metadata after turning the pixels.
 """
 import os
 import re
@@ -182,6 +183,32 @@ def save_metadata(image):
     """Write the metadata of an image opened with open_metadata()."""
     with _exiv2_lock:
         image.writeMetadata()
+
+
+def describe_turned_pixels(image, width, height):
+    """Correct the metadata of an image whose stored pixels were turned.
+
+    Otherwise other programs turn it again, with the orientation that it had:
+    some, such as digiKam, read the one of XMP before the one of EXIF. The size
+    may also be another one, and the thumbnail is the one of the old image.
+
+    Args:
+        image (exiv2.Image): The image, opened with open_metadata().
+        width (int): The width of the pixels now stored.
+        height (int): Their height.
+    """
+    values = {
+        "Exif.Image.Orientation": 1, "Xmp.tiff.Orientation": 1,
+        "Exif.Image.ImageWidth": width, "Exif.Image.ImageLength": height,
+        "Exif.Photo.PixelXDimension": width, "Exif.Photo.PixelYDimension": height,
+        "Xmp.tiff.ImageWidth": width, "Xmp.tiff.ImageLength": height,
+        "Xmp.exif.PixelXDimension": width, "Xmp.exif.PixelYDimension": height}
+    exiv2.ExifThumb(image.exifData()).erase()
+    for container in (image.exifData(), image.xmpData()):
+        for datum in container:
+            value = values.get(datum.key())
+            if value is not None:
+                datum.setValue(str(value))
 
 
 def _file_version(st):
