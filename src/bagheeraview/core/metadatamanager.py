@@ -132,7 +132,7 @@ def _file_version(st):
 
 
 @contextmanager
-def _staged_metadata_write(path, exiv2_module, keep_pairs=True):
+def _staged_metadata_write(path, exiv2_module, keep_pairs=True, need_xmp=True):
     """Prepare an exiv2 write on a copy, then update the original inode.
 
     The final in-place copy is not atomic; an I/O failure during that step
@@ -145,6 +145,8 @@ def _staged_metadata_write(path, exiv2_module, keep_pairs=True):
         path (str): The path to the image file.
         exiv2_module (module): The exiv2 module of the caller.
         keep_pairs (bool): False when the caller updates the ignored pairs.
+        need_xmp (bool): False to accept a copy whose XMP data cannot be
+            decoded (see open_metadata), when the caller checks it.
 
     Yields:
         str: The path of the copy.
@@ -169,7 +171,7 @@ def _staged_metadata_write(path, exiv2_module, keep_pairs=True):
                     digests = [file_digest(temporary)] if pairs else []
                     yield temporary
 
-                    open_metadata(temporary, exiv2_module, need_xmp=True)
+                    open_metadata(temporary, exiv2_module, need_xmp=need_xmp)
                     if (_file_version(os.fstat(original.fileno())) != _file_version(initial)
                             or _file_version(os.stat(path)) != _file_version(initial)):
                         raise OSError(i18nc(

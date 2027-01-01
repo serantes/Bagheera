@@ -35,6 +35,9 @@ Version 2.2.0
   corrects them, keeping the regions of Bagheera when those of digiKam are
   different, and with --undo it puts back the metadata that they had. The
   ignored pairs of duplicates are kept, and the photos are not analyzed again.
+  It also repairs the JPEG photos whose XMP metadata could not be read, neither
+  by Bagheera nor by digiKam, because the declaration of the faces of digiKam
+  was missing: their regions are shown again.
 - Saving the regions, the properties or the location of a photo keeps its ignored
   pairs of duplicates. They were forgotten, because the contents of the file
   change, and the photo was shown again as a duplicate.
